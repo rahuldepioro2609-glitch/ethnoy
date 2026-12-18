@@ -29,6 +29,7 @@ import {
   KeyRound,
   LayoutGrid,
   Link2,
+  ListChecks,
   Loader2,
   Lock,
   LogIn,
@@ -40,11 +41,13 @@ import {
   MicOff,
   MonitorUp,
   Pause,
+  PenTool,
   Phone,
   Pin,
   PinOff,
   Play,
   PlusCircle,
+  Printer,
   Radio,
   RefreshCw,
   Search,
@@ -52,6 +55,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Signal,
   Sparkles,
   Square,
   Star,
@@ -67,10 +71,13 @@ import {
   VideoOff,
   Volume2,
   Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { type LiveMeetRemotePeer, useLiveMeetRoom } from '../utils/liveMeetRtc';
+import { LiveMeetWhiteboard } from './LiveMeetWhiteboard';
+import { LiveMeetGreenRoomModal } from './LiveMeetGreenRoomModal';
 
 export type EltnoyLiveMeetRoleId = 'employee' | 'trainee' | 'demo';
 
@@ -529,6 +536,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [selectedVideoDeviceId, setSelectedVideoDeviceId] = useState('');
   const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('user');
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
+  const [lowDataMode, setLowDataMode] = useState(false);
+  const [whiteboardOpen, setWhiteboardOpen] = useState(false);
+  const [greenRoomOpen, setGreenRoomOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptionsText, setPollOptionsText] = useState('ERP, LMS, Website, All Modules');
+  const [pollBusy, setPollBusy] = useState(false);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -564,13 +577,23 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   }, [view, orgMeetingCode, activeDemoSession, participantRoomCode]);
 
   const {
+    peerId: myPeerId,
     remotePeers,
     chatMessages: liveChatMessages,
     roomConnected,
     roomLocked,
+    waitingRoomEnabled,
+    waitingPeers,
+    waitingForHost,
+    polls,
+    whiteboardStrokes,
+    networkQuality,
+    networkRttMs,
     hasTurn,
     sendRoomChat,
     moderateRoom,
+    sendPollAction,
+    sendWhiteboardAction,
   } = useLiveMeetRoom({
     enabled: view !== 'gateway' && activeRoomCode.length > 0,
     roomCode: activeRoomCode,
@@ -583,6 +606,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     camOn,
     screenSharing,
     handRaised,
+    lowDataMode,
     onHostMute: (fromName) => {
       setMicOn(false);
       setParticipantNotice(`Host (${fromName}) ne aapka microphone mute kar diya hai.`);
@@ -602,6 +626,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     },
     onRoomLocked: (message) => {
       setParticipantNotice(message || 'Yeh meeting room host dwara lock kar diya gaya hai.');
+    },
+    onWaitingRejected: (message) => {
+      setMicOn(false);
+      setCamOn(false);
+      setActiveDemoSession(null);
+      setParticipantNotice(message || 'Host ne aapki join request decline kar di hai.');
+      setView('gateway');
     },
   });
 
@@ -1343,6 +1374,98 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     if (!camOn) setCamOn(true);
   }, [camOn]);
 
+  const toggleLowDataMode = useCallback(() => {
+    setLowDataMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setCamOn(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const buildSessionSummaryText = useCallback(() => {
+    const lines = [
+      'ELTNOY Live Meet — Session Summary',
+      `Room Code: ${activeRoomCode}`,
+      `Date: ${new Date().toLocaleDateString('en-IN')} · Duration: ${formatDuration(elapsedSeconds)}`,
+      `Peak Participants: ${peakParticipants} · Total Unique Attendees: ${attendanceLog.length}`,
+      '',
+      'Attendance:',
+      ...(attendanceLog.length > 0
+        ? attendanceLog.map((a) => `- ${a.name} (${a.roleLabel}) | Joined: ${a.joinedAt}${a.leftAt ? ` | Left: ${a.leftAt}` : ' | Active'}`)
+        : ['- Host only']),
+    ];
+    if (polls.length > 0) {
+      lines.push('', 'Live Poll Results:');
+      for (const poll of polls) {
+        const total = Object.keys(poll.votes).length;
+        lines.push(`Q: ${poll.question} (${total} votes)`);
+        poll.options.forEach((opt, idx) => {
+          const count = Object.values(poll.votes).filter((v) => v === idx).length;
+          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+          lines.push(`  - ${opt}: ${count} (${pct}%)`);
+        });
+      }
+    }
+    if (liveChatMessages.length > 0) {
+      lines.push('', `Recent Chat (${liveChatMessages.length} total):`);
+      liveChatMessages.slice(-15).forEach((m) => {
+        lines.push(`[${m.time}] ${m.sender}: ${m.text}`);
+      });
+    }
+    return lines.join('\n');
+  }, [activeRoomCode, elapsedSeconds, peakParticipants, attendanceLog, polls, liveChatMessages]);
+
+  const copySessionSummary = useCallback(async () => {
+    try {
+      const summary = buildSessionSummaryText();
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summary);
+      }
+      setOrgActionBanner('Session Summary (Attendance + Polls + Chat) clipboard par copy ho gaya hai!');
+    } catch {
+      setOrgActionBanner('Clipboard unavailable — Export Summary PDF button use karein.');
+    }
+  }, [buildSessionSummaryText]);
+
+  const exportSessionSummaryPdf = useCallback(() => {
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) {
+      setOrgActionBanner('Pop-up blocked — browser me pop-ups allow karein ya Copy Summary use karein.');
+      return;
+    }
+    const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+    const attendanceRows = attendanceLog.length > 0
+      ? attendanceLog.map((a) => `<tr><td>${esc(a.name)}</td><td>${esc(a.roleLabel)}</td><td>${esc(a.joinedAt)}</td><td>${esc(a.leftAt || 'Active')}</td></tr>`).join('')
+      : '<tr><td colspan="4">Host session only</td></tr>';
+    const pollBlocks = polls.length > 0
+      ? polls.map((p) => {
+          const total = Object.keys(p.votes).length;
+          const opts = p.options.map((opt, idx) => {
+            const count = Object.values(p.votes).filter((v) => v === idx).length;
+            const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+            return `<li><strong>${esc(opt)}</strong>: ${count} votes (${pct}%)</li>`;
+          }).join('');
+          return `<div style="margin-bottom:10px;"><strong>${esc(p.question)}</strong> (${total} votes)<ul>${opts}</ul></div>`;
+        }).join('')
+      : '<p>No polls conducted in this session.</p>';
+    const chatRows = liveChatMessages.slice(-25).map((m) => `<li><strong>[${esc(m.time)}] ${esc(m.sender)}:</strong> ${esc(m.text)}</li>`).join('') || '<li>No chat messages.</li>';
+    const htmlDoc = [
+      '<!doctype html><html><head>',
+      `<title>ELTNOY Live Meet Summary - ${esc(activeRoomCode)}</title>`,
+      '<style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a;line-height:1.5}h1{color:#0B2A6B;margin-bottom:4px}h2{color:#13429A;border-bottom:1px solid #cbd5e1;padding-bottom:4px;margin-top:20px}table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left}th{background:#f1f5f9}.meta{font-size:13px;color:#475569;margin-bottom:16px}</style></head><body>',
+      '<h1>ELTNOY Technology — Live Meet Session Summary</h1>',
+      `<div class="meta">Room: <strong>${esc(activeRoomCode)}</strong> · Date: ${esc(new Date().toLocaleDateString('en-IN'))} · Duration: ${esc(formatDuration(elapsedSeconds))} · Peak Joined: ${peakParticipants}</div>`,
+      `<h2>Attendance (${attendanceLog.length})</h2><table><thead><tr><th>Name</th><th>Role</th><th>Joined</th><th>Left</th></tr></thead><tbody>${attendanceRows}</tbody></table>`,
+      `<h2>Live Polls (${polls.length})</h2>${pollBlocks}`,
+      `<h2>Chat Highlights (${liveChatMessages.length})</h2><ul>${chatRows}</ul>`,
+      '<script>window.onload=function(){window.print();}</script></body></html>',
+    ].join('');
+    win.document.write(htmlDoc);
+    win.document.close();
+  }, [activeRoomCode, elapsedSeconds, peakParticipants, attendanceLog, polls, liveChatMessages]);
+
   const togglePinPeer = useCallback((peerId: string) => {
     setPinnedPeerId((prev) => (prev === peerId ? null : peerId));
   }, []);
@@ -1624,6 +1747,44 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           </div>
 
           <div className="flex items-center gap-2">
+            <span
+              className={`hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                networkQuality === 'weak'
+                  ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                  : networkQuality === 'fair'
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+              }`}
+              title="Live WebRTC Network Signal"
+            >
+              <Signal className="w-3 h-3" />
+              {networkQuality === 'weak' ? 'Weak' : networkQuality === 'fair' ? 'Fair' : 'Good'}
+              {networkRttMs !== null ? ` · ${networkRttMs}ms` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const nextAction = waitingRoomEnabled ? 'waiting_off' : 'waiting_on';
+                const ok = await moderateRoom(nextAction);
+                if (ok) {
+                  setOrgActionBanner(nextAction === 'waiting_on' ? 'Waiting Room ON — ab naye participants ko admit karna hoga.' : 'Waiting Room OFF — sabhi waiting participants admit ho gaye hain.');
+                }
+              }}
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-extrabold transition ${
+                waitingRoomEnabled
+                  ? 'bg-indigo-500/30 hover:bg-indigo-500/40 border-indigo-400/60 text-indigo-100'
+                  : 'bg-white/10 hover:bg-white/20 border-white/20 text-slate-100'
+              }`}
+              title="Toggle Waiting Room (Admit / Reject Lobby)"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">{waitingRoomEnabled ? 'Lobby ON' : 'Lobby'}</span>
+              {waitingPeers.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0B224B] text-[10px] font-black leading-none">
+                  {waitingPeers.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={async () => {
@@ -1742,6 +1903,67 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           </aside>
 
           <main className={`${orgShowRightPanel ? 'lg:col-span-6' : 'lg:col-span-10'} flex flex-col gap-3`}>
+            {waitingPeers.length > 0 && (
+              <div className="rounded-2xl bg-amber-500/15 border border-amber-400/60 px-4 py-3 text-xs text-amber-100 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black flex items-center gap-1.5 text-amber-200">
+                    <UserCheck className="w-4 h-4" /> Waiting Room ({waitingPeers.length} waiting to join)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await moderateRoom('admit_all');
+                      if (ok) setOrgActionBanner('Sabhi waiting participants ko admit kar diya gaya hai.');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold"
+                  >
+                    Admit All
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {waitingPeers.map((wp) => (
+                    <div key={wp.peerId} className="flex items-center justify-between gap-2 bg-[#0A1A3A]/70 rounded-xl px-3 py-1.5">
+                      <div className="min-w-0">
+                        <span className="font-extrabold text-white">{wp.name}</span>
+                        <span className="text-[10px] text-sky-200 ml-2">{wp.roleLabel}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await moderateRoom('admit', wp.peerId);
+                            if (ok) setOrgActionBanner(`${wp.name} ko meeting me admit kar diya gaya hai.`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold"
+                        >
+                          Admit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await moderateRoom('reject', wp.peerId);
+                            if (ok) setOrgActionBanner(`${wp.name} ki join request reject kar di gayi hai.`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-extrabold"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {orgSidebarTab === 'live' && whiteboardOpen && (
+              <LiveMeetWhiteboard
+                strokes={whiteboardStrokes}
+                canClear
+                onAddStroke={(stroke) => sendWhiteboardAction({ action: 'stroke', stroke })}
+                onUndo={() => sendWhiteboardAction({ action: 'undo' })}
+                onClear={() => sendWhiteboardAction({ action: 'clear' })}
+                onClose={() => setWhiteboardOpen(false)}
+              />
+            )}
             {orgSidebarTab === 'live' ? (
               <div className={`grid grid-cols-1 ${orderedHostPeers.length > 0 && !screenSharing ? 'md:grid-cols-2' : 'md:grid-cols-12'} gap-3 flex-1`}>
                 {orderedHostPeers.length > 0 && !screenSharing && (
@@ -2003,17 +2225,33 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
             ) : orgSidebarTab === 'reports' ? (
               <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-black flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-emerald-600" /> Live Session Report — {activeRoomCode}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setOrgSidebarTab('live')}
-                    className="px-3 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
-                  >
-                    Back to Live Room
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copySessionSummary()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B224B] text-xs font-extrabold"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copy Summary
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportSessionSummaryPdf}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Export PDF Summary
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrgSidebarTab('live')}
+                      className="px-3 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
+                    >
+                      Back to Live Room
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
@@ -2030,14 +2268,15 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 </div>
                 <div className="rounded-xl border border-slate-200 p-4 text-xs space-y-1.5">
                   <p><strong>Signaling Status:</strong> {roomConnected ? 'Connected (Live WebRTC)' : 'Connecting...'}</p>
+                  <p><strong>Live Network Quality:</strong> {networkQuality.toUpperCase()}{networkRttMs !== null ? ` (${networkRttMs} ms RTT)` : ''} {lowDataMode ? '· Low-Data Mode ON' : ''}</p>
                   <p>
                     <strong>ICE / Network Relay:</strong>{' '}
                     <span className={hasTurn ? 'text-emerald-700 font-extrabold' : 'text-amber-700 font-bold'}>
                       {hasTurn ? 'TURN Relay Active (Firewall/NAT Traversal)' : 'STUN Direct (Configure LIVE_MEET_TURN_URLS for TURN relay)'}
                     </span>
                   </p>
-                  <p><strong>Room Security:</strong> {roomLocked ? 'Locked (New Joins Blocked)' : 'Open'}</p>
-                  <p><strong>Total Unique Attendees:</strong> {attendanceLog.length}</p>
+                  <p><strong>Room Security:</strong> {roomLocked ? 'Locked (New Joins Blocked)' : 'Open'} · <strong>Waiting Room:</strong> {waitingRoomEnabled ? 'Enabled' : 'Off'}</p>
+                  <p><strong>Total Unique Attendees:</strong> {attendanceLog.length} · <strong>Live Polls Run:</strong> {polls.length}</p>
                   <p><strong>Saved Recordings:</strong> {sessionRecordings.length}</p>
                   {selectedHostTicket && (
                     <p><strong>Active Demo Ticket:</strong> {selectedHostTicket.ticketNumber} — {selectedHostTicket.fullName} ({selectedHostTicket.demoStatus})</p>
@@ -2224,6 +2463,31 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 >
                   <MonitorUp className="w-4 h-4" />
                   <span>{screenSharing ? 'Stop Share' : 'Share Screen'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrgSidebarTab('live');
+                    setWhiteboardOpen((v) => !v);
+                  }}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    whiteboardOpen ? 'bg-sky-500 text-white' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                  }`}
+                  title="Open Live Interactive Whiteboard"
+                >
+                  <PenTool className="w-4 h-4" />
+                  <span>Board</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleLowDataMode}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    lowDataMode ? 'bg-amber-500 text-[#0B224B]' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                  }`}
+                  title="Audio-Only / Low Bandwidth Mode"
+                >
+                  {lowDataMode ? <WifiOff className="w-4 h-4" /> : <Signal className="w-4 h-4" />}
+                  <span>{lowDataMode ? 'Low Data' : 'HD Mode'}</span>
                 </button>
                 <button
                   type="button"
@@ -2742,6 +3006,102 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                       </button>
                     </form>
                   </div>
+
+                  <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <h4 className="text-sm font-black flex items-center gap-1.5">
+                        <ListChecks className="w-4 h-4 text-[#13429A]" /> Live Polls ({polls.length})
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPollQuestion('Kaunsa ELTNOY module sabse pehle chahiye?');
+                          setPollOptionsText('ERP, LMS, Website, All-in-One');
+                        }}
+                        className="text-[10px] font-extrabold text-[#13429A] hover:underline"
+                      >
+                        Quick Preset
+                      </button>
+                    </div>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const q = pollQuestion.trim();
+                        const opts = pollOptionsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+                        if (!q || opts.length < 2 || pollBusy) return;
+                        setPollBusy(true);
+                        const ok = await sendPollAction({ action: 'create', question: q, options: opts });
+                        setPollBusy(false);
+                        if (ok) {
+                          setPollQuestion('');
+                          setOrgActionBanner('Live Poll sabhi participants ko bhej diya gaya hai!');
+                        }
+                      }}
+                      className="space-y-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={pollQuestion}
+                        onChange={(e) => setPollQuestion(e.target.value)}
+                        placeholder="Poll question..."
+                        className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={pollOptionsText}
+                        onChange={(e) => setPollOptionsText(e.target.value)}
+                        placeholder="Options (comma separated)"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={pollBusy || !pollQuestion.trim()}
+                        className="w-full rounded-xl bg-[#13429A] hover:bg-[#0D3278] disabled:opacity-50 text-white py-1.5 text-xs font-extrabold"
+                      >
+                        {pollBusy ? 'Launching...' : 'Launch Live Poll'}
+                      </button>
+                    </form>
+                    {polls.length > 0 && (
+                      <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                        {polls.map((poll) => {
+                          const totalVotes = Object.keys(poll.votes).length;
+                          return (
+                            <div key={poll.id} className="rounded-xl border border-slate-200 p-2.5 text-xs space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-extrabold text-[#0B224B] leading-snug">{poll.question}</p>
+                                {!poll.closed ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void sendPollAction({ action: 'close', pollId: poll.id })}
+                                    className="shrink-0 text-[10px] font-extrabold text-rose-600 hover:underline"
+                                  >
+                                    Close
+                                  </button>
+                                ) : (
+                                  <span className="shrink-0 text-[10px] font-bold text-slate-400">Closed</span>
+                                )}
+                              </div>
+                              {poll.options.map((opt, idx) => {
+                                const count = Object.values(poll.votes).filter((v) => v === idx).length;
+                                const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                                return (
+                                  <div key={idx} className="space-y-0.5">
+                                    <div className="flex justify-between text-[11px]">
+                                      <span className="font-semibold text-slate-700">{opt}</span>
+                                      <span className="font-mono font-bold text-[#13429A]">{count} ({pct}%)</span>
+                                    </div>
+                                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                      <div className="h-full bg-[#13429A] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </aside>
@@ -2918,8 +3278,15 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
-                <span className="inline-flex items-center gap-1 text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" /> {roomConnected ? 'Live Connected' : 'Connecting...'}
+                <span className={`inline-flex items-center gap-1 ${
+                  networkQuality === 'weak' ? 'text-rose-400' : networkQuality === 'fair' ? 'text-amber-300' : 'text-emerald-400'
+                }`}>
+                  <Signal className="w-3.5 h-3.5" />{' '}
+                  {waitingForHost
+                    ? 'Waiting for Host'
+                    : roomConnected
+                      ? `${networkQuality === 'weak' ? 'Weak' : networkQuality === 'fair' ? 'Fair' : 'Good'}${networkRttMs !== null ? ` (${networkRttMs}ms)` : ''}`
+                      : 'Connecting...'}
                 </span>
                 <span className="inline-flex items-center gap-1 text-amber-300 font-mono">
                   <Clock className="w-3.5 h-3.5" /> Slot Time Left: {formatDuration(remainingSeconds)}
@@ -2934,6 +3301,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
             </div>
 
+            {waitingForHost && (
+              <div className="rounded-xl bg-indigo-500/20 border border-indigo-400/60 px-4 py-3.5 text-center text-white space-y-1">
+                <p className="text-sm font-black text-indigo-200 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Waiting Room — Host Approval Pending
+                </p>
+                <p className="text-xs text-slate-200">
+                  Host ko aapki join request mil gayi hai. Jaise hi Host <strong>Admit</strong> karenge, aap seedha live meeting me enter ho jayenge.
+                </p>
+              </div>
+            )}
             {participantNotice && (
               <div className="rounded-xl bg-amber-500/20 border border-amber-400/60 px-3 py-2 text-xs font-bold text-amber-100 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0 text-amber-300" /> {participantNotice}</span>
@@ -2949,6 +3326,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   <X className="w-4 h-4" />
                 </button>
               </div>
+            )}
+            {whiteboardOpen && !waitingForHost && (
+              <LiveMeetWhiteboard
+                strokes={whiteboardStrokes}
+                canClear={false}
+                onAddStroke={(stroke) => sendWhiteboardAction({ action: 'stroke', stroke })}
+                onUndo={() => sendWhiteboardAction({ action: 'undo' })}
+                onClear={async () => false}
+                onClose={() => setWhiteboardOpen(false)}
+              />
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
               {primaryRemotePeer ? (
@@ -3015,6 +3402,51 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
           {participantSidebarOpen && (
             <aside className="lg:col-span-3 flex flex-col gap-3">
+              {polls.length > 0 && (
+                <div className="bg-white rounded-2xl border border-indigo-200 shadow-md overflow-hidden">
+                  <div className="bg-gradient-to-r from-[#312E81] to-[#4F46E5] text-white px-4 py-2.5 flex items-center gap-2">
+                    <ListChecks className="w-4 h-4 text-amber-300" />
+                    <h4 className="text-sm font-black">Live Polls ({polls.length})</h4>
+                  </div>
+                  <div className="p-3 space-y-2.5 max-h-56 overflow-y-auto">
+                    {polls.map((poll) => {
+                      const totalVotes = Object.keys(poll.votes).length;
+                      const myVote = poll.votes[myPeerId];
+                      return (
+                        <div key={poll.id} className="rounded-xl border border-slate-200 p-2.5 text-xs space-y-1.5">
+                          <p className="font-extrabold text-[#0B224B] leading-snug">{poll.question}</p>
+                          {poll.options.map((opt, idx) => {
+                            const count = Object.values(poll.votes).filter((v) => v === idx).length;
+                            const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                            const chosen = myVote === idx;
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                disabled={poll.closed}
+                                onClick={() => void sendPollAction({ action: 'vote', pollId: poll.id, optionIndex: idx })}
+                                className={`w-full text-left rounded-lg border px-2.5 py-1.5 transition ${
+                                  chosen
+                                    ? 'border-[#13429A] bg-blue-50 text-[#0B224B]'
+                                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                                }`}
+                              >
+                                <div className="flex justify-between text-[11px] font-bold">
+                                  <span>{opt}</span>
+                                  <span className="font-mono text-[#13429A]">{pct}%</span>
+                                </div>
+                                <div className="h-1.5 mt-1 rounded-full bg-slate-100 overflow-hidden">
+                                  <div className="h-full bg-[#13429A] rounded-full" style={{ width: `${pct}%` }} />
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="bg-white rounded-2xl border border-blue-200 shadow-md overflow-hidden">
                 <div className="bg-gradient-to-r from-[#0B2A6B] to-[#13429A] text-white px-4 py-2.5 flex items-center gap-2">
                   <Info className="w-4 h-4 text-sky-300" />
@@ -3257,6 +3689,30 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               }`}
             >
               <MonitorUp className="w-4 h-4" /> {screenSharing ? 'Stop Share' : 'Share Screen'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWhiteboardOpen((v) => !v)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-extrabold transition ${
+                whiteboardOpen ? 'bg-sky-500 text-white' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+              title="Live Interactive Whiteboard"
+            >
+              <PenTool className="w-4 h-4" /> Board
+              {whiteboardStrokes.length > 0 && !whiteboardOpen && (
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleLowDataMode}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-extrabold transition ${
+                lowDataMode ? 'bg-amber-400 text-[#0B224B]' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+              title="Audio-Only / Low Bandwidth Mode"
+            >
+              {lowDataMode ? <WifiOff className="w-4 h-4" /> : <Signal className="w-4 h-4" />}
+              {lowDataMode ? 'Low Data' : 'HD'}
             </button>
             <button
               type="button"
@@ -3661,6 +4117,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               {demoLoginBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
               {selectedRole === 'demo' ? 'Open Demo Account' : 'Login to Live Meet'}
             </button>
+            <button
+              type="button"
+              onClick={() => setGreenRoomOpen(true)}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-[#0B2A6B] py-2.5 text-xs font-extrabold transition"
+            >
+              <Video className="w-4 h-4 text-[#13429A]" /> Test Camera &amp; Mic (Green Room Preview)
+            </button>
 
             <div className="text-center">
               <button
@@ -3703,6 +4166,20 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           </span>
         </div>
       </footer>
+      <LiveMeetGreenRoomModal
+        open={greenRoomOpen}
+        initialMicOn={micOn}
+        initialCamOn={camOn}
+        confirmLabel="Save Devices & Ready to Join"
+        onConfirm={({ micOn: m, camOn: c, audioDeviceId, videoDeviceId }) => {
+          setMicOn(m);
+          setCamOn(c);
+          setSelectedAudioDeviceId(audioDeviceId);
+          setSelectedVideoDeviceId(videoDeviceId);
+          setGreenRoomOpen(false);
+        }}
+        onClose={() => setGreenRoomOpen(false)}
+      />
     </div>
   );
 };

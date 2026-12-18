@@ -38,7 +38,45 @@ interface ModerationCommand {
   fromName: string;
 }
 
-export type LiveMeetModerationAction = 'mute' | 'mute_all' | 'kick' | 'lock' | 'unlock';
+export type LiveMeetModerationAction =
+  | 'mute'
+  | 'mute_all'
+  | 'kick'
+  | 'lock'
+  | 'unlock'
+  | 'waiting_on'
+  | 'waiting_off'
+  | 'admit'
+  | 'admit_all'
+  | 'reject';
+
+export interface LiveMeetWaitingPeer {
+  peerId: string;
+  name: string;
+  roleLabel: string;
+  joinedAt: number;
+}
+
+export interface LiveMeetPoll {
+  id: string;
+  question: string;
+  options: string[];
+  votes: Record<string, number>;
+  closed: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LiveMeetWhiteboardStroke {
+  id: string;
+  peerId: string;
+  author: string;
+  color: string;
+  width: number;
+  points: Array<{ x: number; y: number }>;
+}
+
+export type LiveMeetNetworkQuality = 'good' | 'fair' | 'weak' | 'idle';
 
 interface UseLiveMeetRoomParams {
   enabled: boolean;
@@ -52,9 +90,11 @@ interface UseLiveMeetRoomParams {
   camOn: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  lowDataMode?: boolean;
   onHostMute?: (fromName: string) => void;
   onHostKick?: (fromName: string) => void;
   onRoomLocked?: (message: string) => void;
+  onWaitingRejected?: (message: string) => void;
 }
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
@@ -95,9 +135,11 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     camOn,
     screenSharing,
     handRaised,
+    lowDataMode = false,
     onHostMute,
     onHostKick,
     onRoomLocked,
+    onWaitingRejected,
   } = params;
 
   const peerIdRef = useRef<string>(makePeerId());
@@ -113,17 +155,24 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const screenStreamRef = useRef<MediaStream | null>(screenStream);
   const statusRef = useRef({ micOn, camOn, screenSharing, handRaised, name, role, roleLabel });
-  const callbacksRef = useRef({ onHostMute, onHostKick, onRoomLocked });
+  const callbacksRef = useRef({ onHostMute, onHostKick, onRoomLocked, onWaitingRejected });
 
   localStreamRef.current = localStream;
   screenStreamRef.current = screenStream;
   statusRef.current = { micOn, camOn, screenSharing, handRaised, name, role, roleLabel };
-  callbacksRef.current = { onHostMute, onHostKick, onRoomLocked };
+  callbacksRef.current = { onHostMute, onHostKick, onRoomLocked, onWaitingRejected };
 
   const [remotePeers, setRemotePeers] = useState<LiveMeetRemotePeer[]>([]);
   const [chatMessages, setChatMessages] = useState<LiveMeetChatMessage[]>([]);
   const [roomConnected, setRoomConnected] = useState(false);
   const [roomLocked, setRoomLocked] = useState(false);
+  const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false);
+  const [waitingPeers, setWaitingPeers] = useState<LiveMeetWaitingPeer[]>([]);
+  const [waitingForHost, setWaitingForHost] = useState(false);
+  const [polls, setPolls] = useState<LiveMeetPoll[]>([]);
+  const [whiteboardStrokes, setWhiteboardStrokes] = useState<LiveMeetWhiteboardStroke[]>([]);
+  const [networkQuality, setNetworkQuality] = useState<LiveMeetNetworkQuality>('idle');
+  const [networkRttMs, setNetworkRttMs] = useState<number | null>(null);
   const [hasTurn, setHasTurn] = useState(false);
 
   const normalizedRoom = (roomCode || '').trim().toUpperCase();
@@ -317,6 +366,73 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     }
   }, [enabled, normalizedRoom, localStream, screenStream, micOn, camOn, screenSharing, syncTracksToPeerConnection, createOfferForPeer]);
 
+  // Cap outgoing video bitrate when Low-Data Mode is active
+  useEffect(() => {
+    for (const pc of peersMapRef.current.values()) {
+      for (const sender of pc.getSenders()) {
+        if (sender.track?.kind !== 'video') continue;
+        try {
+          const senderParams = sender.getParameters();
+          if (!senderParams.encodings || senderParams.encodings.length === 0) {
+            senderParams.encodings = [{}];
+          }
+          if (lowDataMode) {
+            senderParams.encodings[0].maxBitrate = 180_000;
+          } else {
+            delete senderParams.encodings[0].maxBitrate;
+          }
+          void sender.setParameters(senderParams).catch(() => {});
+        } catch {
+          // ignore browsers that do not support setParameters maxBitrate
+        }
+      }
+    }
+  }, [lowDataMode, remotePeers.length]);
+
+  // Monitor WebRTC connection stats (RTT) every 4s for Live Network Quality badge
+  useEffect(() => {
+    if (!enabled || !normalizedRoom) {
+      setNetworkQuality('idle');
+      setNetworkRttMs(null);
+      return;
+    }
+    const sampleStats = async () => {
+      const pcs = Array.from(peersMapRef.current.values());
+      if (pcs.length === 0) {
+        setNetworkQuality(roomConnected ? 'good' : 'idle');
+        setNetworkRttMs(null);
+        return;
+      }
+      let worstRttMs: number | null = null;
+      for (const pc of pcs) {
+        try {
+          const stats = await pc.getStats();
+          stats.forEach((report) => {
+            if (report.type === 'candidate-pair' && report.state === 'succeeded' && typeof report.currentRoundTripTime === 'number') {
+              const ms = Math.round(report.currentRoundTripTime * 1000);
+              if (worstRttMs === null || ms > worstRttMs) worstRttMs = ms;
+            }
+          });
+        } catch {
+          // ignore
+        }
+      }
+      setNetworkRttMs(worstRttMs);
+      if (worstRttMs === null) {
+        setNetworkQuality(roomConnected ? 'good' : 'idle');
+      } else if (worstRttMs <= 160) {
+        setNetworkQuality('good');
+      } else if (worstRttMs <= 380) {
+        setNetworkQuality('fair');
+      } else {
+        setNetworkQuality('weak');
+      }
+    };
+    void sampleStats();
+    const timer = window.setInterval(() => void sampleStats(), 4000);
+    return () => window.clearInterval(timer);
+  }, [enabled, normalizedRoom, roomConnected]);
+
   // Join room & poll signaling loop (loads TURN ICE config first)
   useEffect(() => {
     if (!enabled || !normalizedRoom) {
@@ -327,6 +443,11 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       setChatMessages([]);
       setRoomConnected(false);
       setRoomLocked(false);
+      setWaitingRoomEnabled(false);
+      setWaitingPeers([]);
+      setWaitingForHost(false);
+      setPolls([]);
+      setWhiteboardStrokes([]);
       return;
     }
 
@@ -475,9 +596,14 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         const data = (await res.json().catch(() => ({}))) as {
           code?: string;
           error?: string;
+          waiting?: boolean;
+          waitingRoomEnabled?: boolean;
+          waitingPeers?: LiveMeetWaitingPeer[];
           locked?: boolean;
           peers?: LiveMeetPeerInfo[];
           messages?: LiveMeetChatMessage[];
+          polls?: LiveMeetPoll[];
+          whiteboard?: LiveMeetWhiteboardStroke[];
         };
         if (res.status === 403 && data.code === 'ROOM_LOCKED') {
           setRoomLocked(true);
@@ -485,10 +611,21 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           callbacksRef.current.onRoomLocked?.(data.error || 'This Live Meet room is locked by the Host.');
           return;
         }
+        if (res.status === 403 && data.code === 'WAITING_REJECTED') {
+          setWaitingForHost(false);
+          setRoomConnected(false);
+          callbacksRef.current.onWaitingRejected?.(data.error || 'Host ne aapki join request decline kar di hai.');
+          return;
+        }
         if (!res.ok) return;
-        setRoomConnected(true);
+        setWaitingForHost(Boolean(data.waiting));
+        setWaitingRoomEnabled(Boolean(data.waitingRoomEnabled));
+        if (Array.isArray(data.waitingPeers)) setWaitingPeers(data.waitingPeers);
+        setRoomConnected(!data.waiting);
         setRoomLocked(Boolean(data.locked));
-        if (Array.isArray(data.peers)) reconcilePeers(data.peers);
+        if (!data.waiting && Array.isArray(data.peers)) reconcilePeers(data.peers);
+        if (Array.isArray(data.polls)) setPolls(data.polls);
+        if (Array.isArray(data.whiteboard)) setWhiteboardStrokes(data.whiteboard);
         if (Array.isArray(data.messages) && data.messages.length > 0) {
           setChatMessages(data.messages);
           const maxTs = Math.max(...data.messages.map((m) => Number(m.ts ?? 0)));
@@ -524,16 +661,27 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           code?: string;
           error?: string;
           kicked?: boolean;
+          waiting?: boolean;
+          waitingRoomEnabled?: boolean;
+          waitingPeers?: LiveMeetWaitingPeer[];
           locked?: boolean;
           peers?: LiveMeetPeerInfo[];
           signals?: SignalEnvelope[];
           messages?: LiveMeetChatMessage[];
           commands?: ModerationCommand[];
+          polls?: LiveMeetPoll[];
+          whiteboard?: LiveMeetWhiteboardStroke[];
         };
         if (res.status === 403 && data.code === 'ROOM_LOCKED') {
           setRoomLocked(true);
           setRoomConnected(false);
           callbacksRef.current.onRoomLocked?.(data.error || 'This Live Meet room is locked by the Host.');
+          return;
+        }
+        if (res.status === 403 && data.code === 'WAITING_REJECTED') {
+          setWaitingForHost(false);
+          setRoomConnected(false);
+          callbacksRef.current.onWaitingRejected?.(data.error || 'Host ne aapki join request decline kar di hai.');
           return;
         }
         if (!res.ok) return;
@@ -544,11 +692,23 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           }
           setRemotePeers([]);
           setRoomConnected(false);
+          setWaitingForHost(false);
           callbacksRef.current.onHostKick?.(kickCmd?.fromName || 'Host');
           return;
         }
+        if (data.waiting) {
+          setWaitingForHost(true);
+          setWaitingRoomEnabled(true);
+          setRoomConnected(false);
+          return;
+        }
+        setWaitingForHost(false);
         setRoomConnected(true);
         if (typeof data.locked === 'boolean') setRoomLocked(data.locked);
+        if (typeof data.waitingRoomEnabled === 'boolean') setWaitingRoomEnabled(data.waitingRoomEnabled);
+        if (Array.isArray(data.waitingPeers)) setWaitingPeers(data.waitingPeers);
+        if (Array.isArray(data.polls)) setPolls(data.polls);
+        if (Array.isArray(data.whiteboard)) setWhiteboardStrokes(data.whiteboard);
         if (Array.isArray(data.commands)) {
           for (const cmd of data.commands) {
             if (cmd.type === 'mute') {
@@ -652,8 +812,14 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           }),
         });
         if (!res.ok) return false;
-        const data = (await res.json().catch(() => ({}))) as { locked?: boolean };
+        const data = (await res.json().catch(() => ({}))) as {
+          locked?: boolean;
+          waitingRoomEnabled?: boolean;
+          waitingPeers?: LiveMeetWaitingPeer[];
+        };
         if (typeof data.locked === 'boolean') setRoomLocked(data.locked);
+        if (typeof data.waitingRoomEnabled === 'boolean') setWaitingRoomEnabled(data.waitingRoomEnabled);
+        if (Array.isArray(data.waitingPeers)) setWaitingPeers(data.waitingPeers);
         if (action === 'kick' && targetPeerId) {
           closePeerConnection(targetPeerId);
           setRemotePeers((prev) => prev.filter((p) => p.peerId !== targetPeerId));
@@ -666,14 +832,74 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     [normalizedRoom, closePeerConnection],
   );
 
+  const sendPollAction = useCallback(
+    async (payload: {
+      action: 'create' | 'vote' | 'close';
+      question?: string;
+      options?: string[];
+      pollId?: string;
+      optionIndex?: number;
+    }): Promise<boolean> => {
+      if (!normalizedRoom) return false;
+      try {
+        const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/polls`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ peerId: peerIdRef.current, ...payload }),
+        });
+        if (!res.ok) return false;
+        const data = (await res.json().catch(() => ({}))) as { polls?: LiveMeetPoll[] };
+        if (Array.isArray(data.polls)) setPolls(data.polls);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [normalizedRoom],
+  );
+
+  const sendWhiteboardAction = useCallback(
+    async (payload: {
+      action: 'stroke' | 'undo' | 'clear';
+      stroke?: { color: string; width: number; points: Array<{ x: number; y: number }> };
+    }): Promise<boolean> => {
+      if (!normalizedRoom) return false;
+      try {
+        const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/whiteboard`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ peerId: peerIdRef.current, ...payload }),
+        });
+        if (!res.ok) return false;
+        const data = (await res.json().catch(() => ({}))) as { whiteboard?: LiveMeetWhiteboardStroke[] };
+        if (Array.isArray(data.whiteboard)) setWhiteboardStrokes(data.whiteboard);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [normalizedRoom],
+  );
+
   return {
     peerId: peerIdRef.current,
     remotePeers,
     chatMessages,
     roomConnected,
     roomLocked,
+    waitingRoomEnabled,
+    waitingPeers,
+    waitingForHost,
+    polls,
+    whiteboardStrokes,
+    networkQuality,
+    networkRttMs,
     hasTurn,
     sendRoomChat,
     moderateRoom,
+    sendPollAction,
+    sendWhiteboardAction,
   };
 }

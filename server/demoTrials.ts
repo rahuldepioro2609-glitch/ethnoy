@@ -1941,11 +1941,46 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     ts: number;
   }
 
+  interface LiveMeetWaitingPeerRecord {
+    peerId: string;
+    name: string;
+    roleLabel: string;
+    micOn: boolean;
+    camOn: boolean;
+    joinedAt: number;
+    lastSeen: number;
+  }
+
+  interface LiveMeetPollRecord {
+    id: string;
+    question: string;
+    options: string[];
+    votes: Record<string, number>;
+    closed: boolean;
+    createdBy: string;
+    createdAt: string;
+  }
+
+  interface LiveMeetWhiteboardStrokeRecord {
+    id: string;
+    peerId: string;
+    author: string;
+    color: string;
+    width: number;
+    points: Array<{ x: number; y: number }>;
+  }
+
   interface LiveMeetRoomState {
     peers: Map<string, LiveMeetPeerRecord>;
     signals: Map<string, LiveMeetSignalRecord[]>;
     commands: Map<string, LiveMeetModerationCommand[]>;
     kickedPeers: Set<string>;
+    waitingRoomEnabled: boolean;
+    waitingPeers: Map<string, LiveMeetWaitingPeerRecord>;
+    admittedPeers: Set<string>;
+    rejectedPeers: Set<string>;
+    polls: LiveMeetPollRecord[];
+    whiteboardStrokes: LiveMeetWhiteboardStrokeRecord[];
     locked: boolean;
     messages: LiveMeetChatRecord[];
     updatedAt: number;
@@ -2013,6 +2048,12 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
         signals: new Map(),
         commands: new Map(),
         kickedPeers: new Set(),
+        waitingRoomEnabled: false,
+        waitingPeers: new Map(),
+        admittedPeers: new Set(),
+        rejectedPeers: new Set(),
+        polls: [],
+        whiteboardStrokes: [],
         locked: false,
         messages: [],
         updatedAt: Date.now(),
@@ -2031,9 +2072,23 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
         room.commands.delete(pid);
       }
     }
-    if (room.peers.size === 0 && Date.now() - room.updatedAt > 5 * 60_000) {
+    for (const [pid, wp] of room.waitingPeers.entries()) {
+      if (wp.lastSeen < cutoff) {
+        room.waitingPeers.delete(pid);
+      }
+    }
+    if (room.peers.size === 0 && room.waitingPeers.size === 0 && Date.now() - room.updatedAt > 5 * 60_000) {
       liveMeetRooms.delete(roomCode);
     }
+  }
+
+  function serializeWaitingPeers(room: LiveMeetRoomState) {
+    return Array.from(room.waitingPeers.values()).map((wp) => ({
+      peerId: wp.peerId,
+      name: wp.name,
+      roleLabel: wp.roleLabel,
+      joinedAt: wp.joinedAt,
+    }));
   }
 
   function serializeRoomPeers(room: LiveMeetRoomState) {
@@ -2180,7 +2235,40 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
     const now = Date.now();
+    if (parsed.data.role !== 'host' && room.waitingRoomEnabled && !room.admittedPeers.has(parsed.data.peerId)) {
+      if (room.rejectedPeers.has(parsed.data.peerId)) {
+        res.status(403).json({
+          code: 'WAITING_REJECTED',
+          error: 'Host ne aapki join request decline kar di hai.',
+        });
+        return;
+      }
+      room.waitingPeers.set(parsed.data.peerId, {
+        peerId: parsed.data.peerId,
+        name: parsed.data.name,
+        roleLabel: parsed.data.roleLabel,
+        micOn: parsed.data.micOn,
+        camOn: parsed.data.camOn,
+        joinedAt: room.waitingPeers.get(parsed.data.peerId)?.joinedAt ?? now,
+        lastSeen: now,
+      });
+      room.updatedAt = now;
+      res.json({
+        ok: true,
+        roomCode,
+        waiting: true,
+        waitingRoomEnabled: true,
+        locked: room.locked,
+        peers: [],
+        messages: [],
+        polls: [],
+        whiteboard: [],
+      });
+      return;
+    }
     room.kickedPeers.delete(parsed.data.peerId);
+    room.rejectedPeers.delete(parsed.data.peerId);
+    room.waitingPeers.delete(parsed.data.peerId);
     room.peers.set(parsed.data.peerId, {
       ...parsed.data,
       lastSeen: now,
@@ -2196,9 +2284,14 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     res.json({
       ok: true,
       roomCode,
+      waiting: false,
+      waitingRoomEnabled: room.waitingRoomEnabled,
+      waitingPeers: parsed.data.role === 'host' ? serializeWaitingPeers(room) : [],
       locked: room.locked,
       peers: serializeRoomPeers(room),
       messages: room.messages,
+      polls: room.polls,
+      whiteboard: room.whiteboardStrokes,
     });
   });
 
@@ -2211,6 +2304,13 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const room = getOrCreateLiveRoom(roomCode);
+    if (room.rejectedPeers.has(peerId)) {
+      res.status(403).json({
+        code: 'WAITING_REJECTED',
+        error: 'Host ne aapki join request decline kar di hai.',
+      });
+      return;
+    }
     if (room.kickedPeers.has(peerId)) {
       const queuedCommands = room.commands.get(peerId) ?? [];
       room.commands.delete(peerId);
@@ -2218,6 +2318,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
         ok: true,
         kicked: true,
         locked: room.locked,
+        waitingRoomEnabled: room.waitingRoomEnabled,
         peers: [],
         signals: [],
         messages: [],
@@ -2239,6 +2340,34 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     const nameParam = String(req.query.name || '').trim().slice(0, 120) || existing?.name || 'Participant';
     const roleLabelParam = String(req.query.roleLabel || '').trim().slice(0, 120) || existing?.roleLabel || 'Participant';
 
+    if (!existing && roleParam !== 'host' && room.waitingRoomEnabled && !room.admittedPeers.has(peerId)) {
+      room.waitingPeers.set(peerId, {
+        peerId,
+        name: nameParam,
+        roleLabel: roleLabelParam,
+        micOn: req.query.micOn === '1',
+        camOn: req.query.camOn === '1',
+        joinedAt: room.waitingPeers.get(peerId)?.joinedAt ?? now,
+        lastSeen: now,
+      });
+      room.updatedAt = now;
+      pruneRoomPeers(roomCode, room);
+      res.json({
+        ok: true,
+        waiting: true,
+        waitingRoomEnabled: true,
+        locked: room.locked,
+        peers: [],
+        signals: [],
+        messages: [],
+        commands: [],
+        polls: [],
+        whiteboard: [],
+      });
+      return;
+    }
+
+    room.waitingPeers.delete(peerId);
     room.peers.set(peerId, {
       peerId,
       name: nameParam,
@@ -2263,13 +2392,19 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       ? room.messages.filter((m) => m.ts > sinceTs)
       : room.messages;
 
+    const effectiveRole = existing?.role ?? roleParam;
     res.json({
       ok: true,
+      waiting: false,
+      waitingRoomEnabled: room.waitingRoomEnabled,
+      waitingPeers: effectiveRole === 'host' ? serializeWaitingPeers(room) : [],
       locked: room.locked,
       peers: serializeRoomPeers(room),
       signals: queuedSignals,
       messages: newMessages,
       commands: queuedCommands,
+      polls: room.polls,
+      whiteboard: room.whiteboardStrokes,
     });
   });
 
@@ -2281,7 +2416,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
     const parsed = z.object({
       hostPeerId: z.string().trim().min(4).max(120),
-      action: z.enum(['mute', 'mute_all', 'kick', 'lock', 'unlock']),
+      action: z.enum(['mute', 'mute_all', 'kick', 'lock', 'unlock', 'waiting_on', 'waiting_off', 'admit', 'admit_all', 'reject']),
       targetPeerId: z.string().trim().min(4).max(120).optional(),
     }).safeParse(req.body);
     if (!parsed.success) {
@@ -2309,6 +2444,32 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       res.json({ ok: true, locked: false });
       return;
     }
+    if (parsed.data.action === 'waiting_on') {
+      room.waitingRoomEnabled = true;
+      room.updatedAt = Date.now();
+      res.json({ ok: true, waitingRoomEnabled: true, waitingPeers: serializeWaitingPeers(room) });
+      return;
+    }
+    if (parsed.data.action === 'waiting_off') {
+      room.waitingRoomEnabled = false;
+      for (const pid of room.waitingPeers.keys()) {
+        room.admittedPeers.add(pid);
+      }
+      room.waitingPeers.clear();
+      room.updatedAt = Date.now();
+      res.json({ ok: true, waitingRoomEnabled: false, waitingPeers: [] });
+      return;
+    }
+    if (parsed.data.action === 'admit_all') {
+      for (const pid of room.waitingPeers.keys()) {
+        room.admittedPeers.add(pid);
+        room.rejectedPeers.delete(pid);
+      }
+      room.waitingPeers.clear();
+      room.updatedAt = Date.now();
+      res.json({ ok: true, waitingPeers: [] });
+      return;
+    }
     if (parsed.data.action === 'mute_all') {
       let affected = 0;
       for (const [pid, peer] of room.peers.entries()) {
@@ -2326,6 +2487,22 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     const targetId = parsed.data.targetPeerId;
     if (!targetId || targetId === parsed.data.hostPeerId) {
       res.status(400).json({ error: 'Select a valid participant to moderate.' });
+      return;
+    }
+    if (parsed.data.action === 'admit') {
+      room.admittedPeers.add(targetId);
+      room.rejectedPeers.delete(targetId);
+      room.waitingPeers.delete(targetId);
+      room.updatedAt = Date.now();
+      res.json({ ok: true, waitingPeers: serializeWaitingPeers(room) });
+      return;
+    }
+    if (parsed.data.action === 'reject') {
+      room.rejectedPeers.add(targetId);
+      room.admittedPeers.delete(targetId);
+      room.waitingPeers.delete(targetId);
+      room.updatedAt = Date.now();
+      res.json({ ok: true, waitingPeers: serializeWaitingPeers(room) });
       return;
     }
     if (parsed.data.action === 'mute') {
@@ -2351,6 +2528,154 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
     res.json({ ok: true });
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/polls', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const parsed = z.object({
+      peerId: z.string().trim().min(4).max(120),
+      action: z.enum(['create', 'vote', 'close']),
+      question: z.string().trim().min(2).max(240).optional(),
+      options: z.array(z.string().trim().min(1).max(120)).min(2).max(6).optional(),
+      pollId: z.string().trim().min(4).max(120).optional(),
+      optionIndex: z.number().int().min(0).max(5).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid poll payload.' });
+      return;
+    }
+    const room = getOrCreateLiveRoom(roomCode);
+    const caller = room.peers.get(parsed.data.peerId);
+    if (!caller) {
+      res.status(403).json({ error: 'Join the room before interacting with polls.' });
+      return;
+    }
+    if (parsed.data.action === 'create') {
+      if (caller.role !== 'host') {
+        res.status(403).json({ error: 'Only Host can create live polls.' });
+        return;
+      }
+      if (!parsed.data.question || !parsed.data.options || parsed.data.options.length < 2) {
+        res.status(400).json({ error: 'Provide a poll question and at least 2 options.' });
+        return;
+      }
+      const poll: LiveMeetPollRecord = {
+        id: randomUUID(),
+        question: parsed.data.question,
+        options: parsed.data.options,
+        votes: {},
+        closed: false,
+        createdBy: caller.name || 'Host',
+        createdAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      };
+      room.polls = [poll, ...room.polls].slice(0, 20);
+      room.updatedAt = Date.now();
+      res.status(201).json({ ok: true, polls: room.polls });
+      return;
+    }
+    const targetPoll = room.polls.find((p) => p.id === parsed.data.pollId);
+    if (!targetPoll) {
+      res.status(404).json({ error: 'Poll not found.' });
+      return;
+    }
+    if (parsed.data.action === 'close') {
+      if (caller.role !== 'host') {
+        res.status(403).json({ error: 'Only Host can close polls.' });
+        return;
+      }
+      targetPoll.closed = true;
+      room.updatedAt = Date.now();
+      res.json({ ok: true, polls: room.polls });
+      return;
+    }
+    if (parsed.data.action === 'vote') {
+      if (targetPoll.closed) {
+        res.status(400).json({ error: 'This poll is already closed.' });
+        return;
+      }
+      const idx = parsed.data.optionIndex;
+      if (typeof idx !== 'number' || idx < 0 || idx >= targetPoll.options.length) {
+        res.status(400).json({ error: 'Invalid poll option.' });
+        return;
+      }
+      targetPoll.votes[parsed.data.peerId] = idx;
+      room.updatedAt = Date.now();
+      res.json({ ok: true, polls: room.polls });
+      return;
+    }
+    res.json({ ok: true, polls: room.polls });
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/whiteboard', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const parsed = z.object({
+      peerId: z.string().trim().min(4).max(120),
+      action: z.enum(['stroke', 'undo', 'clear']),
+      stroke: z.object({
+        color: z.string().trim().min(3).max(32),
+        width: z.number().min(1).max(24),
+        points: z.array(z.object({
+          x: z.number().min(0).max(1),
+          y: z.number().min(0).max(1),
+        })).min(2).max(500),
+      }).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid whiteboard payload.' });
+      return;
+    }
+    const room = getOrCreateLiveRoom(roomCode);
+    const caller = room.peers.get(parsed.data.peerId);
+    if (!caller) {
+      res.status(403).json({ error: 'Join the room before using the whiteboard.' });
+      return;
+    }
+    if (parsed.data.action === 'clear') {
+      if (caller.role !== 'host') {
+        res.status(403).json({ error: 'Only Host can clear the whiteboard.' });
+        return;
+      }
+      room.whiteboardStrokes = [];
+      room.updatedAt = Date.now();
+      res.json({ ok: true, whiteboard: room.whiteboardStrokes });
+      return;
+    }
+    if (parsed.data.action === 'undo') {
+      for (let i = room.whiteboardStrokes.length - 1; i >= 0; i -= 1) {
+        if (caller.role === 'host' || room.whiteboardStrokes[i].peerId === parsed.data.peerId) {
+          room.whiteboardStrokes.splice(i, 1);
+          break;
+        }
+      }
+      room.updatedAt = Date.now();
+      res.json({ ok: true, whiteboard: room.whiteboardStrokes });
+      return;
+    }
+    if (parsed.data.action === 'stroke' && parsed.data.stroke) {
+      room.whiteboardStrokes.push({
+        id: randomUUID(),
+        peerId: parsed.data.peerId,
+        author: caller.name || 'Host',
+        color: parsed.data.stroke.color,
+        width: parsed.data.stroke.width,
+        points: parsed.data.stroke.points,
+      });
+      if (room.whiteboardStrokes.length > 300) {
+        room.whiteboardStrokes = room.whiteboardStrokes.slice(-300);
+      }
+      room.updatedAt = Date.now();
+      res.status(201).json({ ok: true, whiteboard: room.whiteboardStrokes });
+      return;
+    }
+    res.json({ ok: true, whiteboard: room.whiteboardStrokes });
   });
 
   router.post('/public/live-meet/rooms/:roomCode/signal', liveMeetRtcLimiter, (req, res) => {
