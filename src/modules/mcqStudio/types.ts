@@ -135,7 +135,54 @@ export interface McqWallet {
   creditsSeconds: number;
   earningsPaise: number;
   paidOutPaise: number;
+  storageQuotaBytes: number;
+  storageUsedBytes: number;
   totalSessionsCompleted: number;
+}
+
+export interface McqStoragePack {
+  code: 'STORAGE_10GB_199' | 'STORAGE_50GB_499' | 'STORAGE_200GB_1499';
+  label: string;
+  gb: number;
+  bytes: number;
+  amountPaise: number;
+  amountInr: number;
+  highlight?: boolean;
+}
+
+export const MCQ_STORAGE_PACKS: readonly McqStoragePack[] = [
+  { code: 'STORAGE_10GB_199', label: '10 GB Cloud', gb: 10, bytes: 10 * 1024 * 1024 * 1024, amountPaise: 19900, amountInr: 199 },
+  { code: 'STORAGE_50GB_499', label: '50 GB Pro Cloud', gb: 50, bytes: 50 * 1024 * 1024 * 1024, amountPaise: 49900, amountInr: 499, highlight: true },
+  { code: 'STORAGE_200GB_1499', label: '200 GB Academy Cloud', gb: 200, bytes: 200 * 1024 * 1024 * 1024, amountPaise: 149900, amountInr: 1499 },
+];
+
+export interface McqStorageOrder {
+  id: string;
+  packCode: string;
+  gb: number;
+  bytes: number;
+  amountPaise: number;
+  utrNumber: string | null;
+  status: 'pending_verification' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+export interface McqRecordingItem {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  sessionId: string | null;
+  title: string;
+  subject: string;
+  mimeType: string;
+  sizeBytes: number;
+  originalSizeBytes: number;
+  durationSeconds: number;
+  compressionPreset: string;
+  isPublic: boolean;
+  status: 'active' | 'archived';
+  streamUrl: string;
+  createdAt: string;
 }
 
 export interface McqChannelProfile {

@@ -353,13 +353,15 @@ BEGIN
     ('live_meet_schedules',                  'SELECT, INSERT',         ARRAY['title', 'meeting_date', 'meeting_time', 'status', 'updated_at']),
     -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
     ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
-    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 9 tables).
-    ('mcq_studio_wallets',                   'SELECT, INSERT',         ARRAY['free_trials_remaining', 'credits_minutes', 'credits_seconds', 'earnings_paise', 'paid_out_paise', 'total_sessions_completed', 'updated_at']),
+    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 11 tables).
+    ('mcq_studio_wallets',                   'SELECT, INSERT',         ARRAY['free_trials_remaining', 'credits_minutes', 'credits_seconds', 'earnings_paise', 'paid_out_paise', 'storage_quota_bytes', 'storage_used_bytes', 'total_sessions_completed', 'updated_at']),
     ('mcq_studio_sessions',                  'SELECT, INSERT',         ARRAY['status', 'is_free_trial', 'max_duration_minutes', 'current_question_index', 'revealed_option_index', 'show_explanation', 'theme_key', 'ticker_text', 'timer_seconds', 'started_at', 'ended_at', 'updated_at']),
     ('mcq_studio_questions',                 'SELECT, INSERT',         ARRAY['is_active']),
     ('mcq_studio_test_series',               'SELECT, INSERT',         ARRAY['question_count', 'price_paise', 'is_published']),
     ('mcq_studio_notes',                     'SELECT, INSERT',         NULL),
-    ('mcq_studio_recharge_orders',           'SELECT, INSERT',         NULL),
+    ('mcq_studio_recharge_orders',           'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('mcq_studio_storage_orders',            'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('mcq_studio_recordings',                'SELECT, INSERT',         ARRAY['title', 'subject', 'is_public', 'status', 'updated_at']),
     ('mcq_studio_channels',                  'SELECT, INSERT',         ARRAY['handle', 'channel_name', 'tagline', 'bio', 'youtube_channel_url', 'youtube_live_url', 'youtube_live_video_id', 'banner_tagline', 'accent_color', 'is_public', 'updated_at']),
     ('mcq_studio_channel_followers',         'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_payout_requests',           'SELECT, INSERT',         ARRAY['status', 'admin_note', 'updated_at']),

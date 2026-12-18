@@ -23,6 +23,10 @@ ALTER TABLE mcq_studio_wallets
   ADD COLUMN IF NOT EXISTS earnings_paise integer NOT NULL DEFAULT 0 CHECK (earnings_paise >= 0);
 ALTER TABLE mcq_studio_wallets
   ADD COLUMN IF NOT EXISTS paid_out_paise integer NOT NULL DEFAULT 0 CHECK (paid_out_paise >= 0);
+ALTER TABLE mcq_studio_wallets
+  ADD COLUMN IF NOT EXISTS storage_quota_bytes bigint NOT NULL DEFAULT 0 CHECK (storage_quota_bytes >= 0);
+ALTER TABLE mcq_studio_wallets
+  ADD COLUMN IF NOT EXISTS storage_used_bytes bigint NOT NULL DEFAULT 0 CHECK (storage_used_bytes >= 0);
 
 UPDATE mcq_studio_wallets
    SET credits_seconds = credits_minutes * 60
@@ -179,3 +183,46 @@ CREATE TABLE IF NOT EXISTS mcq_studio_payout_requests (
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_payouts_teacher
   ON mcq_studio_payout_requests (teacher_id, created_at DESC);
+
+-- Cloud Video Storage Add-on Orders (10 GB / 50 GB / 200 GB)
+CREATE TABLE IF NOT EXISTS mcq_studio_storage_orders (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  pack_code text NOT NULL,
+  gb integer NOT NULL CHECK (gb > 0),
+  bytes bigint NOT NULL CHECK (bytes > 0),
+  amount_paise integer NOT NULL CHECK (amount_paise >= 0),
+  utr_number text,
+  status text NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'approved', 'rejected')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_storage_orders_teacher
+  ON mcq_studio_storage_orders (teacher_id, created_at DESC);
+
+-- Compressed Cloud Class Recordings (streamed to students on Channel Page & Recordings tab)
+CREATE TABLE IF NOT EXISTS mcq_studio_recordings (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  teacher_name text NOT NULL DEFAULT 'Educator',
+  session_id text REFERENCES mcq_studio_sessions(id) ON DELETE SET NULL,
+  title text NOT NULL,
+  subject text NOT NULL DEFAULT 'General',
+  storage_key text NOT NULL UNIQUE,
+  mime_type text NOT NULL DEFAULT 'video/webm',
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  original_size_bytes bigint NOT NULL DEFAULT 0 CHECK (original_size_bytes >= 0),
+  duration_seconds integer NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+  compression_preset text NOT NULL DEFAULT 'auto-vp9-450k',
+  is_public boolean NOT NULL DEFAULT true,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_recordings_teacher
+  ON mcq_studio_recordings (teacher_id, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_recordings_public
+  ON mcq_studio_recordings (is_public, status, created_at DESC);

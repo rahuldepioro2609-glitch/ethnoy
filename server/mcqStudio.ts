@@ -8,10 +8,12 @@
 // - Auto Test Series generation on session end + PDF Notes marketplace (10% commission, ₹1,000 min payout)
 
 import { randomUUID } from 'node:crypto';
+import { createReadStream, promises as fs } from 'node:fs';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { requireAuth, type AuthenticatedRequest } from './auth.js';
+import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
@@ -21,6 +23,7 @@ import {
   MCQ_MIN_PAYOUT_PAISE,
   MCQ_PLATFORM_COMMISSION_PERCENT,
   MCQ_RECHARGE_PACKS,
+  MCQ_STORAGE_PACKS,
   type McqThemeKey,
 } from '../src/modules/mcqStudio/types.js';
 
@@ -230,6 +233,47 @@ function mapPayoutRow(row: Row) {
   };
 }
 
+const MAX_CLOUD_VIDEO_BYTES = 180 * 1024 * 1024;
+
+function recordingsDir(): string {
+  const baseDir = (process.env.INSTITUTION_DOCUMENTS_DIR || '/var/lib/eltnoy/documents').trim();
+  return path.join(baseDir, 'mcqcast-videos');
+}
+
+function mapStorageOrderRow(row: Row) {
+  return {
+    id: String(row.id),
+    packCode: String(row.pack_code),
+    gb: Number(row.gb ?? 0),
+    bytes: Number(row.bytes ?? 0),
+    amountPaise: Number(row.amount_paise ?? 0),
+    utrNumber: row.utr_number ? String(row.utr_number) : null,
+    status: String(row.status) as 'pending_verification' | 'approved' | 'rejected',
+    createdAt: iso(row.created_at) ?? '',
+  };
+}
+
+function mapRecordingRow(row: Row) {
+  const id = String(row.id);
+  return {
+    id,
+    teacherId: String(row.teacher_id),
+    teacherName: String(row.teacher_name ?? 'Educator'),
+    sessionId: row.session_id ? String(row.session_id) : null,
+    title: String(row.title),
+    subject: String(row.subject ?? 'General'),
+    mimeType: String(row.mime_type ?? 'video/webm'),
+    sizeBytes: Number(row.size_bytes ?? 0),
+    originalSizeBytes: Number(row.original_size_bytes ?? 0),
+    durationSeconds: Number(row.duration_seconds ?? 0),
+    compressionPreset: String(row.compression_preset ?? 'auto-vp9-450k'),
+    isPublic: Boolean(row.is_public ?? true),
+    status: (String(row.status) === 'archived' ? 'archived' : 'active') as 'active' | 'archived',
+    streamUrl: `/api/public/mcq-studio/recordings/${encodeURIComponent(id)}/stream`,
+    createdAt: iso(row.created_at) ?? '',
+  };
+}
+
 const questionSchema = z.object({
   questionText: z.string().trim().min(2).max(2000),
   options: z.array(z.string().trim().min(1).max(500)).min(2).max(6),
@@ -306,6 +350,27 @@ const payoutRequestSchema = z.object({
   bankIfsc: z.string().trim().max(20).optional().or(z.literal('')),
 }).strict();
 
+const storageOrderSchema = z.object({
+  packCode: z.enum(['STORAGE_10GB_199', 'STORAGE_50GB_499', 'STORAGE_200GB_1499']),
+  utrNumber: z.string().trim().min(6).max(40),
+}).strict();
+
+const recordingPatchSchema = z.object({
+  title: z.string().trim().min(2).max(160).optional(),
+  subject: z.string().trim().min(2).max(80).optional(),
+  isPublic: z.boolean().optional(),
+  status: z.enum(['active', 'archived']).optional(),
+}).strict();
+
+const adminDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+}).strict();
+
+const adminPayoutDecisionSchema = z.object({
+  decision: z.enum(['approved', 'paid', 'rejected']),
+  adminNote: z.string().trim().max(300).optional().default(''),
+}).strict();
+
 const publicLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -362,6 +427,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       creditsSeconds,
       earningsPaise: Number(w.earnings_paise ?? 0),
       paidOutPaise: Number(w.paid_out_paise ?? 0),
+      storageQuotaBytes: Number(w.storage_quota_bytes ?? 0),
+      storageUsedBytes: Number(w.storage_used_bytes ?? 0),
       totalSessionsCompleted: Number(w.total_sessions_completed ?? 0),
     };
   }
@@ -411,6 +478,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         totalSeconds: MCQ_FREE_TRIAL_SECONDS,
       },
       packs: MCQ_RECHARGE_PACKS,
+      storagePacks: MCQ_STORAGE_PACKS,
       platformCommissionPercent: DEFAULT_COMMISSION_PERCENT,
       minPayoutInr: MCQ_MIN_PAYOUT_INR,
     });
@@ -460,7 +528,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.handle = $1 AND c.is_public = true LIMIT 1`, [handle]);
     if (!rows[0]) throw new HttpError(404, 'Channel not found.', 'NOT_FOUND');
     const channel = mapChannelRow(rows[0]);
-    const [sessionsRes, tsRes, notesRes] = await Promise.all([
+    const [sessionsRes, tsRes, notesRes, recordingsRes] = await Promise.all([
       database.query(
         `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY CASE WHEN s.status = 'live' THEN 0 ELSE 1 END, s.updated_at DESC LIMIT 30`,
         [channel.userId],
@@ -473,13 +541,87 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT * FROM mcq_studio_notes WHERE teacher_id = $1 ORDER BY created_at DESC LIMIT 30`,
         [channel.userId],
       ),
+      database.query(
+        `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND is_public = true AND status = 'active' ORDER BY created_at DESC LIMIT 30`,
+        [channel.userId],
+      ),
     ]);
     response.set('Cache-Control', 'no-store').json({
       channel,
       sessions: sessionsRes.rows.map(mapSessionRow),
       testSeries: tsRes.rows.map(mapTestSeriesRow),
       notes: notesRes.rows.map(mapNoteRow),
+      recordings: recordingsRes.rows.map(mapRecordingRow),
     });
+  }));
+
+  router.get('/public/mcq-studio/recordings', publicLimiter, asyncRoute(async (request, response) => {
+    const teacherId = typeof request.query.teacherId === 'string' ? request.query.teacherId.trim() : '';
+    const { rows } = teacherId
+      ? await database.query(
+          `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND is_public = true AND status = 'active' ORDER BY created_at DESC LIMIT 50`,
+          [teacherId],
+        )
+      : await database.query(
+          `SELECT * FROM mcq_studio_recordings WHERE is_public = true AND status = 'active' ORDER BY created_at DESC LIMIT 50`,
+        );
+    response.set('Cache-Control', 'no-store').json({
+      recordings: rows.map(mapRecordingRow),
+    });
+  }));
+
+  router.get('/public/mcq-studio/recordings/:id/stream', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
+    const { rows } = await database.query(
+      `SELECT * FROM mcq_studio_recordings WHERE id = $1 AND status = 'active' LIMIT 1`,
+      [id],
+    );
+    const rec = rows[0];
+    if (!rec) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
+    if (!Boolean(rec.is_public)) {
+      throw new HttpError(403, 'This recording is private.', 'FORBIDDEN');
+    }
+    const storageKey = path.basename(String(rec.storage_key));
+    const filePath = path.join(recordingsDir(), storageKey);
+    let stat;
+    try {
+      stat = await fs.stat(filePath);
+    } catch {
+      throw new HttpError(404, 'Recording file is unavailable.', 'FILE_NOT_FOUND');
+    }
+    const fileSize = stat.size;
+    const mimeType = String(rec.mime_type || 'video/webm');
+    const range = request.headers.range;
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
+      if (!match) {
+        response.status(416).set('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : Math.min(start + 2 * 1024 * 1024 - 1, fileSize - 1);
+      if (start >= fileSize || end < start) {
+        response.status(416).set('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+      response.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1,
+        'Content-Type': mimeType,
+        'Cache-Control': 'private, max-age=300',
+      });
+      createReadStream(filePath, { start, end }).pipe(response);
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Length': fileSize,
+      'Accept-Ranges': 'bytes',
+      'Content-Type': mimeType,
+      'Cache-Control': 'private, max-age=300',
+    });
+    createReadStream(filePath).pipe(response);
   }));
 
   // Real-time Server-Sent Events stream for student live view
@@ -527,13 +669,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   router.get('/mcq-studio/wallet', requireAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
-    const { rows: orders } = await database.query(
-      'SELECT * FROM mcq_studio_recharge_orders WHERE teacher_id = $1 ORDER BY created_at DESC LIMIT 20',
-      [user.id],
-    );
+    const [ordersRes, storageOrdersRes] = await Promise.all([
+      database.query(
+        'SELECT * FROM mcq_studio_recharge_orders WHERE teacher_id = $1 ORDER BY created_at DESC LIMIT 20',
+        [user.id],
+      ),
+      database.query(
+        'SELECT * FROM mcq_studio_storage_orders WHERE teacher_id = $1 ORDER BY created_at DESC LIMIT 20',
+        [user.id],
+      ),
+    ]);
     response.set('Cache-Control', 'no-store').json({
       wallet,
-      orders: orders.map((r) => ({
+      orders: ordersRes.rows.map((r) => ({
         id: String(r.id),
         packCode: String(r.pack_code),
         hours: Number(r.hours),
@@ -543,6 +691,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         status: String(r.status),
         createdAt: iso(r.created_at),
       })),
+      storageOrders: storageOrdersRes.rows.map(mapStorageOrderRow),
     });
   }));
 
@@ -1126,6 +1275,345 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const total = qRows.length;
     const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
     response.json({ result: { score, total, percentage, breakdown } });
+  }));
+
+  // -------------------------------------------------------------------------
+  // CLOUD VIDEO STORAGE & COMPRESSED RECORDINGS
+  // -------------------------------------------------------------------------
+
+  router.post('/mcq-studio/storage/order', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(storageOrderSchema, request);
+    const pack = MCQ_STORAGE_PACKS.find((p) => p.code === data.packCode);
+    if (!pack) throw new HttpError(400, 'Invalid storage pack.', 'INVALID_PACK');
+
+    await ensureWallet(user.id);
+    const orderId = `mcqs-${randomUUID().slice(0, 12)}`;
+    const inserted = await database.query(
+      `INSERT INTO mcq_studio_storage_orders (id, teacher_id, pack_code, gb, bytes, amount_paise, utr_number, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
+       RETURNING *`,
+      [orderId, user.id, pack.code, pack.gb, pack.bytes, pack.amountPaise, data.utrNumber],
+    );
+
+    response.status(201).json({
+      order: mapStorageOrderRow(inserted.rows[0]),
+      message: `Cloud Storage order (${pack.gb} GB) submitted. Quota unlocks automatically once Super Admin verifies UTR.`,
+    });
+  }));
+
+  router.get('/mcq-studio/recordings', requireAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const { rows } = await database.query(
+      `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 60`,
+      [user.id],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      recordings: rows.map(mapRecordingRow),
+    });
+  }));
+
+  router.post(
+    '/mcq-studio/recordings',
+    requireAuth,
+    writeLimiter,
+    express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '180mb' }),
+    asyncRoute(async (request, response) => {
+      const user = userOf(request);
+      const buffer = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      if (buffer.length === 0) {
+        throw new HttpError(400, 'Video file body is empty.', 'EMPTY_VIDEO');
+      }
+      if (buffer.length > MAX_CLOUD_VIDEO_BYTES) {
+        throw new HttpError(413, 'Compressed recording exceeds the 180 MB single-video limit.', 'VIDEO_TOO_LARGE');
+      }
+
+      const wallet = await ensureWallet(user.id);
+      if (wallet.storageQuotaBytes <= 0) {
+        throw new HttpError(
+          402,
+          'Cloud Storage is not active on your account. Buy a 10 GB / 50 GB Cloud Storage pack or save locally for free.',
+          'STORAGE_REQUIRED',
+        );
+      }
+      if (wallet.storageUsedBytes + buffer.length > wallet.storageQuotaBytes) {
+        throw new HttpError(
+          402,
+          'Not enough Cloud Storage quota remaining. Upgrade your Cloud Storage pack or archive old recordings.',
+          'STORAGE_QUOTA_EXCEEDED',
+        );
+      }
+
+      const rawTitle = decodeURIComponent(String(request.headers['x-recording-title'] ?? 'Recorded MCQ Class')).trim().slice(0, 160);
+      const title = rawTitle.length >= 2 ? rawTitle : 'Recorded MCQ Class';
+      const rawSubject = decodeURIComponent(String(request.headers['x-recording-subject'] ?? 'General')).trim().slice(0, 80);
+      const subject = rawSubject.length >= 2 ? rawSubject : 'General';
+      const sessionIdHeader = String(request.headers['x-recording-session-id'] ?? '').trim();
+      const sessionId = sessionIdHeader && UUID_OR_ID.test(sessionIdHeader) ? sessionIdHeader : null;
+      const durationSeconds = Math.max(0, Math.min(86_400, Math.round(Number(request.headers['x-recording-duration'] ?? 0) || 0)));
+      const originalSizeBytes = Math.max(buffer.length, Math.round(Number(request.headers['x-recording-original-bytes'] ?? buffer.length) || buffer.length));
+      const preset = String(request.headers['x-recording-preset'] ?? 'auto-vp9-450k').trim().slice(0, 60) || 'auto-vp9-450k';
+      const isPublic = String(request.headers['x-recording-public'] ?? 'true').toLowerCase() !== 'false';
+      const rawContentType = String(request.headers['content-type'] ?? 'video/webm').split(';')[0].trim().toLowerCase();
+      const mimeType = rawContentType === 'video/mp4' ? 'video/mp4' : 'video/webm';
+      const ext = mimeType === 'video/mp4' ? 'mp4' : 'webm';
+
+      const recordingId = `mcqv-${randomUUID().slice(0, 12)}`;
+      const storageKey = `${recordingId}-${randomUUID().slice(0, 8)}.${ext}`;
+      const dir = recordingsDir();
+      await fs.mkdir(dir, { recursive: true });
+      const filePath = path.join(dir, storageKey);
+      await fs.writeFile(filePath, buffer);
+
+      try {
+        const inserted = await database.query(
+          `INSERT INTO mcq_studio_recordings (
+             id, teacher_id, teacher_name, session_id, title, subject, storage_key, mime_type,
+             size_bytes, original_size_bytes, duration_seconds, compression_preset, is_public, status
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'active')
+           RETURNING *`,
+          [
+            recordingId,
+            user.id,
+            user.name || 'Educator',
+            sessionId,
+            title,
+            subject,
+            storageKey,
+            mimeType,
+            buffer.length,
+            originalSizeBytes,
+            durationSeconds,
+            preset,
+            isPublic,
+          ],
+        );
+        await database.query(
+          `UPDATE mcq_studio_wallets SET storage_used_bytes = storage_used_bytes + $2, updated_at = NOW() WHERE user_id = $1`,
+          [user.id, buffer.length],
+        );
+        response.status(201).json({
+          recording: mapRecordingRow(inserted.rows[0]),
+          wallet: await ensureWallet(user.id),
+          message: 'Compressed recording uploaded to Cloud Storage! Students can replay it anytime.',
+        });
+      } catch (dbErr) {
+        await fs.unlink(filePath).catch(() => undefined);
+        throw dbErr;
+      }
+    }),
+  );
+
+  router.patch('/mcq-studio/recordings/:id', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
+    const user = userOf(request);
+    const data = parseBody(recordingPatchSchema, request);
+
+    const { rows } = await database.query('SELECT * FROM mcq_studio_recordings WHERE id = $1 LIMIT 1', [id]);
+    const rec = rows[0];
+    if (!rec) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
+    if (String(rec.teacher_id) !== user.id && !user.isSuperAdmin) {
+      throw new HttpError(403, 'Only the owner can update this recording.', 'FORBIDDEN');
+    }
+
+    const nextTitle = data.title ?? String(rec.title);
+    const nextSubject = data.subject ?? String(rec.subject ?? 'General');
+    const nextPublic = data.isPublic !== undefined ? data.isPublic : Boolean(rec.is_public);
+    const prevStatus = String(rec.status);
+    const nextStatus = data.status ?? prevStatus;
+
+    const updated = await database.query(
+      `UPDATE mcq_studio_recordings
+          SET title = $2, subject = $3, is_public = $4, status = $5, updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [id, nextTitle, nextSubject, nextPublic, nextStatus],
+    );
+
+    if (prevStatus === 'active' && nextStatus === 'archived') {
+      const sizeBytes = Number(rec.size_bytes ?? 0);
+      await database.query(
+        `UPDATE mcq_studio_wallets SET storage_used_bytes = GREATEST(0, storage_used_bytes - $2), updated_at = NOW() WHERE user_id = $1`,
+        [String(rec.teacher_id), sizeBytes],
+      );
+      const filePath = path.join(recordingsDir(), path.basename(String(rec.storage_key)));
+      await fs.unlink(filePath).catch(() => undefined);
+    }
+
+    response.json({
+      recording: mapRecordingRow(updated.rows[0]),
+      wallet: await ensureWallet(String(rec.teacher_id)),
+    });
+  }));
+
+  // -------------------------------------------------------------------------
+  // SUPER ADMIN MCQCAST OPS ROUTES
+  // -------------------------------------------------------------------------
+
+  const superAdminGuard = [requireAuth, requireRoles('official'), requireSuperAdmin];
+
+  router.get('/admin/mcq-studio/overview', ...superAdminGuard, asyncRoute(async (_request, response) => {
+    const [statsRes, rechargesRes, storageRes, payoutsRes] = await Promise.all([
+      database.query(`
+        SELECT
+          (SELECT count(*)::int FROM mcq_studio_channels WHERE is_public = true) AS channels_count,
+          (SELECT count(*)::int FROM mcq_studio_sessions) AS sessions_count,
+          (SELECT count(*)::int FROM mcq_studio_recordings WHERE status = 'active') AS recordings_count,
+          (SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM mcq_studio_recordings WHERE status = 'active') AS total_storage_bytes
+      `),
+      database.query(`
+        SELECT r.*, COALESCE(u.display_name, u.login_id, r.teacher_id) AS teacher_name, u.contact_email AS teacher_email
+          FROM mcq_studio_recharge_orders r
+          LEFT JOIN users u ON u.id = r.teacher_id
+         ORDER BY CASE WHEN r.status = 'pending_verification' THEN 0 ELSE 1 END, r.created_at DESC
+         LIMIT 100
+      `),
+      database.query(`
+        SELECT s.*, COALESCE(u.display_name, u.login_id, s.teacher_id) AS teacher_name, u.contact_email AS teacher_email
+          FROM mcq_studio_storage_orders s
+          LEFT JOIN users u ON u.id = s.teacher_id
+         ORDER BY CASE WHEN s.status = 'pending_verification' THEN 0 ELSE 1 END, s.created_at DESC
+         LIMIT 100
+      `),
+      database.query(`
+        SELECT p.*, COALESCE(u.display_name, u.login_id, p.teacher_id) AS teacher_name, u.contact_email AS teacher_email
+          FROM mcq_studio_payout_requests p
+          LEFT JOIN users u ON u.id = p.teacher_id
+         ORDER BY CASE WHEN p.status IN ('pending', 'approved') THEN 0 ELSE 1 END, p.created_at DESC
+         LIMIT 100
+      `),
+    ]);
+
+    const st = statsRes.rows[0] ?? {};
+    response.set('Cache-Control', 'no-store').json({
+      stats: {
+        channelsCount: Number(st.channels_count ?? 0),
+        sessionsCount: Number(st.sessions_count ?? 0),
+        recordingsCount: Number(st.recordings_count ?? 0),
+        totalStorageBytes: Number(st.total_storage_bytes ?? 0),
+      },
+      recharges: rechargesRes.rows.map((r) => ({
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        teacherName: String(r.teacher_name ?? r.teacher_id),
+        teacherEmail: r.teacher_email ? String(r.teacher_email) : null,
+        packCode: String(r.pack_code),
+        hours: Number(r.hours ?? 0),
+        seconds: Number(r.minutes ?? 0) * 60,
+        amountPaise: Number(r.amount_paise ?? 0),
+        utrNumber: r.utr_number ? String(r.utr_number) : null,
+        status: String(r.status),
+        createdAt: iso(r.created_at) ?? '',
+      })),
+      storageOrders: storageRes.rows.map((s) => ({
+        ...mapStorageOrderRow(s),
+        teacherId: String(s.teacher_id),
+        teacherName: String(s.teacher_name ?? s.teacher_id),
+        teacherEmail: s.teacher_email ? String(s.teacher_email) : null,
+      })),
+      payouts: payoutsRes.rows.map((p) => ({
+        ...mapPayoutRow(p),
+        teacherName: String(p.teacher_name ?? p.teacher_id),
+        teacherEmail: p.teacher_email ? String(p.teacher_email) : null,
+      })),
+    });
+  }));
+
+  router.post('/admin/mcq-studio/recharges/:id/decision', ...superAdminGuard, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Recharge order not found.', 'NOT_FOUND');
+    const { decision } = parseBody(adminDecisionSchema, request);
+
+    const { rows } = await database.query('SELECT * FROM mcq_studio_recharge_orders WHERE id = $1 LIMIT 1', [id]);
+    const order = rows[0];
+    if (!order) throw new HttpError(404, 'Recharge order not found.', 'NOT_FOUND');
+    if (String(order.status) !== 'pending_verification') {
+      throw new HttpError(409, `Recharge order is already ${String(order.status)}.`, 'ALREADY_DECIDED');
+    }
+
+    await database.query(
+      `UPDATE mcq_studio_recharge_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'pending_verification'`,
+      [id, decision],
+    );
+
+    if (decision === 'approved') {
+      const teacherId = String(order.teacher_id);
+      const minutes = Number(order.minutes ?? 0);
+      const seconds = minutes * 60;
+      await ensureWallet(teacherId);
+      await database.query(
+        `UPDATE mcq_studio_wallets
+            SET credits_minutes = credits_minutes + $2,
+                credits_seconds = credits_seconds + $3,
+                updated_at = NOW()
+          WHERE user_id = $1`,
+        [teacherId, minutes, seconds],
+      );
+    }
+
+    response.json({ ok: true, id, status: decision });
+  }));
+
+  router.post('/admin/mcq-studio/storage-orders/:id/decision', ...superAdminGuard, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Storage order not found.', 'NOT_FOUND');
+    const { decision } = parseBody(adminDecisionSchema, request);
+
+    const { rows } = await database.query('SELECT * FROM mcq_studio_storage_orders WHERE id = $1 LIMIT 1', [id]);
+    const order = rows[0];
+    if (!order) throw new HttpError(404, 'Storage order not found.', 'NOT_FOUND');
+    if (String(order.status) !== 'pending_verification') {
+      throw new HttpError(409, `Storage order is already ${String(order.status)}.`, 'ALREADY_DECIDED');
+    }
+
+    await database.query(
+      `UPDATE mcq_studio_storage_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'pending_verification'`,
+      [id, decision],
+    );
+
+    if (decision === 'approved') {
+      const teacherId = String(order.teacher_id);
+      const bytes = Number(order.bytes ?? 0);
+      await ensureWallet(teacherId);
+      await database.query(
+        `UPDATE mcq_studio_wallets SET storage_quota_bytes = storage_quota_bytes + $2, updated_at = NOW() WHERE user_id = $1`,
+        [teacherId, bytes],
+      );
+    }
+
+    response.json({ ok: true, id, status: decision });
+  }));
+
+  router.post('/admin/mcq-studio/payouts/:id/decision', ...superAdminGuard, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Payout request not found.', 'NOT_FOUND');
+    const { decision, adminNote } = parseBody(adminPayoutDecisionSchema, request);
+
+    const { rows } = await database.query('SELECT * FROM mcq_studio_payout_requests WHERE id = $1 LIMIT 1', [id]);
+    const payout = rows[0];
+    if (!payout) throw new HttpError(404, 'Payout request not found.', 'NOT_FOUND');
+    const prevStatus = String(payout.status);
+    if (prevStatus === 'paid' || prevStatus === 'rejected') {
+      throw new HttpError(409, `Payout request is already ${prevStatus}.`, 'ALREADY_DECIDED');
+    }
+
+    await database.query(
+      `UPDATE mcq_studio_payout_requests SET status = $2, admin_note = $3, updated_at = NOW() WHERE id = $1`,
+      [id, decision, adminNote],
+    );
+
+    if (decision === 'paid') {
+      const teacherId = String(payout.teacher_id);
+      const amountPaise = Number(payout.amount_paise ?? 0);
+      await ensureWallet(teacherId);
+      await database.query(
+        `UPDATE mcq_studio_wallets SET paid_out_paise = paid_out_paise + $2, updated_at = NOW() WHERE user_id = $1`,
+        [teacherId, amountPaise],
+      );
+    }
+
+    response.json({ ok: true, id, status: decision });
   }));
 
   return router;
