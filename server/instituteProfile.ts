@@ -35,9 +35,12 @@ function route(handler: (request: Request, response: Response) => Promise<void>)
     handler(request, response).catch((error: unknown) => {
       if (error instanceof HttpError) { response.status(error.status).json({ error: error.message, code: error.code, ...error.extra }); return; }
       if (error instanceof DocumentHttpError) { response.status(error.status).json({ error: error.message }); return; }
-      if (typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505'
-        && String((error as { constraint?: string }).constraint ?? '').includes('open_idx')) {
-        response.status(409).json({ error: 'You already have a profile update request in progress. Wait for its decision or withdraw it first.', code: 'OPEN_REQUEST_EXISTS' }); return;
+      if (typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505') {
+        const constraint = String((error as { constraint?: string }).constraint ?? '');
+        if (constraint.includes('open_idx')) {
+          response.status(409).json({ error: 'You already have a profile update request in progress. Wait for its decision or withdraw it first.', code: 'OPEN_REQUEST_EXISTS' }); return;
+        }
+        response.status(409).json({ error: 'One of the requested values is already in use by another institute.', code: 'UNIQUE_CONFLICT' }); return;
       }
       if (typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code))) {
         console.error('My Institute: database schema is missing an object; run the migrations.', (error as { message?: string }).message);
@@ -246,11 +249,20 @@ const empty = z.object({}).strict();
 const messageSchema = z.object({ message: z.string().trim().min(10, 'At least 10 characters.').max(1000) }).strict();
 const rejectSchema = z.object({ reason: z.string().trim().min(10, 'A rejection reason of at least 10 characters is required.').max(1000) }).strict();
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(64)).max(100).optional() }).strict();
+const isRealCalendarDate = (value: string) => {
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+};
+const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealCalendarDate, 'Invalid date.');
 const queueSchema = z.object({
   status: z.enum(REQUEST_STATUSES).optional(), search: z.string().trim().max(80).optional(),
   type: z.enum(PROFILE_GROUPS.map((g) => g.key) as [string, ...string[]]).optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-}).strict();
+  from: calendarDate.optional(), to: calendarDate.optional(),
+}).strict().superRefine((val, ctx) => {
+  if (val.from && val.to && val.from > val.to) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'End date must be on or after start date.' });
+  }
+});
 const submitLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many requests. Try again later.' } });
 const like = (search?: string) => (search ? `%${search.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null);
 
@@ -290,6 +302,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
     const created = await inTransaction(database, async (client) => {
       await client.query(PROFILE_SQL.lockUser, [user.id]);
       const { row, open } = await loadProfile(client, user.id);
+      if (row.suspended_at) throw new HttpError(403, 'Suspended institutes cannot submit profile update requests.', 'SUSPENDED');
       if (open) throw new HttpError(409, 'You already have a profile update request in progress. Wait for its decision or withdraw it first.', 'OPEN_REQUEST_EXISTS', { requestId: String(open.id) });
       const current = approvedValues(row);
       const checked = validateChanges(data.changes, current);
@@ -316,7 +329,8 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
       const change = rows[0];
       if (!change) throw new HttpError(404, 'Request not found.', 'NOT_FOUND');
       if (!INSTITUTE_TRANSITIONS.withdraw.includes(change.status as RequestStatus)) throw new HttpError(409, 'This request can no longer be withdrawn.', 'INVALID_TRANSITION');
-      await client.query(PROFILE_SQL.setStatus, [id, change.status, 'withdrawn', null, null, null]);
+      const updated = await client.query(PROFILE_SQL.setStatus, [id, change.status, 'withdrawn', null, null, null]);
+      if (!updated.rows[0]) throw new HttpError(409, 'The request changed meanwhile. Reload it.', 'CONFLICT');
       await event(client, change, 'withdrawn', 'institute', user.id);
       await audit(client, { action: 'institution.profile_change_status_changed', actor: auditActor(request), organizationId: user.id, resourceId: id, metadata: { request_number: String(change.request_number), previous_status: String(change.status), new_status: 'withdrawn' } });
     });
@@ -356,7 +370,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
     const user = userOf(request);
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) throw new HttpError(503, 'Supporting documents cannot be uploaded yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
-    if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
+    if (String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
     const { rows: pre } = await database.query(PROFILE_SQL.ownRequest, [id, user.id]);
     if (!pre[0]) throw new HttpError(404, 'Request not found.', 'NOT_FOUND');
     if (!OPEN_REQUEST_STATUSES.includes(String(pre[0].status) as RequestStatus)) throw new HttpError(409, 'Documents can be added only while the request is open.', 'REQUEST_CLOSED');
@@ -453,9 +467,22 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
         const snapshot = (change.current_values ?? {}) as Record<string, string>;
         const stale = fields.filter((key) => normaliseValue(live[key]) !== normaliseValue(snapshot[key]));
         if (stale.length) throw new HttpError(409, 'The approved profile changed after this request was submitted. Ask the institute for a clarification or reject the request.', 'STALE_REQUEST', { staleFields: stale });
-        const requested = (change.requested_values ?? {}) as Record<string, string>;
-        for (const key of fields) if (!fieldByKey(key)) throw new HttpError(409, 'The request contains a field that can no longer be changed.', 'INVALID_REQUEST');
-        await applyApprovedChanges(client, instituteId, id, Object.fromEntries(fields.map((key) => [key, String(requested[key] ?? '')])));
+        if (!fields.length) throw new HttpError(409, 'The request has no fields to apply.', 'INVALID_REQUEST');
+        const requested = (change.requested_values ?? {}) as Record<string, unknown>;
+        const validated: Record<string, string> = {};
+        for (const key of fields) {
+          const def = fieldByKey(key);
+          if (!def) throw new HttpError(409, 'The request contains a field that can no longer be changed.', 'INVALID_REQUEST');
+          if (!(key in requested) || typeof requested[key] !== 'string') {
+            throw new HttpError(409, `The requested value for ${def.label} is missing or invalid.`, 'INVALID_REQUEST');
+          }
+          const parsedVal = def.schema.safeParse(requested[key]);
+          if (!parsedVal.success) {
+            throw new HttpError(409, `The requested value for ${def.label} is no longer valid: ${parsedVal.error.issues[0]?.message ?? 'invalid'}`, 'INVALID_REQUEST');
+          }
+          validated[key] = parsedVal.data;
+        }
+        await applyApprovedChanges(client, instituteId, id, validated);
         to = 'approved';
       } else to = action === 'reject' ? 'rejected' : action === 'clarify' ? 'clarification_required' : 'under_review';
       const message = 'reason' in input ? input.reason : 'message' in input ? input.message : '';

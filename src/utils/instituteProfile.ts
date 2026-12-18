@@ -20,9 +20,23 @@ const text = (min: number, max: number) => z.string().trim().min(min, `At least 
 const name = (max: number) => text(2, max).regex(/^[\p{L}\p{M} .,'&()/-]+$/u, 'Letters, spaces and . , \' & ( ) / - only.');
 const phone = z.string().trim().regex(/^\+?[0-9][0-9 -]{6,19}$/, 'Use digits, spaces, - and an optional leading +.');
 const email = z.string().trim().toLowerCase().email('Enter a valid e-mail address.').max(254);
+const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const isRealCalendarDate = (v: string) => {
+  const ms = Date.parse(`${v}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === v;
+};
 const pastDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2021-01-10.')
-  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && v <= new Date().toISOString().slice(0, 10) && v >= '1800-01-01', 'Enter a real past date.');
-const website = z.string().trim().max(200).refine((v) => v === '' || /^https?:\/\/[^\s]+\.[^\s]+$/.test(v), 'Use a full link starting with https://, or leave empty to remove it.');
+  .refine((v) => isRealCalendarDate(v) && v <= istToday() && v >= '1800-01-01', 'Enter a real past date.');
+const website = z.string().trim().max(200).refine((v) => {
+  if (v === '') return true;
+  if (!/^https?:\/\/[^\s]+\.[^\s]+$/.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}, 'Use a full link starting with https://, or leave empty to remove it.');
 
 export const PROFILE_FIELDS: readonly ProfileFieldDef[] = [
   { key: 'instituteName', label: 'Organisation name', group: 'details', source: 'users', column: 'display_name', schema: text(2, 150) },
@@ -69,7 +83,7 @@ export const INSTITUTE_TRANSITIONS: Readonly<Record<'withdraw' | 'respond', read
 /** Normalises a stored value for comparison (dates as YYYY-MM-DD, null/undefined as ''). */
 export function normaliseValue(value: unknown): string {
   if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) return new Date(value.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   return String(value).trim();
 }
 

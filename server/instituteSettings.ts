@@ -40,7 +40,11 @@ const CENTER = [requireAuth, requireRoles('center')] as const;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INSTITUTE_ID = z.string().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/);
-const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-03-31.').refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'Not a real date.');
+const isRealDate = (value: string) => {
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+};
+const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-03-31.').refine(isRealDate, 'Not a real date.');
 
 class HttpError extends Error {
   constructor(public readonly status: number, message: string, public readonly code: string) { super(message); }
@@ -51,6 +55,11 @@ function route(handler: (request: Request, response: Response) => Promise<void>)
     handler(request, response).catch((error: unknown) => {
       if (error instanceof HttpError) { response.status(error.status).json({ error: error.message, code: error.code }); return; }
       if (error instanceof DocumentHttpError) { response.status(error.status).json({ error: error.message }); return; }
+      if (typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code))) {
+        console.error('Institute settings missing table/column:', (error as { message?: string }).message);
+        response.status(503).json({ error: 'This section is not available yet: the database update for it has not been applied on this server.', code: 'SCHEMA_NOT_INSTALLED' });
+        return;
+      }
       next(error);
     });
   };
@@ -126,8 +135,12 @@ export const SETTINGS_SQL = Object.freeze({
       WHERE d.id = $1 AND d.institution_id = $2 ORDER BY v.version_number DESC`,
   certificateForInstitute: `SELECT id, certificate_code, institute_name, institute_login_id, issued_at, valid_till, status
        FROM institute_verification_certificates WHERE id = $1 AND institute_id = $2`,
-  publicCertificate: `SELECT certificate_code, institute_name, issued_at, valid_till, status, revoked_at
-       FROM institute_verification_certificates WHERE certificate_code = $1`,
+  publicCertificate: `SELECT c.certificate_code, c.institute_name, c.issued_at, c.valid_till, c.status, c.revoked_at,
+         u.account_status, iv.suspended_at
+       FROM institute_verification_certificates c
+       LEFT JOIN users u ON u.id = c.institute_id
+       LEFT JOIN institute_verifications iv ON iv.institution_id = c.institute_id
+      WHERE c.certificate_code = $1`,
   // Support
   tickets: `SELECT t.id, t.ticket_code, t.category, t.subject, t.priority, t.status, t.created_at, t.updated_at,
          (SELECT count(*) FROM institute_support_messages m WHERE m.ticket_id = t.id AND m.kind = 'reply')::int AS reply_count,
@@ -165,6 +178,7 @@ export const SETTINGS_SQL = Object.freeze({
       ORDER BY CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, t.updated_at DESC, t.id LIMIT 200`,
   queueCounts: 'SELECT status, count(*)::int AS n FROM institute_support_tickets GROUP BY status',
   supportSettings: 'SELECT support_email, support_phone, faq_url, guides_url, videos_url, updated_at FROM platform_support_settings WHERE id = 1',
+  lockSupportSettings: 'SELECT support_email, support_phone, faq_url, guides_url, videos_url, updated_at FROM platform_support_settings WHERE id = 1 FOR UPDATE',
   upsertSupportSettings: `INSERT INTO platform_support_settings (id, support_email, support_phone, faq_url, guides_url, videos_url, updated_by, updated_at)
        VALUES (1, $1, $2, $3, $4, $5, $6, now())
        ON CONFLICT (id) DO UPDATE SET support_email = EXCLUDED.support_email, support_phone = EXCLUDED.support_phone, faq_url = EXCLUDED.faq_url,
@@ -173,7 +187,7 @@ export const SETTINGS_SQL = Object.freeze({
   // Super Admin: certificates and compliance
   lockInstitute: `SELECT u.id, u.login_id, u.display_name, u.account_status, iv.institutional_status, iv.suspended_at
        FROM users u LEFT JOIN institute_verifications iv ON iv.institution_id = u.id WHERE u.id = $1 AND u.role = 'center' FOR UPDATE OF u`,
-  validCertificate: `SELECT id FROM institute_verification_certificates WHERE institute_id = $1 AND status = 'valid' FOR UPDATE`,
+  validCertificate: `SELECT id FROM institute_verification_certificates WHERE institute_id = $1 AND status = 'valid' AND valid_till >= $2::date FOR UPDATE`,
   insertCertificate: `INSERT INTO institute_verification_certificates (id, certificate_code, institute_id, institute_name, institute_login_id, issued_by, valid_till)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, certificate_code, issued_at, valid_till, status`,
   lockCertificate: 'SELECT id, certificate_code, institute_id, status FROM institute_verification_certificates WHERE id = $1 FOR UPDATE',
@@ -480,7 +494,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     const user = userOf(request);
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) throw new HttpError(503, 'Attachments are not available yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
-    if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
+    if (String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
     // Ownership and state are checked before the file is read.
     const { rows: pre } = await database.query(side === 'institute' ? SETTINGS_SQL.ticketForInstitute : SETTINGS_SQL.ticket, side === 'institute' ? [id, user.id] : [id]);
     if (!pre[0]) throw new HttpError(404, 'Support request not found.', 'NOT_FOUND');
@@ -593,7 +607,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     const data = body(supportSettingsSchema, request);
     const user = userOf(request);
     const saved = await inTransaction(database, async (client) => {
-      const { rows: before } = await client.query(SETTINGS_SQL.supportSettings);
+      const { rows: before } = await client.query(SETTINGS_SQL.lockSupportSettings);
       const previous = settingsView(before[0]);
       const keys = ['supportEmail', 'supportPhone', 'faqUrl', 'guidesUrl', 'videosUrl'] as const;
       const changed = keys.filter((key) => previous[key] !== data[key]);
@@ -633,7 +647,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
       if (institute.institutional_status !== 'verified') throw new HttpError(409, 'The institute is not institutionally verified. Verify it first.', 'NOT_VERIFIED');
       if (institute.suspended_at) throw new HttpError(409, 'The institute is suspended.', 'SUSPENDED');
       if (institute.account_status !== 'approved') throw new HttpError(409, 'The institute account is not approved.', 'NOT_APPROVED');
-      const { rows: existing } = await client.query(SETTINGS_SQL.validCertificate, [id.data]);
+      const { rows: existing } = await client.query(SETTINGS_SQL.validCertificate, [id.data, today]);
       if (existing[0]) throw new HttpError(409, 'The institute already has a valid certificate. Revoke it before issuing a new one.', 'CERTIFICATE_EXISTS');
       const inserted = await client.query(SETTINGS_SQL.insertCertificate, [randomUUID(), newCertificateCode(now()), id.data, String(institute.display_name), String(institute.login_id), user.id, data.validTill]);
       await audit(client, { action: 'institute_certificate.issued', actor: auditActor(request), organizationId: id.data, resourceId: String(inserted.rows[0].id), metadata: { certificate_code: String(inserted.rows[0].certificate_code), valid_till: data.validTill } });
@@ -683,9 +697,12 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     const { rows } = await database.query(SETTINGS_SQL.publicCertificate, [code]);
     if (!rows[0]) { response.status(404).json({ status: 'not_found' }); return; }
     const today = istToday(now());
+    const baseStatus = certificateStatus({ status: rows[0].status, validTill: rows[0].valid_till }, today);
+    const isSuspended = Boolean(rows[0].suspended_at)
+      || (rows[0].account_status !== undefined && rows[0].account_status !== null && String(rows[0].account_status) !== 'approved');
     response.json({
       certificate: {
-        code, instituteName: String(rows[0].institute_name), status: certificateStatus({ status: rows[0].status, validTill: rows[0].valid_till }, today),
+        code, instituteName: String(rows[0].institute_name), status: baseStatus === 'valid' && isSuspended ? 'suspended' : baseStatus,
         issuedOn: day(rows[0].issued_at), validTill: day(rows[0].valid_till), revokedOn: day(rows[0].revoked_at),
       },
     });

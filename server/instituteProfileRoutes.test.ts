@@ -74,7 +74,7 @@ test('rules: field validation, unknown fields, unchanged values and titles', () 
   assert.equal(bad.ok, false);
   assert.deepEqual((bad as { issues: Array<{ field: string }> }).issues.map((i) => i.field).sort(), ['accountStatus', 'instituteName', 'pinCode', 'website']);
   assert.equal(rules.validateChanges({}, current).ok, false);
-  assert.equal(rules.requestTitle(['instituteName', 'registrationNumber']), 'Update Institute Details');
+  assert.equal(rules.requestTitle(['instituteName', 'registrationNumber']), 'Update Organisation Details');
   assert.equal(rules.requestTitle(['instituteName', 'pinCode']), 'Update 2 profile sections');
 });
 

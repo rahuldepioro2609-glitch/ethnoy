@@ -283,7 +283,7 @@ test('attachments are refused while the upload switch is off, before any file or
 test('support settings: strict, https links only, changed fields audited, unchanged refused', async () => {
   const current = { support_email: 'support@eltnoy.com', support_phone: '', faq_url: '', guides_url: '', videos_url: '', updated_at: NOW };
   const world: Handler = (text, values) => {
-    if (text === SETTINGS_SQL.supportSettings) return { rows: [current] };
+    if (text === SETTINGS_SQL.supportSettings || text === SETTINGS_SQL.lockSupportSettings) return { rows: [current] };
     if (text === SETTINGS_SQL.upsertSupportSettings) return { rows: [{ support_email: values[0], support_phone: values[1], faq_url: values[2], guides_url: values[3], videos_url: values[4], updated_at: NOW }] };
     return undefined;
   };
