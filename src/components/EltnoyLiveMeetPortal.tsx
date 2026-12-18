@@ -555,12 +555,28 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
   useEffect(() => {
     if (view === 'gateway') return;
+    const slotEndMs = activeDemoSession?.slotEndAt ? Date.parse(activeDemoSession.slotEndAt) : NaN;
+    const syncRemaining = () => {
+      if (view !== 'participant-room') return;
+      if (Number.isFinite(slotEndMs)) {
+        setRemainingSeconds(Math.max(0, Math.floor((slotEndMs - Date.now()) / 1000)));
+      } else {
+        setRemainingSeconds((s) => (s > 0 ? s - 1 : 0));
+      }
+    };
     const timer = window.setInterval(() => {
       if (view === 'org-room') setElapsedSeconds((s) => s + 1);
-      if (view === 'participant-room') setRemainingSeconds((s) => (s > 0 ? s - 1 : 0));
+      syncRemaining();
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [view]);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncRemaining();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [view, activeDemoSession?.slotEndAt]);
 
   // Strict time-slot expiry enforcement for Demo Account inside participant-room
   useEffect(() => {
@@ -629,11 +645,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       stopScreenShare();
       return;
     }
-    if (screenSharing && screenVideoRef.current && screenStreamRef.current) {
-      screenVideoRef.current.srcObject = screenStreamRef.current;
+    const activeScreen = screenStreamState ?? screenStreamRef.current;
+    if (screenSharing && screenVideoRef.current && activeScreen) {
+      if (screenVideoRef.current.srcObject !== activeScreen) {
+        screenVideoRef.current.srcObject = activeScreen;
+      }
       void screenVideoRef.current.play().catch(() => {});
     }
-  }, [screenSharing, view, stopScreenShare]);
+  }, [screenSharing, screenStreamState, view, orgSidebarTab, stopScreenShare]);
 
   useEffect(() => {
     return () => {
@@ -1709,7 +1728,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                       {[
                         { id: 'all' as const, label: `All (${orgRoster.length})` },
                         { id: 'speakers' as const, label: 'Speakers' },
-                        { id: 'host' as const, label: 'Host (1)' },
+                        { id: 'host' as const, label: `Host (${orgRoster.filter((p) => p.isHost).length})` },
                       ].map((f) => (
                         <button
                           key={f.id}

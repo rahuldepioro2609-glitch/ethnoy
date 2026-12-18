@@ -282,7 +282,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
 
       return pc;
     },
-    [closePeerConnection, sendSignal, syncTracksToPeerConnection],
+    [closePeerConnection, createOfferForPeer, sendSignal, syncTracksToPeerConnection],
   );
 
   // Whenever local camera, mic, or screen share changes, push updated tracks and renegotiate
@@ -401,13 +401,14 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         }
       }
 
-      // Establish connections with new peers
+      // Establish connections with new peers (and recover one-sided failed PCs without deadlock)
       for (const peer of others) {
         peerRolesRef.current.set(peer.peerId, peer.role);
         const existingPc = peersMapRef.current.get(peer.peerId);
         if (!existingPc || existingPc.connectionState === 'failed' || existingPc.connectionState === 'closed') {
+          const wasFailed = existingPc?.connectionState === 'failed';
           const pc = getOrCreatePeerConnection(normalizedRoom, peer.peerId);
-          if (shouldInitiateOffer(myPeerId, statusRef.current.role, peer.peerId, peer.role)) {
+          if (wasFailed || shouldInitiateOffer(myPeerId, statusRef.current.role, peer.peerId, peer.role)) {
             void createOfferForPeer(normalizedRoom, peer.peerId, pc);
           }
         }
