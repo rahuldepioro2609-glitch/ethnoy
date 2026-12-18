@@ -179,12 +179,16 @@ export class MemoryOrgStaffStore implements OrgStaffStore {
   async listMembers(organizationId: string, now: Date) {
     return [...this.members.values()].filter((m) => m.organizationId === organizationId).map((m) => this.view(m, now));
   }
-  async createInvitation(organizationId: string, input: { staffId: string; displayName: string; codeHash: string; expiresAt: Date; email?: string; mobile?: string; departmentId?: string | null; designation?: string }, ownerId: string) {
+  async createInvitation(organizationId: string, input: { staffId: string; displayName: string; codeHash: string; expiresAt: Date; email?: string; mobile?: string; departmentId?: string | null; designation?: string; roleCodes?: OrgStaffRoleCode[]; customRoleIds?: string[] }, ownerId: string) {
     if ([...this.members.values()].some((m) => m.organizationId === organizationId && m.staffId === input.staffId)) throw new StaffConflictError('That Staff ID is already used in this organization.');
-    const member: OrgMember = { id: randomUUID(), organizationId, staffId: input.staffId, displayName: input.displayName, passwordHash: null, status: 'invited', acceptedAt: null, verifiedAt: null, activatedBy: null, roles: [], createdAt: new Date() };
+    if (input.customRoleIds?.length) throw new StaffNotFoundError('A custom role was not found in your organization or is archived.');
+    const member: OrgMember = { id: randomUUID(), organizationId, staffId: input.staffId, displayName: input.displayName, passwordHash: null, status: 'invited', acceptedAt: null, verifiedAt: null, activatedBy: null, roles: [...(input.roleCodes ?? [])], createdAt: new Date() };
     this.members.set(member.id, member);
     this.invitations.push({ memberId: member.id, organizationId, codeHash: input.codeHash, expiresAt: input.expiresAt, usedAt: null, createdAt: new Date() });
     this.record({ organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.invited', targetMemberId: member.id, details: { staffId: input.staffId } });
+    if (input.roleCodes?.length) {
+      this.record({ organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.roles_changed', targetMemberId: member.id, details: { before: [], after: [...input.roleCodes] } });
+    }
     return this.view(member, new Date());
   }
   async setMemberRoles(organizationId: string, memberId: string, roleCodes: OrgStaffRoleCode[], ownerId: string, customRoleIds: string[] = []) {

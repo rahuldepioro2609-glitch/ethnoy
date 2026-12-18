@@ -93,6 +93,7 @@ export const STAFF_OWNER_SQL = Object.freeze({
        WHERE id = $1 AND organization_id = $2 AND version = $3 AND status IN ('invited', 'active', 'suspended') RETURNING id, version`,
   endSessions: 'UPDATE org_staff_sessions SET revoked_at = now() WHERE member_id = $1 AND organization_id = $2 AND revoked_at IS NULL',
   revokeOpen: 'UPDATE org_staff_invitations SET revoked_at = now() WHERE member_id = $1 AND organization_id = $2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',
+  clearDepartmentHead: 'UPDATE org_staff_departments SET head_member_id = NULL, version = version + 1, updated_at = now() WHERE organization_id = $2 AND head_member_id = $1',
   insertInvitation: `INSERT INTO org_staff_invitations (id, member_id, organization_id, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id, expires_at`,
   activeDepartment: "SELECT id FROM org_staff_departments WHERE id = $1 AND organization_id = $2 AND status = 'active'",
   insertRole: `INSERT INTO org_staff_custom_roles (id, organization_id, name, description, permissions, created_by) VALUES ($1, $2, $3, $4, $5::text[], $2)
@@ -148,6 +149,7 @@ function sendValidation(response: Response, error: z.ZodError): void {
 function route(handler: (request: Request, response: Response) => Promise<void>) {
   return (request: Request, response: Response, next: (error?: unknown) => void) => {
     handler(request, response).catch((error) => {
+      if (isCode(error, '42P01') || isCode(error, '42703')) { response.status(503).json({ error: 'Staff management is not installed yet. The reviewed staff migration has not been applied.', code: 'STAFF_NOT_INSTALLED' }); return; }
       if (isCode(error, '23505')) { response.status(409).json({ error: CONFLICT_MESSAGES[constraintOf(error)] ?? 'That already exists in your organization.', code: 'DUPLICATE' }); return; }
       if (isCode(error, '23503')) { response.status(404).json({ error: 'That department, member or role is not part of your organization.', code: 'NOT_IN_ORGANIZATION' }); return; }
       next(error);
@@ -273,7 +275,10 @@ export function createOrgStaffOwnerRouter(): Router {
       }
       // Suspension and removal end every staff session at once; removal also closes an open invitation.
       if (d.action !== 'reactivate') await client.query(STAFF_OWNER_SQL.endSessions, [request.params.id, org]);
-      if (d.action === 'remove') await client.query(STAFF_OWNER_SQL.revokeOpen, [request.params.id, org]);
+      if (d.action === 'remove') {
+        await client.query(STAFF_OWNER_SQL.revokeOpen, [request.params.id, org]);
+        await client.query(STAFF_OWNER_SQL.clearDepartmentHead, [request.params.id, org]);
+      }
       await audit(client, org, d.action === 'suspend' ? 'member.suspended' : d.action === 'reactivate' ? 'member.reactivated' : 'member.removed', request.params.id, { from: current[0].status, reason: d.reason || undefined });
       return { status: 200, body: { member: { id: rows[0].id, version: rows[0].version, status: d.action === 'suspend' ? 'suspended' : d.action === 'reactivate' ? 'active' : 'removed' } } };
     }));
@@ -343,6 +348,7 @@ export function createOrgStaffOwnerRouter(): Router {
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const problem = customRolePermissionIssues(parsed.data.permissions);
     if (problem) { response.status(400).json({ error: problem, code: 'PERMISSION_NOT_ALLOWED' }); return; }
+    if ((ORG_STAFF_ROLE_CODES as readonly string[]).some((code) => code.replace(/_/g, ' ') === parsed.data.name.toLowerCase())) { response.status(409).json({ error: 'That name belongs to a built-in role.', code: 'DUPLICATE' }); return; }
     const org = orgOf(request);
     json(response, await withTransaction(async (client): Promise<Outcome> => {
       const { rows: current } = await client.query(STAFF_OWNER_SQL.lockRole, [request.params.id, org]);
@@ -420,6 +426,7 @@ export function createOrgStaffOwnerRouter(): Router {
     json(response, await withTransaction(async (client): Promise<Outcome> => {
       const { rows: current } = await client.query(STAFF_OWNER_SQL.lockDepartment, [request.params.id, org]);
       if (!current[0]) return { status: 404, body: { error: 'Department not found.' } };
+      if (Number(current[0].version) !== d.expectedVersion || current[0].status === d.status) return { status: 409, body: { error: 'This department changed. Reload and try again.', code: 'DEPARTMENT_CHANGED' } };
       let moved = 0;
       if (d.status === 'inactive') {
         const { rows: members } = await client.query(STAFF_OWNER_SQL.departmentMembers, [request.params.id, org]);

@@ -103,7 +103,7 @@ test('suspend, reactivate and remove: owner only, reason required, compare-and-s
   assert.equal(back.status, 200);
   assert.match(STAFF_OWNER_SQL.reactivate, /activated_at IS NOT NULL AND verified_at IS NOT NULL/, 'reactivation never skips Q115 activation');
   const removed = await run('post', '/center/staff/members/:id/status', { params: { id: MEMBER }, body: { action: 'remove', reason: 'Left the institute', expectedVersion: 4 }, handler: member() });
-  assert.deepEqual(removed.queries.map((q) => q.text).slice(1), [STAFF_OWNER_SQL.remove, STAFF_OWNER_SQL.endSessions, STAFF_OWNER_SQL.revokeOpen]);
+  assert.deepEqual(removed.queries.map((q) => q.text).slice(1), [STAFF_OWNER_SQL.remove, STAFF_OWNER_SQL.endSessions, STAFF_OWNER_SQL.revokeOpen, STAFF_OWNER_SQL.clearDepartmentHead]);
   assert.equal((await run('post', '/center/staff/members/:id/status', { params: { id: MEMBER }, body: { action: 'activate', expectedVersion: 4 } })).status, 400, 'first activation is not an owner action (Q115)');
   assert.equal((await run('post', '/center/staff/members/:id/status', { params: { id: MEMBER }, body: { action: 'suspend', reason: 'Synthetic reason', expectedVersion: 4 }, handler: () => ({ rows: [] }) })).status, 404, "another organization's member is not found");
 });

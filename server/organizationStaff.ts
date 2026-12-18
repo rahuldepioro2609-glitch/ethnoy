@@ -74,7 +74,7 @@ export interface OrgStaffMemberView {
   accepted: boolean;
   verified: boolean;
   roles: OrgStaffRoleCode[];
-  invitation: { state: 'live' | 'expired' | 'used' | 'none'; expiresAt: string | null };
+  invitation: { state: 'live' | 'expired' | 'used' | 'revoked' | 'none'; expiresAt: string | null };
   createdAt: string;
 }
 
@@ -102,6 +102,7 @@ export interface OrgStaffActivationView {
 export interface OrgStaffInvitationInput {
   staffId: string; displayName: string; codeHash: string; expiresAt: Date;
   email?: string; mobile?: string; departmentId?: string | null; designation?: string;
+  roleCodes?: OrgStaffRoleCode[]; customRoleIds?: string[];
 }
 
 export interface OrgStaffStore {
@@ -136,15 +137,15 @@ const MEMBER_VIEW_SQL = `
   SELECT m.id, m.staff_id, m.display_name, m.status, m.accepted_at, m.verified_at, m.created_at,
          COALESCE((SELECT json_agg(mr.role_code ORDER BY mr.role_code) FROM org_staff_member_roles mr
                    WHERE mr.member_id = m.id AND mr.organization_id = m.organization_id AND mr.revoked_at IS NULL), '[]'::json) AS roles,
-         i.expires_at AS invitation_expires_at, i.used_at AS invitation_used_at
+         i.expires_at AS invitation_expires_at, i.used_at AS invitation_used_at, i.revoked_at AS invitation_revoked_at
   FROM org_staff_members m
-  LEFT JOIN LATERAL (SELECT expires_at, used_at FROM org_staff_invitations inv
+  LEFT JOIN LATERAL (SELECT expires_at, used_at, revoked_at FROM org_staff_invitations inv
                      WHERE inv.member_id = m.id AND inv.organization_id = m.organization_id
                      ORDER BY inv.created_at DESC LIMIT 1) i ON true`;
 
 function toMemberView(row: Record<string, unknown>, now: Date): OrgStaffMemberView {
   const expires = row.invitation_expires_at ? new Date(String(row.invitation_expires_at)) : null;
-  const state: OrgStaffMemberView['invitation']['state'] = row.invitation_used_at ? 'used' : !expires ? 'none' : expires > now ? 'live' : 'expired';
+  const state: OrgStaffMemberView['invitation']['state'] = row.invitation_used_at ? 'used' : row.invitation_revoked_at ? 'revoked' : !expires ? 'none' : expires > now ? 'live' : 'expired';
   return {
     id: String(row.id),
     staffId: String(row.staff_id),
@@ -201,6 +202,17 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
     listMembers: (organizationId, now) => run(async (db) => (await db.query(`${MEMBER_VIEW_SQL} WHERE m.organization_id = $1 ORDER BY m.created_at DESC LIMIT 500`, [organizationId]))
       .rows.map((row) => toMemberView(row, now))),
     createInvitation: (organizationId, input, ownerId) => transaction(async (client) => {
+      const roleCodes = input.roleCodes ?? [];
+      const customRoleIds = input.customRoleIds ?? [];
+      if (input.departmentId) {
+        const { rows: department } = await client.query("SELECT status FROM org_staff_departments WHERE id = $1 AND organization_id = $2", [input.departmentId, organizationId]);
+        if (!department[0]) throw new StaffNotFoundError('That department is not part of your organization.');
+        if (department[0].status !== 'active') throw new StaffConflictError('That department is inactive.');
+      }
+      if (customRoleIds.length) {
+        const { rows: usable } = await client.query("SELECT id FROM org_staff_custom_roles WHERE organization_id = $1 AND id = ANY($2::text[]) AND status = 'active' FOR SHARE", [organizationId, customRoleIds]);
+        if (usable.length !== customRoleIds.length) throw new StaffNotFoundError('A custom role was not found in your organization or is archived.');
+      }
       const memberId = randomUUID();
       await client.query(
         `INSERT INTO org_staff_members (id, organization_id, staff_id, display_name, invited_by, email, mobile, department_id, designation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
@@ -210,18 +222,31 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
         `INSERT INTO org_staff_invitations (id, member_id, organization_id, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5)`,
         [randomUUID(), memberId, organizationId, input.codeHash, input.expiresAt],
       );
-      if (input.departmentId) {
-        const { rows: department } = await client.query("SELECT status FROM org_staff_departments WHERE id = $1 AND organization_id = $2", [input.departmentId, organizationId]);
-        if (!department[0]) throw new StaffNotFoundError('That department is not part of your organization.');
-        if (department[0].status !== 'active') throw new StaffConflictError('That department is inactive.');
+      for (const code of roleCodes) {
+        await client.query(
+          `INSERT INTO org_staff_member_roles (id, member_id, organization_id, role_code, granted_by) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (member_id, role_code) WHERE revoked_at IS NULL DO NOTHING`,
+          [randomUUID(), memberId, organizationId, code, ownerId],
+        );
+      }
+      for (const id of customRoleIds) {
+        await client.query(
+          `INSERT INTO org_staff_member_custom_roles (id, member_id, organization_id, custom_role_id, granted_by) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (member_id, custom_role_id) WHERE revoked_at IS NULL DO NOTHING`,
+          [randomUUID(), memberId, organizationId, id, ownerId],
+        );
       }
       await audit(client, { organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.invited', targetMemberId: memberId, details: { staffId: input.staffId, expiresAt: input.expiresAt.toISOString(), delivery: 'manual' } });
+      if (roleCodes.length || customRoleIds.length) {
+        await audit(client, { organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.roles_changed', targetMemberId: memberId, details: { before: [], after: [...roleCodes].sort(), customBefore: [], customAfter: [...customRoleIds].sort() } });
+      }
       return memberInOrg(client, organizationId, memberId, new Date());
     }),
     setMemberRoles: (organizationId, memberId, roleCodes, ownerId, customRoleIds = []) => transaction(async (client) => {
+      const { rows: locked } = await client.query('SELECT id, status FROM org_staff_members WHERE id = $1 AND organization_id = $2 FOR UPDATE', [memberId, organizationId]);
+      if (!locked[0]) throw new StaffNotFoundError('Staff member not found in your organization.');
+      if (locked[0].status === 'removed') throw new StaffConflictError('Roles cannot be assigned to a removed member.');
       const before = await memberInOrg(client, organizationId, memberId, new Date());
-      if (before.status === 'removed') throw new StaffConflictError('Roles cannot be assigned to a removed member.');
-      await client.query('SELECT id FROM org_staff_members WHERE id = $1 AND organization_id = $2 FOR UPDATE', [memberId, organizationId]);
       // Removed roles are revoked, never deleted (grant history is kept; the API role has no DELETE).
       await client.query(
         'UPDATE org_staff_member_roles SET revoked_at = now(), revoked_by = $4 WHERE member_id = $1 AND organization_id = $2 AND revoked_at IS NULL AND NOT (role_code = ANY($3::text[]))',
@@ -261,9 +286,10 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
          FROM org_staff_invitations i
          JOIN org_staff_members m ON m.id = i.member_id AND m.organization_id = i.organization_id
          JOIN users o ON o.id = m.organization_id
+         LEFT JOIN institute_verifications iv ON iv.user_id = o.id
          WHERE i.code_hash = $1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > $2
            AND m.staff_id = $3 AND m.status = 'invited' AND m.password_hash IS NULL
-           AND o.login_id = $4 AND o.role = 'center' AND o.account_status = 'approved'
+           AND o.login_id = $4 AND o.role = 'center' AND o.account_status = 'approved' AND iv.suspended_at IS NULL
          FOR UPDATE OF i, m`,
         [input.codeHash, input.now, input.staffId, input.organizationLoginId],
       );
@@ -275,8 +301,9 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
     }),
     findLoginRecord: (organizationLoginId, staffId) => run(async (db) => {
       const { rows } = await db.query(
-        `SELECT m.id, m.organization_id, m.password_hash, m.status, (o.account_status = 'approved') AS organization_approved
+        `SELECT m.id, m.organization_id, m.password_hash, m.status, (o.account_status = 'approved' AND iv.suspended_at IS NULL) AS organization_approved
          FROM org_staff_members m JOIN users o ON o.id = m.organization_id
+         LEFT JOIN institute_verifications iv ON iv.user_id = o.id
          WHERE o.login_id = $1 AND o.role = 'center' AND m.staff_id = $2`,
         [organizationLoginId, staffId],
       );
@@ -301,8 +328,9 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
          FROM org_staff_sessions s
          JOIN org_staff_members m ON m.id = s.member_id AND m.organization_id = s.organization_id
          JOIN users o ON o.id = m.organization_id
+         LEFT JOIN institute_verifications iv ON iv.user_id = o.id
          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
-           AND m.status = 'active' AND o.role = 'center' AND o.account_status = 'approved'`,
+           AND m.status = 'active' AND o.role = 'center' AND o.account_status = 'approved' AND iv.suspended_at IS NULL`,
         [tokenHash, now],
       );
       return rows[0] ? {
@@ -423,11 +451,11 @@ export function createOrgStaffRouters(options: OrgStaffRouterOptions): { ownerRo
     const code = randomBytes(32).toString('base64url');
     // Staff ID is optional: one is generated when the Owner leaves it blank.
     const staffId = d.staffId ?? `STF-${randomBytes(4).toString('hex').toUpperCase()}`;
-    let member = await store.createInvitation(ownerId(request), {
+    const member = await store.createInvitation(ownerId(request), {
       staffId, displayName: d.displayName, codeHash: hashInvitationCode(code), expiresAt: new Date(now().getTime() + ORG_STAFF_INVITATION_TTL_MS),
       email: d.email, mobile: d.mobile, departmentId: d.departmentId ?? null, designation: d.designation,
+      roleCodes: d.roleCodes, customRoleIds: d.customRoleIds,
     }, ownerId(request));
-    if (d.roleCodes.length || d.customRoleIds.length) member = await store.setMemberRoles(ownerId(request), member.id, d.roleCodes, ownerId(request), d.customRoleIds);
     response.set('Cache-Control', 'no-store');
     // The code is returned exactly once, to the Owner who created it; only its hash is stored. No email or SMS
     // service is approved for staff invitations (P-18), so nothing is sent: the Owner hands the code over.
