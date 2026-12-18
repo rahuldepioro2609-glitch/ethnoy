@@ -158,6 +158,7 @@ export function createPostgresPlatformStaffStore(pool: QueryablePool): PlatformS
       await client.query('ROLLBACK').catch(() => undefined);
       if (isUndefinedTableError(error)) throw new StaffStoreUnavailableError();
       if (isUniqueViolation(error)) throw new StaffConflictError('That name or Staff ID is already in use.');
+      if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '23503') throw new StaffNotFoundError('Department or role not found.');
       throw error;
     } finally {
       client.release();
@@ -244,9 +245,10 @@ export function createPostgresPlatformStaffStore(pool: QueryablePool): PlatformS
       return viewById(client, accountId);
     }),
     setAssignment: (accountId, input, actorId) => transaction(async (client) => {
+      const { rows: locked } = await client.query('SELECT id, status FROM platform_staff_accounts WHERE id = $1 FOR UPDATE', [accountId]);
+      if (!locked[0]) throw new StaffNotFoundError('Platform staff account not found.');
+      if (locked[0].status !== 'active') throw new StaffConflictError('A deactivated account cannot be assigned.');
       const before = await viewById(client, accountId);
-      if (before.status !== 'active') throw new StaffConflictError('A deactivated account cannot be assigned.');
-      await client.query('SELECT id FROM platform_staff_accounts WHERE id = $1 FOR UPDATE', [accountId]);
       if (input.departmentId) {
         const { rows } = await client.query('SELECT id FROM platform_staff_departments WHERE id = $1', [input.departmentId]);
         if (!rows[0]) throw new StaffNotFoundError('Department not found.');
@@ -340,6 +342,7 @@ export function createPlatformStaffRouters(options: PlatformStaffRouterOptions):
   const now = options.now ?? (() => new Date());
   const ttl = options.sessionTtlMs ?? STAFF_SESSION_TTL_MS;
   const loginLimiter = createStaffAuthLimiter();
+  const passwordLimiter = createStaffAuthLimiter();
 
   async function authenticate(request: PlatformStaffRequest, response: Response): Promise<boolean> {
     const token = readCookie(request, PLATFORM_STAFF_COOKIE);
@@ -411,8 +414,8 @@ export function createPlatformStaffRouters(options: PlatformStaffRouterOptions):
     response.status(204).end();
   }));
 
-  staffRouter.post('/platform-staff/auth/password', requirePlatformStaffSession, staffRoute(async (request, response) => {
-    const parsed = z.object({ currentPassword: z.string().min(1).max(128), newPassword: staffPasswordSchema }).safeParse(request.body);
+  staffRouter.post('/platform-staff/auth/password', passwordLimiter, requirePlatformStaffSession, staffRoute(async (request, response) => {
+    const parsed = z.object({ currentPassword: z.string().min(1).max(128), newPassword: staffPasswordSchema }).strict().safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
       return;
@@ -445,6 +448,7 @@ export function createPlatformStaffRouters(options: PlatformStaffRouterOptions):
   const actor = (request: Request) => (request as AuthenticatedRequest).user!.id;
 
   adminRouter.get('/admin/platform-staff', ...ADMIN_GUARDS, staffRoute(async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
     response.json({ accounts: await store.listAccounts() });
   }));
 
@@ -490,6 +494,7 @@ export function createPlatformStaffRouters(options: PlatformStaffRouterOptions):
   }));
 
   adminRouter.get('/admin/platform-staff/departments', ...ADMIN_GUARDS, staffRoute(async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
     response.json({ departments: await store.listDepartments() });
   }));
 
@@ -503,6 +508,7 @@ export function createPlatformStaffRouters(options: PlatformStaffRouterOptions):
   }));
 
   adminRouter.get('/admin/platform-staff/roles', ...ADMIN_GUARDS, staffRoute(async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
     response.json({ roles: await store.listRoles(), permissionCatalogue: await store.listPermissionCatalogue() });
   }));
 

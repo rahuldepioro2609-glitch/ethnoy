@@ -411,7 +411,7 @@ export function assertInstituteOwnership(
 }
 
 function hasRequestedInstituteOverrideMismatch(request: Request, trustedInstituteId: string): boolean {
-  const candidates: unknown[] = [
+  const rawCandidates: unknown[] = [
     request.params?.instituteId,
     request.params?.organizationId,
     request.query?.instituteId,
@@ -419,9 +419,16 @@ function hasRequestedInstituteOverrideMismatch(request: Request, trustedInstitut
     (request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>).instituteId : undefined),
     (request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>).organizationId : undefined),
   ];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.trim() && candidate.trim() !== trustedInstituteId) {
-      return true;
+  for (const raw of rawCandidates) {
+    if (raw === undefined || raw === null) continue;
+    const values = Array.isArray(raw) ? raw : [raw];
+    for (const candidate of values) {
+      if (candidate === undefined || candidate === null) continue;
+      if (typeof candidate !== 'string') return true;
+      const trimmed = candidate.trim();
+      if (trimmed && trimmed !== trustedInstituteId) {
+        return true;
+      }
     }
   }
   return false;
@@ -464,6 +471,14 @@ export function requireCenterPermission(permission: CenterPermission) {
 
     if (!req.user && !verifiedStaff) {
       response.status(401).json({ error: 'Authentication required.', code: 'UNAUTHENTICATED' });
+      return;
+    }
+
+    if (verifiedStaff && req.user?.role === 'center' && req.user.id && String(req.user.id) !== verifiedStaff.organizationId) {
+      response.status(403).json({
+        error: 'Cross-institute access is forbidden.',
+        code: 'CROSS_INSTITUTE_FORBIDDEN',
+      });
       return;
     }
 
