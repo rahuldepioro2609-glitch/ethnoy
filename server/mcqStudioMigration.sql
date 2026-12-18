@@ -292,5 +292,59 @@ CREATE TABLE IF NOT EXISTS mcq_studio_teacher_sessions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE mcq_studio_wallets
+  ADD COLUMN IF NOT EXISTS wallet2_test_paise integer NOT NULL DEFAULT 0 CHECK (wallet2_test_paise >= 0);
+
+-- Dedicated MCQCast Student Accounts (Email-only signup, 5 free tests, ₹200/month test pass)
+CREATE TABLE IF NOT EXISTS mcq_studio_students (
+  id text PRIMARY KEY,
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  full_name text NOT NULL,
+  free_tests_remaining integer NOT NULL DEFAULT 5 CHECK (free_tests_remaining >= 0),
+  pass_expires_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_student_sessions (
+  token_hash text PRIMARY KEY,
+  student_id text NOT NULL REFERENCES mcq_studio_students(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_student_sessions_student
+  ON mcq_studio_student_sessions (student_id, expires_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_student_pass_orders (
+  id text PRIMARY KEY,
+  student_id text NOT NULL REFERENCES mcq_studio_students(id) ON DELETE CASCADE,
+  amount_paise integer NOT NULL CHECK (amount_paise >= 0),
+  days integer NOT NULL DEFAULT 30 CHECK (days > 0),
+  utr_number text,
+  status text NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'approved', 'rejected')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_student_pass_orders_student
+  ON mcq_studio_student_pass_orders (student_id, created_at DESC);
+
+-- Ledger tracking each student test attempt and academy Wallet 2 revenue credit
+CREATE TABLE IF NOT EXISTS mcq_studio_student_test_ledger (
+  id text PRIMARY KEY,
+  student_id text NOT NULL,
+  test_series_id text NOT NULL,
+  teacher_id text NOT NULL,
+  is_free_trial boolean NOT NULL DEFAULT false,
+  academy_share_paise integer NOT NULL DEFAULT 0 CHECK (academy_share_paise >= 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_teacher
+  ON mcq_studio_student_test_ledger (teacher_id, created_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_teacher_sessions_teacher
   ON mcq_studio_teacher_sessions (teacher_id, expires_at DESC);

@@ -55,6 +55,11 @@ export const MCQ_MIN_PAYOUT_PAISE = 100_000;
 export const MCQ_FREE_TRIAL_VIDEOS = 3;
 export const MCQ_FREE_TRIAL_MINUTES = 30;
 export const MCQ_FREE_TRIAL_SECONDS = 3 * 30 * 60; // 5,400 sec
+export const MCQ_LOW_BALANCE_THRESHOLD_SECONDS = 3600;
+export const MCQ_STUDENT_FREE_TESTS = 5;
+export const MCQ_STUDENT_MONTHLY_PASS_INR = 200;
+export const MCQ_STUDENT_MONTHLY_PASS_PAISE = 20000;
+export const MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE = 1000;
 
 export interface McqQuestionInput {
   questionText: string;
@@ -134,6 +139,7 @@ export interface McqWallet {
   creditsMinutes: number;
   creditsSeconds: number;
   earningsPaise: number;
+  wallet2TestPaise: number;
   paidOutPaise: number;
   storageQuotaBytes: number;
   storageUsedBytes: number;
@@ -251,6 +257,26 @@ export interface McqTeacherAccount {
   status: 'pending_approval' | 'approved' | 'rejected';
   adminNote: string;
   approvedAt: string | null;
+  createdAt: string;
+}
+
+export interface McqStudentAccount {
+  id: string;
+  email: string;
+  fullName: string;
+  freeTestsRemaining: number;
+  passExpiresAt: string | null;
+  hasActivePass: boolean;
+  createdAt: string;
+}
+
+export interface McqStudentPassOrder {
+  id: string;
+  studentId: string;
+  amountPaise: number;
+  days: number;
+  utrNumber: string | null;
+  status: 'pending_verification' | 'approved' | 'rejected';
   createdAt: string;
 }
 

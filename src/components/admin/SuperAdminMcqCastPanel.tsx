@@ -58,6 +58,18 @@ interface AdminPayoutRequest {
   createdAt: string;
 }
 
+interface AdminStudentPassOrder {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  amountPaise: number;
+  days: number;
+  utrNumber: string | null;
+  status: 'pending_verification' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
 interface McqCastOpsOverview {
   stats: {
     channelsCount: number;
@@ -66,11 +78,13 @@ interface McqCastOpsOverview {
     totalStorageBytes: number;
     pendingTeachersCount?: number;
     approvedTeachersCount?: number;
+    pendingStudentPassesCount?: number;
   };
   teachers?: McqTeacherAccount[];
   recharges: AdminRechargeOrder[];
   storageOrders: AdminStorageOrder[];
   payouts: AdminPayoutRequest[];
+  studentPassOrders?: AdminStudentPassOrder[];
 }
 
 function formatBytes(bytes: number): string {
@@ -89,7 +103,7 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [subTab, setSubTab] = useState<'teachers' | 'recharges' | 'storage' | 'payouts'>('teachers');
+  const [subTab, setSubTab] = useState<'teachers' | 'recharges' | 'storage' | 'payouts' | 'student-passes'>('teachers');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [teacherNotes, setTeacherNotes] = useState<Record<string, string>>({});
 
@@ -205,10 +219,39 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
     }
   };
 
+  const decideStudentPass = async (id: string, decision: 'approved' | 'rejected') => {
+    setBusyId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/admin/mcq-studio/student-pass-orders/${id}/decision`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      setNotice(
+        decision === 'approved'
+          ? 'Student ₹200/mo Pass approved and activated for 30 days!'
+          : 'Student pass order rejected.',
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const pendingTeachers = (data?.teachers ?? []).filter((t) => t.status === 'pending_approval').length;
   const pendingRecharges = (data?.recharges ?? []).filter((r) => r.status === 'pending_verification').length;
   const pendingStorage = (data?.storageOrders ?? []).filter((r) => r.status === 'pending_verification').length;
   const pendingPayouts = (data?.payouts ?? []).filter((p) => p.status === 'pending' || p.status === 'approved').length;
+  const pendingStudentPasses =
+    data?.stats.pendingStudentPassesCount ??
+    (data?.studentPassOrders ?? []).filter((o) => o.status === 'pending_verification').length;
 
   return (
     <div className="space-y-5">
@@ -331,6 +374,15 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
           }`}
         >
           Teacher Payouts ({pendingPayouts} open)
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('student-passes')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            subTab === 'student-passes' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Student ₹200 Passes ({pendingStudentPasses} pending)
         </button>
       </div>
 
@@ -676,6 +728,82 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
                             className="rounded-lg bg-rose-600 px-2.5 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
                           >
                             Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Finalized</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        )}
+
+        {subTab === 'student-passes' && (
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Student</th>
+                <th className="px-4 py-3">Pass Plan</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">UTR</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(data?.studentPassOrders ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    No student ₹200/month pass orders yet.
+                  </td>
+                </tr>
+              ) : (
+                (data?.studentPassOrders ?? []).map((order) => (
+                  <tr key={order.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3">
+                      <p className="font-bold text-slate-900">{order.studentName}</p>
+                      <p className="text-[11px] text-slate-500">{order.studentEmail}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-teal-700">{order.days} days</p>
+                      <p className="text-[11px] text-slate-500">Student Test Pass</p>
+                    </td>
+                    <td className="px-4 py-3 font-bold text-slate-900">{formatInr(order.amountPaise)}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-700">{order.utrNumber || '—'}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          order.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : order.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {order.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {order.status === 'pending_verification' ? (
+                        <div className="inline-flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busyId === order.id}
+                            onClick={() => void decideStudentPass(order.id, 'approved')}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Activate
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === order.id}
+                            onClick={() => void decideStudentPass(order.id, 'rejected')}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Reject
                           </button>
                         </div>
                       ) : (

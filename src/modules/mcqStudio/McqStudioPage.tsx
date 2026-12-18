@@ -60,10 +60,13 @@ import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
   MCQ_FREE_TRIAL_VIDEOS,
+  MCQ_LOW_BALANCE_THRESHOLD_SECONDS,
   MCQ_MIN_PAYOUT_INR,
   MCQ_PLATFORM_COMMISSION_PERCENT,
   MCQ_RECHARGE_PACKS,
   MCQ_STORAGE_PACKS,
+  MCQ_STUDENT_FREE_TESTS,
+  MCQ_STUDENT_MONTHLY_PASS_INR,
   MCQ_THEMES,
   type McqAttemptResult,
   type McqChannelProfile,
@@ -75,6 +78,8 @@ import {
   type McqSessionDetail,
   type McqSessionSummary,
   type McqStorageOrder,
+  type McqStudentAccount,
+  type McqStudentPassOrder,
   type McqTeacherAccount,
   type McqTestSeriesSummary,
   type McqThemeKey,
@@ -119,6 +124,8 @@ interface PayoutSummary {
   minPayoutPaise: number;
   minPayoutInr: number;
   earningsPaise: number;
+  pdfEarningsPaise?: number;
+  wallet2TestPaise?: number;
   paidOutPaise: number;
   pendingPaise: number;
   availablePaise: number;
@@ -330,7 +337,15 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   );
   const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
   const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'student'>('login');
+  const [studentAccount, setStudentAccount] = useState<McqStudentAccount | null>(null);
+  const [studentPassOrders, setStudentPassOrders] = useState<McqStudentPassOrder[]>([]);
+  const [studentAuthMode, setStudentAuthMode] = useState<'register' | 'login'>('register');
+  const [studentName, setStudentName] = useState('');
+  const [studentEmail, setStudentEmail] = useState('');
+  const [studentPassword, setStudentPassword] = useState('');
+  const [studentPassUtr, setStudentPassUtr] = useState('');
+  const [studentPassBusy, setStudentPassBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -685,6 +700,117 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     notify('ok', 'Logged out from MCQCast Teacher Dashboard.');
   };
 
+  const loadStudentPassOrders = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ orders: McqStudentPassOrder[] }>('/api/mcq-studio/student/pass-orders');
+      setStudentPassOrders(res.orders ?? []);
+    } catch {
+      setStudentPassOrders([]);
+    }
+  }, []);
+
+  const loadStudentMe = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ student: McqStudentAccount | null }>('/api/public/mcq-studio/student/me');
+      setStudentAccount(res.student ?? null);
+      if (res.student) {
+        void loadStudentPassOrders();
+      }
+    } catch {
+      setStudentAccount(null);
+    }
+  }, [loadStudentPassOrders]);
+
+  const handleStudentRegister = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!studentName.trim() || !studentEmail.trim() || studentPassword.length < 6) {
+      notify('err', 'Enter your name, email, and a password (min 6 chars).');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await apiRequest<{ student: McqStudentAccount; message?: string }>(
+        '/api/public/mcq-studio/student/register',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: studentName.trim(),
+            email: studentEmail.trim().toLowerCase(),
+            password: studentPassword,
+          }),
+        },
+      );
+      setStudentAccount(res.student);
+      setStudentPassword('');
+      setTab('explore');
+      notify('ok', res.message || `Welcome ${res.student.fullName}! ${MCQ_STUDENT_FREE_TESTS} free tests unlocked.`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Student signup failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleStudentLogin = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!studentEmail.trim() || !studentPassword) {
+      notify('err', 'Enter your student email and password.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await apiRequest<{ student: McqStudentAccount; message?: string }>(
+        '/api/public/mcq-studio/student/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: studentEmail.trim().toLowerCase(), password: studentPassword }),
+        },
+      );
+      setStudentAccount(res.student);
+      setStudentPassword('');
+      void loadStudentPassOrders();
+      setTab('explore');
+      notify('ok', res.message || `Welcome back, ${res.student.fullName}!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Student login failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleStudentLogout = async () => {
+    try {
+      await apiRequest('/api/public/mcq-studio/student/logout', { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    setStudentAccount(null);
+    setStudentPassOrders([]);
+    notify('ok', 'Logged out from Student account.');
+  };
+
+  const handleOrderStudentPass = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!studentPassUtr.trim()) {
+      notify('err', 'Enter the UPI UTR / Transaction Reference Number.');
+      return;
+    }
+    setStudentPassBusy(true);
+    try {
+      await apiRequest('/api/mcq-studio/student/pass-order', {
+        method: 'POST',
+        body: JSON.stringify({ utrNumber: studentPassUtr.trim() }),
+      });
+      setStudentPassUtr('');
+      await loadStudentPassOrders();
+      notify('ok', `₹${MCQ_STUDENT_MONTHLY_PASS_INR}/month pass request submitted! Admin will activate shortly.`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not submit pass order.');
+    } finally {
+      setStudentPassBusy(false);
+    }
+  };
+
   const handleTeacherResubmit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     setResubmitBusy(true);
@@ -840,7 +966,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   useEffect(() => {
     void loadCatalog();
     void loadTeacherMe();
-  }, [loadCatalog, loadTeacherMe]);
+    void loadStudentMe();
+  }, [loadCatalog, loadTeacherMe, loadStudentMe]);
 
   useEffect(() => {
     if (isSignedIn) void loadAuthenticatedData();
@@ -1488,6 +1615,26 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   )}
                 </div>
               </>
+            ) : studentAccount ? (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-extrabold text-teal-900">
+                  <Users className="h-3.5 w-3.5 text-teal-600" />
+                  <span className="max-w-[110px] truncate">{studentAccount.fullName}</span>
+                  <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-black text-teal-800">
+                    {studentAccount.hasActivePass
+                      ? 'Pass Active'
+                      : `${studentAccount.freeTestsRemaining}/${MCQ_STUDENT_FREE_TESTS} Free`}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleStudentLogout()}
+                  title="Student Logout"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
             ) : tab === 'auth' ? (
               <button
                 type="button"
@@ -1517,6 +1664,33 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Auto Recharge Alert Banner when <= 3600 seconds remaining (or 0 credits + 0 free trials) */}
+      {wallet &&
+        !studentAccount &&
+        ((wallet.creditsSeconds > 0 && wallet.creditsSeconds <= MCQ_LOW_BALANCE_THRESHOLD_SECONDS) ||
+          (wallet.creditsSeconds === 0 && wallet.freeTrialsRemaining === 0)) && (
+          <div className="border-b border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 px-4 py-2.5 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-bold text-amber-950">
+                <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  {wallet.creditsSeconds === 0
+                    ? 'Your free demo classes & live credits are exhausted!'
+                    : `Low Live Balance: ${formatDurationFromSeconds(wallet.creditsSeconds)} (${wallet.creditsSeconds.toLocaleString('en-IN')} sec) remaining — under 1 hour!`}
+                  {' '}Recharge ₹199 to add 1,08,000 sec (30 hrs) and remove the MCQBoost demo logo.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('recharge')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-black text-white shadow-xs hover:bg-amber-700 cursor-pointer"
+              >
+                <Wallet className="h-3.5 w-3.5" /> Recharge ₹199 (30 hrs)
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Toast */}
       {toast && (
@@ -1636,18 +1810,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         Launch Your Verified Teaching Channel on MCQCast
                       </h1>
                       <p className="mt-2.5 text-xs leading-relaxed text-slate-300">
-                        Enterprise-grade onboarding with <strong>Email OTP</strong> and <strong>Masked Aadhaar KYC</strong>.
-                        Once verified by ELTNOY Super Admin, your channel goes live instantly.
+                        Verify your <strong>Email OTP</strong> and activate your teaching channel <strong>instantly — no admin approval wait</strong>.
+                        Start with <strong>3 FREE demo classes</strong> (MCQBoost watermark removed on ₹199 recharge).
                       </p>
 
                       {/* 3-Step Onboarding Roadmap */}
                       <div className="mt-6 space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">3-Step Verified Onboarding</p>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">Instant Auto-Activation</p>
                         <div className="flex items-start gap-3">
                           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-[#00C896]/20 font-mono text-[11px] font-black text-[#00C896]">01</span>
                           <div>
-                            <p className="text-xs font-extrabold text-white">Email 6-Digit OTP Verification</p>
-                            <p className="text-[11px] text-slate-300">Instant email ownership check before registration</p>
+                            <p className="text-xs font-extrabold text-white">Mandatory Email 6-Digit OTP</p>
+                            <p className="text-[11px] text-slate-300">Instant email ownership check before signup</p>
                           </div>
                         </div>
                         <div className="flex items-start gap-3">
@@ -1660,8 +1834,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         <div className="flex items-start gap-3">
                           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-400/20 font-mono text-[11px] font-black text-amber-200">03</span>
                           <div>
-                            <p className="text-xs font-extrabold text-white">Super Admin Approval &amp; Go Live</p>
-                            <p className="text-[11px] text-slate-300">Instant email alert to Admin &amp; approval confirmation to you</p>
+                            <p className="text-xs font-extrabold text-white">Instant Account &amp; 3 Free Demo Videos</p>
+                            <p className="text-[11px] text-slate-300">MCQBoost demo logo auto-removes when you recharge ₹199</p>
                           </div>
                         </div>
                       </div>
@@ -1699,11 +1873,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   <div className="flex flex-col justify-between p-6 lg:col-span-7 sm:p-8">
                     <div>
                       {/* Segmented Mode Switcher */}
-                      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/90 p-1">
+                      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/90 p-1">
                         <button
                           type="button"
                           onClick={() => setAuthMode('login')}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
+                          className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-black transition cursor-pointer ${
                             authMode === 'login'
                               ? 'bg-[#0B1942] text-white shadow-sm'
                               : 'text-slate-600 hover:text-slate-900'
@@ -1714,13 +1888,24 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         <button
                           type="button"
                           onClick={() => setAuthMode('register')}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
+                          className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-black transition cursor-pointer ${
                             authMode === 'register'
                               ? 'bg-[#6D28D9] text-white shadow-sm'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <UserPlus className="h-3.5 w-3.5" /> Educator Registration
+                          <UserPlus className="h-3.5 w-3.5" /> Teacher Signup
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode('student')}
+                          className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-black transition cursor-pointer ${
+                            authMode === 'student'
+                              ? 'bg-[#0D9488] text-white shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Users className="h-3.5 w-3.5" /> Student (Email)
                         </button>
                       </div>
 
@@ -1794,13 +1979,112 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             </button>
                           </div>
                         </form>
+                      ) : authMode === 'student' ? (
+                        <form
+                          onSubmit={(e) =>
+                            void (studentAuthMode === 'register' ? handleStudentRegister(e) : handleStudentLogin(e))
+                          }
+                          className="mt-6 space-y-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h2 className="text-xl font-black tracking-tight text-[#0B1942]">
+                                {studentAuthMode === 'register' ? 'Student Email-Only Signup' : 'Student Login'}
+                              </h2>
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                Get <strong>{MCQ_STUDENT_FREE_TESTS} FREE tests</strong> instantly! After that, unlock unlimited tests for{' '}
+                                <strong>₹{MCQ_STUDENT_MONTHLY_PASS_INR}/month</strong>.
+                              </p>
+                            </div>
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setStudentAuthMode('register')}
+                                className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                                  studentAuthMode === 'register' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600'
+                                }`}
+                              >
+                                Sign Up
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setStudentAuthMode('login')}
+                                className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                                  studentAuthMode === 'login' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600'
+                                }`}
+                              >
+                                Login
+                              </button>
+                            </div>
+                          </div>
+
+                          {studentAuthMode === 'register' && (
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Full Name *</label>
+                              <input
+                                required
+                                value={studentName}
+                                onChange={(e) => setStudentName(e.target.value)}
+                                placeholder="e.g. Aarav Verma"
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="text-xs font-bold text-slate-700">Email Address *</label>
+                            <div className="relative mt-1.5">
+                              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="email"
+                                required
+                                value={studentEmail}
+                                onChange={(e) => setStudentEmail(e.target.value)}
+                                placeholder="student@gmail.com"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="text-xs font-bold text-slate-700">Password * (min 6 chars)</label>
+                            <div className="relative mt-1.5">
+                              <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="password"
+                                required
+                                minLength={6}
+                                value={studentPassword}
+                                onChange={(e) => setStudentPassword(e.target.value)}
+                                placeholder="Enter password"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={authBusy}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#0D9488] py-2.5 text-xs font-black text-white shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                          >
+                            {studentAuthMode === 'register' ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
+                            {authBusy
+                              ? 'Please wait…'
+                              : studentAuthMode === 'register'
+                                ? `Start Free (${MCQ_STUDENT_FREE_TESTS} Tests Included)`
+                                : 'Login as Student'}
+                          </button>
+                          <p className="text-center text-[11px] text-slate-500">
+                            No Aadhaar required for students · Email-only instant access
+                          </p>
+                        </form>
                       ) : (
                         <form onSubmit={(e) => void handleTeacherRegister(e)} className="mt-5 space-y-4">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <h2 className="text-lg font-black tracking-tight text-[#0B1942]">Educator KYC Registration</h2>
+                              <h2 className="text-lg font-black tracking-tight text-[#0B1942]">Instant Teacher Signup</h2>
                               <p className="text-[11.5px] text-slate-500">
-                                Complete all 3 steps to send your verified application to ELTNOY Super Admin.
+                                Verify Email OTP &amp; complete 3 quick steps — your account activates instantly (no admin wait).
                               </p>
                             </div>
                             <span className="rounded-full bg-purple-100 px-2.5 py-1 text-[10.5px] font-black text-[#5B21B6]">
@@ -2171,7 +2455,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                   className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#6D28D9] py-2.5 text-xs font-black text-white shadow-sm transition hover:opacity-95 disabled:opacity-45 cursor-pointer"
                                 >
                                   <UserPlus className="h-4 w-4" />
-                                  {authBusy ? 'Submitting Verified Application…' : 'Complete Registration & Notify Admin'}
+                                  {authBusy ? 'Creating Your Account…' : 'Create Instant Teacher Account'}
                                 </button>
                               </div>
                             </div>
@@ -2366,11 +2650,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     </p>
                   </div>
                   <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
-                    <p className="text-[11px] font-bold text-slate-500">Available PDF Earnings</p>
+                    <p className="text-[11px] font-bold text-slate-500">Wallet 1 · PDF Earnings</p>
                     <p className="mt-1 text-2xl font-black text-amber-700">
-                      {formatInrFromPaise(payoutSummary?.availablePaise ?? 0)}
+                      {formatInrFromPaise(payoutSummary?.pdfEarningsPaise ?? wallet?.earningsPaise ?? 0)}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-500">Min payout ₹{MCQ_MIN_PAYOUT_INR} · 90% share</p>
+                  </div>
+                  <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-xs">
+                    <p className="text-[11px] font-bold text-teal-800">Wallet 2 · Test Series Share</p>
+                    <p className="mt-1 text-2xl font-black text-teal-700">
+                      {formatInrFromPaise(payoutSummary?.wallet2TestPaise ?? wallet?.wallet2TestPaise ?? 0)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-teal-700">Paid student test revenue share</p>
                   </div>
                 </div>
 
@@ -3104,6 +3395,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         ref={stageRef}
                         className={`relative flex min-h-[430px] flex-col justify-between overflow-hidden rounded-3xl border-2 border-slate-900/20 shadow-xl ${activeTheme.stageClass}`}
                       >
+                        {(activeSession.isFreeTrial || (wallet?.creditsSeconds ?? 0) === 0) && (
+                          <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
+                            <span className="inline-block h-2 w-2 rounded-full bg-[#00C896]" />
+                            <span className="text-[11px] font-black tracking-wide">MCQBoost</span>
+                            <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
+                          </div>
+                        )}
                         {/* Top Stage Header */}
                         <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
                           <div className="flex items-center gap-2.5">
@@ -3921,6 +4219,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   ref={stageRef}
                   className={`relative flex min-h-[450px] flex-col justify-between overflow-hidden rounded-3xl border border-slate-200 shadow-lg ${activeTheme.stageClass}`}
                 >
+                  {activeSession.isFreeTrial && (
+                    <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
+                      <span className="inline-block h-2 w-2 rounded-full bg-[#00C896]" />
+                      <span className="text-[11px] font-black tracking-wide">MCQBoost</span>
+                      <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
+                    </div>
+                  )}
                   <div className="p-6">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
                       <div>
@@ -4072,7 +4377,58 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 </div>
 
                 <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
-                  <h2 className="text-lg font-black text-[#0B1942]">{activeTestSeries.title}</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-black text-[#0B1942]">{activeTestSeries.title}</h2>
+                    {studentAccount && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-black ${
+                          studentAccount.hasActivePass
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : studentAccount.freeTestsRemaining > 0
+                              ? 'bg-purple-100 text-purple-800'
+                              : 'bg-rose-100 text-rose-700'
+                        }`}
+                      >
+                        {studentAccount.hasActivePass
+                          ? `Active Pass${studentAccount.passExpiresAt ? ` till ${new Date(studentAccount.passExpiresAt).toLocaleDateString('en-IN')}` : ''}`
+                          : `${studentAccount.freeTestsRemaining} / ${MCQ_STUDENT_FREE_TESTS} Free Tests Left`}
+                      </span>
+                    )}
+                  </div>
+
+                  {studentAccount && !studentAccount.hasActivePass && studentAccount.freeTestsRemaining === 0 && (
+                    <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4">
+                      <p className="text-sm font-black text-amber-900">
+                        Your {MCQ_STUDENT_FREE_TESTS} Free Tests are used — Recharge ₹{MCQ_STUDENT_MONTHLY_PASS_INR}/month Pass
+                      </p>
+                      <p className="mt-1 text-xs text-amber-800">
+                        Pay ₹{MCQ_STUDENT_MONTHLY_PASS_INR} via UPI for 30 days of unlimited tests. A revenue share goes directly to the academy&apos;s Wallet 2 on every paid test.
+                      </p>
+                      <form onSubmit={(e) => void handleOrderStudentPass(e)} className="mt-3 flex flex-wrap gap-2">
+                        <input
+                          required
+                          value={studentPassUtr}
+                          onChange={(e) => setStudentPassUtr(e.target.value)}
+                          placeholder="Enter UPI UTR / Transaction Ref No."
+                          className="flex-1 min-w-[200px] rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-amber-500 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={studentPassBusy || !studentPassUtr.trim()}
+                          className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-black text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {studentPassBusy ? 'Submitting…' : `Submit ₹${MCQ_STUDENT_MONTHLY_PASS_INR}/mo Pass`}
+                        </button>
+                      </form>
+                      {studentPassOrders.length > 0 && (
+                        <p className="mt-2 text-[11px] font-semibold text-amber-900">
+                          Latest pass order: {studentPassOrders[0].utrNumber} —{' '}
+                          <span className="uppercase">{studentPassOrders[0].status.replace('_', ' ')}</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {testResult && (
                     <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
                       <p className="text-lg font-black text-emerald-800">
@@ -4140,7 +4496,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {/* ================= 8. EARNINGS & PAYOUTS (10% COMMISSION, ₹1,000 MIN) ================= */}
             {tab === 'earnings' && (
               <div className="mx-auto max-w-4xl space-y-5">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="rounded-2xl border border-emerald-200 bg-white p-4">
                     <p className="text-xs font-bold text-slate-500">Available for Payout</p>
                     <p className="mt-1 text-2xl font-black text-emerald-700">
@@ -4149,12 +4505,21 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <p className="mt-1 text-[11px] text-slate-500">Minimum payout: ₹{MCQ_MIN_PAYOUT_INR}</p>
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                    <p className="text-xs font-bold text-slate-500">Total PDF &amp; Test Earnings (90%)</p>
+                    <p className="text-xs font-bold text-slate-500">Wallet 1 · PDF Earnings (90%)</p>
                     <p className="mt-1 text-2xl font-black text-[#0B1942]">
-                      {formatInrFromPaise(payoutSummary?.earningsPaise ?? 0)}
+                      {formatInrFromPaise(payoutSummary?.pdfEarningsPaise ?? wallet?.earningsPaise ?? 0)}
                     </p>
                     <p className="mt-1 text-[11px] text-slate-500">
                       ELTNOY Platform Fee: {MCQ_PLATFORM_COMMISSION_PERCENT}%
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4">
+                    <p className="text-xs font-bold text-teal-800">Wallet 2 · Test Series Share</p>
+                    <p className="mt-1 text-2xl font-black text-teal-700">
+                      {formatInrFromPaise(payoutSummary?.wallet2TestPaise ?? wallet?.wallet2TestPaise ?? 0)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-teal-700">
+                      Credited when paid students take your tests
                     </p>
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-white p-4">
