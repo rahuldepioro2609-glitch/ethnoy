@@ -202,6 +202,7 @@ export interface McqChannelProfile {
   youtubeLiveVideoId: string | null;
   bannerTagline: string;
   accentColor: string;
+  logoUrl?: string;
   isPublic: boolean;
   followerCount: number;
   isFollowing?: boolean;
@@ -245,9 +246,13 @@ export const MCQ_RECHARGE_PACKS: readonly McqRechargePack[] = [
 export interface McqTeacherAccount {
   id: string;
   email: string;
+  firstName: string;
+  lastName: string;
   fullName: string;
   phone: string;
+  address: string;
   channelName: string;
+  logoUrl: string;
   subject: string;
   bio: string;
   emailVerified: boolean;
@@ -264,6 +269,8 @@ export interface McqStudentAccount {
   id: string;
   email: string;
   fullName: string;
+  emailVerified: boolean;
+  hasPassword: boolean;
   freeTestsRemaining: number;
   passExpiresAt: string | null;
   hasActivePass: boolean;

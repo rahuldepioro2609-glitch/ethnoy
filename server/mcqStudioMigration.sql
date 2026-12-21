@@ -348,3 +348,36 @@ CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_teacher
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_teacher_sessions_teacher
   ON mcq_studio_teacher_sessions (teacher_id, expires_at DESC);
+
+-- Simple Institute / Teacher Registration (First/Last Name, Address, Institute Logo - no Aadhaar required)
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS first_name text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS last_name text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS address text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS logo_url text NOT NULL DEFAULT '';
+
+ALTER TABLE mcq_studio_channels
+  ADD COLUMN IF NOT EXISTS logo_url text NOT NULL DEFAULT '';
+
+-- Student Email OTP Verification + Optional Password Setup
+ALTER TABLE mcq_studio_students
+  ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_students
+  ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS mcq_studio_student_email_otps (
+  id text PRIMARY KEY,
+  email text NOT NULL,
+  otp_hash text NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  expires_at timestamptz NOT NULL,
+  verified_at timestamptz,
+  verification_token_hash text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_student_email_otps_email
+  ON mcq_studio_student_email_otps (email, created_at DESC);

@@ -341,18 +341,26 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'student'>('login');
   const [studentAccount, setStudentAccount] = useState<McqStudentAccount | null>(null);
   const [studentPassOrders, setStudentPassOrders] = useState<McqStudentPassOrder[]>([]);
-  const [studentAuthMode, setStudentAuthMode] = useState<'register' | 'login'>('register');
+  const [studentAuthMode, setStudentAuthMode] = useState<'otp' | 'password'>('otp');
   const [studentName, setStudentName] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
   const [studentPassword, setStudentPassword] = useState('');
+  const [studentOtpCode, setStudentOtpCode] = useState('');
+  const [studentOtpSent, setStudentOtpSent] = useState(false);
+  const [studentOtpBusy, setStudentOtpBusy] = useState(false);
+  const [studentOtpCooldown, setStudentOtpCooldown] = useState(0);
+  const [studentNeedsPasswordSetup, setStudentNeedsPasswordSetup] = useState(false);
+  const [studentNewPassword, setStudentNewPassword] = useState('');
+  const [studentConfirmPassword, setStudentConfirmPassword] = useState('');
+  const [studentPasswordBusy, setStudentPasswordBusy] = useState(false);
   const [studentPassUtr, setStudentPassUtr] = useState('');
   const [studentPassBusy, setStudentPassBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
-  const [regFullName, setRegFullName] = useState('');
+  const [regFirstName, setRegFirstName] = useState('');
+  const [regLastName, setRegLastName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regOtpCode, setRegOtpCode] = useState('');
   const [regOtpSent, setRegOtpSent] = useState(false);
@@ -361,11 +369,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [regEmailVerified, setRegEmailVerified] = useState(false);
   const [regEmailToken, setRegEmailToken] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regAadhaar, setRegAadhaar] = useState('');
-  const [regAadhaarName, setRegAadhaarName] = useState('');
-  const [regKycConsent, setRegKycConsent] = useState(false);
-  const [showAadhaar, setShowAadhaar] = useState(false);
+  const [regAddress, setRegAddress] = useState('');
   const [regChannelName, setRegChannelName] = useState('');
+  const [regLogoUrl, setRegLogoUrl] = useState('');
+  const [regLogoName, setRegLogoName] = useState('');
   const [regSubject, setRegSubject] = useState('General Science');
   const [regBio, setRegBio] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -579,6 +586,54 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     return () => window.clearInterval(id);
   }, [regOtpCooldown]);
 
+  useEffect(() => {
+    if (studentOtpCooldown <= 0) return;
+    const id = window.setInterval(() => {
+      setStudentOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [studentOtpCooldown]);
+
+  const handleLogoFileSelect = (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      notify('err', 'Please select a valid image file (PNG, JPG, or WebP).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      notify('err', 'Logo file is too large. Please pick an image under 5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 320;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/webp', 0.86);
+          setRegLogoUrl(compressed.startsWith('data:image/webp') ? compressed : canvas.toDataURL('image/png'));
+          setRegLogoName(file.name);
+        }
+      };
+      img.onerror = () => {
+        notify('err', 'Could not read logo image. Try a PNG or JPG file.');
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSendEmailOtp = async () => {
     const cleanEmail = regEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -587,9 +642,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
     setRegOtpBusy(true);
     try {
+      const fullName = `${regFirstName.trim()} ${regLastName.trim()}`.trim();
       const res = await apiRequest<{ message?: string }>('/api/public/mcq-studio/teacher/email-otp/send', {
         method: 'POST',
-        body: JSON.stringify({ email: cleanEmail, fullName: regFullName.trim() }),
+        body: JSON.stringify({ email: cleanEmail, fullName }),
       });
       setRegOtpSent(true);
       setRegOtpCooldown(60);
@@ -629,18 +685,28 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
   const handleTeacherRegister = async (ev: React.FormEvent) => {
     ev.preventDefault();
+    if (!regFirstName.trim() || !regLastName.trim()) {
+      notify('err', 'Enter your First Name and Last Name.');
+      return;
+    }
+    if (regPhone.trim().length < 7) {
+      notify('err', 'Enter a valid Mobile Number.');
+      return;
+    }
     if (!regEmailVerified || !regEmailToken) {
-      notify('err', 'Please verify your email with the 6-digit OTP in Step 1.');
-      setRegStep(1);
+      notify('err', 'Please verify your Email ID with the 6-digit OTP first.');
       return;
     }
-    if (!isValidAadhaarClient(regAadhaar) || regAadhaarName.trim().length < 2 || !regKycConsent) {
-      notify('err', 'Complete valid 12-digit Aadhaar KYC details and consent in Step 2.');
-      setRegStep(2);
+    if (!regChannelName.trim()) {
+      notify('err', 'Enter your Coaching or Institute Name.');
       return;
     }
-    if (!regChannelName.trim() || regPassword.length < 8) {
-      notify('err', 'Enter your channel name and a password of at least 8 characters.');
+    if (regAddress.trim().length < 3) {
+      notify('err', 'Enter your Coaching or Institute Address.');
+      return;
+    }
+    if (regPassword.length < 6) {
+      notify('err', 'Password must be at least 6 characters.');
       return;
     }
     if (regPassword !== regConfirmPassword) {
@@ -649,19 +715,19 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
     setAuthBusy(true);
     try {
-      const res = await apiRequest<{ teacher: McqTeacherAccount; message?: string; emailNotified?: boolean }>(
+      const res = await apiRequest<{ teacher: McqTeacherAccount; message?: string }>(
         '/api/public/mcq-studio/teacher/register',
         {
           method: 'POST',
           body: JSON.stringify({
-            fullName: regFullName.trim(),
+            firstName: regFirstName.trim(),
+            lastName: regLastName.trim(),
             email: regEmail.trim().toLowerCase(),
             emailVerificationToken: regEmailToken,
             phone: regPhone.trim(),
-            aadhaarNumber: regAadhaar.replace(/\D/g, ''),
-            aadhaarName: regAadhaarName.trim(),
-            kycConsent: regKycConsent,
+            address: regAddress.trim(),
             channelName: regChannelName.trim(),
+            logoUrl: regLogoUrl,
             subject: regSubject.trim() || 'General',
             bio: regBio.trim(),
             password: regPassword,
@@ -675,10 +741,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setResubmitBio(res.teacher.bio || '');
       setRegPassword('');
       setRegConfirmPassword('');
-      setRegAadhaar('');
       setRegOtpCode('');
       setTab('dashboard');
-      notify('ok', res.message || 'Verified application submitted! Approval email sent to ELTNOY Admin.');
+      notify('ok', res.message || 'Institute account created & activated instantly!');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Registration failed.');
     } finally {
@@ -726,33 +791,103 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   }, [loadStudentPassOrders]);
 
-  const handleStudentRegister = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!studentName.trim() || !studentEmail.trim() || studentPassword.length < 6) {
-      notify('err', 'Enter your name, email, and a password (min 6 chars).');
+  const handleSendStudentOtp = async () => {
+    const cleanEmail = studentEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      notify('err', 'Please enter a valid student email address first.');
       return;
     }
-    setAuthBusy(true);
+    setStudentOtpBusy(true);
+    try {
+      const res = await apiRequest<{ message?: string }>('/api/public/mcq-studio/student/email-otp/send', {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail, fullName: studentName.trim() }),
+      });
+      setStudentOtpSent(true);
+      setStudentOtpCooldown(60);
+      notify('ok', res.message || `6-digit OTP sent to ${cleanEmail}.`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not send OTP to student email.');
+    } finally {
+      setStudentOtpBusy(false);
+    }
+  };
+
+  const handleVerifyStudentOtp = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const cleanEmail = studentEmail.trim().toLowerCase();
+    const cleanOtp = studentOtpCode.replace(/\D/g, '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      notify('err', 'Enter a valid student email address.');
+      return;
+    }
+    if (cleanOtp.length !== 6) {
+      notify('err', 'Enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    setStudentOtpBusy(true);
+    try {
+      const res = await apiRequest<{
+        student: McqStudentAccount;
+        isNewStudent?: boolean;
+        needsPasswordSetup?: boolean;
+        message?: string;
+      }>('/api/public/mcq-studio/student/email-otp/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail, otp: cleanOtp, fullName: studentName.trim() }),
+      });
+      setStudentAccount(res.student);
+      setStudentOtpCode('');
+      setStudentOtpSent(false);
+      void loadStudentPassOrders();
+      apiRequest<{ channelUserIds: string[] }>('/api/mcq-studio/following')
+        .then((fRes) => setFollowingIds(new Set(fRes.channelUserIds ?? [])))
+        .catch(() => undefined);
+
+      if (res.needsPasswordSetup) {
+        setStudentNeedsPasswordSetup(true);
+        notify('ok', res.message || 'Email verified! You can optionally set a password for future logins.');
+      } else {
+        setStudentNeedsPasswordSetup(false);
+        setTab('explore');
+        notify('ok', res.message || `Welcome back, ${res.student.fullName}!`);
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Student OTP verification failed.');
+    } finally {
+      setStudentOtpBusy(false);
+    }
+  };
+
+  const handleStudentSetPassword = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (studentNewPassword.length < 6) {
+      notify('err', 'Password must be at least 6 characters.');
+      return;
+    }
+    if (studentNewPassword !== studentConfirmPassword) {
+      notify('err', 'Password and Confirm Password do not match.');
+      return;
+    }
+    setStudentPasswordBusy(true);
     try {
       const res = await apiRequest<{ student: McqStudentAccount; message?: string }>(
-        '/api/public/mcq-studio/student/register',
+        '/api/mcq-studio/student/set-password',
         {
           method: 'POST',
-          body: JSON.stringify({
-            fullName: studentName.trim(),
-            email: studentEmail.trim().toLowerCase(),
-            password: studentPassword,
-          }),
+          body: JSON.stringify({ password: studentNewPassword }),
         },
       );
       setStudentAccount(res.student);
-      setStudentPassword('');
+      setStudentNewPassword('');
+      setStudentConfirmPassword('');
+      setStudentNeedsPasswordSetup(false);
       setTab('explore');
-      notify('ok', res.message || `Welcome ${res.student.fullName}! ${MCQ_STUDENT_FREE_TESTS} free tests unlocked.`);
+      notify('ok', res.message || 'Password saved! Next time you can login with Email + Password.');
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Student signup failed.');
+      notify('err', err instanceof Error ? err.message : 'Could not save password.');
     } finally {
-      setAuthBusy(false);
+      setStudentPasswordBusy(false);
     }
   };
 
@@ -774,6 +909,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setStudentAccount(res.student);
       setStudentPassword('');
       void loadStudentPassOrders();
+      apiRequest<{ channelUserIds: string[] }>('/api/mcq-studio/following')
+        .then((fRes) => setFollowingIds(new Set(fRes.channelUserIds ?? [])))
+        .catch(() => undefined);
       setTab('explore');
       notify('ok', res.message || `Welcome back, ${res.student.fullName}!`);
     } catch (err) {
@@ -1842,16 +1980,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               tab === 'auth' ? 'flex items-center py-8 sm:py-12' : 'py-5'
             }`}
           >
-            {/* ================= 0A. TEACHER LOGIN & KYC-VERIFIED ONBOARDING ================= */}
+            {/* ================= 0A. INSTITUTE & STUDENT AUTH PORTAL ================= */}
             {tab === 'auth' && (() => {
-              const aadhaarDigits = regAadhaar.replace(/\D/g, '');
-              const aadhaarValid = aadhaarDigits.length === 12 && isValidAadhaarClient(aadhaarDigits);
-              const aadhaarMaskedPreview = aadhaarDigits.length >= 4 ? `XXXX XXXX ${aadhaarDigits.slice(-4)}` : 'XXXX XXXX XXXX';
               const pwStrength = getPasswordStrength(regPassword);
 
               return (
                 <div className="mx-auto w-full max-w-5xl overflow-hidden rounded-[28px] border border-slate-200/90 bg-white shadow-xl shadow-slate-900/5 lg:grid lg:grid-cols-12">
-                  {/* Left Executive Trust & Onboarding Roadmap Panel */}
+                  {/* Left Trust & Quick Start Panel */}
                   <div className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#081333] via-[#1B144A] to-[#084C3E] p-7 text-white lg:col-span-5 sm:p-8">
                     <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#00C896]/15 blur-3xl" />
                     <div className="pointer-events-none absolute -bottom-16 -left-16 h-56 w-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
@@ -1859,40 +1994,73 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <div className="relative">
                       <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold tracking-wide text-emerald-200 backdrop-blur-xs">
                         <ShieldCheck className="h-3.5 w-3.5 text-[#00C896]" />
-                        Verified Educator Portal
+                        Simple Email OTP Onboarding
                       </div>
                       <h1 className="mt-4 text-2xl font-black leading-tight tracking-tight sm:text-[26px]">
-                        Launch Your Verified Teaching Channel on MCQCast
+                        {authMode === 'student'
+                          ? 'Learn & Practice MCQs with Email Login'
+                          : 'Launch Your Coaching Channel on MCQCast'}
                       </h1>
                       <p className="mt-2.5 text-xs leading-relaxed text-slate-300">
-                        Verify your <strong>Email OTP</strong> and activate your teaching channel <strong>instantly — no admin approval wait</strong>.
-                        Start with <strong>3 FREE demo classes</strong> (MCQBoost watermark removed on ₹199 recharge).
+                        {authMode === 'student'
+                          ? 'Students always sign in with Email. First-time login verifies via 6-digit Email OTP, then lets you optionally set a password for instant future logins.'
+                          : 'Simple institute signup — verify your Email OTP, add your Coaching Name, Address & Logo, and activate instantly with no paperwork or admin wait.'}
                       </p>
 
-                      {/* 3-Step Onboarding Roadmap */}
+                      {/* 3-Point Quick Guide */}
                       <div className="mt-6 space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">Instant Auto-Activation</p>
-                        <div className="flex items-start gap-3">
-                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-[#00C896]/20 font-mono text-[11px] font-black text-[#00C896]">01</span>
-                          <div>
-                            <p className="text-xs font-extrabold text-white">Mandatory Email 6-Digit OTP</p>
-                            <p className="text-[11px] text-slate-300">Instant email ownership check before signup</p>
-                          </div>
-                        </div>
-                        <div className="flex items-start gap-3">
-                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-purple-400/20 font-mono text-[11px] font-black text-purple-200">02</span>
-                          <div>
-                            <p className="text-xs font-extrabold text-white">Masked Aadhaar Identity KYC</p>
-                            <p className="text-[11px] text-slate-300">UIDAI-safe: only last 4 digits stored, never full number</p>
-                          </div>
-                        </div>
-                        <div className="flex items-start gap-3">
-                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-400/20 font-mono text-[11px] font-black text-amber-200">03</span>
-                          <div>
-                            <p className="text-xs font-extrabold text-white">Instant Account &amp; 3 Free Demo Videos</p>
-                            <p className="text-[11px] text-slate-300">MCQBoost demo logo auto-removes when you recharge ₹199</p>
-                          </div>
-                        </div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">
+                          {authMode === 'student' ? 'How Student Login Works' : 'Instant Institute Activation'}
+                        </p>
+                        {authMode === 'student' ? (
+                          <>
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-[#00C896]/20 font-mono text-[11px] font-black text-[#00C896]">01</span>
+                              <div>
+                                <p className="text-xs font-extrabold text-white">First-Time Email 6-Digit OTP</p>
+                                <p className="text-[11px] text-slate-300">Enter your email, verify OTP &amp; unlock {MCQ_STUDENT_FREE_TESTS} FREE tests</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-purple-400/20 font-mono text-[11px] font-black text-purple-200">02</span>
+                              <div>
+                                <p className="text-xs font-extrabold text-white">Optional Password Setup</p>
+                                <p className="text-[11px] text-slate-300">Create a password after OTP for 1-step Email + Password login</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-400/20 font-mono text-[11px] font-black text-amber-200">03</span>
+                              <div>
+                                <p className="text-xs font-extrabold text-white">₹{MCQ_STUDENT_MONTHLY_PASS_INR}/Month Unlimited Pass</p>
+                                <p className="text-[11px] text-slate-300">Recharge after {MCQ_STUDENT_FREE_TESTS} free tests to support your academy</p>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-[#00C896]/20 font-mono text-[11px] font-black text-[#00C896]">01</span>
+                              <div>
+                                <p className="text-xs font-extrabold text-white">Verify Email ID via 6-Digit OTP</p>
+                                <p className="text-[11px] text-slate-300">Fast verification — no Aadhaar or document hassle</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-purple-400/20 font-mono text-[11px] font-black text-purple-200">02</span>
+                              <div>
+                                <p className="text-xs font-extrabold text-white">Add Institute Name, Address &amp; Logo</p>
+                                <p className="text-[11px] text-slate-300">Your branded coaching channel goes live immediately</p>
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-3">
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-400/20 font-mono text-[11px] font-black text-amber-200">03</span>
+                              <div>
+                                <p className="text-xs font-extrabold text-white">{MCQ_FREE_TRIAL_VIDEOS} Free Demo Videos Included</p>
+                                <p className="text-[11px] text-slate-300">MCQBoost demo logo auto-removes when you recharge ₹199</p>
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
 
                       {/* Compact Platform Value Grid */}
@@ -1918,20 +2086,23 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
                     <div className="relative mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[10.5px] font-semibold text-slate-300">
                       <span className="inline-flex items-center gap-1.5 text-emerald-200">
-                        <Lock className="h-3.5 w-3.5" /> 256-bit Encrypted · Masked KYC
+                        <Lock className="h-3.5 w-3.5" /> Email OTP Secured · Instant Access
                       </span>
                       <span>Powered by ELTNOY Technology</span>
                     </div>
                   </div>
 
-                  {/* Right Interactive Login & 3-Step Registration Portal */}
+                  {/* Right Interactive Login & Simple Signup Portal */}
                   <div className="flex flex-col justify-between p-6 lg:col-span-7 sm:p-8">
                     <div>
                       {/* Segmented Mode Switcher */}
                       <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/90 p-1">
                         <button
                           type="button"
-                          onClick={() => setAuthMode('login')}
+                          onClick={() => {
+                            setAuthMode('login');
+                            setStudentNeedsPasswordSetup(false);
+                          }}
                           className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-black transition cursor-pointer ${
                             authMode === 'login'
                               ? 'bg-[#0B1942] text-white shadow-sm'
@@ -1942,14 +2113,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setAuthMode('register')}
+                          onClick={() => {
+                            setAuthMode('register');
+                            setStudentNeedsPasswordSetup(false);
+                          }}
                           className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-black transition cursor-pointer ${
                             authMode === 'register'
                               ? 'bg-[#6D28D9] text-white shadow-sm'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <UserPlus className="h-3.5 w-3.5" /> Teacher Signup
+                          <UserPlus className="h-3.5 w-3.5" /> Institute Signup
                         </button>
                         <button
                           type="button"
@@ -1967,14 +2141,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       {authMode === 'login' ? (
                         <form onSubmit={(e) => void handleTeacherLogin(e)} className="mt-7 space-y-4">
                           <div>
-                            <h2 className="text-xl font-black tracking-tight text-[#0B1942]">Sign In to Teacher Dashboard</h2>
+                            <h2 className="text-xl font-black tracking-tight text-[#0B1942]">Institute / Teacher Login</h2>
                             <p className="mt-1 text-xs text-slate-500">
-                              Access your MCQ Teaching Studio, Channel Page, Cloud Vault, and Admin approval status.
+                              Sign in with your registered email and password to open your MCQCast Dashboard &amp; Live Studio.
                             </p>
                           </div>
 
                           <div>
-                            <label className="text-xs font-bold text-slate-700">Registered Email Address *</label>
+                            <label className="text-xs font-bold text-slate-700">Email Address *</label>
                             <div className="relative mt-1.5">
                               <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                               <input
@@ -1982,8 +2156,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                 required
                                 value={authEmail}
                                 onChange={(e) => setAuthEmail(e.target.value)}
-                                placeholder="educator@coaching.com"
-                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 transition focus:border-[#6D28D9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/15"
+                                placeholder="institute@coaching.com"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-[#6D28D9] focus:bg-white focus:outline-none"
                               />
                             </div>
                           </div>
@@ -1997,14 +2171,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                 required
                                 value={authPassword}
                                 onChange={(e) => setAuthPassword(e.target.value)}
-                                placeholder="Enter your account password"
-                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-10 text-xs font-medium text-slate-900 transition focus:border-[#6D28D9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/15"
+                                placeholder="Enter your password"
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-10 text-xs font-medium text-slate-900 focus:border-[#6D28D9] focus:bg-white focus:outline-none"
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowLoginPassword((prev) => !prev)}
-                                aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
                                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
                               >
                                 {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                               </button>
@@ -2014,507 +2188,512 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           <button
                             type="submit"
                             disabled={authBusy}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1942] py-3 text-xs font-black text-white shadow-sm transition hover:bg-[#162B66] disabled:opacity-50 cursor-pointer"
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#6D28D9] py-2.5 text-xs font-black text-white shadow-sm transition hover:opacity-95 disabled:opacity-50 cursor-pointer"
                           >
                             <LogIn className="h-4 w-4" />
-                            {authBusy ? 'Authenticating…' : 'Sign In to Teacher Dashboard'}
+                            {authBusy ? 'Signing In…' : 'Sign In to Teacher Dashboard'}
                           </button>
 
-                          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 text-center text-xs text-slate-600">
-                            New educator on MCQCast?{' '}
+                          <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-3 text-center text-xs text-slate-600">
+                            New coaching or educator?{' '}
                             <button
                               type="button"
-                              onClick={() => {
-                                setAuthMode('register');
-                                setRegStep(1);
-                              }}
+                              onClick={() => setAuthMode('register')}
                               className="font-extrabold text-[#6D28D9] hover:underline cursor-pointer"
                             >
-                              Complete Verified Registration (Email OTP + Aadhaar KYC) →
+                              Register Institute (Simple Email OTP) →
                             </button>
                           </div>
                         </form>
                       ) : authMode === 'student' ? (
-                        <form
-                          onSubmit={(e) =>
-                            void (studentAuthMode === 'register' ? handleStudentRegister(e) : handleStudentLogin(e))
-                          }
-                          className="mt-6 space-y-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <h2 className="text-xl font-black tracking-tight text-[#0B1942]">
-                                {studentAuthMode === 'register' ? 'Student Email-Only Signup' : 'Student Login'}
-                              </h2>
-                              <p className="mt-0.5 text-xs text-slate-500">
-                                Get <strong>{MCQ_STUDENT_FREE_TESTS} FREE tests</strong> instantly! After that, unlock unlimited tests for{' '}
-                                <strong>₹{MCQ_STUDENT_MONTHLY_PASS_INR}/month</strong>.
+                        studentNeedsPasswordSetup ? (
+                          <form onSubmit={(e) => void handleStudentSetPassword(e)} className="mt-6 space-y-4">
+                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4">
+                              <div className="flex items-center gap-2 text-emerald-900">
+                                <BadgeCheck className="h-5 w-5 shrink-0 text-emerald-600" />
+                                <h2 className="text-base font-black">Email Verified! Set a Password (Optional)</h2>
+                              </div>
+                              <p className="mt-1 text-xs text-emerald-800">
+                                Your student account is ready with <strong>{MCQ_STUDENT_FREE_TESTS} FREE tests</strong>. Create a password now so next time you can login directly with Email + Password, or skip and continue!
                               </p>
                             </div>
-                            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
-                              <button
-                                type="button"
-                                onClick={() => setStudentAuthMode('register')}
-                                className={`rounded-lg px-2.5 py-1 cursor-pointer ${
-                                  studentAuthMode === 'register' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600'
-                                }`}
-                              >
-                                Sign Up
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setStudentAuthMode('login')}
-                                className={`rounded-lg px-2.5 py-1 cursor-pointer ${
-                                  studentAuthMode === 'login' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600'
-                                }`}
-                              >
-                                Login
-                              </button>
-                            </div>
-                          </div>
 
-                          {studentAuthMode === 'register' && (
                             <div>
-                              <label className="text-xs font-bold text-slate-700">Full Name *</label>
-                              <input
-                                required
-                                value={studentName}
-                                onChange={(e) => setStudentName(e.target.value)}
-                                placeholder="e.g. Aarav Verma"
-                                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
-                              />
+                              <label className="text-xs font-bold text-slate-700">Create Password (min 6 chars)</label>
+                              <div className="relative mt-1.5">
+                                <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                <input
+                                  type="password"
+                                  required
+                                  minLength={6}
+                                  value={studentNewPassword}
+                                  onChange={(e) => setStudentNewPassword(e.target.value)}
+                                  placeholder="Enter new password"
+                                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                />
+                              </div>
                             </div>
-                          )}
 
-                          <div>
-                            <label className="text-xs font-bold text-slate-700">Email Address *</label>
-                            <div className="relative mt-1.5">
-                              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                              <input
-                                type="email"
-                                required
-                                value={studentEmail}
-                                onChange={(e) => setStudentEmail(e.target.value)}
-                                placeholder="student@gmail.com"
-                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="text-xs font-bold text-slate-700">Password * (min 6 chars)</label>
-                            <div className="relative mt-1.5">
-                              <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Confirm Password</label>
                               <input
                                 type="password"
                                 required
                                 minLength={6}
-                                value={studentPassword}
-                                onChange={(e) => setStudentPassword(e.target.value)}
-                                placeholder="Enter password"
-                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                value={studentConfirmPassword}
+                                onChange={(e) => setStudentConfirmPassword(e.target.value)}
+                                placeholder="Re-enter password"
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
                               />
+                              {studentConfirmPassword && studentConfirmPassword !== studentNewPassword && (
+                                <p className="mt-1 text-[10.5px] font-bold text-rose-600">Passwords do not match</p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                              <button
+                                type="submit"
+                                disabled={studentPasswordBusy || studentNewPassword.length < 6 || studentNewPassword !== studentConfirmPassword}
+                                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#0D9488] py-2.5 text-xs font-black text-white shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                              >
+                                <Check className="h-4 w-4" />
+                                {studentPasswordBusy ? 'Saving Password…' : 'Save Password & Enter MCQCast'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStudentNeedsPasswordSetup(false);
+                                  setTab('explore');
+                                }}
+                                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Skip for now →
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <form
+                            onSubmit={(e) =>
+                              void (studentAuthMode === 'otp' ? handleVerifyStudentOtp(e) : handleStudentLogin(e))
+                            }
+                            className="mt-6 space-y-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <h2 className="text-xl font-black tracking-tight text-[#0B1942]">
+                                  {studentAuthMode === 'otp' ? 'Student Email OTP Login' : 'Student Password Login'}
+                                </h2>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  Get <strong>{MCQ_STUDENT_FREE_TESTS} FREE tests</strong> on first signup · ₹{MCQ_STUDENT_MONTHLY_PASS_INR}/month unlimited pass.
+                                </p>
+                              </div>
+                              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
+                                <button
+                                  type="button"
+                                  onClick={() => setStudentAuthMode('otp')}
+                                  className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                                    studentAuthMode === 'otp' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600'
+                                  }`}
+                                >
+                                  Email OTP
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setStudentAuthMode('password')}
+                                  className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                                    studentAuthMode === 'password' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600'
+                                  }`}
+                                >
+                                  Password
+                                </button>
+                              </div>
+                            </div>
+
+                            {studentAuthMode === 'otp' ? (
+                              <>
+                                <div>
+                                  <label className="text-xs font-bold text-slate-700">Your Name (for first-time students)</label>
+                                  <input
+                                    value={studentName}
+                                    onChange={(e) => setStudentName(e.target.value)}
+                                    placeholder="e.g. Aarav Verma"
+                                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="text-xs font-bold text-slate-700">Student Email Address *</label>
+                                  <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                                    <div className="relative flex-1">
+                                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                      <input
+                                        type="email"
+                                        required
+                                        value={studentEmail}
+                                        onChange={(e) => setStudentEmail(e.target.value)}
+                                        placeholder="student@gmail.com"
+                                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                      />
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={studentOtpBusy || studentOtpCooldown > 0 || !studentEmail.trim()}
+                                      onClick={() => void handleSendStudentOtp()}
+                                      className="shrink-0 rounded-xl bg-[#0B1942] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#162B66] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      {studentOtpBusy
+                                        ? 'Sending…'
+                                        : studentOtpCooldown > 0
+                                          ? `Resend in ${studentOtpCooldown}s`
+                                          : studentOtpSent
+                                            ? 'Resend OTP'
+                                            : 'Send 6-Digit OTP'}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {studentOtpSent && (
+                                  <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3.5">
+                                    <label className="text-xs font-bold text-teal-950">Enter 6-Digit Email OTP *</label>
+                                    <p className="mt-0.5 text-[11px] text-slate-600">
+                                      Sent to <strong>{studentEmail.trim()}</strong> (valid 10 minutes).
+                                    </p>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      maxLength={6}
+                                      required
+                                      value={studentOtpCode}
+                                      onChange={(e) => setStudentOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                      placeholder="000000"
+                                      className="mt-2 w-full rounded-xl border border-teal-300 bg-white px-4 py-2.5 text-center font-mono text-base font-black tracking-[0.45em] text-[#0B1942] focus:border-teal-600 focus:outline-none"
+                                    />
+                                  </div>
+                                )}
+
+                                <button
+                                  type="submit"
+                                  disabled={studentOtpBusy || !studentOtpSent || studentOtpCode.length !== 6}
+                                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#0D9488] py-2.5 text-xs font-black text-white shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <BadgeCheck className="h-4 w-4" />
+                                  {studentOtpBusy ? 'Verifying OTP…' : 'Verify Email OTP & Continue'}
+                                </button>
+                                <p className="text-center text-[11px] text-slate-500">
+                                  First-time login verifies via Email OTP · Option to create password right after
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <div>
+                                  <label className="text-xs font-bold text-slate-700">Student Email Address *</label>
+                                  <div className="relative mt-1.5">
+                                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                      type="email"
+                                      required
+                                      value={studentEmail}
+                                      onChange={(e) => setStudentEmail(e.target.value)}
+                                      placeholder="student@gmail.com"
+                                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="text-xs font-bold text-slate-700">Password *</label>
+                                  <div className="relative mt-1.5">
+                                    <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                      type="password"
+                                      required
+                                      value={studentPassword}
+                                      onChange={(e) => setStudentPassword(e.target.value)}
+                                      placeholder="Enter your password"
+                                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-10 pr-3.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="submit"
+                                  disabled={authBusy}
+                                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#0D9488] py-2.5 text-xs font-black text-white shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <LogIn className="h-4 w-4" />
+                                  {authBusy ? 'Signing In…' : 'Login with Email & Password'}
+                                </button>
+                                <p className="text-center text-[11px] text-slate-500">
+                                  First time here or forgot password?{' '}
+                                  <button
+                                    type="button"
+                                    onClick={() => setStudentAuthMode('otp')}
+                                    className="font-bold text-teal-700 hover:underline cursor-pointer"
+                                  >
+                                    Login with Email OTP →
+                                  </button>
+                                </p>
+                              </>
+                            )}
+                          </form>
+                        )
+                      ) : (
+                        <form onSubmit={(e) => void handleTeacherRegister(e)} className="mt-5 space-y-3.5">
+                          <div>
+                            <h2 className="text-lg font-black tracking-tight text-[#0B1942]">Simple Institute / Teacher Registration</h2>
+                            <p className="text-[11.5px] text-slate-500">
+                              Verify Email OTP &amp; fill basic institute details — instant activation with 3 FREE demo videos.
+                            </p>
+                          </div>
+
+                          {/* First Name & Last Name */}
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">First Name *</label>
+                              <input
+                                required
+                                value={regFirstName}
+                                onChange={(e) => setRegFirstName(e.target.value)}
+                                placeholder="e.g. Rahul"
+                                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Last Name *</label>
+                              <input
+                                required
+                                value={regLastName}
+                                onChange={(e) => setRegLastName(e.target.value)}
+                                placeholder="e.g. Sharma"
+                                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Mobile Number & Coaching/Institute Name */}
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Mobile Number *</label>
+                              <div className="relative mt-1">
+                                <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                <input
+                                  required
+                                  value={regPhone}
+                                  onChange={(e) => setRegPhone(e.target.value)}
+                                  placeholder="+91 98XXXXXXXX"
+                                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2 pl-9 pr-3 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Coaching / Institute Name *</label>
+                              <input
+                                required
+                                value={regChannelName}
+                                onChange={(e) => setRegChannelName(e.target.value)}
+                                placeholder="e.g. Aarohan Academy"
+                                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Email ID + Email OTP */}
+                          <div className="rounded-2xl border border-slate-200/90 bg-slate-50/60 p-3.5 space-y-2.5">
+                            <label className="text-xs font-bold text-slate-700">Email ID &amp; OTP Verification *</label>
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                              <div className="relative flex-1">
+                                <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                <input
+                                  type="email"
+                                  required
+                                  value={regEmail}
+                                  onChange={(e) => {
+                                    setRegEmail(e.target.value);
+                                    if (regEmailVerified) {
+                                      setRegEmailVerified(false);
+                                      setRegEmailToken('');
+                                    }
+                                  }}
+                                  placeholder="institute@coaching.com"
+                                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-[#6D28D9] focus:outline-none"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={regOtpBusy || regOtpCooldown > 0 || !regEmail.trim() || regEmailVerified}
+                                onClick={() => void handleSendEmailOtp()}
+                                className="shrink-0 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-[#162B66] disabled:opacity-50 cursor-pointer"
+                              >
+                                {regEmailVerified
+                                  ? 'Verified ✓'
+                                  : regOtpBusy
+                                    ? 'Sending…'
+                                    : regOtpCooldown > 0
+                                      ? `Resend (${regOtpCooldown}s)`
+                                      : regOtpSent
+                                        ? 'Resend OTP'
+                                        : 'Send OTP'}
+                              </button>
+                            </div>
+
+                            {regOtpSent && !regEmailVerified && (
+                              <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  maxLength={6}
+                                  value={regOtpCode}
+                                  onChange={(e) => setRegOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                  placeholder="Enter 6-digit OTP"
+                                  className="flex-1 rounded-xl border border-purple-300 bg-white px-3.5 py-2 text-center font-mono text-sm font-black tracking-[0.35em] text-[#0B1942] focus:border-[#6D28D9] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={regOtpBusy || regOtpCode.length !== 6}
+                                  onClick={() => void handleVerifyEmailOtp()}
+                                  className="shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                >
+                                  {regOtpBusy ? 'Verifying…' : 'Verify OTP'}
+                                </button>
+                              </div>
+                            )}
+
+                            {regEmailVerified && (
+                              <div className="flex items-center gap-2 text-[11.5px] font-bold text-emerald-700">
+                                <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                                <span>Email ID verified via 6-digit OTP!</span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Address */}
+                          <div>
+                            <label className="text-xs font-bold text-slate-700">Coaching / Institute Address *</label>
+                            <input
+                              required
+                              value={regAddress}
+                              onChange={(e) => setRegAddress(e.target.value)}
+                              placeholder="e.g. Vijay Nagar, Indore, Madhya Pradesh"
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                            />
+                          </div>
+
+                          {/* Institute Logo Upload */}
+                          <div>
+                            <label className="text-xs font-bold text-slate-700">Institute Logo (PNG / JPG)</label>
+                            <div className="mt-1 flex items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-2.5">
+                              {regLogoUrl ? (
+                                <img
+                                  src={regLogoUrl}
+                                  alt="Institute Logo Preview"
+                                  className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-1"
+                                />
+                              ) : (
+                                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-purple-100 text-[#6D28D9]">
+                                  <Upload className="h-5 w-5" />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#0B1942] shadow-xs ring-1 ring-slate-200 hover:bg-slate-50">
+                                  <Upload className="h-3.5 w-3.5" />
+                                  {regLogoUrl ? 'Change Logo' : 'Upload Institute Logo'}
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp,image/gif"
+                                    onChange={handleLogoFileSelect}
+                                    className="hidden"
+                                  />
+                                </label>
+                                <p className="mt-1 truncate text-[10.5px] text-slate-500">
+                                  {regLogoName || 'Optional · Auto-resized for your channel & videos'}
+                                </p>
+                              </div>
+                              {regLogoUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRegLogoUrl('');
+                                    setRegLogoName('');
+                                  }}
+                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                                  title="Remove logo"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Password & Confirm Password */}
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Create Password * (min 6 chars)</label>
+                              <div className="relative mt-1">
+                                <input
+                                  type={showRegPassword ? 'text' : 'password'}
+                                  required
+                                  minLength={6}
+                                  value={regPassword}
+                                  onChange={(e) => setRegPassword(e.target.value)}
+                                  placeholder="Minimum 6 characters"
+                                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2 pl-3 pr-9 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowRegPassword((prev) => !prev)}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                >
+                                  {showRegPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                </button>
+                              </div>
+                              {regPassword && (
+                                <div className="mt-1 flex items-center gap-2">
+                                  <div className="flex flex-1 gap-1">
+                                    {[1, 2, 3, 4].map((lvl) => (
+                                      <span
+                                        key={lvl}
+                                        className={`h-1 flex-1 rounded-full ${pwStrength.score >= lvl ? pwStrength.color : 'bg-slate-200'}`}
+                                      />
+                                    ))}
+                                  </div>
+                                  <span className="text-[10px] font-bold text-slate-600">{pwStrength.label}</span>
+                                </div>
+                              )}
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-slate-700">Confirm Password *</label>
+                              <input
+                                type={showRegPassword ? 'text' : 'password'}
+                                required
+                                minLength={6}
+                                value={regConfirmPassword}
+                                onChange={(e) => setRegConfirmPassword(e.target.value)}
+                                placeholder="Re-enter password"
+                                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                              />
+                              {regConfirmPassword && regConfirmPassword !== regPassword && (
+                                <p className="mt-1 text-[10.5px] font-bold text-rose-600">Passwords do not match</p>
+                              )}
                             </div>
                           </div>
 
                           <button
                             type="submit"
-                            disabled={authBusy}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#0D9488] py-2.5 text-xs font-black text-white shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                            disabled={
+                              authBusy ||
+                              !regEmailVerified ||
+                              !regFirstName.trim() ||
+                              !regLastName.trim() ||
+                              !regChannelName.trim() ||
+                              regAddress.trim().length < 3 ||
+                              regPassword.length < 6 ||
+                              regPassword !== regConfirmPassword
+                            }
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#6D28D9] py-2.5 text-xs font-black text-white shadow-sm transition hover:opacity-95 disabled:opacity-45 cursor-pointer"
                           >
-                            {studentAuthMode === 'register' ? <UserPlus className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
-                            {authBusy
-                              ? 'Please wait…'
-                              : studentAuthMode === 'register'
-                                ? `Start Free (${MCQ_STUDENT_FREE_TESTS} Tests Included)`
-                                : 'Login as Student'}
+                            <UserPlus className="h-4 w-4" />
+                            {authBusy ? 'Creating Institute Account…' : 'Create Institute Account Instantly'}
                           </button>
-                          <p className="text-center text-[11px] text-slate-500">
-                            No Aadhaar required for students · Email-only instant access
-                          </p>
-                        </form>
-                      ) : (
-                        <form onSubmit={(e) => void handleTeacherRegister(e)} className="mt-5 space-y-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <h2 className="text-lg font-black tracking-tight text-[#0B1942]">Instant Teacher Signup</h2>
-                              <p className="text-[11.5px] text-slate-500">
-                                Verify Email OTP &amp; complete 3 quick steps — your account activates instantly (no admin wait).
-                              </p>
-                            </div>
-                            <span className="rounded-full bg-purple-100 px-2.5 py-1 text-[10.5px] font-black text-[#5B21B6]">
-                              Step {regStep} of 3
-                            </span>
-                          </div>
-
-                          {/* 3-Step Visual Stepper */}
-                          <div className="grid grid-cols-3 gap-2">
-                            {([
-                              { step: 1 as const, label: 'Email OTP', done: regEmailVerified },
-                              { step: 2 as const, label: 'Aadhaar KYC', done: aadhaarValid && regAadhaarName.trim().length >= 2 && regKycConsent },
-                              { step: 3 as const, label: 'Channel & Set', done: false },
-                            ]).map((item) => {
-                              const active = regStep === item.step;
-                              return (
-                                <button
-                                  key={item.step}
-                                  type="button"
-                                  onClick={() => {
-                                    if (item.step === 1 || (item.step === 2 && regEmailVerified) || (item.step === 3 && regEmailVerified && aadhaarValid && regKycConsent)) {
-                                      setRegStep(item.step);
-                                    }
-                                  }}
-                                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-[11px] font-bold transition cursor-pointer ${
-                                    active
-                                      ? 'border-[#6D28D9] bg-purple-50 text-[#231059]'
-                                      : item.done
-                                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                                        : 'border-slate-200 bg-slate-50/60 text-slate-500'
-                                  }`}
-                                >
-                                  <span
-                                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-black ${
-                                      item.done
-                                        ? 'bg-emerald-600 text-white'
-                                        : active
-                                          ? 'bg-[#6D28D9] text-white'
-                                          : 'bg-slate-200 text-slate-600'
-                                    }`}
-                                  >
-                                    {item.done ? <Check className="h-3 w-3" /> : item.step}
-                                  </span>
-                                  <span className="truncate">{item.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          {/* STEP 1: EMAIL OTP VERIFICATION */}
-                          {regStep === 1 && (
-                            <div className="space-y-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4">
-                              <div>
-                                <label className="text-xs font-bold text-slate-700">Full Name *</label>
-                                <input
-                                  required
-                                  value={regFullName}
-                                  onChange={(e) => setRegFullName(e.target.value)}
-                                  placeholder="e.g. Dr. Rahul Sharma"
-                                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="text-xs font-bold text-slate-700">Official / Personal Email Address *</label>
-                                <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-                                  <div className="relative flex-1">
-                                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                                    <input
-                                      type="email"
-                                      required
-                                      value={regEmail}
-                                      onChange={(e) => {
-                                        setRegEmail(e.target.value);
-                                        if (regEmailVerified) {
-                                          setRegEmailVerified(false);
-                                          setRegEmailToken('');
-                                        }
-                                      }}
-                                      placeholder="teacher@coaching.com"
-                                      className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                    />
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={regOtpBusy || regOtpCooldown > 0 || !regEmail.trim()}
-                                    onClick={() => void handleSendEmailOtp()}
-                                    className="shrink-0 rounded-xl bg-[#0B1942] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#162B66] disabled:opacity-50 cursor-pointer"
-                                  >
-                                    {regOtpBusy
-                                      ? 'Sending…'
-                                      : regOtpCooldown > 0
-                                        ? `Resend in ${regOtpCooldown}s`
-                                        : regOtpSent
-                                          ? 'Resend OTP'
-                                          : 'Send 6-Digit OTP'}
-                                  </button>
-                                </div>
-                              </div>
-
-                              {regOtpSent && !regEmailVerified && (
-                                <div className="rounded-xl border border-purple-200 bg-white p-3.5">
-                                  <label className="text-xs font-bold text-[#231059]">Enter 6-Digit Verification OTP *</label>
-                                  <p className="mt-0.5 text-[11px] text-slate-500">
-                                    We sent a 6-digit code to <strong>{regEmail.trim()}</strong> (valid for 10 minutes).
-                                  </p>
-                                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                                    <input
-                                      type="text"
-                                      inputMode="numeric"
-                                      maxLength={6}
-                                      value={regOtpCode}
-                                      onChange={(e) => setRegOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                                      placeholder="000000"
-                                      className="flex-1 rounded-xl border border-purple-300 bg-purple-50/40 px-4 py-2.5 text-center font-mono text-base font-black tracking-[0.45em] text-[#0B1942] focus:border-[#6D28D9] focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={regOtpBusy || regOtpCode.length !== 6}
-                                      onClick={() => void handleVerifyEmailOtp()}
-                                      className="shrink-0 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                                    >
-                                      {regOtpBusy ? 'Verifying…' : 'Verify OTP'}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-
-                              {regEmailVerified && (
-                                <div className="flex items-center gap-2.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
-                                  <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                                  <span>Email verified via 6-digit OTP! Proceed to Aadhaar KYC.</span>
-                                </div>
-                              )}
-
-                              <button
-                                type="button"
-                                disabled={!regEmailVerified || regFullName.trim().length < 2}
-                                onClick={() => {
-                                  if (!regAadhaarName.trim() && regFullName.trim()) {
-                                    setRegAadhaarName(regFullName.trim());
-                                  }
-                                  setRegStep(2);
-                                }}
-                                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#6D28D9] py-2.5 text-xs font-black text-white transition hover:bg-[#5B21B6] disabled:opacity-45 cursor-pointer"
-                              >
-                                Continue to Aadhaar KYC <ArrowRight className="h-4 w-4" />
-                              </button>
-                            </div>
-                          )}
-
-                          {/* STEP 2: MASKED AADHAAR KYC */}
-                          {regStep === 2 && (
-                            <div className="space-y-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4">
-                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700">Mobile / WhatsApp Number *</label>
-                                  <div className="relative mt-1">
-                                    <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                                    <input
-                                      required
-                                      value={regPhone}
-                                      onChange={(e) => setRegPhone(e.target.value)}
-                                      placeholder="+91 98XXXXXXXX"
-                                      className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                    />
-                                  </div>
-                                </div>
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700">Full Name as per Aadhaar *</label>
-                                  <input
-                                    required
-                                    value={regAadhaarName}
-                                    onChange={(e) => setRegAadhaarName(e.target.value)}
-                                    placeholder="Exact name on Aadhaar card"
-                                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                  />
-                                </div>
-                              </div>
-
-                              <div>
-                                <div className="flex items-center justify-between">
-                                  <label className="text-xs font-bold text-slate-700">12-Digit Aadhaar Number *</label>
-                                  {aadhaarDigits.length > 0 && (
-                                    <span
-                                      className={`text-[10.5px] font-extrabold ${
-                                        aadhaarValid ? 'text-emerald-700' : 'text-amber-700'
-                                      }`}
-                                    >
-                                      {aadhaarValid
-                                        ? `✓ Valid (${aadhaarMaskedPreview})`
-                                        : aadhaarDigits.length < 12
-                                          ? `${aadhaarDigits.length}/12 digits`
-                                          : 'Invalid Aadhaar checksum'}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="relative mt-1">
-                                  <CreditCard className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                                  <input
-                                    type={showAadhaar ? 'text' : 'password'}
-                                    inputMode="numeric"
-                                    required
-                                    value={regAadhaar}
-                                    onChange={(e) => setRegAadhaar(formatAadhaarInput(e.target.value))}
-                                    placeholder="1234 5678 9012"
-                                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 font-mono text-xs font-bold tracking-widest focus:border-[#6D28D9] focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowAadhaar((prev) => !prev)}
-                                    aria-label={showAadhaar ? 'Hide Aadhaar' : 'Show Aadhaar'}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                                  >
-                                    {showAadhaar ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2.5 text-[11px] text-indigo-950">
-                                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600" />
-                                <span>
-                                  <strong>UIDAI Privacy Protection:</strong> We validate your Aadhaar checksum securely and store{' '}
-                                  <strong>only the masked last 4 digits ({aadhaarMaskedPreview})</strong> plus a one-way encrypted hash. Your full Aadhaar number is never saved or emailed.
-                                </span>
-                              </div>
-
-                              <label className="flex cursor-pointer items-start gap-2.5 text-[11.5px] font-medium text-slate-700">
-                                <input
-                                  type="checkbox"
-                                  checked={regKycConsent}
-                                  onChange={(e) => setRegKycConsent(e.target.checked)}
-                                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
-                                />
-                                <span>
-                                  I voluntarily provide my Aadhaar details for masked educator KYC verification by{' '}
-                                  <strong>ELTNOY Technology</strong>.
-                                </span>
-                              </label>
-
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setRegStep(1)}
-                                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  <ArrowLeft className="h-3.5 w-3.5" /> Back
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!aadhaarValid || regAadhaarName.trim().length < 2 || regPhone.trim().length < 7 || !regKycConsent}
-                                  onClick={() => setRegStep(3)}
-                                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#6D28D9] py-2.5 text-xs font-black text-white transition hover:bg-[#5B21B6] disabled:opacity-45 cursor-pointer"
-                                >
-                                  Continue to Channel &amp; Password <ArrowRight className="h-4 w-4" />
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* STEP 3: CHANNEL DETAILS & PASSWORD */}
-                          {regStep === 3 && (
-                            <div className="space-y-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4">
-                              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] font-bold text-emerald-900">
-                                <span className="inline-flex items-center gap-1">
-                                  <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" /> {regEmail.trim()}
-                                </span>
-                                <span className="text-emerald-400">•</span>
-                                <span className="font-mono">Aadhaar: {aadhaarMaskedPreview}</span>
-                              </div>
-
-                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700">Coaching / Channel Name *</label>
-                                  <input
-                                    required
-                                    value={regChannelName}
-                                    onChange={(e) => setRegChannelName(e.target.value)}
-                                    placeholder="e.g. The Cadet Campus"
-                                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700">Primary Subject</label>
-                                  <input
-                                    value={regSubject}
-                                    onChange={(e) => setRegSubject(e.target.value)}
-                                    placeholder="General Science, Maths, GK…"
-                                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                  />
-                                </div>
-                              </div>
-
-                              <div>
-                                <label className="text-xs font-bold text-slate-700">Short Bio / Target Exams</label>
-                                <textarea
-                                  rows={2}
-                                  value={regBio}
-                                  onChange={(e) => setRegBio(e.target.value)}
-                                  placeholder="Tell Admin about your coaching, experience & target exams (SSC, MPPSC, NEET, Sainik School)…"
-                                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                />
-                              </div>
-
-                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700">Create Password * (min 8 chars)</label>
-                                  <div className="relative mt-1">
-                                    <input
-                                      type={showRegPassword ? 'text' : 'password'}
-                                      required
-                                      minLength={8}
-                                      value={regPassword}
-                                      onChange={(e) => setRegPassword(e.target.value)}
-                                      placeholder="Minimum 8 characters"
-                                      className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => setShowRegPassword((prev) => !prev)}
-                                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                                    >
-                                      {showRegPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                                    </button>
-                                  </div>
-                                  {regPassword && (
-                                    <div className="mt-1.5 flex items-center gap-2">
-                                      <div className="flex flex-1 gap-1">
-                                        {[1, 2, 3, 4].map((lvl) => (
-                                          <span
-                                            key={lvl}
-                                            className={`h-1 flex-1 rounded-full ${pwStrength.score >= lvl ? pwStrength.color : 'bg-slate-200'}`}
-                                          />
-                                        ))}
-                                      </div>
-                                      <span className="text-[10px] font-bold text-slate-600">{pwStrength.label}</span>
-                                    </div>
-                                  )}
-                                </div>
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700">Confirm Password *</label>
-                                  <input
-                                    type={showRegPassword ? 'text' : 'password'}
-                                    required
-                                    minLength={8}
-                                    value={regConfirmPassword}
-                                    onChange={(e) => setRegConfirmPassword(e.target.value)}
-                                    placeholder="Re-enter password"
-                                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                  />
-                                  {regConfirmPassword && regConfirmPassword !== regPassword && (
-                                    <p className="mt-1 text-[10.5px] font-bold text-rose-600">Passwords do not match</p>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setRegStep(2)}
-                                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  <ArrowLeft className="h-3.5 w-3.5" /> Back
-                                </button>
-                                <button
-                                  type="submit"
-                                  disabled={authBusy || !regChannelName.trim() || regPassword.length < 8 || regPassword !== regConfirmPassword}
-                                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B1942] to-[#6D28D9] py-2.5 text-xs font-black text-white shadow-sm transition hover:opacity-95 disabled:opacity-45 cursor-pointer"
-                                >
-                                  <UserPlus className="h-4 w-4" />
-                                  {authBusy ? 'Creating Your Account…' : 'Create Instant Teacher Account'}
-                                </button>
-                              </div>
-                            </div>
-                          )}
                         </form>
                       )}
                     </div>

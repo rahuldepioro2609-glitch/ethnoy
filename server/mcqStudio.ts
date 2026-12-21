@@ -400,6 +400,7 @@ function mapChannelRow(row: Row) {
     youtubeLiveVideoId: row.youtube_live_video_id ? String(row.youtube_live_video_id) : null,
     bannerTagline: String(row.banner_tagline ?? ''),
     accentColor: String(row.accent_color ?? '#0F172A'),
+    logoUrl: String(row.logo_url ?? ''),
     isPublic: Boolean(row.is_public ?? true),
     followerCount: Number(row.follower_count ?? 0),
     sessionCount: row.session_count !== undefined ? Number(row.session_count) : undefined,
@@ -573,18 +574,32 @@ const teacherOtpVerifySchema = z.object({
   otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email'),
 }).strict();
 
+const safeLogoUrlSchema = z
+  .string()
+  .trim()
+  .max(450_000, 'Institute logo image is too large (max ~300KB)')
+  .refine(
+    (val) =>
+      val === '' ||
+      val.startsWith('https://') ||
+      val.startsWith('http://') ||
+      val.startsWith('/') ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(val),
+    'Upload a valid PNG, JPG, or WebP logo image',
+  );
+
 const teacherRegisterSchema = z.object({
-  fullName: z.string().trim().min(2, 'Enter your full name').max(120),
+  firstName: z.string().trim().min(1, 'Enter your first name').max(60),
+  lastName: z.string().trim().min(1, 'Enter your last name').max(60),
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
   emailVerificationToken: z.string().trim().min(16, 'Please verify your email with the 6-digit OTP first').max(128),
   phone: z.string().trim().min(7, 'Enter a valid mobile number').max(24),
-  aadhaarNumber: z.string().trim().refine(isValidAadhaarNumber, 'Enter a valid 12-digit Aadhaar number'),
-  aadhaarName: z.string().trim().min(2, 'Enter full name as printed on Aadhaar').max(120),
-  kycConsent: z.boolean().refine((v) => v === true, 'Please accept the Aadhaar KYC verification consent'),
-  channelName: z.string().trim().min(2, 'Enter your coaching or channel name').max(120),
+  address: z.string().trim().min(3, 'Enter your coaching or institute address').max(300),
+  channelName: z.string().trim().min(2, 'Enter your coaching or institute name').max(120),
+  logoUrl: safeLogoUrlSchema.optional().default(''),
   subject: z.string().trim().min(2).max(80).optional().default('General'),
   bio: z.string().trim().max(800).optional().default(''),
-  password: z.string().min(8, 'Password must be at least 8 characters').max(72),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(72),
 }).strict();
 
 const teacherLoginSchema = z.object({
@@ -603,6 +618,21 @@ const teacherResubmitSchema = z.object({
 const adminTeacherDecisionSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
   adminNote: z.string().trim().max(300).optional().default(''),
+}).strict();
+
+const studentOtpSendSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  fullName: z.string().trim().max(120).optional().default(''),
+}).strict();
+
+const studentOtpVerifySchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email'),
+  fullName: z.string().trim().max(120).optional().default(''),
+}).strict();
+
+const studentSetPasswordSchema = z.object({
+  password: z.string().min(6, 'Password must be at least 6 characters').max(72),
 }).strict();
 
 const studentRegisterSchema = z.object({
@@ -627,6 +657,8 @@ function mapStudentRow(row: Row): McqStudentAccount {
     id: String(row.id),
     email: String(row.email),
     fullName: String(row.full_name ?? 'Student'),
+    emailVerified: Boolean(row.email_verified),
+    hasPassword: Boolean(row.password_hash && String(row.password_hash).trim().length > 0),
     freeTestsRemaining: Number(row.free_tests_remaining ?? 0),
     passExpiresAt,
     hasActivePass,
@@ -647,12 +679,18 @@ function mapStudentPassOrderRow(row: Row) {
 }
 
 function mapTeacherRow(row: Row): McqTeacherAccount {
+  const fullName = String(row.full_name ?? '').trim();
+  const parts = fullName.split(/\s+/).filter(Boolean);
   return {
     id: String(row.id),
     email: String(row.email),
-    fullName: String(row.full_name),
+    firstName: String(row.first_name ?? '').trim() || parts[0] || '',
+    lastName: String(row.last_name ?? '').trim() || parts.slice(1).join(' ') || '',
+    fullName,
     phone: String(row.phone ?? ''),
+    address: String(row.address ?? ''),
     channelName: String(row.channel_name),
+    logoUrl: String(row.logo_url ?? ''),
     subject: String(row.subject ?? 'General'),
     bio: String(row.bio ?? ''),
     emailVerified: Boolean(row.email_verified),
@@ -1227,37 +1265,28 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'Email OTP verification expired or invalid. Please re-verify your email.', 'EMAIL_NOT_VERIFIED');
     }
 
-    const aadhaarDigits = data.aadhaarNumber.replace(/\D/g, '');
-    const aadhaarLast4 = aadhaarDigits.slice(-4);
-    const aadhaarHash = hashAadhaarDigits(aadhaarDigits);
-    const dupAadhaar = await database.query(
-      `SELECT id FROM mcq_studio_teachers WHERE aadhaar_hash = $1 LIMIT 1`,
-      [aadhaarHash],
-    );
-    if (dupAadhaar.rows[0]) {
-      throw new HttpError(409, 'An educator account is already registered with this Aadhaar number.', 'AADHAAR_EXISTS');
-    }
-
+    const fullName = `${data.firstName.trim()} ${data.lastName.trim()}`.trim();
     const teacherId = `mcqt-${randomUUID().slice(0, 12)}`;
     const passwordHash = await bcrypt.hash(data.password, 10);
     const inserted = await database.query(
       `INSERT INTO mcq_studio_teachers (
-         id, email, password_hash, full_name, phone, channel_name, subject, bio,
-         email_verified, email_verified_at, aadhaar_last4, aadhaar_hash, aadhaar_name, kyc_consent_at, status, approved_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,NOW(),$9,$10,$11,NOW(),'approved',NOW())
+         id, email, password_hash, first_name, last_name, full_name, phone, address, channel_name, logo_url, subject, bio,
+         email_verified, email_verified_at, status, approved_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true,NOW(),'approved',NOW())
        RETURNING *`,
       [
         teacherId,
         data.email,
         passwordHash,
-        data.fullName,
+        data.firstName.trim(),
+        data.lastName.trim(),
+        fullName,
         data.phone,
+        data.address,
         data.channelName,
+        data.logoUrl,
         data.subject,
         data.bio,
-        aadhaarLast4,
-        aadhaarHash,
-        data.aadhaarName,
       ],
     );
     const teacher = mapTeacherRow(inserted.rows[0]);
@@ -1266,10 +1295,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     // Auto-publish channel immediately on Email OTP verified signup (no admin approval gate)
     const initialHandle = slugifyHandle(data.channelName);
     await database.query(
-      `INSERT INTO mcq_studio_channels (user_id, handle, channel_name, tagline, bio, is_public)
-       VALUES ($1,$2,$3,$4,$5,true)
+      `INSERT INTO mcq_studio_channels (user_id, handle, channel_name, tagline, bio, logo_url, is_public)
+       VALUES ($1,$2,$3,$4,$5,$6,true)
        ON CONFLICT DO NOTHING`,
-      [teacherId, initialHandle, data.channelName, `${data.subject} Educator on MCQCast`, data.bio],
+      [teacherId, initialHandle, data.channelName, `${data.subject} · ${data.address}`, data.bio, data.logoUrl],
     ).catch(() => undefined);
 
     const rawToken = newTeacherToken();
@@ -1354,6 +1383,145 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
+  router.post('/public/mcq-studio/student/email-otp/send', writeLimiter, asyncRoute(async (request, response) => {
+    const data = parseBody(studentOtpSendSchema, request);
+    const existing = await database.query(
+      'SELECT id, password_hash FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1',
+      [data.email],
+    );
+    const recent = await database.query(
+      `SELECT created_at FROM mcq_studio_student_email_otps WHERE LOWER(email) = $1 ORDER BY created_at DESC LIMIT 1`,
+      [data.email],
+    );
+    if (recent.rows[0]?.created_at) {
+      const ageMs = Date.now() - new Date(String(recent.rows[0].created_at)).getTime();
+      if (ageMs < 30_000) {
+        throw new HttpError(429, 'Please wait 30 seconds before requesting another OTP.', 'OTP_COOLDOWN');
+      }
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const otpHash = hashTeacherToken(`${data.email}:${otp}`);
+    const otpId = `mcqso-${randomUUID().slice(0, 12)}`;
+    const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
+    await database.query(
+      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, data.email, otpHash, expiresAt],
+    );
+
+    const greetingName = data.fullName ? ` ${data.fullName}` : '';
+    const mailRes = await sendMcqCastEmail({
+      to: [data.email],
+      subject: `${otp} is your MCQCast Student Login OTP`,
+      text: `Hi${greetingName},\n\nYour 6-digit MCQCast Student Email Verification OTP is: ${otp}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n\nMCQCast · Powered by ELTNOY Technology`,
+      html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;color:#0f172a;padding:8px">
+        <h2 style="margin:0 0 8px;color:#0b1942">MCQCast Student Email OTP</h2>
+        <p style="margin:0 0 16px;color:#475569;font-size:14px">Hi${escapeHtml(greetingName)}, use the 6-digit code below to verify your email and sign in to MCQCast:</p>
+        <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:14px;padding:18px;text-align:center;font-size:30px;font-weight:900;letter-spacing:10px;color:#0f766e;font-family:monospace">${otp}</div>
+        <p style="margin:14px 0 0;color:#64748b;font-size:12px">Valid for 10 minutes. Never share this OTP with anyone.<br/>MCQCast &middot; Powered by ELTNOY Technology</p>
+      </div>`,
+    });
+    if (!mailRes.sent) {
+      console.error('[mcqcast:student-otp] email delivery failed:', mailRes.reason);
+      throw new HttpError(
+        503,
+        `Could not deliver OTP email right now (${mailRes.reason || 'mail_error'}). Please verify your email address or try again shortly.`,
+        'OTP_DELIVERY_FAILED',
+      );
+    }
+    response.json({
+      ok: true,
+      isExistingStudent: Boolean(existing.rows[0]),
+      hasPassword: Boolean(existing.rows[0]?.password_hash && String(existing.rows[0].password_hash).trim().length > 0),
+      expiresInSeconds: Math.round(MCQ_OTP_TTL_MS / 1000),
+      message: `6-digit OTP sent to ${data.email}. Check your inbox or spam folder.`,
+    });
+  }));
+
+  router.post('/public/mcq-studio/student/email-otp/verify', writeLimiter, asyncRoute(async (request, response) => {
+    const data = parseBody(studentOtpVerifySchema, request);
+    const { rows } = await database.query(
+      `SELECT * FROM mcq_studio_student_email_otps
+        WHERE LOWER(email) = $1 AND verified_at IS NULL AND expires_at > NOW()
+        ORDER BY created_at DESC LIMIT 1`,
+      [data.email],
+    );
+    const otpRow = rows[0];
+    if (!otpRow) {
+      throw new HttpError(400, 'OTP expired or not found. Please request a new 6-digit OTP.', 'OTP_EXPIRED');
+    }
+    if (Number(otpRow.attempts ?? 0) >= 5) {
+      throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
+    }
+    const expectedHash = hashTeacherToken(`${data.email}:${data.otp}`);
+    if (expectedHash !== String(otpRow.otp_hash)) {
+      await database.query('UPDATE mcq_studio_student_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(otpRow.id)]);
+      throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
+    }
+    await database.query('UPDATE mcq_studio_student_email_otps SET verified_at = NOW() WHERE id = $1', [String(otpRow.id)]);
+
+    const existingRes = await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
+    let studentRow = existingRes.rows[0];
+    let isNewStudent = false;
+    if (!studentRow) {
+      isNewStudent = true;
+      const studentId = `mcqs-${randomUUID().slice(0, 12)}`;
+      const fallbackName = data.fullName.trim() || data.email.split('@')[0] || 'Student';
+      const inserted = await database.query(
+        `INSERT INTO mcq_studio_students (id, email, full_name, password_hash, email_verified, email_verified_at, free_tests_remaining)
+         VALUES ($1,$2,$3,'',true,NOW(),$4)
+         RETURNING *`,
+        [studentId, data.email, fallbackName, MCQ_STUDENT_FREE_TESTS],
+      );
+      studentRow = inserted.rows[0];
+    } else if (!studentRow.email_verified) {
+      const updated = await database.query(
+        `UPDATE mcq_studio_students SET email_verified = true, email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = $1 RETURNING *`,
+        [String(studentRow.id)],
+      );
+      studentRow = updated.rows[0] ?? studentRow;
+    }
+
+    const student = mapStudentRow(studentRow);
+    const rawToken = newTeacherToken();
+    const tokenHash = hashTeacherToken(rawToken);
+    const expiresAt = new Date(Date.now() + MCQ_STUDENT_TTL_MS);
+    await database.query(
+      `INSERT INTO mcq_studio_student_sessions (token_hash, student_id, expires_at) VALUES ($1,$2,$3)`,
+      [tokenHash, student.id, expiresAt],
+    );
+    setStudentCookie(response, rawToken);
+    response.status(isNewStudent ? 201 : 200).json({
+      ok: true,
+      student,
+      isNewStudent,
+      needsPasswordSetup: !student.hasPassword,
+      message: isNewStudent
+        ? `Email verified! ${MCQ_STUDENT_FREE_TESTS} FREE tests unlocked. You can now optionally set a password for future logins.`
+        : `Welcome back, ${student.fullName}!`,
+    });
+  }));
+
+  router.post('/mcq-studio/student/set-password', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const mcqStudent = (request as McqAuthRequest).mcqStudent;
+    if (!mcqStudent) {
+      throw new HttpError(403, 'Sign in with your student email account first.', 'STUDENT_ONLY');
+    }
+    const data = parseBody(studentSetPasswordSchema, request);
+    const passwordHash = await bcrypt.hash(data.password, 10);
+    const updated = await database.query(
+      `UPDATE mcq_studio_students SET password_hash = $2, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [mcqStudent.id, passwordHash],
+    );
+    const student = mapStudentRow(updated.rows[0]);
+    response.json({
+      ok: true,
+      student,
+      message: 'Password saved! Next time you can login directly with Email + Password or Email OTP.',
+    });
+  }));
+
   router.post('/public/mcq-studio/student/register', writeLimiter, asyncRoute(async (request, response) => {
     const data = parseBody(studentRegisterSchema, request);
     const existing = await database.query('SELECT id FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
@@ -1387,7 +1555,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const data = parseBody(studentLoginSchema, request);
     const { rows } = await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
     const row = rows[0];
-    if (!row || !(await bcrypt.compare(data.password, String(row.password_hash)))) {
+    if (!row) {
+      throw new HttpError(401, 'No student account found for this email. Use Email OTP to sign up instantly.', 'INVALID_CREDENTIALS');
+    }
+    if (!row.password_hash || String(row.password_hash).trim().length === 0) {
+      throw new HttpError(400, 'No password set for this email yet. Please sign in using Email OTP and set a password.', 'PASSWORD_NOT_SET');
+    }
+    if (!(await bcrypt.compare(data.password, String(row.password_hash)))) {
       throw new HttpError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
     }
     const student = mapStudentRow(row);
