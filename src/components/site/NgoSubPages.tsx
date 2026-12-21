@@ -64,6 +64,7 @@ import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscri
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { useNgoLang, tNgo } from '../../utils/ngoI18n';
 import type { ApplyHubLiveRow } from './NgoApplyHubAndTools';
+import { GrowIndiaBhartiNotificationCard } from './GrowIndiaBhartiNotificationCard';
 
 const NgoScholarshipPortal = lazy(() => import('./NgoScholarshipPortal').then((m) => ({ default: m.NgoScholarshipPortal })));
 const NgoPartnershipForm = lazy(() => import('./NgoPartnershipForm').then((m) => ({ default: m.NgoPartnershipForm })));
@@ -5913,6 +5914,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           </div>
         </section>
 
+        {/* Official Recruitment Notification 2026 (GROW/MP/2026/01) */}
+        <GrowIndiaBhartiNotificationCard onApply={handlePrimaryJobApply} />
+
         {/* Current Active Job Openings */}
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6167,6 +6171,10 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           title="Official Notices &"
           highlight="Circulars"
           subtitle="Published announcements, scholarship schedules, recruitment circulars, and event updates."
+        />
+        <GrowIndiaBhartiNotificationCard
+          defaultExpanded
+          onApply={() => onNavigatePage('apply-job')}
         />
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           {hasAnyNotices ? (
