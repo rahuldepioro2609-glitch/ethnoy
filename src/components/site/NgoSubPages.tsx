@@ -4693,6 +4693,20 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     return (
       <div className="space-y-6">
         {renderLimitBanner(scholarshipLimit)}
+        <GrowIndiaScholarshipAdvertisementCard
+          defaultExpanded
+          onApply={() => {
+            if (onOpenDirectApply) {
+              onOpenDirectApply({
+                kind: 'program',
+                programType: 'scholarship',
+                title: `${name} — शौर्य प्रतिभा परीक्षा {Feb - 2027}`,
+              });
+              return;
+            }
+            scrollToPortal();
+          }}
+        />
         {/* Scholarship Program Visual Showcase */}
         <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
           <div
@@ -4971,6 +4985,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           highlight="Admit Card & Results"
           subtitle="Sign in with your Registration Number / OTR ID to download your Admit Card, check Scholarship Results, and manage applications right here."
           badgeText="In-Site Candidate Portal"
+        />
+        <GrowIndiaScholarshipAdvertisementCard
+          onApply={() => onNavigatePage('scholarship')}
         />
         <NgoScholarshipPortal
           organizationName={name}
@@ -6173,12 +6190,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           highlight="Circulars"
           subtitle="Published announcements, scholarship schedules, recruitment circulars, and event updates."
         />
+        <GrowIndiaScholarshipAdvertisementCard
+          defaultExpanded
+          onApply={() => onNavigatePage('scholarship')}
+        />
         <GrowIndiaBhartiNotificationCard
           defaultExpanded
           onApply={() => onNavigatePage('apply-job')}
-        />
-        <GrowIndiaScholarshipAdvertisementCard
-          onApply={() => onNavigatePage('scholarship')}
         />
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           {hasAnyNotices ? (

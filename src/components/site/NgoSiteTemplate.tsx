@@ -133,9 +133,9 @@ const DEFAULT_STORIES: HomepageStory[] = [
 ];
 
 const DEFAULT_UPDATES: HomepageUpdate[] = [
-  { id: 'u-1', title: 'Job Vacancy – Block Coordinator & District Coordinator', category: 'Recruitment', badgeText: 'New', publishedDate: '2026-12-09' },
-  { id: 'u-2', title: 'Scholarship Exam – Start: 15 Dec 2026 · Final Last Date: 25 Jan 2027', category: 'Scholarship', badgeText: 'New', publishedDate: '2026-12-15' },
-  { id: 'u-3', title: 'Admit Card: 30 Jan 2027 · Exam: 07 Feb 2027 · Result: 15 Feb 2027', category: 'Scholarship', badgeText: '', publishedDate: '2026-12-15' },
+  { id: 'u-2', title: 'शौर्य प्रतिभा परीक्षा (Feb 2027) – Official Scholarship Notification · Exam: 7 Feb 2027', category: 'Scholarship', badgeText: 'New', publishedDate: '2026-12-15' },
+  { id: 'u-3', title: 'Admit Card & Exam Bulletin – शौर्य प्रतिभा परीक्षा {Feb - 2027} (PDF)', category: 'Scholarship', badgeText: 'PDF', publishedDate: '2026-12-15' },
+  { id: 'u-1', title: 'Job Vacancy – Block Coordinator & District Coordinator (GROW/MP/2026/01)', category: 'Recruitment', badgeText: 'New', publishedDate: '2026-12-09' },
 ];
 
 const GROW_INDIA_FOCUS_CARDS = [
@@ -1097,19 +1097,25 @@ export const NgoSiteTemplate: React.FC<{
       })),
   ];
 
-  const noticeNotificationItems: NgoNotificationItem[] = baseNoticeUpdates.map((item): NgoNotificationItem => ({
-    id: `notif-notice-${item.id}`,
-    title: item.title,
-    subtitle: item.category || 'Official Notice',
-    kind: 'notice',
-    badgeText: item.badgeText || 'NOTICE',
-    badgeTone: 'rose',
-    dateLabel: item.publishedDate ? dateText(item.publishedDate) : 'Latest Update',
-    publishedDate: item.publishedDate || todayIso,
-    actionLabel: 'View',
-    page: 'notices',
-    href: item.linkUrl && /^https?:\/\//i.test(item.linkUrl) ? item.linkUrl : undefined,
-  }));
+  const noticeNotificationItems: NgoNotificationItem[] = baseNoticeUpdates.map((item): NgoNotificationItem => {
+    const text = `${item.title} ${item.category || ''}`;
+    const isScholarshipNotice = /scholarship|shourya|pratibha|शौर्य|प्रतिभा|admit\s*card/i.test(text);
+    const isJobNotice = !isScholarshipNotice && /job|vacancy|recruit|bharti|coordinator/i.test(text);
+    const targetPage: NgoPageId = isScholarshipNotice ? 'scholarship' : isJobNotice ? 'apply-job' : 'notices';
+    return {
+      id: `notif-notice-${item.id}`,
+      title: item.title,
+      subtitle: item.category || 'Official Notice',
+      kind: 'notice',
+      badgeText: item.badgeText || 'NOTICE',
+      badgeTone: isScholarshipNotice ? 'emerald' : isJobNotice ? 'sky' : 'rose',
+      dateLabel: item.publishedDate ? dateText(item.publishedDate) : 'Latest Update',
+      publishedDate: item.publishedDate || todayIso,
+      actionLabel: isScholarshipNotice ? 'View PDF' : 'View',
+      page: targetPage,
+      href: item.linkUrl && /^https?:\/\//i.test(item.linkUrl) ? item.linkUrl : undefined,
+    };
+  });
 
   const allNotificationBoxItems: NgoNotificationItem[] = [
     ...formNotificationItems,
