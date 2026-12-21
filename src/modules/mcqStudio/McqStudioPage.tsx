@@ -378,6 +378,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [resubmitBio, setResubmitBio] = useState('');
 
   const isSignedIn = Boolean(teacherAccount || loggedInUser);
+  const isAnySignedIn = Boolean(isSignedIn || studentAccount);
   const activeUserName = teacherAccount?.fullName || loggedInUser?.name || '';
 
   const openTeacherAuth = useCallback((mode: 'login' | 'register' = 'login') => {
@@ -716,6 +717,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setStudentAccount(res.student ?? null);
       if (res.student) {
         void loadStudentPassOrders();
+        apiRequest<{ channelUserIds: string[] }>('/api/mcq-studio/following')
+          .then((fRes) => setFollowingIds(new Set(fRes.channelUserIds ?? [])))
+          .catch(() => undefined);
       }
     } catch {
       setStudentAccount(null);
@@ -787,6 +791,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
     setStudentAccount(null);
     setStudentPassOrders([]);
+    if (!isSignedIn) setFollowingIds(new Set());
     notify('ok', 'Logged out from Student account.');
   };
 
@@ -943,9 +948,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
   const openTestSeries = useCallback(
     async (tsId: string) => {
-      if (!isSignedIn) {
-        notify('err', 'Please sign in to attempt this Test Series.');
-        openTeacherAuth('login');
+      if (!isAnySignedIn) {
+        notify('err', 'Please sign in as a Student or Teacher to attempt this Test Series.');
+        setAuthMode('student');
+        setTab('auth');
         return;
       }
       try {
@@ -961,7 +967,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         notify('err', err instanceof Error ? err.message : 'Could not open test series.');
       }
     },
-    [isSignedIn, notify, openTeacherAuth],
+    [isAnySignedIn, notify],
   );
 
   useEffect(() => {
@@ -998,10 +1004,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       void openChannelPage(sharedChannel, false);
     } else if (sharedSessionId) {
       void openStudentViewer(sharedSessionId);
-    } else if (sharedTestId && isSignedIn) {
+    } else if (sharedTestId && isAnySignedIn) {
       void openTestSeries(sharedTestId);
     }
-  }, [initialChannelHandle, isSignedIn, openChannelPage, openStudentViewer, openTestSeries]);
+  }, [initialChannelHandle, isAnySignedIn, openChannelPage, openStudentViewer, openTestSeries]);
 
   // Countdown timer effect
   useEffect(() => {
@@ -1422,9 +1428,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleToggleFollow = async (channel: McqChannelProfile) => {
-    if (!isSignedIn) {
-      notify('err', 'Please sign in to Subscribe / Follow this channel.');
-      openTeacherAuth('login');
+    if (!isAnySignedIn) {
+      notify('err', 'Please sign in as a Student or Teacher to Subscribe / Follow this channel.');
+      setAuthMode('student');
+      setTab('auth');
       return;
     }
     try {
@@ -1550,6 +1557,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         channels={publicChannels}
         sessions={sessions}
         recordings={publicRecordings}
+        testSeries={testSeriesList}
+        wallet={wallet}
         followingIds={followingIds}
         teacherAccount={teacherAccount}
         studentAccount={studentAccount}
@@ -1565,6 +1574,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         }}
         onOpenTeacherDashboard={() => setTab('dashboard')}
         onOpenTeacherStudio={() => setTab(isSignedIn ? 'studio' : 'auth')}
+        onOpenWallet={() => setTab(isSignedIn ? 'recharge' : 'auth')}
         onOpenMyChannel={() => {
           if (isSignedIn) setTab('my-channel');
           else openTeacherAuth('login');
@@ -1572,6 +1582,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         onOpenRecordings={() => setTab('recordings')}
         onOpenChannel={(handle) => void openChannelPage(handle, true)}
         onOpenSession={(sessionId) => void openStudentViewer(sessionId)}
+        onOpenTestSeries={(tsId) => void openTestSeries(tsId)}
         onFollowChannel={(handle) => {
           const ch = publicChannels.find((c) => c.handle === handle);
           if (ch) void handleToggleFollow(ch);
