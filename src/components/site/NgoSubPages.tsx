@@ -65,6 +65,7 @@ import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { useNgoLang, tNgo } from '../../utils/ngoI18n';
 import type { ApplyHubLiveRow } from './NgoApplyHubAndTools';
 import { GrowIndiaBhartiNotificationCard } from './GrowIndiaBhartiNotificationCard';
+import { GrowIndiaScholarshipAdvertisementCard } from './GrowIndiaScholarshipAdvertisementCard';
 
 const NgoScholarshipPortal = lazy(() => import('./NgoScholarshipPortal').then((m) => ({ default: m.NgoScholarshipPortal })));
 const NgoPartnershipForm = lazy(() => import('./NgoPartnershipForm').then((m) => ({ default: m.NgoPartnershipForm })));
@@ -6175,6 +6176,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         <GrowIndiaBhartiNotificationCard
           defaultExpanded
           onApply={() => onNavigatePage('apply-job')}
+        />
+        <GrowIndiaScholarshipAdvertisementCard
+          onApply={() => onNavigatePage('scholarship')}
         />
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           {hasAnyNotices ? (

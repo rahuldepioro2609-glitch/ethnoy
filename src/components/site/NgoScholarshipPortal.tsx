@@ -40,6 +40,7 @@ import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import type { NgoPaymentGatewayConfig } from './NgoSubPages';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
+import { GrowIndiaScholarshipAdvertisementCard } from './GrowIndiaScholarshipAdvertisementCard';
 
 const SCHOLARSHIP_CLASSES = [
   'Class 3',
@@ -818,6 +819,23 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                 <p className="mt-1 text-xs font-semibold text-slate-600">(Registration Number &amp; Password)</p>
               </button>
             </div>
+
+            <GrowIndiaScholarshipAdvertisementCard
+              onApply={() => {
+                if (onOpenDirectApply) {
+                  onOpenDirectApply({
+                    kind: 'program',
+                    programType: 'scholarship',
+                    title: `${organizationName} Scholarship Examination 2027`,
+                  });
+                  return;
+                }
+                setError(null);
+                setInfoNotice(null);
+                setInstructionsAccepted(false);
+                setView('instructions');
+              }}
+            />
           </div>
         )}
 
@@ -826,6 +844,20 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
         {/* ================================================================= */}
         {view === 'bulletin' && (
           <div className="space-y-5">
+            <GrowIndiaScholarshipAdvertisementCard
+              defaultExpanded
+              onApply={() => {
+                if (onOpenDirectApply) {
+                  onOpenDirectApply({
+                    kind: 'program',
+                    programType: 'scholarship',
+                    title: `${organizationName} Scholarship Examination 2027`,
+                  });
+                  return;
+                }
+                setView('instructions');
+              }}
+            />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-black text-[#2E1065]">Information Bulletin — Scholarship Examination 2027</h2>
               <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#5B21B6] hover:bg-purple-100">
