@@ -79,8 +79,11 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
   notify,
 }) => {
   const totalDurationSeconds = useMemo(
-    () => Math.max(5 * 60, questions.length * 60),
-    [questions.length],
+    () =>
+      testSeries.durationMinutes && testSeries.durationMinutes > 0
+        ? testSeries.durationMinutes * 60
+        : Math.max(5 * 60, questions.length * 60),
+    [testSeries.durationMinutes, questions.length],
   );
 
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -112,13 +115,77 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
     autoSubmittedRef.current = false;
   }, [testSeries.id, totalDurationSeconds]);
 
+  const gradeLocallyForGuest = useCallback(
+    (timeTakenSeconds: number): McqAttemptResult | null => {
+      if (questions.length === 0 || !questions.every((q) => typeof q.correctIndex === 'number')) {
+        return null;
+      }
+      const defaultMarks = testSeries.marksPerQuestion ?? 1;
+      const defaultNeg = testSeries.negativeMarks ?? 0;
+      let correctCount = 0;
+      let wrongCount = 0;
+      let skippedCount = 0;
+      let rawMarks = 0;
+      let rawMaxMarks = 0;
+      const breakdown = questions.map((q) => {
+        const qMarks = q.points ?? defaultMarks;
+        const qNeg = q.negativeMarks ?? defaultNeg;
+        const correctIndex = Number(q.correctIndex ?? 0);
+        const selectedIndex = answers[q.id] !== undefined ? Number(answers[q.id]) : null;
+        const isCorrect = selectedIndex !== null && selectedIndex === correctIndex;
+        rawMaxMarks += qMarks;
+        if (selectedIndex === null) {
+          skippedCount += 1;
+        } else if (isCorrect) {
+          correctCount += 1;
+          rawMarks += qMarks;
+        } else {
+          wrongCount += 1;
+          rawMarks -= qNeg;
+        }
+        return {
+          questionId: q.id,
+          selectedIndex,
+          correctIndex,
+          isCorrect,
+          explanation: q.explanation ?? '',
+        };
+      });
+      const marksObtained = Math.round(rawMarks * 100) / 100;
+      const maxMarks = Math.round(rawMaxMarks * 100) / 100;
+      const percentage = maxMarks > 0 ? Math.max(0, Math.round((marksObtained / maxMarks) * 100)) : 0;
+      const attempted = correctCount + wrongCount;
+      const accuracy = attempted > 0 ? Math.round((correctCount / attempted) * 100) : 0;
+      return {
+        score: correctCount,
+        total: questions.length,
+        marksObtained,
+        maxMarks,
+        marksPerQuestion: defaultMarks,
+        negativeMarks: defaultNeg,
+        percentage,
+        correctCount,
+        wrongCount,
+        skippedCount,
+        accuracy,
+        timeTakenSeconds,
+        rank: null,
+        totalParticipants: 0,
+        percentile: null,
+        leaderboard: [],
+        breakdown,
+      };
+    },
+    [questions, answers, testSeries.marksPerQuestion, testSeries.negativeMarks],
+  );
+
   const handleSubmit = useCallback(
     async (isAuto = false) => {
       if (submitting || result || isLocked) return;
       setSubmitting(true);
       setShowConfirmModal(false);
+      const timeTakenSeconds = Math.max(1, totalDurationSeconds - timeLeft);
       try {
-        const timeTakenSeconds = Math.max(1, totalDurationSeconds - timeLeft);
         const res = await apiRequest<{
           result: McqAttemptResult;
           student?: McqStudentAccount | null;
@@ -138,12 +205,23 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
             : `Test submitted! Score: ${res.result.score}/${res.result.total} (${res.result.percentage}%).`,
         );
       } catch (err) {
-        notify('err', err instanceof Error ? err.message : 'Could not submit test.');
+        const localResult = gradeLocallyForGuest(timeTakenSeconds);
+        if (localResult) {
+          setResult(localResult);
+          notify(
+            'ok',
+            isAuto
+              ? `Time up! Scorecard ready — ${localResult.marksObtained}/${localResult.maxMarks} Marks (${localResult.percentage}%).`
+              : `Scorecard ready — ${localResult.marksObtained}/${localResult.maxMarks} Marks (${localResult.percentage}%). Sign in to save rank.`,
+          );
+        } else {
+          notify('err', err instanceof Error ? err.message : 'Could not submit test.');
+        }
       } finally {
         setSubmitting(false);
       }
     },
-    [submitting, result, isLocked, totalDurationSeconds, timeLeft, testSeries.id, answers, onStudentUpdated, notify],
+    [submitting, result, isLocked, totalDurationSeconds, timeLeft, testSeries.id, answers, onStudentUpdated, notify, gradeLocallyForGuest],
   );
 
   // Countdown timer
@@ -412,9 +490,15 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                     <Trophy className="h-3.5 w-3.5" /> Test Completed · Official Scorecard
                   </span>
                   <h3 className="mt-2 text-2xl font-black sm:text-3xl">
-                    {result.score} / {result.total}{' '}
+                    {result.score} / {result.total} Correct{' '}
                     <span className="text-lg font-extrabold text-emerald-300">({result.percentage}%)</span>
                   </h3>
+                  {result.marksObtained !== undefined && result.maxMarks !== undefined && (
+                    <p className="mt-0.5 text-xs font-extrabold text-emerald-100">
+                      Net Marks: {result.marksObtained} / {result.maxMarks}
+                      {(result.negativeMarks ?? 0) > 0 ? ` (Negative: -${result.negativeMarks})` : ''}
+                    </p>
+                  )}
                   {result.rank && result.totalParticipants ? (
                     <p className="mt-1 text-xs font-bold text-amber-300">
                       🏆 Rank #{result.rank} out of {result.totalParticipants} students · Top {Math.max(1, 100 - (result.percentile ?? 50) + 1)}% ({result.percentile}th Percentile)
@@ -564,11 +648,19 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                         </span>
                       )}
                     </div>
+                    {q.questionImageUrl && (
+                      <img
+                        src={q.questionImageUrl}
+                        alt={`Question ${idx + 1}`}
+                        className="mt-2 max-h-48 rounded-xl border border-slate-200 object-contain"
+                      />
+                    )}
 
                     <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {q.options.map((opt, oIdx) => {
                         const isCorrectAns = breakdown?.correctIndex === oIdx;
                         const isWrongSelected = breakdown && breakdown.selectedIndex === oIdx && !breakdown.isCorrect;
+                        const optImg = q.optionImages?.[oIdx];
                         return (
                           <div
                             key={oIdx}
@@ -583,7 +675,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                             <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-slate-100 font-black text-[#0B1942]">
                               {String.fromCharCode(65 + oIdx)}
                             </span>
-                            <span className="flex-1">{opt}</span>
+                            <div className="flex-1 space-y-1">
+                              {opt && <span>{opt}</span>}
+                              {optImg && <img src={optImg} alt={`Option ${String.fromCharCode(65 + oIdx)}`} className="max-h-20 rounded-lg border border-slate-200 object-contain" />}
+                            </div>
                             {isCorrectAns && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
                             {isWrongSelected && <XCircle className="h-4 w-4 shrink-0 text-rose-600" />}
                           </div>
@@ -644,7 +739,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
               <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
                 <div className="flex items-start justify-between gap-3">
                   <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-indigo-800">
-                    Q.{currentIndex + 1} · +1 Mark · No Negative Marking
+                    Q.{currentIndex + 1} · +{currentQ.points ?? testSeries.marksPerQuestion ?? 1} Mark{(currentQ.points ?? testSeries.marksPerQuestion ?? 1) > 1 ? 's' : ''} ·{' '}
+                    {(currentQ.negativeMarks ?? testSeries.negativeMarks ?? 0) > 0
+                      ? `-${currentQ.negativeMarks ?? testSeries.negativeMarks} Negative`
+                      : 'No Negative Marking'}
                   </span>
                   <button
                     type="button"
@@ -663,10 +761,18 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                 <h3 className="mt-4 text-base font-black leading-relaxed text-slate-900 sm:text-lg">
                   {currentQ.questionText}
                 </h3>
+                {currentQ.questionImageUrl && (
+                  <img
+                    src={currentQ.questionImageUrl}
+                    alt={`Question ${currentIndex + 1}`}
+                    className="mt-3 max-h-56 rounded-2xl border border-slate-200 object-contain"
+                  />
+                )}
 
                 <div className="mt-5 space-y-2.5">
                   {currentQ.options.map((opt, oIdx) => {
                     const selected = answers[currentQ.id] === oIdx;
+                    const optImg = currentQ.optionImages?.[oIdx];
                     return (
                       <button
                         key={oIdx}
@@ -685,7 +791,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                         >
                           {String.fromCharCode(65 + oIdx)}
                         </span>
-                        <span className="flex-1">{opt}</span>
+                        <span className="flex-1 space-y-1">
+                          {opt && <span className="block">{opt}</span>}
+                          {optImg && <img src={optImg} alt={`Option ${String.fromCharCode(65 + oIdx)}`} className="max-h-24 rounded-lg border border-slate-200 object-contain" />}
+                        </span>
                       </button>
                     );
                   })}
@@ -740,7 +849,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                   <div key={q.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-extrabold text-slate-900">
-                        {idx + 1}. {q.questionText}
+                        {idx + 1}. {q.questionText}{' '}
+                        <span className="ml-1 text-[10px] font-bold text-indigo-600">
+                          (+{q.points ?? testSeries.marksPerQuestion ?? 1}{(q.negativeMarks ?? testSeries.negativeMarks ?? 0) > 0 ? ` / -${q.negativeMarks ?? testSeries.negativeMarks}` : ''})
+                        </span>
                       </p>
                       <button
                         type="button"
@@ -754,9 +866,17 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                         <Flag className="inline h-3 w-3" /> {markedReview.has(q.id) ? 'Marked' : 'Review'}
                       </button>
                     </div>
+                    {q.questionImageUrl && (
+                      <img
+                        src={q.questionImageUrl}
+                        alt={`Question ${idx + 1}`}
+                        className="mt-2 max-h-48 rounded-xl border border-slate-200 object-contain"
+                      />
+                    )}
                     <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {q.options.map((opt, oIdx) => {
                         const selected = answers[q.id] === oIdx;
+                        const optImg = q.optionImages?.[oIdx];
                         return (
                           <button
                             key={oIdx}
@@ -775,7 +895,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                             >
                               {String.fromCharCode(65 + oIdx)}
                             </span>
-                            <span className="flex-1">{opt}</span>
+                            <span className="flex-1 space-y-1">
+                              {opt && <span className="block">{opt}</span>}
+                              {optImg && <img src={optImg} alt={`Option ${String.fromCharCode(65 + oIdx)}`} className="max-h-20 rounded-lg border border-slate-200 object-contain" />}
+                            </span>
                           </button>
                         );
                       })}

@@ -72,9 +72,13 @@ export interface McqQuestionView {
   id: string;
   orderIndex: number;
   questionText: string;
+  questionImageUrl?: string;
   options: string[];
+  optionImages?: string[];
   correctIndex?: number | null;
   explanation?: string | null;
+  points?: number;
+  negativeMarks?: number;
 }
 
 export interface McqNoteItem {

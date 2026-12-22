@@ -1093,11 +1093,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
     let questions = qRows.map((q, idx) => {
       const options = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
+      const optionImages = Array.isArray(q.option_images_json) ? q.option_images_json.map((o: unknown) => String(o)) : [];
       return {
         id: String(q.id),
         orderIndex: idx,
         questionText: String(q.question_text),
+        questionImageUrl: String(q.question_image_url ?? ''),
         options,
+        optionImages,
         correctIndex: Number(q.correct_index ?? 0),
         explanation: String(q.explanation ?? ''),
         points: Number(q.points ?? 1),
@@ -2560,13 +2563,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               l.skipped_count,
               l.is_free_trial,
               l.created_at,
-              COALESCE(ts.title, 'CBT Test Series') AS test_title,
-              COALESCE(ts.subject, 'General') AS subject,
-              COALESCE(ts.teacher_name, 'Educator') AS teacher_name,
+              COALESCE(ts.title, qf.name, 'CBT Test Series') AS test_title,
+              COALESCE(ts.subject, qf.subject, 'General') AS subject,
+              COALESCE(ts.teacher_name, ch.channel_name, t.full_name, 'Educator') AS teacher_name,
               COALESCE(ts.marks_per_question, 1) AS marks_per_question,
               COALESCE(ts.negative_marks, 0) AS negative_marks
          FROM mcq_studio_student_test_ledger l
          LEFT JOIN mcq_studio_test_series ts ON ts.id = l.test_series_id
+         LEFT JOIN mcq_studio_question_folders qf ON qf.id = l.test_series_id
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = COALESCE(ts.teacher_id, qf.teacher_id, l.teacher_id)
+         LEFT JOIN mcq_studio_teachers t ON t.id = COALESCE(ts.teacher_id, qf.teacher_id, l.teacher_id)
         WHERE l.student_id = $1 AND l.total_questions > 0
         ORDER BY l.created_at DESC
         LIMIT 100`,
@@ -4185,7 +4191,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows } = await database.query(
       `SELECT l.id,
               l.score,
-              l.total,
+              l.total_questions AS total,
               l.marks_obtained,
               l.max_marks,
               l.percentage,
@@ -4193,15 +4199,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               l.wrong_count,
               l.skipped_count,
               l.created_at,
-              COALESCE(st.full_name, 'Student') AS student_name,
+              COALESCE(st.full_name, l.student_name, 'Student') AS student_name,
               COALESCE(st.email, '') AS student_email,
-              COALESCE(ts.title, 'Test Series') AS test_title,
-              COALESCE(ts.subject, 'General') AS subject,
-              CASE WHEN COALESCE(ts.price_paise, 0) > 0 THEN 'private' ELSE 'public' END AS visibility
+              COALESCE(ts.title, qf.name, 'Test Series') AS test_title,
+              COALESCE(ts.subject, qf.subject, 'General') AS subject,
+              COALESCE(qf.visibility, CASE WHEN COALESCE(ts.price_paise, 0) > 0 THEN 'private' ELSE 'public' END) AS visibility
          FROM mcq_studio_student_test_ledger l
-         INNER JOIN mcq_studio_test_series ts ON ts.id = l.test_series_id
+         LEFT JOIN mcq_studio_test_series ts ON ts.id = l.test_series_id
+         LEFT JOIN mcq_studio_question_folders qf ON qf.id = l.test_series_id
          LEFT JOIN mcq_studio_students st ON st.id = l.student_id
-        WHERE ts.teacher_id = $1
+        WHERE l.teacher_id = $1
         ORDER BY l.created_at DESC
         LIMIT 300`,
       [user.id],
