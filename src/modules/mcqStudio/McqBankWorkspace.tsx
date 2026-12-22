@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
-  Calculator,
-  CheckCircle2,
   ChevronDown,
   CloudUpload,
   Copy,
@@ -10,7 +8,6 @@ import {
   Edit3,
   Eye,
   FileText,
-  FlaskConical,
   Folder,
   Globe,
   ImagePlus,
@@ -234,7 +231,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [newChapterInput, setNewChapterInput] = useState('');
 
   // New test / bank quick form (Course* -> Subject* -> Optional Chapter -> No. of Questions -> Test Name*)
-  const [showNewFolderForm, setShowNewFolderForm] = useState(false);
+  const [showNewFolderForm, setShowNewFolderForm] = useState(true);
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
   const [newFolderChapter, setNewFolderChapter] = useState('');
@@ -402,27 +399,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
 
   const shareUrl = `${window.location.origin}/mcq-studio?bank=${encodeURIComponent(activeFolder.shareSlug || activeFolder.id)}`;
 
-  const renderCardIcon = (idx: number) => {
-    if (idx % 3 === 0) {
-      return (
-        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1D5CE5] text-white shadow-xs">
-          <Calculator className="h-6 w-6" />
-        </div>
-      );
-    }
-    if (idx % 3 === 1) {
-      return (
-        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#DCFCE7] text-[#10B981]">
-          <FlaskConical className="h-6 w-6" />
-        </div>
-      );
-    }
-    return (
-      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#EBF3FF] text-[#1D5CE5]">
-        <BookOpen className="h-6 w-6" />
-      </div>
-    );
-  };
 
   return (
     <div className="space-y-4">
@@ -617,7 +593,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">6. Time (Minutes)</label>
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">6. Test Duration (Minutes)</label>
               <input
                 type="number"
                 min={1}
@@ -630,7 +606,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">7. Launch Time (Optional)</label>
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">7. Test Launch Date &amp; Time</label>
               <input
                 type="datetime-local"
                 value={newFolderLaunchAt}
@@ -745,7 +721,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 setNewFolderChapter('');
                 setNewFolderPriceInr('0');
                 setNewFolderLaunchAt('');
-                setShowNewFolderForm(false);
               }}
               className="rounded-xl bg-[#1D5CE5] px-5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
             >
@@ -754,93 +729,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
           </div>
         </div>
       )}
-
-      {/* ================= 2. TOP 3 BANK CARDS (Exact Match to Reference Image) ================= */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {displayFolders.slice(0, 3).map((f, idx) => {
-          const isSelected = activeFolder.id === f.id;
-          return (
-            <div
-              key={f.id}
-              onClick={() => (isSampleMode ? setSampleSelectedId(f.id) : onSelectFolder(f.id))}
-              className={`rounded-2xl bg-white p-4 transition cursor-pointer ${
-                isSelected
-                  ? 'border-2 border-[#1D5CE5] shadow-[0_6px_20px_rgba(29,92,229,0.12)]'
-                  : 'border border-[#DCE6F5] shadow-[0_2px_8px_rgba(15,35,95,0.04)] hover:border-[#93B4F5]'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  {renderCardIcon(idx)}
-                  <div className="min-w-0">
-                    <h3 className="truncate text-[16px] font-black text-[#0B1942]">
-                      {f.name.split('—')[0].trim()}
-                    </h3>
-                    <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
-                      {isSampleMode
-                        ? `${f.description.split('·')[0].trim()} | ${f.questionCount} Questions (Sample)`
-                        : `${f.subject} | ${f.questionCount} Questions`}
-                    </p>
-                  </div>
-                </div>
-                {!isSampleMode && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void onDeleteFolder(f.id, f.name);
-                    }}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-500 cursor-pointer"
-                    title="Delete bank"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="mt-4 flex items-center justify-between gap-2">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                    f.isPublished ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {f.isPublished ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-slate-400" />
-                  )}
-                  {f.isPublished ? 'Published' : 'Draft'}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isSampleMode) setShowNewFolderForm(true);
-                      else onSelectFolder(f.id);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#DCE6F5] bg-white px-3 py-1 text-[11px] font-bold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
-                  >
-                    <Edit3 className="h-3 w-3" /> Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isSampleMode) onOpenConverterImport(f.id);
-                      else notify('ok', 'Sample bank preview active. Click "+ New MCQ Bank" to create your own!');
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#DCE6F5] bg-white px-3 py-1 text-[11px] font-bold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
-                  >
-                    <Eye className="h-3 w-3" /> Preview
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
 
       {/* PYQ Marketplace Strip (Only in Previous Papers mode) */}
       {mode === 'pyq' && (
