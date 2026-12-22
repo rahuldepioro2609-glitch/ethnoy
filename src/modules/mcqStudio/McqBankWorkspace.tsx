@@ -52,6 +52,22 @@ import {
 const LETTERS = ['A', 'B', 'C', 'D'];
 const LANGUAGE_OPTIONS = ['English', 'Hindi', 'Hindi + English'];
 const DEFAULT_SECTIONS = ['Section A', 'Section B', 'Section C', 'Section D'];
+const PYQ_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+  'Annual',
+];
+const PYQ_YEARS = Array.from({ length: 51 }, (_, idx) => String(2000 + idx)); // 2000 to 2050
 const DEFAULT_PYQ_CATEGORIES = [
   'CTET Previous Year Paper',
   'SSC GD',
@@ -201,6 +217,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [addingPyqCat, setAddingPyqCat] = useState(false);
   const [newPyqCatInput, setNewPyqCatInput] = useState('');
   const [newFolderPyqCategory, setNewFolderPyqCategory] = useState('CTET Previous Year Paper');
+  const [pyqMonth, setPyqMonth] = useState('March');
+  const [pyqYear, setPyqYear] = useState(() => {
+    const y = new Date().getFullYear();
+    return String(Math.min(2050, Math.max(2000, y)));
+  });
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
   const [newFolderChapter, setNewFolderChapter] = useState('');
@@ -211,9 +232,18 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [newFolderPriceInr, setNewFolderPriceInr] = useState('0');
   const [draftLanguage, setDraftLanguage] = useState('English');
 
+  // Auto-generate Test Name for PYQ whenever Category, Month, or Year changes
+  useEffect(() => {
+    if (createKind !== 'pyq') return;
+    const cat = newFolderPyqCategory.trim() || 'Previous Year Paper';
+    const period = pyqMonth === 'Annual' ? pyqYear : `${pyqMonth} ${pyqYear}`;
+    setNewFolderName(`${period} - ${cat}`);
+  }, [createKind, newFolderPyqCategory, pyqMonth, pyqYear]);
+
   // 4 Exam Sections Bar (Section A-D + inline rename + Add Section; empty sections auto-omitted)
   const [sections, setSections] = useState<string[]>(DEFAULT_SECTIONS);
   const [activeSection, setActiveSection] = useState<string>('Section A');
+  const [previewAllSections, setPreviewAllSections] = useState(false);
   const [renamingSectionIdx, setRenamingSectionIdx] = useState<number | null>(null);
   const [renameSectionInput, setRenameSectionInput] = useState('');
   const [addingSection, setAddingSection] = useState(false);
@@ -227,7 +257,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
 
   // Import toolbar state
   const [importFormat, setImportFormat] = useState<McqImportFormat>('classplus');
-  const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [bulkText, setBulkText] = useState('');
 
   // Inline Preview Tab below workspace (auto-opens when clicking any created test in left box)
@@ -582,29 +611,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     ev.target.value = '';
   };
 
-  const handleBulkPasteImport = async () => {
-    if (!activeFolder) {
-      setShowNewFolderForm(true);
-      notify('err', 'Create a test above first.');
-      return;
-    }
-    const parsed = parseMcqsByFormat(bulkText, importFormat);
-    if (parsed.length === 0) {
-      notify('err', 'Could not parse MCQs. Check format or download sample template.');
-      return;
-    }
-    const negVal = Math.max(0, Number(qNegativeMarks) || 0);
-    await onAddQuestions(
-      activeFolder.id,
-      parsed.map((item) => ({
-        ...item,
-        negativeMarks: item.negativeMarks ?? negVal,
-        sectionName: activeSection || 'Section A',
-      })),
-    );
-    setBulkText('');
-    setShowBulkPaste(false);
-  };
 
   const handleImportFromGallery = async () => {
     if (!activeFolder) {
@@ -885,101 +891,140 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               </div>
             )}
 
-            {/* 2. Select Subject */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-extrabold text-[#0B1942]">2. Select Subject *</label>
-                <button
-                  type="button"
-                  onClick={() => setAddingSubject((v) => !v)}
-                  className="text-[10px] font-extrabold text-[#1D5CE5] hover:underline cursor-pointer"
+            {/* 2. Select Subject (Normal) OR Select Month (PYQ) */}
+            {createKind === 'pyq' ? (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-extrabold text-amber-900">2. Exam Month *</label>
+                <select
+                  value={pyqMonth}
+                  onChange={(e) => setPyqMonth(e.target.value)}
+                  className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold"
                 >
-                  {addingSubject ? 'Close' : '+ Add Subject'}
-                </button>
+                  {PYQ_MONTHS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <select
-                value={newFolderSubject}
-                onChange={(e) => setNewFolderSubject(e.target.value)}
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
-              >
-                {allSubjects.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              {addingSubject && (
-                <div className="flex items-center gap-1">
-                  <input
-                    value={newSubjectInput}
-                    onChange={(e) => setNewSubjectInput(e.target.value)}
-                    placeholder="New Subject (e.g. Polity)"
-                    className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
-                  />
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold text-[#0B1942]">2. Select Subject *</label>
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      const trimmed = newSubjectInput.trim();
-                      if (!trimmed) return;
-                      if (onAddTaxonomy) await onAddTaxonomy('subject', trimmed);
-                      else setCustomSubjects((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
-                      setNewFolderSubject(trimmed);
-                      setNewSubjectInput('');
-                      setAddingSubject(false);
-                    }}
-                    className="rounded-lg bg-[#1D5CE5] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                    onClick={() => setAddingSubject((v) => !v)}
+                    className="text-[10px] font-extrabold text-[#1D5CE5] hover:underline cursor-pointer"
                   >
-                    Save
+                    {addingSubject ? 'Close' : '+ Add Subject'}
                   </button>
                 </div>
-              )}
-            </div>
+                <select
+                  value={newFolderSubject}
+                  onChange={(e) => setNewFolderSubject(e.target.value)}
+                  className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
+                >
+                  {allSubjects.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                {addingSubject && (
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={newSubjectInput}
+                      onChange={(e) => setNewSubjectInput(e.target.value)}
+                      placeholder="New Subject (e.g. Polity)"
+                      className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const trimmed = newSubjectInput.trim();
+                        if (!trimmed) return;
+                        if (onAddTaxonomy) await onAddTaxonomy('subject', trimmed);
+                        else setCustomSubjects((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                        setNewFolderSubject(trimmed);
+                        setNewSubjectInput('');
+                        setAddingSubject(false);
+                      }}
+                      className="rounded-lg bg-[#1D5CE5] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
-            {/* 3. Chapter Name (Optional) — Auto-saved with test count in brackets */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-1">
-                <label className="block text-[11px] font-extrabold text-[#0B1942]">3. Chapter Name (Optional)</label>
+            {/* 3. Chapter Name (Normal) OR Exam Year 2000-2050 (PYQ) */}
+            {createKind === 'pyq' ? (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-extrabold text-amber-900">3. Exam Year (2000–2050) *</label>
+                <select
+                  value={pyqYear}
+                  onChange={(e) => setPyqYear(e.target.value)}
+                  className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold"
+                >
+                  {PYQ_YEARS.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <label className="block text-[11px] font-extrabold text-[#0B1942]">3. Chapter Name (Optional)</label>
+                  {savedChapters.length > 0 && (
+                    <span className="text-[10px] font-bold text-[#1D5CE5]">{savedChapters.length} saved</span>
+                  )}
+                </div>
+                <input
+                  value={newFolderChapter}
+                  onChange={(e) => setNewFolderChapter(e.target.value)}
+                  placeholder="Type or pick saved chapter..."
+                  className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs"
+                />
                 {savedChapters.length > 0 && (
-                  <span className="text-[10px] font-bold text-[#1D5CE5]">{savedChapters.length} saved</span>
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {savedChapters.slice(0, 8).map((ch) => {
+                      const isPicked = newFolderChapter.trim().toLowerCase() === ch.name.toLowerCase();
+                      return (
+                        <button
+                          key={ch.name}
+                          type="button"
+                          onClick={() => setNewFolderChapter(ch.name)}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                            isPicked
+                              ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                              : 'border-[#BFD5FA] bg-white text-[#0B1942] hover:bg-[#EEF5FF]'
+                          }`}
+                        >
+                          {ch.name} ({ch.count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4. Test Name (Auto-Generated in PYQ mode from Month + Year + Category) */}
+            <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-[11px] font-extrabold text-[#0B1942]">4. Test Name *</label>
+                {createKind === 'pyq' && (
+                  <span className="text-[10px] font-bold text-amber-700">Auto-filled from Month + Year</span>
                 )}
               </div>
               <input
-                value={newFolderChapter}
-                onChange={(e) => setNewFolderChapter(e.target.value)}
-                placeholder="Type or pick saved chapter..."
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs"
-              />
-              {savedChapters.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {savedChapters.slice(0, 8).map((ch) => {
-                    const isPicked = newFolderChapter.trim().toLowerCase() === ch.name.toLowerCase();
-                    return (
-                      <button
-                        key={ch.name}
-                        type="button"
-                        onClick={() => setNewFolderChapter(ch.name)}
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                          isPicked
-                            ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
-                            : 'border-[#BFD5FA] bg-white text-[#0B1942] hover:bg-[#EEF5FF]'
-                        }`}
-                      >
-                        {ch.name} ({ch.count})
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* 4. Test Name */}
-            <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">4. Test Name *</label>
-              <input
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder={mode === 'pyq' ? 'e.g. SSC CGL 2025 Paper 1' : 'e.g. Class 7 Computer Mock Test 01'}
+                placeholder={createKind === 'pyq' ? 'e.g. March 2019 - CTET Previous Year Paper' : 'e.g. Class 7 Computer Mock Test 01'}
                 className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
               />
             </div>
@@ -1098,8 +1143,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   notify('err', createKind === 'pyq' ? 'Please select or add a PYQ Category.' : 'Please select or add a Course.');
                   return;
                 }
-                if (!newFolderSubject.trim()) {
-                  notify('err', 'Please select or add a Subject.');
+                const resolvedSubject = createKind === 'pyq' ? pyqYear : newFolderSubject.trim();
+                const resolvedChapter = createKind === 'pyq' ? (pyqMonth === 'Annual' ? '' : pyqMonth) : newFolderChapter.trim();
+                if (!resolvedSubject) {
+                  notify('err', createKind === 'pyq' ? 'Please select Exam Year.' : 'Please select or add a Subject.');
                   return;
                 }
                 if (!newFolderName.trim()) {
@@ -1115,8 +1162,8 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 const priceInr = Math.max(0, Number(newFolderPriceInr) || 0);
                 await onCreateFolder({
                   name: newFolderName.trim(),
-                  subject: newFolderSubject.trim(),
-                  chapterName: newFolderChapter.trim(),
+                  subject: resolvedSubject,
+                  chapterName: resolvedChapter,
                   examLevel: resolvedExamLevel,
                   language: draftLanguage,
                   visibility: 'private',
@@ -1301,9 +1348,14 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </button>
           )}
         </div>
-        <span className="text-[10px] font-bold text-[#6D28D9]/80">
-          Empty sections are auto-removed on publish
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#8B5CF6]/40 bg-white px-2.5 py-0.5 text-[11px] font-black text-[#5B21B6]">
+            Active: {activeSection} · {sectionCountMap.get(activeSection) || 0} Qs uploaded
+          </span>
+          <span className="text-[10px] font-bold text-[#6D28D9]/80">
+            Empty sections auto-removed on publish
+          </span>
+        </div>
       </div>
 
       {/* ================= 3. WHITE ACTION TOOLBAR (Auto-Synced — No Stale Math!) ================= */}
@@ -1382,13 +1434,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowBulkPaste((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#BFD5FA] bg-white px-3 py-2 text-xs font-extrabold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" /> Bulk Paste
-          </button>
-          <button
-            type="button"
             disabled={!activeFolder}
             onClick={() => activeFolder && exportQuestionBankPdf(activeFolder, folderQuestions, academyName)}
             className="inline-flex items-center gap-1 rounded-xl border border-[#BFD5FA] bg-white px-3 py-2 text-xs font-bold text-[#1D5CE5] hover:bg-[#EEF5FF] disabled:opacity-50 cursor-pointer"
@@ -1405,29 +1450,6 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
           </button>
         </div>
       </div>
-
-      {showBulkPaste && (
-        <div className="rounded-2xl border-2 border-dashed border-[#93B4F5] bg-[#EEF5FF]/70 p-4 space-y-2">
-          <p className="text-xs font-extrabold text-[#0B1942]">
-            Bulk Paste MCQs ({IMPORT_FORMAT_META.find((m) => m.id === importFormat)?.hint})
-          </p>
-          <textarea
-            rows={4}
-            value={bulkText}
-            onChange={(e) => setBulkText(e.target.value)}
-            placeholder="Paste rows here..."
-            className="w-full rounded-xl border border-[#C7DAFA] bg-white p-2.5 text-xs"
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleBulkPasteImport()}
-            className="rounded-xl bg-[#1D5CE5] px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
-          >
-            {busy ? 'Importing...' : 'Import Pasted MCQs'}
-          </button>
-        </div>
-      )}
 
       {/* ================= 4. 2-COLUMN WORKSPACE (7 / 5 — Test List sits cleanly below in Light-Green Box) ================= */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -1449,6 +1471,9 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                     Cancel Edit
                   </button>
                 )}
+                <span className="rounded-full border border-[#D8C7FF] bg-[#F5F0FF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#6D28D9]">
+                  {activeSection} · {sectionCountMap.get(activeSection) || 0} Qs uploaded
+                </span>
                 {activeFolder && (
                   <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1D5CE5]">
                     {activeFolder.name}
@@ -1879,20 +1904,65 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                       {activeFolder.description}
                     </div>
                   )}
-                  {nonEmptySections.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-extrabold text-[#6D28D9]">Active Sections:</span>
-                      {nonEmptySections.map((s) => (
-                        <span
-                          key={s.name}
-                          className="rounded-full border border-[#D8C7FF] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#5B21B6]"
-                        >
-                          {s.name} ({s.count})
-                        </span>
-                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewAllSections(false)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold transition cursor-pointer ${
+                          !previewAllSections
+                            ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                            : 'border-[#D8C7FF] bg-white text-[#5B21B6] hover:bg-[#EDE6FF]'
+                        }`}
+                      >
+                        {activeSection} ({sectionCountMap.get(activeSection) || 0} Qs)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewAllSections(true)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold transition cursor-pointer ${
+                          previewAllSections
+                            ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                            : 'border-[#D8C7FF] bg-white text-[#5B21B6] hover:bg-[#EDE6FF]'
+                        }`}
+                      >
+                        All Sections ({folderQuestions.length})
+                      </button>
                     </div>
-                  )}
-                  {folderQuestions.map((q, idx) => (
+                    {nonEmptySections.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {nonEmptySections.map((s) => (
+                          <button
+                            key={s.name}
+                            type="button"
+                            onClick={() => {
+                              setActiveSection(s.name);
+                              setPreviewAllSections(false);
+                            }}
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold cursor-pointer ${
+                              !previewAllSections && activeSection === s.name
+                                ? 'border-[#7C3AED] bg-[#EDE6FF] text-[#5B21B6]'
+                                : 'border-[#D8C7FF] bg-white text-slate-600 hover:bg-[#F5F0FF]'
+                            }`}
+                          >
+                            {s.name}: {s.count}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {(() => {
+                    const visiblePreviewQs = previewAllSections
+                      ? folderQuestions
+                      : folderQuestions.filter((q) => ((q.sectionName || 'Section A').trim() || 'Section A') === activeSection);
+                    if (visiblePreviewQs.length === 0) {
+                      return (
+                        <p className="rounded-xl border border-dashed border-[#D8C7FF] bg-white/80 py-6 text-center text-xs font-semibold text-[#5B21B6]">
+                          No questions uploaded in <strong>{activeSection}</strong> yet. Add or Import questions above to save them in <strong>{activeSection}</strong>.
+                        </p>
+                      );
+                    }
+                    return visiblePreviewQs.map((q, idx) => (
                     <div key={q.id} className="rounded-xl border border-[#D4E3FC] bg-white p-3.5 space-y-2 shadow-2xs">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs font-black text-[#0B1942]">
@@ -1947,7 +2017,8 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                         </p>
                       )}
                     </div>
-                  ))}
+                    ));
+                  })()}
                 </div>
               )}
             </div>
