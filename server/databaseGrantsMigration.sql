@@ -373,8 +373,8 @@ BEGIN
     ('mcq_studio_channels',                  'SELECT, INSERT',         ARRAY['handle', 'channel_name', 'logo_url', 'tagline', 'bio', 'youtube_channel_url', 'youtube_live_url', 'youtube_live_video_id', 'banner_tagline', 'accent_color', 'is_public', 'updated_at']),
     ('mcq_studio_channel_followers',         'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_payout_requests',           'SELECT, INSERT',         ARRAY['status', 'admin_note', 'updated_at']),
-    ('mcq_studio_question_folders',          'SELECT, INSERT, DELETE', ARRAY['name', 'subject', 'description', 'updated_at']),
-    ('mcq_studio_bank_questions',            'SELECT, INSERT, DELETE', ARRAY['folder_id', 'question_text', 'options_json', 'correct_index', 'explanation']),
+    ('mcq_studio_question_folders',          'SELECT, INSERT, DELETE', ARRAY['name', 'subject', 'chapter_name', 'exam_level', 'language', 'visibility', 'is_free', 'price_paise', 'category', 'share_slug', 'shuffle_questions', 'shuffle_options', 'is_published', 'allow_pyq_purchase', 'description', 'updated_at']),
+    ('mcq_studio_bank_questions',            'SELECT, INSERT, DELETE', ARRAY['folder_id', 'question_text', 'options_json', 'correct_index', 'explanation', 'question_image_url', 'option_images_json', 'difficulty', 'points']),
     ('mcq_studio_pdf_mart',                  'SELECT, INSERT, DELETE', ARRAY['title', 'subject', 'description', 'file_url', 'default_price_paise', 'is_active', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
@@ -464,8 +464,8 @@ BEGIN
     IF privs[i] !~ '^(SELECT|INSERT|UPDATE|DELETE)(, (SELECT|INSERT|UPDATE|DELETE))*$' THEN
       RAISE EXCEPTION 'manifest privileges for % must be drawn from SELECT, INSERT, UPDATE (DELETE only on student_registration_claims): %', tbls[i], privs[i];
     END IF;
-    IF privs[i] ~ 'DELETE' AND tbls[i] <> 'student_registration_claims' THEN
-      RAISE EXCEPTION 'DELETE may be granted only on student_registration_claims, not on %', tbls[i];
+    IF privs[i] ~ 'DELETE' AND tbls[i] NOT IN ('student_registration_claims', 'mcq_studio_question_folders', 'mcq_studio_bank_questions', 'mcq_studio_pdf_mart') THEN
+      RAISE EXCEPTION 'DELETE may be granted only on approved tables, not on %', tbls[i];
     END IF;
     EXECUTE format('GRANT %s ON TABLE public.%I TO eltnoy_app', privs[i], tbls[i]);
     IF colsets[i] <> '' THEN

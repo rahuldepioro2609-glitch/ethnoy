@@ -87,6 +87,11 @@ import {
   type McqStorageOrder,
   type McqStudentAccount,
   type McqStudentPassOrder,
+  type McqBankCategory,
+  type McqBankVisibility,
+  type McqExamAnalyticsRow,
+  type McqExamAnalyticsSummary,
+  type McqMartBankItem,
   type McqTeacherAccount,
   type McqTestSeriesSummary,
   type McqThemeKey,
@@ -96,6 +101,10 @@ import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { buildUpiUri } from '../../utils/subscription';
 import { McqCastHomeFeed } from './McqCastHomeFeed';
 import { McqTestRunner } from './McqTestRunner';
+import { McqBankWorkspace } from './McqBankWorkspace';
+import { ExamAnalyticsView, McqMartView } from './McqMartAndAnalytics';
+import { TeacherCamChromaBox } from './TeacherCamChromaBox';
+import type { ParsedBankQuestion } from './mcqFormats';
 
 interface McqStudioPageProps {
   initialChannelHandle?: string;
@@ -112,7 +121,11 @@ type StudioTab =
   | 'studio'
   | 'converter'
   | 'question-bank'
+  | 'mcq-mart'
   | 'pdf-mart'
+  | 'exam-analytics'
+  | 'mock-tests'
+  | 'pyq'
   | 'recordings'
   | 'my-channel'
   | 'channel-view'
@@ -518,6 +531,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [martPriceInr, setMartPriceInr] = useState('49');
   const [martBusy, setMartBusy] = useState(false);
   const [selectedMartIdForSession, setSelectedMartIdForSession] = useState('');
+
+  // Phase 4: News-Channel Studio Layout, MCQ Mart & Exam Analytics
+  const [studioLayout, setStudioLayout] = useState<'newsroom' | 'academy' | 'classic' | 'exam'>('newsroom');
+  const [mcqMartBanks, setMcqMartBanks] = useState<McqMartBankItem[]>([]);
+  const [examAnalyticsSummary, setExamAnalyticsSummary] = useState<McqExamAnalyticsSummary | null>(null);
+  const [examAnalyticsAttempts, setExamAnalyticsAttempts] = useState<McqExamAnalyticsRow[]>([]);
 
   // Recharge state
   const [selectedPack, setSelectedPack] = useState<string>('PACK_199_30H');
@@ -1035,7 +1054,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const loadAuthenticatedData = useCallback(async () => {
     if (!isSignedIn) return;
     try {
-      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes] = await Promise.all([
+      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes, mcqMartRes, analyticsRes] = await Promise.all([
         apiRequest<{ wallet: McqWallet; orders: RechargeOrderItem[]; storageOrders?: McqStorageOrder[] }>('/api/mcq-studio/wallet'),
         apiRequest<{ sessions: McqSessionSummary[] }>('/api/mcq-studio/my-sessions'),
         apiRequest<{ channel: McqChannelProfile | null }>('/api/mcq-studio/channel'),
@@ -1044,6 +1063,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         apiRequest<{ recordings: McqRecordingItem[] }>('/api/mcq-studio/recordings').catch(() => ({ recordings: [] })),
         apiRequest<{ folders: McqQuestionBankFolder[]; questions: McqBankQuestionItem[] }>('/api/mcq-studio/question-bank').catch(() => ({ folders: [], questions: [] })),
         apiRequest<{ items: McqPdfMartItem[] }>('/api/mcq-studio/pdf-mart').catch(() => ({ items: [] })),
+        apiRequest<{ banks: McqMartBankItem[] }>('/api/mcq-studio/mcq-mart').catch(() => ({ banks: [] })),
+        apiRequest<{ summary: McqExamAnalyticsSummary | null; attempts: McqExamAnalyticsRow[] }>('/api/mcq-studio/exam-analytics').catch(() => ({ summary: null, attempts: [] })),
       ]);
       setWallet(wRes.wallet);
       setRechargeOrders(wRes.orders ?? []);
@@ -1055,6 +1076,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setQbFolders(qbRes.folders ?? []);
       setQbQuestions(qbRes.questions ?? []);
       setPdfMartItems(martRes.items ?? []);
+      setMcqMartBanks(mcqMartRes.banks ?? []);
+      setExamAnalyticsSummary(analyticsRes.summary ?? null);
+      setExamAnalyticsAttempts(analyticsRes.attempts ?? []);
       if ((qbRes.folders ?? []).length > 0) {
         setSelectedQbFolderId((prev) => prev || qbRes.folders[0].id);
         setImportFolderId((prev) => prev || qbRes.folders[0].id);
@@ -1825,6 +1849,142 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     setNotePriceInr(String(Math.round(picked.defaultPricePaise) / 100));
   };
 
+  // ================= PHASE 4 HANDLERS (MCQ BANK V2, MCQ MART, PYQ, ANALYTICS) =================
+  const handleCreateBankFolderV2 = async (payload: {
+    name: string;
+    subject: string;
+    chapterName: string;
+    examLevel: string;
+    language: string;
+    visibility: McqBankVisibility;
+    isFree: boolean;
+    priceInr: number;
+    category: McqBankCategory;
+    shuffleQuestions: boolean;
+    shuffleOptions: boolean;
+    allowPyqPurchase: boolean;
+  }) => {
+    if (!isSignedIn) {
+      openTeacherAuth('login');
+      return;
+    }
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ folder: McqQuestionBankFolder }>('/api/mcq-studio/question-bank/folders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setQbFolders((prev) => [res.folder, ...prev]);
+      setSelectedQbFolderId(res.folder.id);
+      setImportFolderId((prev) => prev || res.folder.id);
+      setSaveToBankFolderId((prev) => prev || res.folder.id);
+      notify('ok', `Folder "${res.folder.name}" created!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not create folder.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleUpdateBankFolder = async (
+    folderId: string,
+    payload: Partial<{
+      name: string;
+      subject: string;
+      chapterName: string;
+      examLevel: string;
+      language: string;
+      visibility: McqBankVisibility;
+      isFree: boolean;
+      priceInr: number;
+      category: McqBankCategory;
+      shuffleQuestions: boolean;
+      shuffleOptions: boolean;
+      isPublished: boolean;
+      allowPyqPurchase: boolean;
+    }>,
+  ) => {
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ folder: McqQuestionBankFolder }>(
+        `/api/mcq-studio/question-bank/folders/${encodeURIComponent(folderId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        },
+      );
+      setQbFolders((prev) => prev.map((f) => (f.id === folderId ? res.folder : f)));
+      if (payload.isPublished !== undefined) {
+        const martList = await apiRequest<{ banks: McqMartBankItem[] }>('/api/mcq-studio/mcq-mart').catch(() => ({ banks: [] }));
+        setMcqMartBanks(martList.banks ?? []);
+        notify('ok', payload.isPublished ? 'Published to MCQ Mart!' : 'Moved back to Draft.');
+      } else {
+        notify('ok', 'Bank settings saved.');
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not update bank settings.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleAddBankQuestionsV2 = async (folderId: string, items: ParsedBankQuestion[]) => {
+    if (!folderId || items.length === 0) return;
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ savedCount: number; questions: McqBankQuestionItem[] }>(
+        `/api/mcq-studio/question-bank/folders/${encodeURIComponent(folderId)}/questions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ questions: items }),
+        },
+      );
+      setQbQuestions((prev) => [...res.questions, ...prev]);
+      setQbFolders((prev) =>
+        prev.map((f) => (f.id === folderId ? { ...f, questionCount: f.questionCount + res.questions.length } : f)),
+      );
+      notify('ok', `Saved ${res.savedCount} MCQ(s) to folder!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save MCQs.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleImportPyqFromMarket = async (sourceFolderId: string) => {
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{
+        importedCount: number;
+        folder: McqQuestionBankFolder;
+        questions: McqBankQuestionItem[];
+      }>(`/api/mcq-studio/question-bank/import-pyq/${encodeURIComponent(sourceFolderId)}`, {
+        method: 'POST',
+      });
+      setQbFolders((prev) => [res.folder, ...prev]);
+      setQbQuestions((prev) => [...res.questions, ...prev]);
+      setSelectedQbFolderId(res.folder.id);
+      notify('ok', `Imported "${res.folder.name}" (${res.importedCount} MCQs) into your Question Bank!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not import PYQ set.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const refreshExamAnalytics = async () => {
+    try {
+      const res = await apiRequest<{
+        summary: McqExamAnalyticsSummary;
+        attempts: McqExamAnalyticsRow[];
+      }>('/api/mcq-studio/exam-analytics');
+      setExamAnalyticsSummary(res.summary);
+      setExamAnalyticsAttempts(res.attempts ?? []);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not load Exam Analytics.');
+    }
+  };
+
   const handleSaveChannel = async () => {
     if (!isSignedIn) {
       openTeacherAuth('login');
@@ -1938,17 +2098,21 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
   const navItems: Array<{ id: StudioTab; label: string; icon: React.ReactNode; authRequired?: boolean }> = [
     ...(isSignedIn
-      ? [{ id: 'dashboard' as StudioTab, label: 'Teacher Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, authRequired: true }]
+      ? [{ id: 'dashboard' as StudioTab, label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, authRequired: true }]
       : [{ id: 'auth' as StudioTab, label: 'Teacher Login / Join', icon: <LogIn className="h-4 w-4" /> }]),
-    { id: 'explore', label: 'Channels & Live', icon: <Radio className="h-4 w-4" /> },
-    { id: 'studio', label: 'Teaching Studio', icon: <Tv className="h-4 w-4" />, authRequired: true },
+    { id: 'studio', label: 'Creator Studio', icon: <Tv className="h-4 w-4" />, authRequired: true },
     { id: 'converter', label: 'MCQ Converter', icon: <FileUp className="h-4 w-4" />, authRequired: true },
     { id: 'question-bank', label: 'Question Bank', icon: <Folder className="h-4 w-4" />, authRequired: true },
+    { id: 'mcq-mart', label: 'MCQ Mart', icon: <BookOpen className="h-4 w-4" />, authRequired: true },
     { id: 'pdf-mart', label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" />, authRequired: true },
-    { id: 'recordings', label: 'Recordings & Cloud', icon: <HardDrive className="h-4 w-4" /> },
+    { id: 'exam-analytics', label: 'Exam Analytics', icon: <ListChecks className="h-4 w-4" />, authRequired: true },
+    { id: 'mock-tests', label: 'Mock Tests', icon: <Sparkles className="h-4 w-4" />, authRequired: true },
+    { id: 'pyq', label: 'Previous Papers', icon: <FileText className="h-4 w-4" />, authRequired: true },
     { id: 'my-channel', label: 'My Channel', icon: <Youtube className="h-4 w-4" />, authRequired: true },
-    { id: 'earnings', label: 'Earnings & Payouts', icon: <IndianRupee className="h-4 w-4" />, authRequired: true },
-    { id: 'recharge', label: 'Recharge & Trial', icon: <Wallet className="h-4 w-4" /> },
+    { id: 'explore', label: 'Channels & Live', icon: <Radio className="h-4 w-4" /> },
+    { id: 'recordings', label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
+    { id: 'earnings', label: 'Earnings', icon: <IndianRupee className="h-4 w-4" />, authRequired: true },
+    { id: 'recharge', label: 'Recharge', icon: <Wallet className="h-4 w-4" /> },
   ];
 
   const handleNavClick = (item: (typeof navItems)[number]) => {
@@ -2199,13 +2363,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         </div>
       )}
 
-      {/* ================= SHELL: LEFT DARK NAVY SIDEBAR + WORKSPACE ================= */}
-      <div className="flex flex-1 flex-col lg:flex-row">
-        {/* Left Sidebar (only shown after teacher signs in) */}
+      {/* ================= SHELL: HORIZONTAL TOP TAB BAR + WORKSPACE ================= */}
+      <div className="flex flex-1 flex-col">
+        {/* Horizontal Top Navigation Tabs (only shown after teacher signs in) */}
         {isSignedIn && (
-          <aside className="flex shrink-0 flex-col justify-between bg-[#101233] text-slate-200 lg:w-60">
-            <div className="p-3">
-              <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+          <div className="border-b border-slate-800/80 bg-[#101233] text-slate-200 shadow-xs">
+            <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-2">
+              <nav className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
                 {navItems.map((item) => {
                   const isViewingOwnChannel =
                     tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
@@ -2218,7 +2382,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => handleNavClick(item)}
-                      className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                      className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                         isActive
                           ? 'bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-white shadow-sm'
                           : 'text-slate-300 hover:bg-white/10 hover:text-white'
@@ -2230,29 +2394,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   );
                 })}
               </nav>
-            </div>
 
-            {/* Bottom Sidebar Pack Promo + Powered by ELTNOY */}
-            <div className="hidden space-y-3 border-t border-white/10 p-3.5 lg:block">
-              <div className="rounded-2xl border border-emerald-400/25 bg-white/5 p-3">
-                <p className="text-[11px] font-bold text-emerald-300">₹199 = 1,08,000 sec</p>
-                <p className="mt-0.5 text-xs font-black text-white">30 Hours Live Teaching</p>
-                <p className="mt-1 text-[10px] text-slate-300">
-                  + {MCQ_FREE_TRIAL_VIDEOS} Free Videos ({MCQ_FREE_TRIAL_MINUTES} min each)
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setTab('recharge')}
-                  className="mt-2.5 w-full rounded-xl bg-[#6D28D9] py-1.5 text-[11px] font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
-                >
-                  Recharge Now
-                </button>
-              </div>
-              <p className="text-center text-[10px] font-semibold text-slate-400">
-                Powered by <span className="text-emerald-300">ELTNOY Technology</span>
-              </p>
+              <button
+                type="button"
+                onClick={() => setTab('recharge')}
+                className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-extrabold text-emerald-200 hover:bg-emerald-500/25 xl:inline-flex cursor-pointer"
+              >
+                <Wallet className="h-3.5 w-3.5 text-emerald-300" />
+                <span>₹199 = 30 Hrs</span>
+              </button>
             </div>
-          </aside>
+          </div>
         )}
 
         {/* Main Content Area */}
@@ -3973,10 +4125,64 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
                     {/* Left 8 Cols: Broadcast Stage + Controls */}
                     <div className="space-y-3 xl:col-span-8">
-                      {/* BROADCAST STAGE (16:9 Studio Canvas — matches mockup image 2) */}
+                      {/* News-Channel Studio Layout Selector + Per-Question Timer Presets */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-black text-[#0B1942]">Studio Layout:</span>
+                          {(
+                            [
+                              { id: 'newsroom', label: 'Newsroom Split' },
+                              { id: 'academy', label: 'Academy Studio' },
+                              { id: 'classic', label: 'Classic Stage' },
+                              { id: 'exam', label: 'Exam Focus' },
+                            ] as const
+                          ).map((lay) => (
+                            <button
+                              key={lay.id}
+                              type="button"
+                              onClick={() => setStudioLayout(lay.id)}
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                                studioLayout === lay.id
+                                  ? 'bg-[#6D28D9] text-white shadow-xs'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {lay.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] font-bold text-slate-500">Q Timer:</span>
+                          {[15, 30, 45, 60, 90].map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              onClick={() => {
+                                setTimerDuration(sec);
+                                setTimeLeft(sec);
+                              }}
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-black cursor-pointer ${
+                                timerDuration === sec
+                                  ? 'bg-[#0B1942] text-amber-300'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              }`}
+                            >
+                              {sec}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* BROADCAST STAGE (News-Channel 16:9 Studio Canvas) */}
                       <div
                         ref={stageRef}
-                        className={`relative flex min-h-[430px] flex-col justify-between overflow-hidden rounded-3xl border-2 border-slate-900/20 shadow-xl ${activeTheme.stageClass}`}
+                        className={`relative flex min-h-[450px] flex-col justify-between overflow-hidden rounded-3xl border-2 border-slate-900/20 shadow-xl ${
+                          studioLayout === 'exam'
+                            ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white'
+                            : studioLayout === 'academy'
+                              ? 'bg-gradient-to-br from-emerald-950 via-teal-900 to-slate-950 text-white'
+                              : activeTheme.stageClass
+                        }`}
                       >
                         {(activeSession.isFreeTrial || (wallet?.creditsSeconds ?? 0) === 0) && (
                           <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
@@ -3985,22 +4191,45 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
                           </div>
                         )}
-                        {/* Top Stage Header */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
+                        {/* Top News-Channel Academy Banner + Live Viewers & Correct Stats */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-black/25 px-5 py-3 backdrop-blur-xs">
                           <div className="flex items-center gap-2.5">
-                            <span className="rounded-xl bg-white/15 px-3 py-1 text-xs font-black tracking-wide uppercase backdrop-blur-xs">
+                            {myChannel?.logoUrl && (
+                              <img
+                                src={myChannel.logoUrl}
+                                alt="Academy"
+                                className="h-8 w-8 rounded-lg border border-white/30 bg-white object-cover"
+                              />
+                            )}
+                            <span className="rounded-xl bg-white/15 px-3 py-1 text-xs font-black tracking-wide uppercase">
                               {myChannel?.channelName || activeSession.teacherName}
                             </span>
                             <span className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10.5px] font-black uppercase text-slate-950">
-                              {activeSession.subject} · MCQ CLASS
+                              {activeSession.subject} · LIVE CLASS
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2.5">
-                            {/* Circular Countdown Ring */}
-                            <div className="flex items-center gap-1.5 rounded-full border-2 border-amber-400 bg-slate-950/75 px-3 py-1 text-amber-300">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {/* Live Class & Audience HUD */}
+                            <div className="flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10.5px] font-black text-white">
+                              <Users className="h-3.5 w-3.5 text-emerald-300" />
+                              <span>{myChannel?.followerCount ?? 0} Followers</span>
+                              <span className="ml-1 rounded bg-emerald-400/25 px-1.5 py-0.5 text-[10px] text-emerald-200">
+                                Q {activeSession.currentQuestionIndex + 1}/{activeSession.questions.length}
+                              </span>
+                            </div>
+                            {/* Countdown Ring (Locks at 0s) */}
+                            <div
+                              className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1 ${
+                                timeLeft === 0
+                                  ? 'border-rose-400 bg-rose-950/90 text-rose-200'
+                                  : 'border-amber-400 bg-slate-950/75 text-amber-300'
+                              }`}
+                            >
                               <Clock className="h-3.5 w-3.5" />
-                              <span className="font-mono text-sm font-black">{formatTimerMMSS(timeLeft)}</span>
+                              <span className="font-mono text-sm font-black">
+                                {timeLeft === 0 ? 'TIME UP' : formatTimerMMSS(timeLeft)}
+                              </span>
                             </div>
                             <span
                               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10.5px] font-black uppercase ${
@@ -4008,14 +4237,20 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                               }`}
                             >
                               {activeSession.status === 'live' && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
-                              {activeSession.status === 'live' ? 'LIVE | YouTube' : activeSession.status}
+                              {activeSession.status === 'live' ? 'LIVE | ON AIR' : activeSession.status}
                             </span>
                           </div>
                         </div>
 
-                        {/* Center Split: MCQ Left + Teacher Camera Right */}
+                        {/* Center Split: MCQ Left + News Anchor Camera (with Green Screen Chroma Key) Right */}
                         <div className="grid flex-1 grid-cols-1 items-center gap-4 px-5 py-4 md:grid-cols-12">
-                          <div className={webcamStream ? 'md:col-span-8' : 'md:col-span-12'}>
+                          <div
+                            className={
+                              studioLayout === 'newsroom' || studioLayout === 'academy' || webcamStream
+                                ? 'md:col-span-8'
+                                : 'md:col-span-12'
+                            }
+                          >
                             {currentQ ? (
                               <div className="space-y-3">
                                 <div className="flex items-start gap-2.5">
@@ -4029,7 +4264,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                 <div className="space-y-2">
                                   {currentQ.options.map((opt, idx) => {
                                     const isSelected = activeSession.revealedOptionIndex === idx;
-                                    const isCorrect = currentQ.correctIndex === idx;
                                     return (
                                       <button
                                         key={idx}
@@ -4059,7 +4293,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             )}
                           </div>
 
-                          {webcamStream && (
+                          {(studioLayout === 'newsroom' || studioLayout === 'academy') && (
+                            <div className="md:col-span-4">
+                              <TeacherCamChromaBox
+                                academyName={myChannel?.channelName || activeSession.teacherName}
+                                academyLogoUrl={myChannel?.logoUrl}
+                              />
+                            </div>
+                          )}
+
+                          {studioLayout !== 'newsroom' && studioLayout !== 'academy' && webcamStream && (
                             <div className="overflow-hidden rounded-2xl border-2 border-amber-300/80 bg-black shadow-2xl md:col-span-4">
                               <div className="aspect-[3/4] w-full md:aspect-square">
                                 <video ref={webcamVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
@@ -4068,13 +4311,23 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           )}
                         </div>
 
-                        {/* Bottom Golden Batch Ticker Bar (matches mockup) */}
-                        <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-5 py-2 text-xs font-black text-slate-950">
-                          <span className="truncate">
-                            {activeSession.tickerText || 'Powered by ELTNOY Technology · MCQCast Live Class'}
+                        {/* Bottom News-Channel Scrolling Ticker Bar (Marquee) */}
+                        <div className="flex items-center overflow-hidden bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-xs font-black text-slate-950">
+                          <span className="shrink-0 bg-rose-600 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white">
+                            LIVE UPDATE
                           </span>
-                          <span className="shrink-0 text-[10px] font-extrabold uppercase opacity-80">
-                            Powered by ELTNOY Technology
+                          <div className="relative flex-1 overflow-hidden py-2">
+                            <style>{`@keyframes mcqNewsTicker{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}`}</style>
+                            <div
+                              className="inline-block whitespace-nowrap px-4"
+                              style={{ animation: 'mcqNewsTicker 22s linear infinite' }}
+                            >
+                              {activeSession.tickerText ||
+                                `${myChannel?.channelName || activeSession.teacherName} · New Batch & Test Series Admissions Open · Powered by ELTNOY Technology`}
+                            </div>
+                          </div>
+                          <span className="hidden shrink-0 bg-slate-950/90 px-3 py-2 text-[10px] font-extrabold uppercase text-amber-300 sm:inline">
+                            ELTNOY MCQCast
                           </span>
                         </div>
                       </div>
@@ -4887,226 +5140,56 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </div>
             )}
 
-            {/* ================= 4B. QUESTION BANK (FOLDERS) ================= */}
-            {tab === 'question-bank' && (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Left Column: Create & List Folders */}
-                <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
-                        <Folder className="h-4 w-4 text-[#6D28D9]" /> Question Bank Folders ({qbFolders.length})
-                      </h2>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        Save MCQs once by chapter/subject and import into any class or test.
-                      </p>
-                    </div>
-                  </div>
+            {/* ================= 4B. QUESTION BANK / MOCK TESTS / PREVIOUS PAPERS (PYQ) ================= */}
+            {(tab === 'question-bank' || tab === 'mock-tests' || tab === 'pyq') && (
+              <McqBankWorkspace
+                mode={tab === 'mock-tests' ? 'mock_test' : tab === 'pyq' ? 'pyq' : 'bank'}
+                academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
+                folders={qbFolders}
+                questions={qbQuestions}
+                pyqMarketplace={mcqMartBanks.filter(
+                  (b) => (b.category === 'pyq' || b.allowPyqPurchase) && b.teacherId !== teacherAccount?.id,
+                )}
+                selectedFolderId={selectedQbFolderId}
+                busy={qbBusy}
+                onSelectFolder={(id) => setSelectedQbFolderId(id)}
+                onCreateFolder={handleCreateBankFolderV2}
+                onUpdateFolder={handleUpdateBankFolder}
+                onDeleteFolder={handleDeleteQbFolder}
+                onAddQuestions={handleAddBankQuestionsV2}
+                onDeleteQuestion={handleDeleteBankQuestion}
+                onOpenConverterImport={(folderId) => {
+                  setImportFolderId(folderId);
+                  setSelectedImportIds(new Set());
+                  setShowQbImportModal(true);
+                  setTab('converter');
+                }}
+                onImportPyqFromMarket={handleImportPyqFromMarket}
+                notify={notify}
+              />
+            )}
 
-                  <div className="space-y-2 rounded-2xl border border-purple-200 bg-purple-50/50 p-3.5">
-                    <p className="flex items-center gap-1 text-[11px] font-black text-[#231059]">
-                      <FolderPlus className="h-3.5 w-3.5" /> New Folder
-                    </p>
-                    <input
-                      value={newFolderName}
-                      onChange={(e) => setNewFolderName(e.target.value)}
-                      placeholder="Folder Name (e.g., Physics Ch-1 Motion)"
-                      className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs"
-                    />
-                    <input
-                      value={newFolderSubject}
-                      onChange={(e) => setNewFolderSubject(e.target.value)}
-                      placeholder="Subject (e.g., Science, Maths, GK)"
-                      className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={qbBusy}
-                      onClick={() => void handleCreateQbFolder()}
-                      className="w-full rounded-xl bg-[#6D28D9] py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
-                    >
-                      {qbBusy ? 'Saving...' : 'Create Folder'}
-                    </button>
-                  </div>
+            {/* ================= 4B2. MCQ MART (PUBLISHED ACADEMY TEST STOREFRONT) ================= */}
+            {tab === 'mcq-mart' && (
+              <McqMartView
+                channel={myChannel}
+                teacherName={teacherAccount?.fullName || 'Educator'}
+                banks={mcqMartBanks}
+                onOpenBankInEditor={(bankId) => {
+                  setSelectedQbFolderId(bankId);
+                  setTab('question-bank');
+                }}
+              />
+            )}
 
-                  {qbFolders.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                      No folders yet. Create your first Question Bank folder above.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {qbFolders.map((folder) => {
-                        const isSelected = folder.id === selectedQbFolderId;
-                        return (
-                          <div
-                            key={folder.id}
-                            className={`flex items-center justify-between gap-2 rounded-2xl border p-3 transition ${
-                              isSelected
-                                ? 'border-[#6D28D9] bg-purple-50/80 shadow-xs'
-                                : 'border-slate-200 bg-slate-50/60 hover:border-purple-200'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSelectedQbFolderId(folder.id)}
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                            >
-                              <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
-                              <p className="mt-0.5 text-[11px] text-slate-500">
-                                {folder.subject} · {folder.questionCount} MCQs
-                              </p>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={qbBusy}
-                              onClick={() => void handleDeleteQbFolder(folder.id, folder.name)}
-                              title="Delete folder"
-                              className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Right Column: Questions in Selected Folder */}
-                <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 lg:col-span-2">
-                  {(() => {
-                    const activeFolder = qbFolders.find((f) => f.id === selectedQbFolderId) ?? null;
-                    const folderQuestions = activeFolder
-                      ? qbQuestions.filter((q) => q.folderId === activeFolder.id)
-                      : [];
-                    if (!activeFolder) {
-                      return (
-                        <div className="grid min-h-[260px] place-items-center text-center">
-                          <div className="space-y-2">
-                            <Folder className="mx-auto h-8 w-8 text-slate-300" />
-                            <p className="text-sm font-black text-[#0B1942]">Select or Create a Folder</p>
-                            <p className="text-xs text-slate-500">
-                              Organize your saved MCQs by chapter or exam, then pick them with checkboxes inside MCQ Converter.
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    }
-                    return (
-                      <>
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                          <div>
-                            <h3 className="text-base font-black text-[#0B1942]">{activeFolder.name}</h3>
-                            <p className="text-xs text-slate-500">
-                              {activeFolder.subject} · {folderQuestions.length} saved questions
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setImportFolderId(activeFolder.id);
-                              setSelectedImportIds(new Set());
-                              setShowQbImportModal(true);
-                              setTab('converter');
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
-                          >
-                            <CheckSquare className="h-3.5 w-3.5" /> Import into Test / Class
-                          </button>
-                        </div>
-
-                        {/* Add Questions to Folder */}
-                        <div className="rounded-2xl border-2 border-dashed border-purple-200 bg-purple-50/40 p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="text-xs font-extrabold text-[#231059]">
-                              Add MCQs to &ldquo;{activeFolder.name}&rdquo;
-                            </p>
-                            <label className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs font-extrabold text-[#6D28D9] cursor-pointer hover:bg-purple-50">
-                              <FileUp className="h-3.5 w-3.5" /> Upload .txt / .csv
-                              <input
-                                type="file"
-                                accept=".txt,.csv,text/plain"
-                                onChange={(ev) => {
-                                  const file = ev.target.files?.[0];
-                                  if (!file) return;
-                                  const reader = new FileReader();
-                                  reader.onload = () => setQbBulkText(String(reader.result ?? ''));
-                                  reader.readAsText(file);
-                                  ev.target.value = '';
-                                }}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-                          <textarea
-                            rows={4}
-                            value={qbBulkText}
-                            onChange={(e) => setQbBulkText(e.target.value)}
-                            placeholder={`Paste Pipe format:\nQuestion? | Opt A | Opt B | Opt C | Opt D | 2 | Optional explanation\n\nOr Q/A/B/C/D/Ans blocks!`}
-                            className="mt-2.5 w-full rounded-xl border border-purple-200 bg-white p-2.5 text-xs"
-                          />
-                          <button
-                            type="button"
-                            disabled={qbBusy}
-                            onClick={() => void handleAddQuestionsToBank()}
-                            className="mt-2 rounded-xl bg-[#0B1942] px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
-                          >
-                            {qbBusy ? 'Saving...' : 'Save Questions to Folder'}
-                          </button>
-                        </div>
-
-                        {/* Saved Questions List */}
-                        {folderQuestions.length === 0 ? (
-                          <p className="py-6 text-center text-xs text-slate-500">
-                            No MCQs saved in this folder yet. Paste questions above to save them permanently.
-                          </p>
-                        ) : (
-                          <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-1">
-                            {folderQuestions.map((q, idx) => (
-                              <div key={q.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
-                                <div className="flex items-start justify-between gap-2">
-                                  <p className="text-xs font-black text-[#0B1942]">
-                                    <span className="mr-1.5 text-[#6D28D9]">Q{idx + 1}.</span>
-                                    {q.questionText}
-                                  </p>
-                                  <button
-                                    type="button"
-                                    disabled={qbBusy}
-                                    onClick={() => void handleDeleteBankQuestion(q.id)}
-                                    className="shrink-0 rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                    title="Delete question"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                                  {q.options.map((opt, oIdx) => (
-                                    <div
-                                      key={oIdx}
-                                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
-                                        oIdx === q.correctIndex
-                                          ? 'border border-emerald-300 bg-emerald-50 text-emerald-900'
-                                          : 'border border-slate-200 bg-white text-slate-700'
-                                      }`}
-                                    >
-                                      <strong className="mr-1">{OPTION_LETTERS[oIdx]}.</strong> {opt}
-                                    </div>
-                                  ))}
-                                </div>
-                                {q.explanation && (
-                                  <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-                                    <strong>Explanation:</strong> {q.explanation}
-                                  </p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
+            {/* ================= 4B3. EXAM ANALYTICS (PRIVATE & PUBLIC REPORTS + CERTIFICATES) ================= */}
+            {tab === 'exam-analytics' && (
+              <ExamAnalyticsView
+                academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
+                summary={examAnalyticsSummary}
+                attempts={examAnalyticsAttempts}
+                onRefresh={refreshExamAnalytics}
+              />
             )}
 
             {/* ================= 4C. PDF MART (REUSABLE STUDY MATERIAL + 90/10 SPLIT) ================= */}

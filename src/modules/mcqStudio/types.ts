@@ -356,11 +356,26 @@ export interface McqStudentAttemptSummary {
   totalQuestionsSolved: number;
 }
 
+export type McqBankCategory = 'bank' | 'mock_test' | 'pyq';
+export type McqBankVisibility = 'private' | 'public';
+
 export interface McqQuestionBankFolder {
   id: string;
   teacherId: string;
   name: string;
   subject: string;
+  chapterName: string;
+  examLevel: string;
+  language: string;
+  visibility: McqBankVisibility;
+  isFree: boolean;
+  pricePaise: number;
+  category: McqBankCategory;
+  shareSlug: string;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  isPublished: boolean;
+  allowPyqPurchase: boolean;
   description: string;
   questionCount: number;
   createdAt: string;
@@ -372,10 +387,48 @@ export interface McqBankQuestionItem {
   folderId: string;
   teacherId: string;
   questionText: string;
+  questionImageUrl: string;
   options: string[];
+  optionImages: string[];
   correctIndex: number;
   explanation: string;
+  difficulty: string;
+  points: number;
   createdAt: string;
+}
+
+export interface McqMartBankItem extends McqQuestionBankFolder {
+  academyName: string;
+  academyLogoUrl: string;
+  teacherName: string;
+  channelHandle: string;
+}
+
+export interface McqExamAnalyticsRow {
+  id: string;
+  studentName: string;
+  studentEmail: string;
+  testTitle: string;
+  subject: string;
+  visibility: McqBankVisibility;
+  score: number;
+  total: number;
+  marksObtained: number;
+  maxMarks: number;
+  percentage: number;
+  correctCount: number;
+  wrongCount: number;
+  skippedCount: number;
+  createdAt: string;
+}
+
+export interface McqExamAnalyticsSummary {
+  totalAttempts: number;
+  uniqueStudents: number;
+  avgPercentage: number;
+  highestPercentage: number;
+  publicAttempts: number;
+  privateAttempts: number;
 }
 
 export interface McqPdfMartItem {

@@ -469,3 +469,44 @@ CREATE TABLE IF NOT EXISTS mcq_studio_pdf_mart (
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_mart_teacher
   ON mcq_studio_pdf_mart (teacher_id, created_at DESC);
+
+-- Phase 4: MCQ Bank Metadata (Chapters, Exam Level, Language, Private/Public, Free/Paid, Shuffle, MCQ Mart, PYQ Marketplace) & Question/Option Images
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS chapter_name text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS exam_level text NOT NULL DEFAULT 'Competitive Exam';
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'English';
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'private';
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS is_free boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS price_paise integer NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'bank';
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS share_slug text;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS shuffle_questions boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS shuffle_options boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS is_published boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS allow_pyq_purchase boolean NOT NULL DEFAULT false;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mcq_studio_question_folders_slug
+  ON mcq_studio_question_folders (share_slug) WHERE share_slug IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_folders_mart
+  ON mcq_studio_question_folders (is_published, visibility, category, updated_at DESC);
+
+ALTER TABLE mcq_studio_bank_questions
+  ADD COLUMN IF NOT EXISTS question_image_url text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_bank_questions
+  ADD COLUMN IF NOT EXISTS option_images_json jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE mcq_studio_bank_questions
+  ADD COLUMN IF NOT EXISTS difficulty text NOT NULL DEFAULT 'Medium';
+ALTER TABLE mcq_studio_bank_questions
+  ADD COLUMN IF NOT EXISTS points integer NOT NULL DEFAULT 1;
+
