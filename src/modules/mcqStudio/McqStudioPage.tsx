@@ -2364,12 +2364,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       )}
 
       {/* ================= SHELL: HORIZONTAL TOP TAB BAR + WORKSPACE ================= */}
-      <div className="flex flex-1 flex-col">
-        {/* Horizontal Top Navigation Tabs (only shown after teacher signs in) */}
+      <div className="flex flex-1 flex-col bg-[#F4F7FC]">
+        {/* Clean White Horizontal Top Navigation Bar (Matches Reference Mockup) */}
         {isSignedIn && (
-          <div className="border-b border-slate-800/80 bg-[#101233] text-slate-200 shadow-xs">
-            <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-2">
-              <nav className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="border-b border-[#DCE6F5] bg-white shadow-[0_1px_4px_rgba(15,35,95,0.04)]">
+            <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4">
+              <nav className="flex flex-1 items-center gap-1 overflow-x-auto">
                 {navItems.map((item) => {
                   const isViewingOwnChannel =
                     tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
@@ -2382,10 +2382,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => handleNavClick(item)}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                      className={`relative flex shrink-0 items-center gap-1.5 border-b-[3px] px-3.5 py-3 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                         isActive
-                          ? 'bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-white shadow-sm'
-                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                          ? 'border-[#1D5CE5] text-[#1D5CE5]'
+                          : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-[#0B1942]'
                       }`}
                     >
                       {item.icon}
@@ -2398,9 +2398,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('recharge')}
-                className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-extrabold text-emerald-200 hover:bg-emerald-500/25 xl:inline-flex cursor-pointer"
+                className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-[#BFD5FA] bg-[#EEF5FF] px-3 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-[#DCEBFF] xl:inline-flex cursor-pointer"
               >
-                <Wallet className="h-3.5 w-3.5 text-emerald-300" />
+                <Wallet className="h-3.5 w-3.5" />
                 <span>₹199 = 30 Hrs</span>
               </button>
             </div>
