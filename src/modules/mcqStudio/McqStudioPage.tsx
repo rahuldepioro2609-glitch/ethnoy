@@ -1824,6 +1824,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </>
             ) : studentAccount ? (
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab('explore')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] hover:bg-slate-50 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" /> Back to Feed
+                </button>
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-extrabold text-teal-900">
                   <Users className="h-3.5 w-3.5 text-teal-600" />
                   <span className="max-w-[110px] truncate">{studentAccount.fullName}</span>
@@ -3286,6 +3293,15 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {/* ================= 2. FACEBOOK-STYLE CHANNEL PAGE ================= */}
             {tab === 'channel-view' && (
               <div className="space-y-5">
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('explore')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#0B1942] hover:bg-slate-50 cursor-pointer"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" /> Back to MCQCast Feed
+                  </button>
+                </div>
                 {channelLoading || !viewedChannel ? (
                   <p className="text-sm text-slate-500">Loading channel…</p>
                 ) : (

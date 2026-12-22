@@ -101,6 +101,7 @@ function newTeacherToken(): string {
 }
 
 function setTeacherCookie(response: Response, token: string): void {
+  clearStudentCookie(response);
   response.cookie(MCQ_TEACHER_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
@@ -128,6 +129,7 @@ function getTeacherCookieToken(request: Request): string | undefined {
 }
 
 function setStudentCookie(response: Response, token: string): void {
+  clearTeacherCookie(response);
   response.cookie(MCQ_STUDENT_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
