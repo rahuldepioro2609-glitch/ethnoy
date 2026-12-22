@@ -3465,6 +3465,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     explanation: z.string().trim().max(2000).optional().default(''),
     difficulty: z.string().trim().max(30).optional().default('Medium'),
     points: z.coerce.number().int().min(1).max(20).optional().default(1),
+    negativeMarks: z.coerce.number().min(0).max(20).optional().default(0),
   }).strict();
 
   const bankQuestionsBulkSchema = z.object({
@@ -3510,6 +3511,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     explanation: String(r.explanation ?? ''),
     difficulty: String(r.difficulty ?? 'Medium'),
     points: Number(r.points ?? 1),
+    negativeMarks: Number(r.negative_marks ?? 0),
     createdAt: iso(r.created_at),
   });
 
@@ -3574,7 +3576,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const user = userOf(request);
     const data = parseBody(questionFolderSchema, request);
     const id = `mcqf-${randomUUID().slice(0, 12)}`;
-    const shareSlug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'bank'}-${randomUUID().slice(0, 6)}`;
+    const shareSlug = `t-${randomUUID().slice(0, 6)}`;
     const pricePaise = data.isFree ? 0 : Math.round(data.priceInr * 100);
     const launchAtIso = data.launchAt && data.launchAt.trim() ? new Date(data.launchAt).toISOString() : null;
     const { rows } = await database.query(
@@ -3726,8 +3728,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const { rows } = await database.query(
         `INSERT INTO mcq_studio_bank_questions (
            id, folder_id, teacher_id, question_text, question_image_url,
-           options_json, option_images_json, correct_index, explanation, difficulty, points
-         ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11)
+           options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks
+         ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12)
          RETURNING *`,
         [
           qId,
@@ -3741,6 +3743,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           q.explanation ?? '',
           q.difficulty ?? 'Medium',
           q.points ?? 1,
+          q.negativeMarks ?? 0,
         ],
       );
       if (rows[0]) inserted.push(rows[0]);

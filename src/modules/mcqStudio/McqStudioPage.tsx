@@ -110,6 +110,7 @@ import type { ParsedBankQuestion } from './mcqFormats';
 
 interface McqStudioPageProps {
   initialChannelHandle?: string;
+  initialBankSlug?: string;
   onHome: () => void;
   onLogin: () => void;
   onNavigate?: (path: string) => void;
@@ -356,13 +357,14 @@ const McqCastLogo: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
 
 export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   initialChannelHandle,
+  initialBankSlug,
   onHome,
   onLogin: _onLogin,
   onNavigate,
   loggedInUser,
 }) => {
   const [tab, setTab] = useState<StudioTab>(
-    initialChannelHandle ? 'channel-view' : 'explore',
+    initialBankSlug ? 'explore' : initialChannelHandle ? 'channel-view' : 'explore',
   );
   const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
   const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
@@ -1269,13 +1271,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup]);
 
-  // Handle initial deep links (/mcq-studio/channel/:handle or ?session= / ?test=)
+  // Handle initial deep links (/<academy>/<t-code>, /mcq-studio/channel/:handle, ?bank=, ?session=, ?test=)
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sharedBankSlug = initialBankSlug?.trim() || params.get('bank')?.trim();
+    if (sharedBankSlug) {
+      void openMcqMartBankTest(sharedBankSlug);
+      return;
+    }
     if (initialChannelHandle) {
       void openChannelPage(initialChannelHandle, false);
       return;
     }
-    const params = new URLSearchParams(window.location.search);
     const sharedSessionId = params.get('session')?.trim();
     const sharedTestId = params.get('test')?.trim();
     const sharedChannel = params.get('channel')?.trim().toLowerCase();
@@ -1286,7 +1293,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     } else if (sharedTestId && isAnySignedIn) {
       void openTestSeries(sharedTestId);
     }
-  }, [initialChannelHandle, isAnySignedIn, openChannelPage, openStudentViewer, openTestSeries]);
+  }, [initialBankSlug, initialChannelHandle, isAnySignedIn, openChannelPage, openMcqMartBankTest, openStudentViewer, openTestSeries]);
 
   // Countdown timer effect
   useEffect(() => {
@@ -5767,6 +5774,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <McqBankWorkspace
                 mode={tab === 'mock-tests' ? 'mock_test' : tab === 'pyq' ? 'pyq' : 'bank'}
                 academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
+                academyHandle={myChannel?.handle || ''}
                 folders={qbFolders}
                 questions={qbQuestions}
                 pyqMarketplace={mcqMartBanks.filter(
@@ -5798,17 +5806,21 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'test-list' && (
               <TestListView
                 tests={qbFolders}
+                academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
+                academyHandle={myChannel?.handle || ''}
                 busy={qbBusy}
                 onCreateNewTest={() => setTab('question-bank')}
                 onOpenTestEditor={(testId) => {
                   setSelectedQbFolderId(testId);
                   setTab('question-bank');
                 }}
+                onUpdateTest={handleUpdateBankFolder}
                 onDeleteTest={async (testId) => {
                   const found = qbFolders.find((f) => f.id === testId);
                   await handleDeleteQbFolder(testId, found?.name || 'Test');
                 }}
                 onOpenLiveMart={() => setTab('mcq-mart')}
+                notify={notify}
               />
             )}
 

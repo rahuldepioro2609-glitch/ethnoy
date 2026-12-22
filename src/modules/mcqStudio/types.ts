@@ -398,6 +398,7 @@ export interface McqBankQuestionItem {
   explanation: string;
   difficulty: string;
   points: number;
+  negativeMarks?: number;
   createdAt: string;
 }
 

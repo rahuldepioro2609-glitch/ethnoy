@@ -781,6 +781,28 @@ export default function App() {
     );
   }
 
+  // Direct academy-branded MCQ test share link: /<academy-slug>/<t-code> or /mcq-studio/<academy-slug>/<t-code>
+  const mcqTestLinkMatch =
+    pathname.match(/^\/mcq-studio\/([a-z0-9-]+)\/(t-[a-z0-9-]+|[a-z0-9-]+-[a-f0-9]{6})\/?$/i) ||
+    pathname.match(/^\/([a-z0-9-]+)\/(t-[a-z0-9-]+)\/?$/i);
+  if (
+    mcqTestLinkMatch &&
+    !['i', 'ngo', 'products', 'login', 'dashboard', 'sign-out', 'api'].includes(mcqTestLinkMatch[1].toLowerCase())
+  ) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <McqStudioPage
+          initialChannelHandle={decodeURIComponent(mcqTestLinkMatch[1]).toLowerCase()}
+          initialBankSlug={decodeURIComponent(mcqTestLinkMatch[2])}
+          onHome={() => navigate('/', { replace: true })}
+          onLogin={() => navigate('/login/candidate')}
+          onNavigate={navigate}
+          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
+        />
+      </Suspense>
+    );
+  }
+
   if (/^\/utility\/?$/.test(pathname)) {
     const initialTool = new URLSearchParams(window.location.search).get('tool') ?? undefined;
     return (

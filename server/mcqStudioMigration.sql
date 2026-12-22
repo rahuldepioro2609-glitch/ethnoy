@@ -519,6 +519,8 @@ ALTER TABLE mcq_studio_bank_questions
   ADD COLUMN IF NOT EXISTS difficulty text NOT NULL DEFAULT 'Medium';
 ALTER TABLE mcq_studio_bank_questions
   ADD COLUMN IF NOT EXISTS points integer NOT NULL DEFAULT 1;
+ALTER TABLE mcq_studio_bank_questions
+  ADD COLUMN IF NOT EXISTS negative_marks numeric(5,2) NOT NULL DEFAULT 0;
 
 -- Phase 6: Custom Teacher Courses/Subjects, Target Question Count & Live MCQ Mart Nested Folders (B2C/B2B Folder Pricing)
 ALTER TABLE mcq_studio_question_folders

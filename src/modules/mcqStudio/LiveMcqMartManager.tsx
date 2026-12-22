@@ -78,20 +78,47 @@ export const renderFolderVisual = (
 // ============================================================================
 export interface TestListViewProps {
   tests: McqQuestionBankFolder[];
+  academyName?: string;
+  academyHandle?: string;
   busy: boolean;
   onCreateNewTest: () => void;
   onOpenTestEditor: (testId: string) => void;
+  onUpdateTest?: (
+    testId: string,
+    payload: Partial<{
+      visibility: 'private' | 'public';
+      testMode: 'single' | 'group';
+      isPublished: boolean;
+    }>,
+  ) => Promise<void>;
   onDeleteTest: (testId: string) => Promise<void>;
   onOpenLiveMart: () => void;
+  notify?: (kind: 'ok' | 'err', msg: string) => void;
 }
+
+const slugifyAcademy = (handle?: string, name?: string): string => {
+  const base = (handle || name || 'academy').trim().toLowerCase();
+  return base.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'academy';
+};
+
+const buildCleanTestShareUrl = (test: McqQuestionBankFolder, academyHandle?: string, academyName?: string): string => {
+  const slug = slugifyAcademy(academyHandle, academyName);
+  const rawCode = (test.shareSlug || test.id).trim();
+  const code = /^t-[a-z0-9-]+$/i.test(rawCode) ? rawCode : `t-${rawCode}`;
+  return `${window.location.origin}/${slug}/${encodeURIComponent(code)}`;
+};
 
 export const TestListView: React.FC<TestListViewProps> = ({
   tests,
+  academyName,
+  academyHandle,
   busy,
   onCreateNewTest,
   onOpenTestEditor,
+  onUpdateTest,
   onDeleteTest,
   onOpenLiveMart,
+  notify,
 }) => {
   const [search, setSearch] = useState('');
   const [courseFilter, setCourseFilter] = useState('ALL');
@@ -129,7 +156,7 @@ export const TestListView: React.FC<TestListViewProps> = ({
             Test List ({tests.length})
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            Every test you create appears here. Import any test into your folders inside{' '}
+            Manage Single/Group mode, Private/Public visibility, share links, or import tests into{' '}
             <button
               type="button"
               onClick={onOpenLiveMart}
@@ -137,7 +164,7 @@ export const TestListView: React.FC<TestListViewProps> = ({
             >
               Live MCQ Mart
             </button>{' '}
-            to package &amp; publish.
+            folders.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -219,84 +246,129 @@ export const TestListView: React.FC<TestListViewProps> = ({
       ) : (
         <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px] border-collapse text-left">
+            <table className="w-full min-w-[780px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3">Test Name</th>
-                  <th className="px-4 py-3">Course</th>
-                  <th className="px-4 py-3">Subject</th>
-                  <th className="px-4 py-3">Chapter</th>
+                  <th className="px-4 py-3">Course &amp; Subject</th>
+                  <th className="px-4 py-3">Type &amp; Visibility</th>
                   <th className="px-4 py-3">Questions</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {filtered.map((test) => (
-                  <tr key={test.id} className="hover:bg-blue-50/30">
-                    <td className="px-4 py-3.5">
-                      <p className="font-black text-[#0B1942]">{test.name}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
-                        <span className={`rounded-full px-2 py-0.5 ${test.testMode === 'group' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-600'}`}>
-                          {test.testMode === 'group' ? 'Group Test' : 'Single Test'}
-                        </span>
-                        <span className={`rounded-full px-2 py-0.5 ${test.visibility === 'private' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>
-                          {test.visibility === 'private' ? 'Private' : 'Public'}
-                        </span>
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                          {test.durationMinutes || 30} min
-                        </span>
-                        {test.pricePaise > 0 && (
-                          <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
-                            ₹{Math.round(test.pricePaise / 100)}
+                {filtered.map((test) => {
+                  const link = buildCleanTestShareUrl(test, academyHandle, academyName);
+                  return (
+                    <tr key={test.id} className="hover:bg-blue-50/30">
+                      <td className="px-4 py-3.5">
+                        <p className="font-black text-[#0B1942]">{test.name}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                            {test.durationMinutes || 30} min
                           </span>
-                        )}
-                        {test.launchAt && (
-                          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
-                            Launch: {new Date(test.launchAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
+                            {test.pricePaise > 0 ? `₹${Math.round(test.pricePaise / 100)}` : 'Free'}
                           </span>
+                          {test.launchAt && (
+                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
+                              Launch: {new Date(test.launchAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold text-blue-800">
+                          {test.examLevel || 'General'}
+                        </span>
+                        <p className="mt-1 font-bold text-slate-700">{test.subject}</p>
+                        {test.chapterName && (
+                          <p className="text-[10px] text-slate-500">{test.chapterName}</p>
                         )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-800">
-                        {test.examLevel || 'General'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 font-bold text-slate-700">{test.subject}</td>
-                    <td className="px-4 py-3.5 text-slate-500">
-                      {test.chapterName ? test.chapterName : <span className="italic text-slate-400">All / None</span>}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-black text-emerald-800">
-                        {test.questionCount} / {test.targetQuestionCount || 25} Qs
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onOpenTestEditor(test.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#1D5CE5] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" /> Manage Qs
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            if (window.confirm(`Delete test "${test.name}" and its questions?`)) {
-                              void onDeleteTest(test.id);
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy || !onUpdateTest}
+                            onClick={() =>
+                              onUpdateTest &&
+                              void onUpdateTest(test.id, {
+                                testMode: test.testMode === 'group' ? 'single' : 'group',
+                              })
                             }
-                          }}
-                          className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          title="Delete Test"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                            title="Click to switch Single / Group Test"
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition cursor-pointer ${
+                              test.testMode === 'group'
+                                ? 'bg-purple-100 text-purple-800 hover:bg-purple-200'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            {test.testMode === 'group' ? 'Group Test' : 'Single Test'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || !onUpdateTest}
+                            onClick={() =>
+                              onUpdateTest &&
+                              void onUpdateTest(test.id, {
+                                visibility: test.visibility === 'private' ? 'public' : 'private',
+                              })
+                            }
+                            title="Click to switch Private / Public Visibility"
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition cursor-pointer ${
+                              test.visibility === 'private'
+                                ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                            }`}
+                          >
+                            {test.visibility === 'private' ? 'Private' : 'Public'}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-black text-emerald-800">
+                          {test.questionCount} / {test.targetQuestionCount || 25} Qs
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(link);
+                              if (notify) notify('ok', `Share link copied: ${link}`);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-blue-100 cursor-pointer"
+                            title={link}
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> Link
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenTestEditor(test.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#1D5CE5] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> Manage Qs
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm(`Delete test "${test.name}" and its questions?`)) {
+                                void onDeleteTest(test.id);
+                              }
+                            }}
+                            className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Delete Test"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
