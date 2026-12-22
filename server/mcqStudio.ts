@@ -520,6 +520,7 @@ const rechargeSchema = z.object({
 
 const attemptSchema = z.object({
   answers: z.record(z.string(), z.number().int().min(0).max(5)),
+  timeTakenSeconds: z.coerce.number().int().min(0).max(86400).optional().default(0),
 }).strict();
 
 const channelUpsertSchema = z.object({
@@ -2184,27 +2185,109 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
+  async function fetchTestLeaderboard(testSeriesId: string, currentStudentId?: string | null) {
+    const { rows } = await database.query(
+      `WITH best_per_student AS (
+         SELECT DISTINCT ON (student_id)
+                student_id,
+                student_name,
+                score,
+                total_questions,
+                percentage,
+                time_taken_seconds,
+                created_at
+           FROM mcq_studio_student_test_ledger
+          WHERE test_series_id = $1 AND total_questions > 0
+          ORDER BY student_id, score DESC, time_taken_seconds ASC, created_at ASC
+       ),
+       ranked AS (
+         SELECT student_id,
+                student_name,
+                score,
+                total_questions,
+                percentage,
+                time_taken_seconds,
+                RANK() OVER (ORDER BY score DESC, time_taken_seconds ASC, created_at ASC)::int AS rank_num,
+                COUNT(*) OVER ()::int AS total_participants
+           FROM best_per_student
+       )
+       SELECT * FROM ranked
+        ORDER BY rank_num ASC, time_taken_seconds ASC
+        LIMIT 50`,
+      [testSeriesId],
+    );
+    const totalParticipants = rows[0] ? Number(rows[0].total_participants ?? rows.length) : 0;
+    const myRow = currentStudentId ? rows.find((r) => String(r.student_id) === currentStudentId) : null;
+    const rank = myRow ? Number(myRow.rank_num) : null;
+    const percentile =
+      rank !== null && totalParticipants > 0
+        ? Math.max(1, Math.min(100, Math.round(((totalParticipants - rank + 1) / totalParticipants) * 100)))
+        : null;
+    const leaderboard = rows.slice(0, 10).map((r) => ({
+      rank: Number(r.rank_num),
+      studentName: String(r.student_name || 'Student'),
+      score: Number(r.score ?? 0),
+      total: Number(r.total_questions ?? 0),
+      percentage: Number(r.percentage ?? 0),
+      timeTakenSeconds: Number(r.time_taken_seconds ?? 0),
+      isCurrentUser: Boolean(currentStudentId && String(r.student_id) === currentStudentId),
+    }));
+    return { rank, totalParticipants, percentile, leaderboard };
+  }
+
   router.get('/mcq-studio/test-series/:id', requireMcqAuth, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+    const mcqStudent = (request as McqAuthRequest).mcqStudent;
 
     const { rows: tsRows } = await database.query('SELECT * FROM mcq_studio_test_series WHERE id = $1 LIMIT 1', [id]);
     if (!tsRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
     const ts = mapTestSeriesRow(tsRows[0]);
-    const { rows: qRows } = await database.query(
-      'SELECT id, order_index, question_text, options_json FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
-      [ts.sessionId],
-    );
+    const requiresPass = Boolean(mcqStudent && !mcqStudent.hasActivePass && mcqStudent.freeTestsRemaining <= 0);
+
+    const [qRes, upiRes, lb] = await Promise.all([
+      requiresPass
+        ? Promise.resolve({ rows: [] as Row[] })
+        : database.query(
+            'SELECT id, order_index, question_text, options_json FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
+            [ts.sessionId],
+          ),
+      database
+        .query(`SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`)
+        .catch(() => ({ rows: [] as Row[] })),
+      fetchTestLeaderboard(id, mcqStudent?.id).catch(() => ({
+        rank: null,
+        totalParticipants: 0,
+        percentile: null,
+        leaderboard: [],
+      })),
+    ]);
+    const upiRow = upiRes.rows[0];
 
     response.set('Cache-Control', 'no-store').json({
       testSeries: ts,
-      questions: qRows.map((r, idx) => ({
+      requiresPass,
+      canAttempt: !requiresPass,
+      upiId: String(upiRow?.upi_id || process.env.ELTNOY_UPI_ID || '8816876007@jio'),
+      upiPayeeName: String(upiRow?.upi_payee_name || process.env.ELTNOY_UPI_PAYEE_NAME || 'ELTNOY Technology'),
+      monthlyPassInr: MCQ_STUDENT_MONTHLY_PASS_INR,
+      leaderboard: lb.leaderboard,
+      totalParticipants: lb.totalParticipants,
+      questions: qRes.rows.map((r, idx) => ({
         id: String(r.id),
         orderIndex: Number(r.order_index ?? idx),
         questionText: String(r.question_text),
         options: Array.isArray(r.options_json) ? r.options_json.map(String) : [],
       })),
     });
+  }));
+
+  router.get('/mcq-studio/test-series/:id/leaderboard', requireMcqAuth, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+    const mcqStudent = (request as McqAuthRequest).mcqStudent;
+    const lb = await fetchTestLeaderboard(id, mcqStudent?.id);
+    response.set('Cache-Control', 'no-store').json(lb);
   }));
 
   router.post('/mcq-studio/test-series/:id/attempt', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
@@ -2259,13 +2342,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [String(tsRows[0].session_id)],
     );
 
-    let score = 0;
+    let correctCount = 0;
+    let wrongCount = 0;
+    let skippedCount = 0;
     const breakdown = qRows.map((r) => {
       const qId = String(r.id);
       const correctIndex = Number(r.correct_index);
       const selectedIndex = data.answers[qId] !== undefined ? Number(data.answers[qId]) : null;
-      const isCorrect = selectedIndex === correctIndex;
-      if (isCorrect) score += 1;
+      const isCorrect = selectedIndex !== null && selectedIndex === correctIndex;
+      if (selectedIndex === null) skippedCount += 1;
+      else if (isCorrect) correctCount += 1;
+      else wrongCount += 1;
       return {
         questionId: qId,
         selectedIndex,
@@ -2275,33 +2362,80 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       };
     });
 
-    if (mcqStudent && isPaidAttempt && tsTeacherId) {
-      academyShareCreditedPaise = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
-      await ensureWallet(tsTeacherId);
+    const score = correctCount;
+    const total = qRows.length;
+    const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
+    const attemptedCount = correctCount + wrongCount;
+    const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
+    const timeTakenSeconds = Number(data.timeTakenSeconds ?? 0);
+
+    if (mcqStudent && tsTeacherId) {
+      // Deduplicate Wallet 2 academy share: credit at most once per (student, test_series) per 30 days
+      if (isPaidAttempt) {
+        const priorCredit = await database.query(
+          `SELECT id FROM mcq_studio_student_test_ledger
+            WHERE student_id = $1 AND test_series_id = $2 AND academy_share_paise > 0
+              AND created_at > NOW() - INTERVAL '30 days'
+            LIMIT 1`,
+          [mcqStudent.id, id],
+        );
+        if (!priorCredit.rows[0]) {
+          academyShareCreditedPaise = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
+          await ensureWallet(tsTeacherId);
+          await database.query(
+            `UPDATE mcq_studio_wallets
+                SET wallet2_test_paise = wallet2_test_paise + $2,
+                    updated_at = NOW()
+              WHERE user_id = $1`,
+            [tsTeacherId, academyShareCreditedPaise],
+          );
+        }
+      }
+
       await database.query(
-        `UPDATE mcq_studio_wallets
-            SET wallet2_test_paise = wallet2_test_paise + $2,
-                updated_at = NOW()
-          WHERE user_id = $1`,
-        [tsTeacherId, academyShareCreditedPaise],
-      );
-      await database.query(
-        `INSERT INTO mcq_studio_student_test_ledger (id, student_id, test_series_id, teacher_id, is_free_trial, academy_share_paise)
-         VALUES ($1,$2,$3,$4,false,$5)`,
-        [`mcql-${randomUUID().slice(0, 12)}`, mcqStudent.id, id, tsTeacherId, academyShareCreditedPaise],
-      );
-    } else if (mcqStudent && tsTeacherId) {
-      await database.query(
-        `INSERT INTO mcq_studio_student_test_ledger (id, student_id, test_series_id, teacher_id, is_free_trial, academy_share_paise)
-         VALUES ($1,$2,$3,$4,true,0)`,
-        [`mcql-${randomUUID().slice(0, 12)}`, mcqStudent.id, id, tsTeacherId],
+        `INSERT INTO mcq_studio_student_test_ledger (
+           id, student_id, student_name, test_series_id, teacher_id,
+           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          `mcql-${randomUUID().slice(0, 12)}`,
+          mcqStudent.id,
+          mcqStudent.fullName || 'Student',
+          id,
+          tsTeacherId,
+          !isPaidAttempt,
+          academyShareCreditedPaise,
+          score,
+          total,
+          percentage,
+          timeTakenSeconds,
+        ],
       );
     }
 
-    const total = qRows.length;
-    const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
+    const lb = await fetchTestLeaderboard(id, mcqStudent?.id).catch(() => ({
+      rank: null,
+      totalParticipants: 0,
+      percentile: null,
+      leaderboard: [],
+    }));
+
     response.json({
-      result: { score, total, percentage, breakdown },
+      result: {
+        score,
+        total,
+        percentage,
+        correctCount,
+        wrongCount,
+        skippedCount,
+        accuracy,
+        timeTakenSeconds,
+        rank: lb.rank,
+        totalParticipants: lb.totalParticipants,
+        percentile: lb.percentile,
+        leaderboard: lb.leaderboard,
+        breakdown,
+      },
       student: updatedStudent,
       isPaidAttempt,
       academyShareCreditedPaise,

@@ -287,10 +287,29 @@ export interface McqStudentPassOrder {
   createdAt: string;
 }
 
+export interface McqLeaderboardEntry {
+  rank: number;
+  studentName: string;
+  score: number;
+  total: number;
+  percentage: number;
+  timeTakenSeconds: number;
+  isCurrentUser?: boolean;
+}
+
 export interface McqAttemptResult {
   score: number;
   total: number;
   percentage: number;
+  correctCount?: number;
+  wrongCount?: number;
+  skippedCount?: number;
+  accuracy?: number;
+  timeTakenSeconds?: number;
+  rank?: number | null;
+  totalParticipants?: number;
+  percentile?: number | null;
+  leaderboard?: McqLeaderboardEntry[];
   breakdown: Array<{
     questionId: string;
     selectedIndex: number | null;

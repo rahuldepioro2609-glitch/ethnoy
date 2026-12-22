@@ -381,3 +381,21 @@ CREATE TABLE IF NOT EXISTS mcq_studio_student_email_otps (
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_student_email_otps_email
   ON mcq_studio_student_email_otps (email, created_at DESC);
+
+-- Phase 1 Test Series Ledger Upgrade: Score, Accuracy, Time Taken, Rank & Wallet 2 Deduplication
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS student_name text NOT NULL DEFAULT 'Student';
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS score integer NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS total_questions integer NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS percentage integer NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS time_taken_seconds integer NOT NULL DEFAULT 0;
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_leaderboard
+  ON mcq_studio_student_test_ledger (test_series_id, score DESC, time_taken_seconds ASC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_student_test
+  ON mcq_studio_student_test_ledger (student_id, test_series_id, created_at DESC);

@@ -68,8 +68,8 @@ import {
   MCQ_STUDENT_FREE_TESTS,
   MCQ_STUDENT_MONTHLY_PASS_INR,
   MCQ_THEMES,
-  type McqAttemptResult,
   type McqChannelProfile,
+  type McqLeaderboardEntry,
   type McqNoteItem,
   type McqPayoutRequest,
   type McqQuestionInput,
@@ -86,6 +86,7 @@ import {
   type McqWallet,
 } from './types';
 import { McqCastHomeFeed } from './McqCastHomeFeed';
+import { McqTestRunner } from './McqTestRunner';
 
 interface McqStudioPageProps {
   initialChannelHandle?: string;
@@ -500,8 +501,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   // Test Series Runner state
   const [activeTestSeries, setActiveTestSeries] = useState<McqTestSeriesSummary | null>(null);
   const [testQuestions, setTestQuestions] = useState<McqQuestionView[]>([]);
-  const [testAnswers, setTestAnswers] = useState<Record<string, number>>({});
-  const [testResult, setTestResult] = useState<McqAttemptResult | null>(null);
+  const [testRequiresPass, setTestRequiresPass] = useState(false);
+  const [testUpiId, setTestUpiId] = useState('8816876007@jio');
+  const [testUpiPayeeName, setTestUpiPayeeName] = useState('ELTNOY Technology');
+  const [testLeaderboard, setTestLeaderboard] = useState<McqLeaderboardEntry[]>([]);
 
   const notify = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -1093,13 +1096,20 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         return;
       }
       try {
-        const res = await apiRequest<{ testSeries: McqTestSeriesSummary; questions: McqQuestionView[] }>(
-          `/api/mcq-studio/test-series/${encodeURIComponent(tsId)}`,
-        );
+        const res = await apiRequest<{
+          testSeries: McqTestSeriesSummary;
+          questions: McqQuestionView[];
+          requiresPass?: boolean;
+          upiId?: string;
+          upiPayeeName?: string;
+          leaderboard?: McqLeaderboardEntry[];
+        }>(`/api/mcq-studio/test-series/${encodeURIComponent(tsId)}`);
         setActiveTestSeries(res.testSeries);
         setTestQuestions(res.questions);
-        setTestAnswers({});
-        setTestResult(null);
+        setTestRequiresPass(Boolean(res.requiresPass));
+        setTestUpiId(res.upiId || '8816876007@jio');
+        setTestUpiPayeeName(res.upiPayeeName || 'ELTNOY Technology');
+        setTestLeaderboard(res.leaderboard ?? []);
         setTab('test');
       } catch (err) {
         notify('err', err instanceof Error ? err.message : 'Could not open test series.');
@@ -1641,18 +1651,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const submitTestAttempt = async () => {
-    if (!activeTestSeries) return;
-    try {
-      const res = await apiRequest<{ result: McqAttemptResult }>(
-        `/api/mcq-studio/test-series/${encodeURIComponent(activeTestSeries.id)}/attempt`,
-        { method: 'POST', body: JSON.stringify({ answers: testAnswers }) },
-      );
-      setTestResult(res.result);
-    } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Could not submit test.');
-    }
-  };
 
   const activeTheme = MCQ_THEMES.find((t) => t.key === (activeSession?.themeKey ?? themeKey)) ?? MCQ_THEMES[0];
   const currentQ = activeSession?.questions[activeSession.currentQuestionIndex] ?? null;
@@ -4585,146 +4583,24 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
             {/* ================= 7. TEST SERIES RUNNER ================= */}
             {tab === 'test' && activeTestSeries && (
-              <div className="mx-auto max-w-3xl space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTab('explore')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0B1942] cursor-pointer"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" /> Back
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void shareLink(
-                        'Test Series',
-                        `/mcq-studio?test=${encodeURIComponent(activeTestSeries.id)}`,
-                        `Attempt "${activeTestSeries.title}" (${activeTestSeries.questionCount} MCQs) on MCQCast (Powered by ELTNOY Technology):`,
-                        true,
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer"
-                  >
-                    <Share2 className="h-3.5 w-3.5" /> Share Test Series
-                  </button>
-                </div>
-
-                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-black text-[#0B1942]">{activeTestSeries.title}</h2>
-                    {studentAccount && (
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-black ${
-                          studentAccount.hasActivePass
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : studentAccount.freeTestsRemaining > 0
-                              ? 'bg-purple-100 text-purple-800'
-                              : 'bg-rose-100 text-rose-700'
-                        }`}
-                      >
-                        {studentAccount.hasActivePass
-                          ? `Active Pass${studentAccount.passExpiresAt ? ` till ${new Date(studentAccount.passExpiresAt).toLocaleDateString('en-IN')}` : ''}`
-                          : `${studentAccount.freeTestsRemaining} / ${MCQ_STUDENT_FREE_TESTS} Free Tests Left`}
-                      </span>
-                    )}
-                  </div>
-
-                  {studentAccount && !studentAccount.hasActivePass && studentAccount.freeTestsRemaining === 0 && (
-                    <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4">
-                      <p className="text-sm font-black text-amber-900">
-                        Your {MCQ_STUDENT_FREE_TESTS} Free Tests are used — Recharge ₹{MCQ_STUDENT_MONTHLY_PASS_INR}/month Pass
-                      </p>
-                      <p className="mt-1 text-xs text-amber-800">
-                        Pay ₹{MCQ_STUDENT_MONTHLY_PASS_INR} via UPI for 30 days of unlimited tests. A revenue share goes directly to the academy&apos;s Wallet 2 on every paid test.
-                      </p>
-                      <form onSubmit={(e) => void handleOrderStudentPass(e)} className="mt-3 flex flex-wrap gap-2">
-                        <input
-                          required
-                          value={studentPassUtr}
-                          onChange={(e) => setStudentPassUtr(e.target.value)}
-                          placeholder="Enter UPI UTR / Transaction Ref No."
-                          className="flex-1 min-w-[200px] rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-amber-500 focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={studentPassBusy || !studentPassUtr.trim()}
-                          className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-black text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
-                        >
-                          {studentPassBusy ? 'Submitting…' : `Submit ₹${MCQ_STUDENT_MONTHLY_PASS_INR}/mo Pass`}
-                        </button>
-                      </form>
-                      {studentPassOrders.length > 0 && (
-                        <p className="mt-2 text-[11px] font-semibold text-amber-900">
-                          Latest pass order: {studentPassOrders[0].utrNumber} —{' '}
-                          <span className="uppercase">{studentPassOrders[0].status.replace('_', ' ')}</span>
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {testResult && (
-                    <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                      <p className="text-lg font-black text-emerald-800">
-                        Score: {testResult.score} / {testResult.total} ({testResult.percentage}%)
-                      </p>
-                    </div>
-                  )}
-                  <div className="mt-5 space-y-4">
-                    {testQuestions.map((q, idx) => {
-                      const resItem = testResult?.breakdown.find((b) => b.questionId === q.id);
-                      return (
-                        <div key={q.id} className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                          <p className="text-sm font-extrabold text-slate-900">
-                            {idx + 1}. {q.questionText}
-                          </p>
-                          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            {q.options.map((opt, oIdx) => {
-                              const selected = testAnswers[q.id] === oIdx;
-                              const isCorrectAns = resItem?.correctIndex === oIdx;
-                              const isWrongSelected = resItem && selected && !resItem.isCorrect;
-                              return (
-                                <button
-                                  key={oIdx}
-                                  type="button"
-                                  disabled={Boolean(testResult)}
-                                  onClick={() => setTestAnswers((prev) => ({ ...prev, [q.id]: oIdx }))}
-                                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold cursor-pointer ${
-                                    isCorrectAns
-                                      ? 'border-emerald-500 bg-emerald-500 text-white'
-                                      : isWrongSelected
-                                        ? 'border-rose-500 bg-rose-500 text-white'
-                                        : selected
-                                          ? 'border-[#6D28D9] bg-purple-100 text-[#0B1942]'
-                                          : 'border-slate-200 bg-white text-slate-800'
-                                  }`}
-                                >
-                                  <span className="font-black">{OPTION_LETTERS[oIdx]}.</span>
-                                  <span>{opt}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {resItem?.explanation && (
-                            <p className="mt-2.5 rounded-lg bg-emerald-50 p-2 text-xs text-emerald-800">
-                              <strong>Explanation:</strong> {resItem.explanation}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {!testResult && (
-                    <button
-                      type="button"
-                      onClick={() => void submitTestAttempt()}
-                      className="mt-6 w-full rounded-xl bg-emerald-600 py-3 text-sm font-black text-white hover:bg-emerald-700 cursor-pointer"
-                    >
-                      Submit Test &amp; View Solutions
-                    </button>
-                  )}
-                </div>
-              </div>
+              <McqTestRunner
+                testSeries={activeTestSeries}
+                questions={testQuestions}
+                requiresPass={testRequiresPass}
+                upiId={testUpiId}
+                upiPayeeName={testUpiPayeeName}
+                initialLeaderboard={testLeaderboard}
+                studentAccount={studentAccount}
+                studentPassOrders={studentPassOrders}
+                studentPassUtr={studentPassUtr}
+                studentPassBusy={studentPassBusy}
+                onChangePassUtr={setStudentPassUtr}
+                onSubmitPassOrder={(ev) => void handleOrderStudentPass(ev)}
+                onStudentUpdated={(updated) => setStudentAccount(updated)}
+                onBack={() => setTab('explore')}
+                onShare={(label, sharePath, text) => void shareLink(label, sharePath, text, true)}
+                notify={notify}
+              />
             )}
 
             {/* ================= 8. EARNINGS & PAYOUTS (10% COMMISSION, ₹1,000 MIN) ================= */}
