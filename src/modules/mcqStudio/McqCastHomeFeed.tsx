@@ -348,7 +348,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
       }
       return real;
     }
-    return activeNav === 'following' ? [] : DEMO_TEACHERS;
+    return [];
   }, [channels, activeNav, followingIds]);
 
   const liveSessions = useMemo(
@@ -384,8 +384,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         questionCount: s.questionCount,
       }));
     }
-    if (activeNav === 'following') return [];
-    return DEMO_LIVE_ROWS.filter((r) => matchesFilter(r.title, r.subject, r.academy));
+    return [];
   }, [liveSessions, searchQuery, subjectFilter, activeNav, followingIds]);
 
   const upcomingRows: ShowcaseUpcomingRow[] = useMemo(() => {
@@ -403,7 +402,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         sessionId: s.id,
       }));
     }
-    return DEMO_UPCOMING.filter((r) => matchesFilter(r.title, r.subject, r.academy));
+    return [];
   }, [sessions, searchQuery, subjectFilter]);
 
   const videoCards: ShowcaseVideo[] = useMemo(() => {
@@ -431,12 +430,11 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
       };
     });
 
-    const source = realVideos.length > 0 ? realVideos : DEMO_VIDEOS;
-    let filtered = source.filter((v) => matchesFilter(v.title, v.subject, v.academy));
+    let filtered = realVideos.filter((v) => matchesFilter(v.title, v.subject, v.academy));
     if (activeNav === 'saved') {
       filtered = filtered.filter((v) => savedIds.has(v.id));
-    } else if (activeNav === 'following' && followingIds.size > 0) {
-      filtered = filtered.filter((v) => v.teacherId && followingIds.has(v.teacherId));
+    } else if (activeNav === 'following') {
+      filtered = followingIds.size > 0 ? filtered.filter((v) => v.teacherId && followingIds.has(v.teacherId)) : [];
     }
     return filtered;
   }, [recordings, searchQuery, subjectFilter, activeNav, savedIds, followingIds]);
@@ -1318,180 +1316,166 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                 )}
               </section>
 
-              {/* Hero Featured Live MCQ Player Card */}
-              <section className="relative overflow-hidden rounded-2xl bg-[#071535] text-white shadow-[0_14px_38px_rgba(7,21,53,0.28)]">
-                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_#0D9488_0%,_#0A3656_42%,_#051029_100%)] opacity-95" />
-                <div className="pointer-events-none absolute -bottom-16 -right-12 h-64 w-64 rounded-full bg-[#00E5B4]/20 blur-3xl" />
-                <div className="pointer-events-none absolute -left-16 top-0 h-56 w-56 rounded-full bg-blue-500/20 blur-3xl" />
+              {/* Hero Featured Live MCQ Player Card — Only real live/featured session or clean launch banner */}
+              {activeNav !== 'following' && (heroSession ? (
+                <section className="relative overflow-hidden rounded-2xl bg-[#071535] text-white shadow-[0_14px_38px_rgba(7,21,53,0.28)]">
+                  <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_#0D9488_0%,_#0A3656_42%,_#051029_100%)] opacity-95" />
+                  <div className="pointer-events-none absolute -bottom-16 -right-12 h-64 w-64 rounded-full bg-[#00E5B4]/20 blur-3xl" />
+                  <div className="pointer-events-none absolute -left-16 top-0 h-56 w-56 rounded-full bg-blue-500/20 blur-3xl" />
 
-                <div className="relative p-4 sm:p-6">
-                  {/* Top Strip: LIVE badge + Subject Pill + Timer */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <div className="relative p-4 sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#E11D48] px-3 py-1 text-xs font-black uppercase tracking-wide text-white shadow-md">
                         <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                        {heroSession && heroSession.status !== 'live' ? 'FEATURED' : 'LIVE'}
+                        {heroSession.status === 'live' ? 'LIVE' : 'FEATURED'}
                       </span>
-                      {!heroSession && (
-                        <span className="rounded-lg bg-white/10 px-2.5 py-1 text-[10.5px] font-bold text-cyan-100">
-                          Interactive Demo Question
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg bg-gradient-to-r from-[#00D4B0] to-[#0284C7] px-3.5 py-1 text-xs font-black text-[#04152D] shadow-sm">
+                          {heroSession.subject} – MCQ Practice
                         </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-lg bg-gradient-to-r from-[#00D4B0] to-[#0284C7] px-3.5 py-1 text-xs font-black text-[#04152D] shadow-sm">
-                        {heroSession ? `${heroSession.subject} – MCQ Practice` : 'General Studies – MCQ Practice'}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-slate-950/60 px-2.5 py-1 font-mono text-sm font-black text-white backdrop-blur-xs">
-                        <Clock className="h-3.5 w-3.5 text-[#00E5B4]" />
-                        {heroSession ? `00:${String(Math.min(59, heroSession.timerSeconds || 45)).padStart(2, '0')}` : '00:45'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Main Split: Presenter Visual Left + Real Session OR Interactive Sample MCQ Right */}
-                  <div className="mt-5 grid grid-cols-1 items-center gap-5 md:grid-cols-12">
-                    <div className="flex flex-col items-center justify-center md:col-span-4">
-                      <div className="relative flex h-36 w-36 items-center justify-center rounded-full border-4 border-[#00E5B4]/60 bg-gradient-to-br from-[#0F2C59] via-[#1E4F7A] to-[#0D9488] shadow-2xl sm:h-40 sm:w-40">
-                        <span className="text-4xl font-black tracking-tight text-white">
-                          {getInitials(heroSession?.teacherName || 'Aarohan Academy')}
-                        </span>
-                        <span className="absolute -bottom-2 rounded-full border border-white/30 bg-[#0B1942] px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#00E5B4]">
-                          On Air · Studio
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-slate-950/60 px-2.5 py-1 font-mono text-sm font-black text-white backdrop-blur-xs">
+                          <Clock className="h-3.5 w-3.5 text-[#00E5B4]" />
+                          {`00:${String(Math.min(59, heroSession.timerSeconds || 45)).padStart(2, '0')}`}
                         </span>
                       </div>
                     </div>
 
-                    <div className="space-y-2.5 md:col-span-8">
-                      {heroSession ? (
+                    <div className="mt-5 grid grid-cols-1 items-center gap-5 md:grid-cols-12">
+                      <div className="flex flex-col items-center justify-center md:col-span-4">
+                        <div className="relative flex h-36 w-36 items-center justify-center rounded-full border-4 border-[#00E5B4]/60 bg-gradient-to-br from-[#0F2C59] via-[#1E4F7A] to-[#0D9488] shadow-2xl sm:h-40 sm:w-40">
+                          <span className="text-4xl font-black tracking-tight text-white">
+                            {getInitials(heroSession.teacherName)}
+                          </span>
+                          <span className="absolute -bottom-2 rounded-full border border-white/30 bg-[#0B1942] px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#00E5B4]">
+                            On Air · Studio
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 md:col-span-8">
+                        <div className="flex items-start gap-2.5">
+                          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00E5B4] text-xs font-black text-[#04152D]">
+                            <Sparkles className="h-3.5 w-3.5" />
+                          </span>
+                          <div>
+                            <p className="text-base font-black leading-snug text-white sm:text-[19px]">
+                              {heroSession.title}
+                            </p>
+                            <p className="mt-1 text-xs text-cyan-100/90">
+                              {heroSession.description || `Join ${heroSession.teacherName} live for interactive MCQs, instant answer reveal, and practice test series.`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2 pl-9 pt-1 text-xs font-bold">
+                          <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1">
+                            {heroSession.questionCount} Live MCQs
+                          </span>
+                          <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1">
+                            {heroSession.subject}
+                          </span>
+                          <span className="rounded-full border border-[#00E5B4]/40 bg-[#00E5B4]/15 px-3 py-1 text-[#00E5B4]">
+                            Auto Test Series Included
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-white/95 text-[#0D9488] shadow-sm">
+                          <BookOpen className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <p className="text-[15px] font-black leading-tight text-white">{heroSession.title}</p>
+                          <p className="text-xs font-medium text-cyan-100/90">
+                            {heroSession.teacherName} &nbsp;|&nbsp; {heroSession.subject}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenSession(heroSession.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#1E6BFF] to-[#0052E5] px-4 py-2 text-xs font-black text-white shadow-md hover:opacity-95 cursor-pointer"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-white" /> Watch Live
+                        </button>
+                        {heroTeacherChannel && (
+                          <button
+                            type="button"
+                            onClick={() => onFollowChannel(heroTeacherChannel.handle)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/40 bg-white/10 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-xs hover:bg-white/20 cursor-pointer"
+                          >
+                            {isHeroFollowing ? <Check className="h-3.5 w-3.5 text-[#00E5B4]" /> : <UserPlus className="h-3.5 w-3.5" />}
+                            {isHeroFollowing ? 'Following' : 'Follow'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#071535] via-[#0B2A5B] to-[#0A4F5C] p-6 text-white shadow-md">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="max-w-xl">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00E5B4]/40 bg-[#00E5B4]/15 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[#00E5B4]">
+                        <Radio className="h-3.5 w-3.5" />
+                        {isSignedIn ? 'Your Studio Is Ready' : 'Live MCQCast Studio'}
+                      </span>
+                      <h2 className="mt-3 text-xl font-black tracking-tight sm:text-2xl">
+                        {isSignedIn
+                          ? `Welcome back, ${teacherAccount?.fullName || 'Teacher'}! Start your first Live MCQ Class.`
+                          : 'No live MCQ class is streaming right now.'}
+                      </h2>
+                      <p className="mt-1.5 text-xs leading-relaxed text-cyan-100/90">
+                        {isSignedIn
+                          ? 'Create your MCQ session in Teacher Studio, go live with YouTube & Screen Recording, and auto-publish interactive CBT Test Series for students.'
+                          : 'Explore educator channels, attempt published CBT Test Series, or sign in as a coaching institute to broadcast live MCQ classes.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {isSignedIn ? (
                         <>
-                          <div className="flex items-start gap-2.5">
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00E5B4] text-xs font-black text-[#04152D]">
-                              <Sparkles className="h-3.5 w-3.5" />
-                            </span>
-                            <div>
-                              <p className="text-base font-black leading-snug text-white sm:text-[19px]">
-                                {heroSession.title}
-                              </p>
-                              <p className="mt-1 text-xs text-cyan-100/90">
-                                {heroSession.description || `Join ${heroSession.teacherName} live for interactive MCQs, instant answer reveal, and practice test series.`}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap gap-2 pl-9 pt-1 text-xs font-bold">
-                            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1">
-                              {heroSession.questionCount} Live MCQs
-                            </span>
-                            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1">
-                              {heroSession.subject}
-                            </span>
-                            <span className="rounded-full border border-[#00E5B4]/40 bg-[#00E5B4]/15 px-3 py-1 text-[#00E5B4]">
-                              Auto Test Series Included
-                            </span>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={onOpenTeacherStudio}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#00E5B4] px-4 py-2.5 text-xs font-black text-[#04152D] shadow-md hover:bg-[#00cfa3] cursor-pointer"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current" /> Open Teacher Studio
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onOpenTeacherDashboard}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
+                          >
+                            Teacher Dashboard
+                          </button>
                         </>
                       ) : (
                         <>
-                          <div className="flex items-start gap-2.5">
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00E5B4] text-xs font-black text-[#04152D]">
-                              Q.
-                            </span>
-                            <p className="text-base font-black leading-snug text-white sm:text-[19px]">
-                              {SAMPLE_HERO_MCQ.question}
-                            </p>
-                          </div>
-                          <div className="grid grid-cols-1 gap-2 pl-9 sm:grid-cols-2 md:grid-cols-1">
-                            {SAMPLE_HERO_MCQ.options.map((opt, idx) => {
-                              const answered = sampleSelectedOpt !== null;
-                              const isSelected = sampleSelectedOpt === idx;
-                              const isCorrect = idx === SAMPLE_HERO_MCQ.correctIndex;
-                              let cls = 'border-white/30 bg-slate-950/35 hover:border-[#00E5B4]';
-                              if (answered && isCorrect) cls = 'border-emerald-400 bg-emerald-500/30';
-                              else if (answered && isSelected && !isCorrect) cls = 'border-rose-400 bg-rose-500/30';
-                              return (
-                                <button
-                                  key={opt}
-                                  type="button"
-                                  onClick={() => setSampleSelectedOpt(idx)}
-                                  className={`flex w-full items-center justify-between gap-3 rounded-full border px-3 py-1.5 text-left backdrop-blur-xs transition cursor-pointer ${cls}`}
-                                >
-                                  <span className="flex items-center gap-3">
-                                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-black text-[#0B1942]">
-                                      {String.fromCharCode(65 + idx)}
-                                    </span>
-                                    <span className="text-[13.5px] font-bold text-white">{opt}</span>
-                                  </span>
-                                  {answered && isCorrect && (
-                                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {sampleSelectedOpt !== null && (
-                            <div className="ml-9 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-100">
-                              <span>
-                                <strong>{sampleSelectedOpt === SAMPLE_HERO_MCQ.correctIndex ? 'Correct!' : 'Answer: A (Ganga).'}</strong>{' '}
-                                {SAMPLE_HERO_MCQ.explanation}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setSampleSelectedOpt(null)}
-                                className="shrink-0 font-extrabold text-[#00E5B4] hover:underline cursor-pointer"
-                              >
-                                Reset
-                              </button>
-                            </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav('discover')}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E6BFF] px-4 py-2.5 text-xs font-black text-white shadow-md hover:bg-blue-700 cursor-pointer"
+                          >
+                            <Compass className="h-3.5 w-3.5" /> Discover Channels
+                          </button>
+                          {!studentAccount && (
+                            <button
+                              type="button"
+                              onClick={onOpenTeacherLogin}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
+                            >
+                              Start Teaching Free
+                            </button>
                           )}
                         </>
                       )}
                     </div>
                   </div>
-
-                  {/* Bottom Overlay Bar */}
-                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-white/95 text-[#0D9488] shadow-sm">
-                        <BookOpen className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-[15px] font-black leading-tight text-white">
-                          {heroSession?.title || 'India: Rivers & Water Resources – MCQ Live Class'}
-                        </p>
-                        <p className="text-xs font-medium text-cyan-100/90">
-                          {heroSession?.teacherName || 'Aarohan Academy'} &nbsp;|&nbsp; {heroSession?.subject || 'GS Foundation Series'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (heroSession) onOpenSession(heroSession.id);
-                          else if (testSeries[0]) onOpenTestSeries(testSeries[0].id);
-                          else onOpenTeacherLogin();
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#1E6BFF] to-[#0052E5] px-4 py-2 text-xs font-black text-white shadow-md hover:opacity-95 cursor-pointer"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-white" /> {heroSession ? 'Watch Live' : 'Start Free Demo'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (heroTeacherChannel) onFollowChannel(heroTeacherChannel.handle);
-                          else onOpenStudentLogin();
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/40 bg-white/10 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-xs hover:bg-white/20 cursor-pointer"
-                      >
-                        {isHeroFollowing ? <Check className="h-3.5 w-3.5 text-[#00E5B4]" /> : <UserPlus className="h-3.5 w-3.5" />}
-                        {isHeroFollowing ? 'Following' : 'Follow'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </section>
+                </section>
+              ))}
 
               {/* Videos from Teachers */}
               <section>
@@ -1624,8 +1608,14 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                 <div className="flex items-center gap-2.5">
                   <Video className="h-4.5 w-4.5 text-[#00E5B4]" />
                   <div>
-                    <p className="text-xs font-black">Teach Live on MCQCast</p>
-                    <p className="text-[10.5px] text-cyan-100/90">3 Free Demo Classes · ₹199 = 30 hrs</p>
+                    <p className="text-xs font-black">
+                      {isSignedIn ? 'Your Teacher Studio' : 'Teach Live on MCQCast'}
+                    </p>
+                    <p className="text-[10.5px] text-cyan-100/90">
+                      {isSignedIn
+                        ? `${wallet?.freeTrialsRemaining ?? 3} Free Classes Left · ₹199 = 30 hrs`
+                        : '3 Free Demo Classes · ₹199 = 30 hrs'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -1633,7 +1623,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                   onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
                   className="rounded-lg bg-[#00E5B4] px-3 py-1.5 text-[11px] font-black text-[#04152D] hover:bg-[#00cfa3] cursor-pointer"
                 >
-                  Start Free
+                  {isSignedIn ? 'Open Studio' : 'Start Free'}
                 </button>
               </div>
             </aside>

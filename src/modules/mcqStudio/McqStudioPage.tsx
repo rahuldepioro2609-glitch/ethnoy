@@ -1128,15 +1128,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     if (isSignedIn) void loadAuthenticatedData();
   }, [isSignedIn, loadAuthenticatedData]);
 
-  // If teacher is already signed in on /mcq-studio (no deep link), land directly on Teacher Dashboard
+  // Never show the login screen to an already signed-in teacher (or student on student auth tab)
   useEffect(() => {
-    if (!teacherAuthChecked || initialChannelHandle) return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('session') || params.get('test') || params.get('channel')) return;
+    if (!teacherAuthChecked) return;
     if (isSignedIn && tab === 'auth') {
       setTab('dashboard');
+      return;
     }
-  }, [teacherAuthChecked, isSignedIn, initialChannelHandle]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (studentAccount && !isSignedIn && tab === 'auth' && authMode === 'student') {
+      setTab('explore');
+    }
+  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode]);
 
   // Handle initial deep links (/mcq-studio/channel/:handle or ?session= / ?test=)
   useEffect(() => {
@@ -1701,14 +1703,26 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         isSignedIn={isSignedIn}
         onHomePlatform={onHome}
         onOpenTeacherLogin={() => {
+          if (isSignedIn) {
+            setTab('dashboard');
+            return;
+          }
           setAuthMode('login');
           setTab('auth');
         }}
         onOpenStudentLogin={() => {
+          if (isSignedIn) {
+            setTab('dashboard');
+            return;
+          }
+          if (studentAccount) {
+            setTab('explore');
+            return;
+          }
           setAuthMode('student');
           setTab('auth');
         }}
-        onOpenTeacherDashboard={() => setTab('dashboard')}
+        onOpenTeacherDashboard={() => setTab(isSignedIn ? 'dashboard' : 'auth')}
         onOpenTeacherStudio={() => setTab(isSignedIn ? 'studio' : 'auth')}
         onOpenWallet={() => setTab(isSignedIn ? 'recharge' : 'auth')}
         onOpenMyChannel={() => {
@@ -1722,7 +1736,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         onFollowChannel={(handle) => {
           const ch = publicChannels.find((c) => c.handle === handle);
           if (ch) void handleToggleFollow(ch);
-          else {
+          else if (!isAnySignedIn) {
             setAuthMode('student');
             setTab('auth');
           }
