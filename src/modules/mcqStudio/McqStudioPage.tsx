@@ -1736,8 +1736,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleDeleteQbFolder = async (folderId: string, folderName: string) => {
-    if (!window.confirm(`Delete folder "${folderName}" and all its saved questions?`)) return;
+  const handleDeleteQbFolder = async (folderId: string, folderName: string, silent = false) => {
+    if (!silent && !window.confirm(`Delete test "${folderName}" and all its saved questions?`)) return;
     setQbBusy(true);
     try {
       await apiRequest(`/api/mcq-studio/question-bank/folders/${encodeURIComponent(folderId)}`, {
@@ -1759,9 +1759,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           tests: mf.tests ? mf.tests.filter((t) => t.id !== folderId) : mf.tests,
         })),
       );
-      notify('ok', `Test "${folderName}" deleted.`);
+      if (!silent) notify('ok', `Test "${folderName}" deleted.`);
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Could not delete folder.');
+      if (!silent) notify('err', err instanceof Error ? err.message : 'Could not delete folder.');
     } finally {
       setQbBusy(false);
     }
@@ -2459,35 +2459,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const activeTheme = MCQ_THEMES.find((t) => t.key === (activeSession?.themeKey ?? themeKey)) ?? MCQ_THEMES[0];
   const currentQ = activeSession?.questions[activeSession.currentQuestionIndex] ?? null;
 
-  const navItems: Array<{ id: StudioTab; label: string; icon: React.ReactNode; authRequired?: boolean }> = [
-    ...(isSignedIn
-      ? [{ id: 'dashboard' as StudioTab, label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, authRequired: true }]
-      : [{ id: 'auth' as StudioTab, label: 'Teacher Login / Join', icon: <LogIn className="h-4 w-4" /> }]),
-    { id: 'studio', label: 'Creator Studio', icon: <Tv className="h-4 w-4" />, authRequired: true },
-    { id: 'converter', label: 'MCQ Converter', icon: <FileUp className="h-4 w-4" />, authRequired: true },
-    { id: 'question-bank', label: 'Question Bank', icon: <Folder className="h-4 w-4" />, authRequired: true },
-    { id: 'mcq-mart', label: 'MCQ Mart', icon: <BookOpen className="h-4 w-4" />, authRequired: true },
-    { id: 'pdf-mart', label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" />, authRequired: true },
-    { id: 'exam-analytics', label: 'Exam Analytics', icon: <ListChecks className="h-4 w-4" />, authRequired: true },
-    { id: 'mock-tests', label: 'Mock Tests', icon: <Sparkles className="h-4 w-4" />, authRequired: true },
-    { id: 'pyq', label: 'Previous Papers', icon: <FileText className="h-4 w-4" />, authRequired: true },
-    { id: 'my-channel', label: 'My Channel', icon: <Youtube className="h-4 w-4" />, authRequired: true },
-    { id: 'explore', label: 'Channels & Live', icon: <Radio className="h-4 w-4" /> },
-    { id: 'recordings', label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
-    { id: 'earnings', label: 'Earnings', icon: <IndianRupee className="h-4 w-4" />, authRequired: true },
-    { id: 'recharge', label: 'Recharge', icon: <Wallet className="h-4 w-4" /> },
-  ];
-
-  const handleNavClick = (item: (typeof navItems)[number]) => {
-    if (item.authRequired && !isSignedIn) {
-      openTeacherAuth('login');
-      return;
-    }
-    setTab(item.id);
-    if (window.location.pathname !== '/mcq-studio') {
-      window.history.pushState({}, '', '/mcq-studio');
-    }
-  };
+  // Legacy navItems removed; sidebar uses unified Light-Purple MCQ Mart sub-menu directly.
 
   const balanceLabel = wallet
     ? wallet.creditsSeconds > 0
@@ -4322,17 +4294,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                 {followingIds.has(viewedChannel.userId) ? 'Subscribed' : 'Subscribe / Follow'}
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => setChannelSubTab('mcq-mart')}
-                              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                                channelSubTab === 'mcq-mart'
-                                  ? 'bg-[#2563EB] text-white shadow-sm'
-                                  : 'border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
-                              }`}
-                            >
-                              <ShoppingBag className="h-3.5 w-3.5" /> MCQ Mart ({viewedChannelMcqMart.length + viewedChannelTests.length})
-                            </button>
+
                             <button
                               type="button"
                               onClick={() =>
@@ -4483,13 +4445,39 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       </div>
 
                       <div className="space-y-4">
+                        {(() => {
+                          const seenIds = new Set<string>();
+                          const overviewTests: Array<{ id: string; title: string; questionCount: number; pricePaise: number }> = [];
+                          for (const bank of viewedChannelMcqMart) {
+                            if (!seenIds.has(bank.id)) {
+                              seenIds.add(bank.id);
+                              overviewTests.push({
+                                id: bank.id,
+                                title: bank.name,
+                                questionCount: bank.questionCount,
+                                pricePaise: bank.pricePaise,
+                              });
+                            }
+                          }
+                          for (const ts of viewedChannelTests) {
+                            if (!seenIds.has(ts.id)) {
+                              seenIds.add(ts.id);
+                              overviewTests.push({
+                                id: ts.id,
+                                title: ts.title,
+                                questionCount: ts.questionCount,
+                                pricePaise: ts.pricePaise,
+                              });
+                            }
+                          }
+                          return (
                         <div className="rounded-3xl border border-emerald-200 bg-white p-5">
-                          <h3 className="text-sm font-black text-[#0B1942]">Test Series ({viewedChannelTests.length})</h3>
-                          {viewedChannelTests.length === 0 ? (
+                          <h3 className="text-sm font-black text-[#0B1942]">Test Series ({overviewTests.length})</h3>
+                          {overviewTests.length === 0 ? (
                             <p className="mt-2 text-xs text-slate-500">No tests yet.</p>
                           ) : (
                             <div className="mt-3 space-y-2">
-                              {viewedChannelTests.map((ts) => (
+                              {overviewTests.map((ts) => (
                                 <div key={ts.id} className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
                                   <p className="text-xs font-extrabold text-[#0B1942]">{ts.title}</p>
                                   <div className="mt-2 flex items-center justify-between">
@@ -4497,20 +4485,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                       {ts.questionCount} Qs · {ts.pricePaise > 0 ? formatInrFromPaise(ts.pricePaise) : 'Free'}
                                     </span>
                                     <div className="flex gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          void shareLink(
-                                            'Test',
-                                            `/mcq-studio?test=${encodeURIComponent(ts.id)}`,
-                                            `Attempt "${ts.title}" by ${viewedChannel.channelName} on MCQCast:`,
-                                            true,
-                                          )
-                                        }
-                                        className="rounded-lg border border-emerald-200 bg-white p-1.5 text-emerald-800 cursor-pointer"
-                                      >
-                                        <Share2 className="h-3 w-3" />
-                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => void openTestSeries(ts.id)}
@@ -4525,6 +4499,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             </div>
                           )}
                         </div>
+                          );
+                        })()}
 
                         <div className="rounded-3xl border border-slate-200 bg-white p-5">
                           <h3 className="text-sm font-black text-[#0B1942]">PDF Notes ({viewedChannelNotes.length})</h3>

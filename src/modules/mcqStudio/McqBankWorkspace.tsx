@@ -124,7 +124,7 @@ export interface McqBankWorkspaceProps {
       distributionMode: McqDistributionMode;
     }>,
   ) => Promise<void>;
-  onDeleteFolder: (folderId: string, folderName: string) => Promise<void>;
+  onDeleteFolder: (folderId: string, folderName: string, silent?: boolean) => Promise<void>;
   onAddQuestions: (folderId: string, items: ParsedBankQuestion[]) => Promise<void>;
   onUpdateQuestion?: (questionId: string, item: ParsedBankQuestion) => Promise<void>;
   onDeleteQuestion: (questionId: string) => Promise<void>;
@@ -310,9 +310,29 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     return map;
   }, [questionReports]);
 
+  // Auto-remove stale empty placeholder folders literally named "Create Test" on page refresh
+  const cleanedPlaceholderRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const stalePlaceholders = folders.filter(
+      (f) =>
+        !f.isPublished &&
+        (f.questionCount ?? 0) === 0 &&
+        /^create\s+test$/i.test((f.name || '').trim()) &&
+        !cleanedPlaceholderRef.current.has(f.id),
+    );
+    if (stalePlaceholders.length === 0) return;
+    stalePlaceholders.forEach((f) => {
+      cleanedPlaceholderRef.current.add(f.id);
+      void onDeleteFolder(f.id, f.name, true);
+    });
+  }, [folders, onDeleteFolder]);
+
   const realVisibleFolders = useMemo(() => {
-    if (mode === 'bank') return folders;
-    return folders.filter((f) => f.category === mode);
+    const base = folders.filter(
+      (f) => !(!f.isPublished && (f.questionCount ?? 0) === 0 && /^create\s+test$/i.test((f.name || '').trim())),
+    );
+    if (mode === 'bank') return base;
+    return base.filter((f) => f.category === mode);
   }, [folders, mode]);
 
   const activeFolder = useMemo<McqQuestionBankFolder | null>(() => {
@@ -1409,121 +1429,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         </div>
       )}
 
-      {/* ================= 4. 3-COLUMN WORKSPACE (3 / 5 / 4) ================= */}
+      {/* ================= 4. 2-COLUMN WORKSPACE (7 / 5 — Test List sits cleanly below in Light-Green Box) ================= */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* LEFT COLUMN (3 cols): Auto-Populating Created Tests Box */}
-        <div className="rounded-2xl border border-[#DCE6F5] bg-white p-4 shadow-[0_2px_8px_rgba(15,35,95,0.04)] lg:col-span-3 flex flex-col">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
-              <ListChecks className="h-4 w-4 text-[#1D5CE5]" /> Created Tests ({realVisibleFolders.length})
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowNewFolderForm(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#BFD5FA] bg-white px-2 py-1 text-[10px] font-extrabold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
-            >
-              <Plus className="h-3 w-3" /> New
-            </button>
-          </div>
-
-          <div className="mt-3 flex-1 space-y-2 max-h-[520px] overflow-y-auto pr-0.5">
-            {realVisibleFolders.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center">
-                <FileText className="mx-auto h-7 w-7 text-slate-300" />
-                <p className="mt-2 text-xs font-black text-[#0B1942]">No Tests Created Yet</p>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Fill Course, Subject &amp; Test Name above and click <strong>Create Test</strong>. Every test will appear here automatically.
-                </p>
-              </div>
-            ) : (
-              realVisibleFolders.map((f) => {
-                const selected = activeFolder?.id === f.id;
-                return (
-                  <div
-                    key={f.id}
-                    onClick={() => {
-                      onSelectFolder(f.id);
-                      setShowTestPreviewTab(true);
-                    }}
-                    className={`rounded-xl border p-2.5 transition cursor-pointer ${
-                      selected
-                        ? 'border-[#1D5CE5] bg-[#EBF3FF] shadow-xs'
-                        : 'border-slate-200 bg-white hover:border-[#BFD5FA] hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-1.5">
-                      <p className={`text-xs font-black leading-snug ${selected ? 'text-[#1D5CE5]' : 'text-[#0B1942]'}`}>
-                        {f.name}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (window.confirm(`Delete test "${f.name}"?`)) {
-                            void onDeleteFolder(f.id, f.name);
-                          }
-                        }}
-                        className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                        title="Delete Test"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <p className="mt-0.5 text-[10px] font-bold text-slate-500">
-                      {f.examLevel} · {f.subject}
-                      {f.chapterName ? ` · ${f.chapterName}` : ''}
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[9px] font-extrabold">
-                      <span className="rounded-full bg-white px-2 py-0.5 text-[#0B1942] border border-slate-200">
-                        {f.questionCount}/{f.targetQuestionCount || 25} Qs
-                      </span>
-                      {f.category === 'pyq' && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">PYQ</span>
-                      )}
-                      {f.isPublished ? (
-                        <>
-                          <span
-                            className={`rounded-full px-2 py-0.5 ${
-                              f.testMode === 'group' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {f.testMode === 'group' ? 'Group' : 'Single'}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 ${
-                              f.distributionMode === 'free'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : f.distributionMode === 'b2b' || f.distributionMode === 'both'
-                                  ? 'bg-indigo-100 text-indigo-800'
-                                  : f.distributionMode === 'b2c' || f.visibility === 'public'
-                                    ? 'bg-sky-100 text-sky-800'
-                                    : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {f.distributionMode === 'free'
-                              ? 'Free Test'
-                              : f.distributionMode === 'b2b'
-                                ? 'B2B'
-                                : f.distributionMode === 'b2c'
-                                  ? 'B2C'
-                                  : f.distributionMode === 'both'
-                                    ? 'B2B + B2C'
-                                    : 'Private Link'}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">Draft</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* CENTER COLUMN (5 cols): Add / Edit Question Card */}
-        <div ref={questionEditorRef} className="space-y-4 lg:col-span-5">
+        {/* LEFT COLUMN (7 cols): Add / Edit Question Card */}
+        <div ref={questionEditorRef} className="space-y-4 lg:col-span-7">
           <div className={`space-y-3.5 rounded-2xl border bg-white p-5 shadow-[0_2px_8px_rgba(15,35,95,0.04)] ${editingQuestionId ? 'border-amber-400 ring-2 ring-amber-200/70' : 'border-[#DCE6F5]'}`}>
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
               <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
@@ -1762,8 +1671,8 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* RIGHT COLUMN (4 cols): Clean Test Settings (No "Bank details" heading, Fixed Academy, Auto-Synced Course/Subject, Language & Shuffle) */}
-        <div className="rounded-2xl border border-[#DCE6F5] bg-white p-4 shadow-[0_2px_8px_rgba(15,35,95,0.04)] lg:col-span-4 space-y-4">
+        {/* RIGHT COLUMN (5 cols): Clean Test Settings (Fixed Academy, Auto-Synced Course/Subject, Language & Shuffle) */}
+        <div className="rounded-2xl border border-[#DCE6F5] bg-white p-4 shadow-[0_2px_8px_rgba(15,35,95,0.04)] lg:col-span-5 space-y-4">
           {/* Fixed Academy & Auto-Synced Test Info */}
           <div className="space-y-2.5 text-xs">
             <div className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-3 space-y-2">
@@ -1911,17 +1820,9 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 )
               ) : (
                 <p className="rounded-xl border border-dashed border-[#D8C7FF] bg-[#F5F0FF]/60 p-2.5 text-[11px] font-semibold text-[#5B21B6]">
-                  Click <strong>Final Submit</strong> below to choose Single/Group and Private Link, B2B, B2C, or Free Test.
+                  Use <strong>Final Submit &amp; Publish</strong> in the toolbar above to choose Single/Group and Private Link, B2B, B2C, or Free Test.
                 </p>
               )}
-
-              <button
-                type="button"
-                onClick={openFinalSubmitModal}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5" /> Final Submit (Single / Group &amp; Distribution)
-              </button>
             </div>
           )}
         </div>
@@ -2087,11 +1988,29 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
+                        <div
+                          className="min-w-0 flex-1 cursor-pointer"
+                          onClick={() => {
+                            onSelectFolder(folder.id);
+                            setShowTestPreviewTab(true);
+                          }}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
+                            {folder.category === 'pyq' && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9.5px] font-extrabold text-amber-900">PYQ</span>
+                            )}
+                            {folder.isPublished ? (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800">
+                                {folder.testMode === 'group' ? 'Group' : 'Single'} · {(folder.distributionMode || 'private').toUpperCase()}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9.5px] font-extrabold text-slate-500">Draft</span>
+                            )}
+                          </div>
                           <p className="mt-0.5 text-[10.5px] font-semibold text-slate-500">
                             {folder.examLevel} · {folder.subject}
-                            {folder.chapterName ? ` · ${folder.chapterName}` : ''} · {folder.questionCount} Qs ·{' '}
+                            {folder.chapterName ? ` · ${folder.chapterName}` : ''} · {folder.questionCount}/{folder.targetQuestionCount || 25} Qs ·{' '}
                             {folder.durationMinutes || 25} min
                           </p>
                         </div>
@@ -2127,6 +2046,14 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                           >
                             <AlertTriangle className="h-3 w-3" />
                             {openReportsCount > 0 ? `Report (${openReportsCount})` : testReports.length > 0 ? `Report (${testReports.length})` : 'Report'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteFolder(folder.id, folder.name)}
+                            title="Delete Test"
+                            className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
                           </button>
                         </div>
                       </div>

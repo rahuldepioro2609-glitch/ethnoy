@@ -503,7 +503,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
   };
 
   const renderSidebarContent = () => (
-    <div className="flex h-full flex-col bg-gradient-to-b from-[#040E26] via-[#071535] to-[#081A3F] text-white">
+    <div className="flex h-full flex-col border-r border-[#D8C7FF] bg-gradient-to-b from-[#F5F0FF] via-[#EDE6FF] to-[#E4D9FF] text-[#2E1065]">
       {/* Brand Header */}
       <div className="px-4 pb-5 pt-5">
         <div className="flex items-center justify-between">
@@ -513,15 +513,15 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
             className="flex flex-col items-start text-left cursor-pointer group"
           >
             <div className="flex items-center gap-2">
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#00D4FF] via-[#0099FF] to-[#00C896] shadow-[0_0_20px_rgba(0,180,255,0.45)]">
+              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] shadow-[0_4px_14px_rgba(139,92,246,0.38)]">
                 <Play className="h-4 w-4 fill-white text-white ml-0.5" />
               </div>
               <div>
                 <div className="text-[20px] font-black leading-none tracking-tight">
-                  <span className="text-white">MCQ</span>
-                  <span className="text-[#00E5B4]">Cast</span>
+                  <span className="text-[#2E1065]">MCQ</span>
+                  <span className="text-[#7C3AED]">Cast</span>
                 </div>
-                <p className="mt-1 text-[10px] font-semibold tracking-wide text-slate-300/90">
+                <p className="mt-1 text-[10px] font-semibold tracking-wide text-[#5B21B6]/80">
                   by ELTNOY Technology
                 </p>
               </div>
@@ -530,12 +530,12 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="rounded-lg p-1 text-slate-300 hover:bg-white/10 lg:hidden cursor-pointer"
+            className="rounded-lg p-1 text-[#5B21B6] hover:bg-[#DDD0FF] lg:hidden cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="mt-3 h-px w-full bg-gradient-to-r from-[#00D4FF]/60 via-[#00E5B4]/40 to-transparent" />
+        <div className="mt-3 h-px w-full bg-gradient-to-r from-[#8B5CF6]/50 via-[#C4B5FD]/60 to-transparent" />
       </div>
 
       {/* Navigation Links */}
@@ -546,12 +546,12 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
           onClick={() => handleSidebarSelect('home')}
           className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition cursor-pointer ${
             activeNav === 'home'
-              ? 'bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] text-white shadow-[0_6px_20px_rgba(24,104,255,0.45)]'
-              : 'text-slate-300 hover:bg-white/8 hover:text-white'
+              ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
+              : 'text-[#3B1764] hover:bg-[#E2D4FF]/80 hover:text-[#2E1065]'
           }`}
         >
           <span className="flex items-center gap-3">
-            <Home className={`h-[18px] w-[18px] ${activeNav === 'home' ? 'text-white' : 'text-slate-300/90'}`} />
+            <Home className={`h-[18px] w-[18px] ${activeNav === 'home' ? 'text-white' : 'text-[#6D28D9]'}`} />
             <span>Home</span>
           </span>
         </button>
@@ -570,12 +570,12 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
             }}
             className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition cursor-pointer ${
               activeNav === 'mcq-mart'
-                ? 'bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] text-white shadow-[0_6px_20px_rgba(24,104,255,0.45)]'
-                : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
+                : 'text-[#3B1764] hover:bg-[#E2D4FF]/80 hover:text-[#2E1065]'
             }`}
           >
             <span className="flex items-center gap-3">
-              <Sparkles className={`h-[18px] w-[18px] ${activeNav === 'mcq-mart' ? 'text-white' : 'text-[#00E5B4]'}`} />
+              <Sparkles className={`h-[18px] w-[18px] ${activeNav === 'mcq-mart' ? 'text-white' : 'text-[#7C3AED]'}`} />
               <span>MCQ Mart</span>
             </span>
             {mcqMartMenuOpen ? (
@@ -585,7 +585,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
             )}
           </button>
           {mcqMartMenuOpen && (
-            <div className="ml-4 space-y-0.5 border-l border-white/12 pl-2.5 pt-0.5">
+            <div className="ml-4 space-y-0.5 border-l-2 border-[#C4B5FD] pl-2.5 pt-0.5">
               {mcqMartSubItems.map(({ id, label, Icon, badge }) => {
                 const active = activeNav === id;
                 return (
@@ -595,16 +595,16 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                     onClick={() => handleSidebarSelect(id)}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[12.5px] font-semibold transition cursor-pointer ${
                       active
-                        ? 'bg-white/15 text-white'
-                        : 'text-slate-300/90 hover:bg-white/8 hover:text-white'
+                        ? 'bg-[#8B5CF6] text-white shadow-[0_3px_10px_rgba(139,92,246,0.35)]'
+                        : 'text-[#4C1D95] hover:bg-[#E2D4FF]/80 hover:text-[#2E1065]'
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
-                      <Icon className={`h-4 w-4 ${active ? 'text-[#00E5B4]' : 'text-slate-400'}`} />
+                      <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-[#7C3AED]'}`} />
                       <span>{label}</span>
                     </span>
                     {badge !== undefined && (
-                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-[#00E5B4]/25 text-[#00E5B4]' : 'bg-white/10 text-slate-300'}`}>
+                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-white/25 text-white' : 'bg-[#DDD0FF] text-[#5B21B6]'}`}>
                         {badge}
                       </span>
                     )}
@@ -625,16 +625,16 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
               onClick={() => handleSidebarSelect(id)}
               className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition cursor-pointer ${
                 active
-                  ? 'bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] text-white shadow-[0_6px_20px_rgba(24,104,255,0.45)]'
-                  : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                  ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
+                  : 'text-[#3B1764] hover:bg-[#E2D4FF]/80 hover:text-[#2E1065]'
               }`}
             >
               <span className="flex items-center gap-3">
-                <Icon className={`h-[18px] w-[18px] ${active ? 'text-white' : 'text-slate-300/90'}`} />
+                <Icon className={`h-[18px] w-[18px] ${active ? 'text-white' : 'text-[#6D28D9]'}`} />
                 <span>{label}</span>
               </span>
               {badge !== undefined && (
-                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-white/25 text-white' : 'bg-[#00E5B4]/20 text-[#00E5B4]'}`}>
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-white/25 text-white' : 'bg-[#DDD0FF] text-[#5B21B6]'}`}>
                   {badge}
                 </span>
               )}
@@ -649,9 +649,9 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
           <button
             type="button"
             onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3 py-2.5 text-[13px] font-bold text-white shadow-inner backdrop-blur-xs transition hover:border-[#00E5B4]/60 hover:bg-white/10 cursor-pointer"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C4B5FD] bg-white/80 px-3 py-2.5 text-[13px] font-bold text-[#5B21B6] shadow-xs transition hover:border-[#8B5CF6] hover:bg-[#8B5CF6] hover:text-white cursor-pointer"
           >
-            <BarChart3 className="h-4 w-4 text-[#00E5B4]" />
+            <BarChart3 className="h-4 w-4" />
             <span>Teacher Studio</span>
           </button>
         )}
