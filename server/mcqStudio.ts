@@ -1055,11 +1055,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '').trim();
     if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
     const { rows: folderRows } = await database.query(
-      `SELECT f.*, COALESCE(ch.channel_name, u.name, 'Educator') AS teacher_name
+      `SELECT f.*, COALESCE(ch.channel_name, t.full_name, 'Educator') AS teacher_name
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
-         LEFT JOIN mcq_studio_users u ON u.id = f.teacher_id
-        WHERE (f.id = $1 OR f.share_slug = $1)
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+        WHERE (f.id = $1 OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
           AND (
             f.is_published = true
             OR f.visibility = 'private'
@@ -1092,25 +1092,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [String(folder.id)],
     );
     let questions = qRows.map((q, idx) => {
-      const rawOptions = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
-      let correctIdx = Number(q.correct_index ?? 0);
-      let options = rawOptions;
-      if (folder.shuffle_options !== false && rawOptions.length > 1) {
-        const indexed = rawOptions.map((text, i) => ({ text, isCorrect: i === correctIdx }));
-        for (let i = indexed.length - 1; i > 0; i -= 1) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
-        }
-        options = indexed.map((it) => it.text);
-        correctIdx = Math.max(0, indexed.findIndex((it) => it.isCorrect));
-      }
+      const options = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
       return {
         id: String(q.id),
         orderIndex: idx,
         questionText: String(q.question_text),
         options,
-        correctIndex: correctIdx,
+        correctIndex: Number(q.correct_index ?? 0),
         explanation: String(q.explanation ?? ''),
+        points: Number(q.points ?? 1),
+        negativeMarks: Number(q.negative_marks ?? 0),
       };
     });
     if (folder.shuffle_questions !== false && questions.length > 1) {
@@ -1120,6 +1111,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
       questions = questions.map((q, idx) => ({ ...q, orderIndex: idx }));
     }
+    const firstPoints = questions[0]?.points ?? 1;
+    const firstNegative = questions[0]?.negativeMarks ?? 0;
     response.set('Cache-Control', 'no-store').json({
       testSeries: {
         id: String(folder.id),
@@ -1130,6 +1123,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         subject: String(folder.subject ?? 'General'),
         description: String(folder.description ?? ''),
         pricePaise: folder.is_free === false ? Number(folder.price_paise ?? 0) : 0,
+        durationMinutes: Number(folder.duration_minutes ?? 30),
+        marksPerQuestion: firstPoints,
+        negativeMarks: firstNegative,
         isPublished: true,
         questionCount: questions.length,
         attemptCount: 0,
@@ -2783,10 +2779,25 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       'SELECT session_id, teacher_id, title, marks_per_question, negative_marks FROM mcq_studio_test_series WHERE id = $1 LIMIT 1',
       [id],
     );
-    if (!tsRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
-    const tsTeacherId = String(tsRows[0].teacher_id ?? '');
-    const marksPerQuestion = Number(tsRows[0].marks_per_question ?? 1);
-    const negativeMarks = Number(tsRows[0].negative_marks ?? 0);
+    let isBankFolderTest = false;
+    let tsTeacherId = '';
+    let marksPerQuestion = 1;
+    let negativeMarks = 0;
+    let qRows: Array<Record<string, unknown>> = [];
+
+    if (tsRows[0]) {
+      tsTeacherId = String(tsRows[0].teacher_id ?? '');
+      marksPerQuestion = Number(tsRows[0].marks_per_question ?? 1);
+      negativeMarks = Number(tsRows[0].negative_marks ?? 0);
+    } else {
+      const { rows: folderRows } = await database.query(
+        'SELECT id, teacher_id, name FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        [id],
+      );
+      if (!folderRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+      isBankFolderTest = true;
+      tsTeacherId = String(folderRows[0].teacher_id ?? '');
+    }
 
     let updatedStudent: McqStudentAccount | null = null;
     let isPaidAttempt = false;
@@ -2822,22 +2833,46 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
 
-    const { rows: qRows } = await database.query(
-      'SELECT id, correct_index, explanation FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
-      [String(tsRows[0].session_id)],
-    );
+    if (isBankFolderTest) {
+      const bankRes = await database.query(
+        'SELECT id, correct_index, explanation, points, negative_marks FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200',
+        [id],
+      );
+      qRows = bankRes.rows;
+      if (qRows[0]) {
+        marksPerQuestion = Number(qRows[0].points ?? 1);
+        negativeMarks = Number(qRows[0].negative_marks ?? 0);
+      }
+    } else {
+      const sessionQRes = await database.query(
+        'SELECT id, correct_index, explanation FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
+        [String(tsRows[0].session_id)],
+      );
+      qRows = sessionQRes.rows;
+    }
 
     let correctCount = 0;
     let wrongCount = 0;
     let skippedCount = 0;
+    let rawMarksObtained = 0;
+    let rawMaxMarks = 0;
     const breakdown = qRows.map((r) => {
       const qId = String(r.id);
       const correctIndex = Number(r.correct_index);
+      const qMarks = isBankFolderTest ? Number(r.points ?? 1) : marksPerQuestion;
+      const qNeg = isBankFolderTest ? Number(r.negative_marks ?? 0) : negativeMarks;
+      rawMaxMarks += qMarks;
       const selectedIndex = data.answers[qId] !== undefined ? Number(data.answers[qId]) : null;
       const isCorrect = selectedIndex !== null && selectedIndex === correctIndex;
-      if (selectedIndex === null) skippedCount += 1;
-      else if (isCorrect) correctCount += 1;
-      else wrongCount += 1;
+      if (selectedIndex === null) {
+        skippedCount += 1;
+      } else if (isCorrect) {
+        correctCount += 1;
+        rawMarksObtained += qMarks;
+      } else {
+        wrongCount += 1;
+        rawMarksObtained -= qNeg;
+      }
       return {
         questionId: qId,
         selectedIndex,
@@ -2849,8 +2884,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     const score = correctCount;
     const total = qRows.length;
-    const marksObtained = Math.round((correctCount * marksPerQuestion - wrongCount * negativeMarks) * 100) / 100;
-    const maxMarks = Math.round(total * marksPerQuestion * 100) / 100;
+    const marksObtained = Math.round(rawMarksObtained * 100) / 100;
+    const maxMarks = Math.round(rawMaxMarks * 100) / 100;
     const percentage = maxMarks > 0 ? Math.max(0, Math.round((marksObtained / maxMarks) * 100)) : 0;
     const attemptedCount = correctCount + wrongCount;
     const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
@@ -3987,9 +4022,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows } = await database.query(
       `SELECT f.*,
               COALESCE(cnt.q_count, 0)::int AS question_count,
-              COALESCE(ch.channel_name, u.name, 'Academy') AS academy_name,
+              COALESCE(ch.channel_name, t.full_name, 'Academy') AS academy_name,
               COALESCE(ch.logo_url, '') AS academy_logo_url,
-              COALESCE(u.name, 'Teacher') AS teacher_name,
+              COALESCE(t.full_name, 'Teacher') AS teacher_name,
               COALESCE(ch.handle, '') AS channel_handle
          FROM mcq_studio_question_folders f
          LEFT JOIN (
@@ -3998,7 +4033,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             GROUP BY folder_id
          ) cnt ON cnt.folder_id = f.id
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
-         LEFT JOIN mcq_studio_users u ON u.id = f.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
         WHERE ${conditions.join(' AND ')}
         ORDER BY f.updated_at DESC, f.created_at DESC
         LIMIT 120`,

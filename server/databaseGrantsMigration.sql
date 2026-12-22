@@ -375,7 +375,10 @@ BEGIN
     ('mcq_studio_payout_requests',           'SELECT, INSERT',         ARRAY['status', 'admin_note', 'updated_at']),
     ('mcq_studio_question_folders',          'SELECT, INSERT, DELETE', ARRAY['name', 'subject', 'chapter_name', 'exam_level', 'language', 'visibility', 'is_free', 'price_paise', 'category', 'share_slug', 'shuffle_questions', 'shuffle_options', 'is_published', 'allow_pyq_purchase', 'description', 'target_question_count', 'duration_minutes', 'launch_at', 'test_mode', 'updated_at']),
     ('mcq_studio_bank_questions',            'SELECT, INSERT, DELETE', ARRAY['folder_id', 'question_text', 'options_json', 'correct_index', 'explanation', 'question_image_url', 'option_images_json', 'difficulty', 'points', 'negative_marks']),
-    ('mcq_studio_pdf_mart',                  'SELECT, INSERT, DELETE', ARRAY['title', 'subject', 'description', 'file_url', 'default_price_paise', 'is_active', 'updated_at']),
+    ('mcq_studio_pdf_mart',                  'SELECT, INSERT, DELETE', ARRAY['title', 'subject', 'description', 'file_url', 'default_price_paise', 'storage_key', 'original_size_bytes', 'compressed_size_bytes', 'compression_ratio_percent', 'is_active', 'updated_at']),
+    ('mcq_studio_teacher_taxonomy',          'SELECT, INSERT',         NULL),
+    ('mcq_studio_mart_folders',              'SELECT, INSERT, DELETE', ARRAY['parent_folder_id', 'name', 'description', 'icon_key', 'logo_url', 'sell_b2c', 'b2c_price_paise', 'sell_b2b', 'b2b_price_paise', 'is_published', 'sort_order', 'updated_at']),
+    ('mcq_studio_mart_folder_tests',         'SELECT, INSERT, DELETE', NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
@@ -464,7 +467,7 @@ BEGIN
     IF privs[i] !~ '^(SELECT|INSERT|UPDATE|DELETE)(, (SELECT|INSERT|UPDATE|DELETE))*$' THEN
       RAISE EXCEPTION 'manifest privileges for % must be drawn from SELECT, INSERT, UPDATE (DELETE only on student_registration_claims): %', tbls[i], privs[i];
     END IF;
-    IF privs[i] ~ 'DELETE' AND tbls[i] NOT IN ('student_registration_claims', 'mcq_studio_question_folders', 'mcq_studio_bank_questions', 'mcq_studio_pdf_mart') THEN
+    IF privs[i] ~ 'DELETE' AND tbls[i] NOT IN ('student_registration_claims', 'mcq_studio_question_folders', 'mcq_studio_bank_questions', 'mcq_studio_pdf_mart', 'mcq_studio_mart_folders', 'mcq_studio_mart_folder_tests') THEN
       RAISE EXCEPTION 'DELETE may be granted only on approved tables, not on %', tbls[i];
     END IF;
     EXECUTE format('GRANT %s ON TABLE public.%I TO eltnoy_app', privs[i], tbls[i]);
