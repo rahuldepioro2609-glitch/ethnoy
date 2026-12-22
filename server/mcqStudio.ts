@@ -1105,6 +1105,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         explanation: String(q.explanation ?? ''),
         points: Number(q.points ?? 1),
         negativeMarks: Number(q.negative_marks ?? 0),
+        sectionName: String(q.section_name ?? 'Section A'),
       };
     });
     if (folder.shuffle_questions !== false && questions.length > 1) {
@@ -3469,11 +3470,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     shuffleOptions: z.boolean().optional().default(true),
     isPublished: z.boolean().optional().default(false),
     allowPyqPurchase: z.boolean().optional().default(false),
-    description: z.string().trim().max(400).optional().default(''),
+    description: z.string().trim().max(2000).optional().default(''),
     targetQuestionCount: z.coerce.number().int().min(1).max(500).optional().default(25),
     durationMinutes: z.coerce.number().int().min(1).max(360).optional().default(30),
     launchAt: z.string().trim().max(64).nullable().optional().default(null),
     testMode: z.enum(['single', 'group']).optional().default('single'),
+    distributionMode: z.enum(['private', 'b2b', 'b2c', 'both', 'free']).optional().default('private'),
   }).strict();
 
   const questionFolderUpdateSchema = z.object({
@@ -3490,11 +3492,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     shuffleOptions: z.boolean().optional(),
     isPublished: z.boolean().optional(),
     allowPyqPurchase: z.boolean().optional(),
-    description: z.string().trim().max(400).optional(),
+    description: z.string().trim().max(2000).optional(),
     targetQuestionCount: z.coerce.number().int().min(1).max(500).optional(),
     durationMinutes: z.coerce.number().int().min(1).max(360).optional(),
     launchAt: z.string().trim().max(64).nullable().optional(),
     testMode: z.enum(['single', 'group']).optional(),
+    distributionMode: z.enum(['private', 'b2b', 'b2c', 'both', 'free']).optional(),
   }).strict();
 
   const bankQuestionItemSchema = z.object({
@@ -3507,6 +3510,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     difficulty: z.string().trim().max(30).optional().default('Medium'),
     points: z.coerce.number().int().min(1).max(20).optional().default(1),
     negativeMarks: z.coerce.number().min(0).max(20).optional().default(0),
+    sectionName: z.string().trim().max(80).optional().default('Section A'),
   }).strict();
 
   const bankQuestionsBulkSchema = z.object({
@@ -3536,6 +3540,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     durationMinutes: Number(r.duration_minutes ?? 30),
     launchAt: iso(r.launch_at) ?? null,
     testMode: r.test_mode === 'group' ? ('group' as const) : ('single' as const),
+    distributionMode: (['private', 'b2b', 'b2c', 'both', 'free'].includes(String(r.distribution_mode))
+      ? String(r.distribution_mode)
+      : r.visibility === 'public'
+        ? r.is_free !== false
+          ? 'free'
+          : r.allow_pyq_purchase
+            ? 'both'
+            : 'b2c'
+        : 'private') as 'private' | 'b2b' | 'b2c' | 'both' | 'free',
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   });
@@ -3553,6 +3566,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     difficulty: String(r.difficulty ?? 'Medium'),
     points: Number(r.points ?? 1),
     negativeMarks: Number(r.negative_marks ?? 0),
+    sectionName: String(r.section_name ?? 'Section A'),
     createdAt: iso(r.created_at),
   });
 
@@ -3625,8 +3639,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          id, teacher_id, name, subject, chapter_name, exam_level, language,
          visibility, is_free, price_paise, category, share_slug,
          shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
-         target_question_count, duration_minutes, launch_at, test_mode
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+         target_question_count, duration_minutes, launch_at, test_mode, distribution_mode
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
        RETURNING *`,
       [
         id,
@@ -3650,6 +3664,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.durationMinutes,
         launchAtIso,
         data.testMode,
+        data.distributionMode,
       ],
     );
     response.status(201).json({
@@ -3703,8 +3718,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               duration_minutes = $16,
               launch_at = $17,
               test_mode = $18,
+              distribution_mode = $19,
               updated_at = NOW()
-        WHERE id = $19 AND teacher_id = $20
+        WHERE id = $20 AND teacher_id = $21
         RETURNING *`,
       [
         data.name ?? cur.name,
@@ -3725,6 +3741,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.durationMinutes !== undefined ? data.durationMinutes : Number(cur.duration_minutes ?? 30),
         nextLaunchAt,
         data.testMode ?? (cur.test_mode === 'group' ? 'group' : 'single'),
+        data.distributionMode ?? cur.distribution_mode ?? 'private',
         id,
         user.id,
       ],
@@ -3769,8 +3786,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const { rows } = await database.query(
         `INSERT INTO mcq_studio_bank_questions (
            id, folder_id, teacher_id, question_text, question_image_url,
-           options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks
-         ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12)
+           options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
+         ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
          RETURNING *`,
         [
           qId,
@@ -3785,6 +3802,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           q.difficulty ?? 'Medium',
           q.points ?? 1,
           q.negativeMarks ?? 0,
+          q.sectionName?.trim() || 'Section A',
         ],
       );
       if (rows[0]) inserted.push(rows[0]);
@@ -3829,8 +3847,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
            explanation = $6,
            difficulty = $7,
            points = $8,
-           negative_marks = $9
-       WHERE id = $10 AND teacher_id = $11
+           negative_marks = $9,
+           section_name = $10
+       WHERE id = $11 AND teacher_id = $12
        RETURNING *`,
       [
         parsed.questionText,
@@ -3842,6 +3861,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         parsed.difficulty || 'Medium',
         parsed.points ?? 1,
         parsed.negativeMarks ?? 0,
+        parsed.sectionName?.trim() || 'Section A',
         id,
         user.id,
       ],

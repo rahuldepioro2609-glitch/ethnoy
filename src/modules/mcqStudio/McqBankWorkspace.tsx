@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   Shuffle,
   Trash2,
+  Search,
   Upload,
   Users,
   X,
@@ -30,6 +31,7 @@ import type {
   McqBankCategory,
   McqBankQuestionItem,
   McqBankVisibility,
+  McqDistributionMode,
   McqMartBankItem,
   McqQuestionBankFolder,
   McqQuestionReportItem,
@@ -49,6 +51,17 @@ import {
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const LANGUAGE_OPTIONS = ['English', 'Hindi', 'Hindi + English'];
+const DEFAULT_SECTIONS = ['Section A', 'Section B', 'Section C', 'Section D'];
+const DEFAULT_PYQ_CATEGORIES = [
+  'CTET Previous Year Paper',
+  'SSC GD',
+  'SSC CHSL',
+  'SSC CGL',
+  'UPSC Prelims',
+  'Railway NTPC',
+  'Banking IBPS',
+  'State PCS PYQ',
+];
 const NEGATIVE_MARKING_OPTIONS = [
   { value: '0', label: '0 (None)' },
   { value: '0.25', label: '-0.25' },
@@ -80,10 +93,12 @@ export interface McqBankWorkspaceProps {
     shuffleQuestions: boolean;
     shuffleOptions: boolean;
     allowPyqPurchase: boolean;
+    description?: string;
     targetQuestionCount?: number;
     durationMinutes?: number;
     launchAt?: string | null;
     testMode?: 'single' | 'group';
+    distributionMode?: McqDistributionMode;
   }) => Promise<void>;
   onUpdateFolder: (
     folderId: string,
@@ -101,10 +116,12 @@ export interface McqBankWorkspaceProps {
       shuffleOptions: boolean;
       isPublished: boolean;
       allowPyqPurchase: boolean;
+      description: string;
       targetQuestionCount: number;
       durationMinutes: number;
       launchAt: string | null;
       testMode: 'single' | 'group';
+      distributionMode: McqDistributionMode;
     }>,
   ) => Promise<void>;
   onDeleteFolder: (folderId: string, folderName: string) => Promise<void>;
@@ -175,8 +192,15 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [addingSubject, setAddingSubject] = useState(false);
   const [newSubjectInput, setNewSubjectInput] = useState('');
 
-  // Top Create New Test Form (1-8 only; Test Type & Visibility moved to Final Submit & Test List)
-  const [showNewFolderForm, setShowNewFolderForm] = useState(true);
+  // Top Create New Test Form (3-checkbox unified bar: Create Test / PYQ / Add Instructions)
+  const [showNewFolderForm, setShowNewFolderForm] = useState(() => folders.length === 0);
+  const [createKind, setCreateKind] = useState<'test' | 'pyq'>(mode === 'pyq' ? 'pyq' : 'test');
+  const [includeInstructions, setIncludeInstructions] = useState(false);
+  const [newFolderInstructions, setNewFolderInstructions] = useState('');
+  const [localPyqCategories, setLocalPyqCategories] = useState<string[]>(DEFAULT_PYQ_CATEGORIES);
+  const [addingPyqCat, setAddingPyqCat] = useState(false);
+  const [newPyqCatInput, setNewPyqCatInput] = useState('');
+  const [newFolderPyqCategory, setNewFolderPyqCategory] = useState('CTET Previous Year Paper');
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
   const [newFolderChapter, setNewFolderChapter] = useState('');
@@ -186,6 +210,20 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [newFolderLaunchAt, setNewFolderLaunchAt] = useState('');
   const [newFolderPriceInr, setNewFolderPriceInr] = useState('0');
   const [draftLanguage, setDraftLanguage] = useState('English');
+
+  // 4 Exam Sections Bar (Section A-D + inline rename + Add Section; empty sections auto-omitted)
+  const [sections, setSections] = useState<string[]>(DEFAULT_SECTIONS);
+  const [activeSection, setActiveSection] = useState<string>('Section A');
+  const [renamingSectionIdx, setRenamingSectionIdx] = useState<number | null>(null);
+  const [renameSectionInput, setRenameSectionInput] = useState('');
+  const [addingSection, setAddingSection] = useState(false);
+  const [newSectionInput, setNewSectionInput] = useState('');
+
+  // Import from Gallery Modal state
+  const [showGalleryModal, setShowGalleryModal] = useState(false);
+  const [gallerySourceFolderId, setGallerySourceFolderId] = useState<string>('all');
+  const [gallerySearch, setGallerySearch] = useState('');
+  const [gallerySelectedIds, setGallerySelectedIds] = useState<string[]>([]);
 
   // Import toolbar state
   const [importFormat, setImportFormat] = useState<McqImportFormat>('classplus');
@@ -198,7 +236,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   // Final Submit & Publish Modal state
   const [showFinalSubmitModal, setShowFinalSubmitModal] = useState(false);
   const [submitTestMode, setSubmitTestMode] = useState<'single' | 'group'>('single');
-  const [submitVisibility, setSubmitVisibility] = useState<McqBankVisibility>('private');
+  const [submitDistribution, setSubmitDistribution] = useState<McqDistributionMode>('private');
   const [submitPriceInr, setSubmitPriceInr] = useState('0');
   const [finalSubmitted, setFinalSubmitted] = useState(false);
 
@@ -287,13 +325,58 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     return questions.filter((q) => q.folderId === activeFolder.id);
   }, [questions, activeFolder]);
 
+  // Merge default Section A-D with any saved custom section names from this test's questions
+  useEffect(() => {
+    const savedNames = Array.from(
+      new Set(folderQuestions.map((q) => (q.sectionName || 'Section A').trim()).filter(Boolean)),
+    );
+    const merged = Array.from(new Set([...DEFAULT_SECTIONS, ...savedNames]));
+    setSections(merged);
+    setActiveSection((prev) => (merged.includes(prev) ? prev : merged[0] || 'Section A'));
+    setRenamingSectionIdx(null);
+  }, [activeFolder?.id]);
+
+  // Non-empty sections (auto-omits empty sections in preview & finalized test summary)
+  const nonEmptySections = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const q of folderQuestions) {
+      const sec = (q.sectionName || 'Section A').trim() || 'Section A';
+      counts.set(sec, (counts.get(sec) || 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [folderQuestions]);
+
+  const sectionCountMap = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const q of folderQuestions) {
+      const sec = (q.sectionName || 'Section A').trim() || 'Section A';
+      m.set(sec, (m.get(sec) || 0) + 1);
+    }
+    return m;
+  }, [folderQuestions]);
+
+  // Gallery Picker questions (all questions from teacher's OTHER tests)
+  const galleryOtherFolders = useMemo(
+    () => folders.filter((f) => f.id !== activeFolder?.id),
+    [folders, activeFolder?.id],
+  );
+  const galleryVisibleQuestions = useMemo(() => {
+    const needle = gallerySearch.trim().toLowerCase();
+    return questions.filter((q) => {
+      if (activeFolder && q.folderId === activeFolder.id) return false;
+      if (gallerySourceFolderId !== 'all' && q.folderId !== gallerySourceFolderId) return false;
+      if (needle && !q.questionText.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [questions, activeFolder, gallerySourceFolderId, gallerySearch]);
+
   // Auto-synced display values (never stale Math!)
   const syncedCourse = activeFolder ? activeFolder.examLevel : newFolderExamLevel;
   const syncedSubject = activeFolder ? activeFolder.subject : newFolderSubject;
   const syncedChapter = activeFolder ? activeFolder.chapterName : newFolderChapter;
   const syncedLanguage = activeFolder ? activeFolder.language : draftLanguage;
 
-  // Clean Academy-Branded Share Link: https://<domain>/<academy-slug>/<test-code>
+  // Clean Academy-Branded Share Link: https://<domain>/<academy-slug>/<test-code> (ONLY for Private mode)
   const academySlug = useMemo(() => slugifyAcademy(academyHandle, academyName), [academyHandle, academyName]);
   const shareUrl = useMemo(() => {
     if (!activeFolder) return '';
@@ -301,6 +384,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     const code = /^t-[a-z0-9-]+$/i.test(rawCode) ? rawCode : `t-${rawCode}`;
     return `${window.location.origin}/${academySlug}/${encodeURIComponent(code)}`;
   }, [activeFolder, academySlug]);
+  const academyPageUrl = useMemo(
+    () => `${window.location.origin}/mcq-studio/channel/${encodeURIComponent(academySlug)}`,
+    [academySlug],
+  );
 
   const handleUploadImage = async (file: File | undefined, target: 'question' | number) => {
     if (!file) return;
@@ -351,6 +438,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     setQDifficulty(q.difficulty || 'Medium');
     setQMarks(String(q.points ?? 1));
     setQNegativeMarks(String(q.negativeMarks ?? 0));
+    if (q.sectionName) setActiveSection(q.sectionName);
     setTimeout(() => {
       questionEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 50);
@@ -398,6 +486,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       difficulty: qDifficulty,
       points: Math.max(1, Number(qMarks) || 1),
       negativeMarks: Math.max(0, Number(qNegativeMarks) || 0),
+      sectionName: activeSection || 'Section A',
     };
     if (editingQuestionId && onUpdateQuestion) {
       await onUpdateQuestion(editingQuestionId, payload);
@@ -432,7 +521,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       const negVal = Math.max(0, Number(qNegativeMarks) || 0);
       await onAddQuestions(
         activeFolder.id,
-        parsed.map((item) => ({ ...item, negativeMarks: item.negativeMarks ?? negVal })),
+        parsed.map((item) => ({
+          ...item,
+          negativeMarks: item.negativeMarks ?? negVal,
+          sectionName: activeSection || 'Section A',
+        })),
       );
     };
     reader.readAsText(file);
@@ -453,10 +546,44 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     const negVal = Math.max(0, Number(qNegativeMarks) || 0);
     await onAddQuestions(
       activeFolder.id,
-      parsed.map((item) => ({ ...item, negativeMarks: item.negativeMarks ?? negVal })),
+      parsed.map((item) => ({
+        ...item,
+        negativeMarks: item.negativeMarks ?? negVal,
+        sectionName: activeSection || 'Section A',
+      })),
     );
     setBulkText('');
     setShowBulkPaste(false);
+  };
+
+  const handleImportFromGallery = async () => {
+    if (!activeFolder) {
+      setShowNewFolderForm(true);
+      notify('err', 'Create a test first before importing from Gallery.');
+      return;
+    }
+    if (gallerySelectedIds.length === 0) {
+      notify('err', 'Select at least 1 question to import.');
+      return;
+    }
+    const selectedItems = questions
+      .filter((q) => gallerySelectedIds.includes(q.id))
+      .map<ParsedBankQuestion>((q) => ({
+        questionText: q.questionText,
+        questionImageUrl: q.questionImageUrl || '',
+        options: q.options,
+        optionImages: q.optionImages || [],
+        correctIndex: q.correctIndex,
+        explanation: q.explanation || '',
+        difficulty: q.difficulty || 'Medium',
+        points: q.points || 1,
+        negativeMarks: q.negativeMarks ?? 0,
+        sectionName: activeSection || 'Section A',
+      }));
+    await onAddQuestions(activeFolder.id, selectedItems);
+    notify('ok', `Imported ${selectedItems.length} question(s) into "${activeSection}"!`);
+    setGallerySelectedIds([]);
+    setShowGalleryModal(false);
   };
 
   const openFinalSubmitModal = () => {
@@ -471,7 +598,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       return;
     }
     setSubmitTestMode(activeFolder.testMode === 'group' ? 'group' : 'single');
-    setSubmitVisibility(activeFolder.visibility || 'private');
+    setSubmitDistribution(
+      activeFolder.distributionMode ||
+        (activeFolder.visibility === 'public' ? (activeFolder.isFree ? 'free' : activeFolder.allowPyqPurchase ? 'both' : 'b2c') : 'private'),
+    );
     setSubmitPriceInr(String(Math.round((activeFolder.pricePaise || 0) / 100)));
     setFinalSubmitted(false);
     setShowFinalSubmitModal(true);
@@ -479,16 +609,27 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
 
   const handleConfirmFinalSubmit = async () => {
     if (!activeFolder) return;
-    const priceInr = Math.max(0, Number(submitPriceInr) || 0);
+    const isFreeMode = submitDistribution === 'free';
+    const isPrivateMode = submitDistribution === 'private';
+    const priceInr = isFreeMode ? 0 : Math.max(0, Number(submitPriceInr) || 0);
     await onUpdateFolder(activeFolder.id, {
       testMode: submitTestMode,
-      visibility: submitVisibility,
-      isFree: priceInr === 0,
+      visibility: isPrivateMode ? 'private' : 'public',
+      distributionMode: submitDistribution,
+      isFree: isFreeMode || priceInr === 0,
       priceInr,
+      allowPyqPurchase: submitDistribution === 'b2b' || submitDistribution === 'both',
       isPublished: true,
     });
     setFinalSubmitted(true);
-    notify('ok', `Test finalized as ${submitTestMode === 'group' ? 'Group' : 'Single'} (${submitVisibility})! Share link is ready.`);
+    const modeLabels: Record<McqDistributionMode, string> = {
+      private: 'Private (Share Link Only)',
+      b2b: 'B2B (Institutes Import)',
+      b2c: 'B2C (Paid on Web Page)',
+      both: 'B2B + B2C (Both)',
+      free: 'Free Test (Open Traffic)',
+    };
+    notify('ok', `Test finalized as ${submitTestMode === 'group' ? 'Group' : 'Single'} · ${modeLabels[submitDistribution]}!`);
   };
 
   const handleWhatsAppShare = (url: string, testTitle: string) => {
@@ -535,69 +676,164 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         </button>
       </div>
 
-      {/* ================= 2. CREATE NEW TEST STRUCTURED BAR (Fields 1–8; Type & Visibility moved to Final Submit) ================= */}
+      {/* ================= 2. UNIFIED 3-CHECKBOX CREATE TEST BAR (Create Test / PYQ / Add Instructions) ================= */}
       {showNewFolderForm && (
-        <div className="space-y-3 rounded-2xl border border-[#BFD5FA] bg-[#EEF5FF] p-4 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-black text-[#0B1942]">
-              Create New Test (Auto-saves to Created Tests box, Test List &amp; Live MCQ Mart)
-            </p>
-            <span className="text-[10px] font-bold text-[#1D5CE5]">
-              Course &amp; Subject required · Choose Single/Group &amp; Private/Public at Final Submit
+        <div className="space-y-3 rounded-2xl border border-[#D8C7FF] bg-[#F5F0FF]/85 p-4 shadow-xs">
+          {/* 3 Checkboxes Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8C7FF]/70 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-black transition cursor-pointer ${
+                  createKind === 'test'
+                    ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                    : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-[#EDE6FF]'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={createKind === 'test'}
+                  onChange={() => setCreateKind('test')}
+                  className="h-3.5 w-3.5 accent-white"
+                />
+                Create Test
+              </label>
+              <label
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-black transition cursor-pointer ${
+                  createKind === 'pyq'
+                    ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                    : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-amber-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={createKind === 'pyq'}
+                  onChange={() => setCreateKind('pyq')}
+                  className="h-3.5 w-3.5 accent-white"
+                />
+                Previous Year Paper (PYQ)
+              </label>
+              <label
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-black transition cursor-pointer ${
+                  includeInstructions
+                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                    : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-emerald-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeInstructions}
+                  onChange={(e) => setIncludeInstructions(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-white"
+                />
+                Add Instructions
+              </label>
+            </div>
+            <span className="text-[10px] font-bold text-[#6D28D9]">
+              Choose Single/Group &amp; Private/B2B/B2C/Free at Final Submit
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {/* 1. Select Course */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-extrabold text-[#0B1942]">1. Select Course *</label>
-                <button
-                  type="button"
-                  onClick={() => setAddingCourse((v) => !v)}
-                  className="text-[10px] font-extrabold text-[#1D5CE5] hover:underline cursor-pointer"
-                >
-                  {addingCourse ? 'Close' : '+ Add Course'}
-                </button>
-              </div>
-              <select
-                value={newFolderExamLevel}
-                onChange={(e) => setNewFolderExamLevel(e.target.value)}
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
-              >
-                {allCourses.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              {addingCourse && (
-                <div className="flex items-center gap-1">
-                  <input
-                    value={newCourseInput}
-                    onChange={(e) => setNewCourseInput(e.target.value)}
-                    placeholder="New Course (e.g. MPPSC)"
-                    className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
-                  />
+            {/* 1. Select Course OR PYQ Category */}
+            {createKind === 'pyq' ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold text-amber-900">1. PYQ Category *</label>
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      const trimmed = newCourseInput.trim();
-                      if (!trimmed) return;
-                      if (onAddTaxonomy) await onAddTaxonomy('course', trimmed);
-                      else setLocalCourses((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
-                      setNewFolderExamLevel(trimmed);
-                      setNewCourseInput('');
-                      setAddingCourse(false);
-                    }}
-                    className="rounded-lg bg-[#1D5CE5] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                    onClick={() => setAddingPyqCat((v) => !v)}
+                    className="text-[10px] font-extrabold text-amber-700 hover:underline cursor-pointer"
                   >
-                    Save
+                    {addingPyqCat ? 'Close' : '+ Add PYQ'}
                   </button>
                 </div>
-              )}
-            </div>
+                <select
+                  value={newFolderPyqCategory}
+                  onChange={(e) => setNewFolderPyqCategory(e.target.value)}
+                  className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold"
+                >
+                  {localPyqCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                {addingPyqCat && (
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={newPyqCatInput}
+                      onChange={(e) => setNewPyqCatInput(e.target.value)}
+                      placeholder="e.g. UPTET PYQ"
+                      className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = newPyqCatInput.trim();
+                        if (!trimmed) return;
+                        setLocalPyqCategories((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                        setNewFolderPyqCategory(trimmed);
+                        setNewPyqCatInput('');
+                        setAddingPyqCat(false);
+                      }}
+                      className="rounded-lg bg-amber-600 px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold text-[#0B1942]">1. Select Course *</label>
+                  <button
+                    type="button"
+                    onClick={() => setAddingCourse((v) => !v)}
+                    className="text-[10px] font-extrabold text-[#7C3AED] hover:underline cursor-pointer"
+                  >
+                    {addingCourse ? 'Close' : '+ Add Course'}
+                  </button>
+                </div>
+                <select
+                  value={newFolderExamLevel}
+                  onChange={(e) => setNewFolderExamLevel(e.target.value)}
+                  className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
+                >
+                  {allCourses.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                {addingCourse && (
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={newCourseInput}
+                      onChange={(e) => setNewCourseInput(e.target.value)}
+                      placeholder="New Course (e.g. MPPSC)"
+                      className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const trimmed = newCourseInput.trim();
+                        if (!trimmed) return;
+                        if (onAddTaxonomy) await onAddTaxonomy('course', trimmed);
+                        else setLocalCourses((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                        setNewFolderExamLevel(trimmed);
+                        setNewCourseInput('');
+                        setAddingCourse(false);
+                      }}
+                      className="rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 2. Select Subject */}
             <div className="space-y-1.5">
@@ -784,6 +1020,21 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
           </div>
 
+          {includeInstructions && (
+            <div className="space-y-1 rounded-xl border border-emerald-200 bg-white p-3">
+              <label className="block text-[11px] font-extrabold text-emerald-900">
+                Exam Instructions (Shown to students before starting the test)
+              </label>
+              <textarea
+                rows={3}
+                value={newFolderInstructions}
+                onChange={(e) => setNewFolderInstructions(e.target.value)}
+                placeholder="e.g. All questions are compulsory. +1 for correct, -0.25 for wrong answer. Do not switch tabs during the test."
+                className="w-full rounded-lg border border-emerald-200 bg-emerald-50/30 p-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[10px] font-semibold text-slate-600">
               Launch Time locks links until start time. Importing a test into a Live MCQ Mart Folder auto-erases per-test cost.
@@ -792,8 +1043,9 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               type="button"
               disabled={busy}
               onClick={async () => {
-                if (!newFolderExamLevel.trim()) {
-                  notify('err', 'Please select or add a Course.');
+                const resolvedExamLevel = createKind === 'pyq' ? newFolderPyqCategory.trim() : newFolderExamLevel.trim();
+                if (!resolvedExamLevel) {
+                  notify('err', createKind === 'pyq' ? 'Please select or add a PYQ Category.' : 'Please select or add a Course.');
                   return;
                 }
                 if (!newFolderSubject.trim()) {
@@ -801,7 +1053,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   return;
                 }
                 if (!newFolderName.trim()) {
-                  notify('err', 'Please enter a Test Name.');
+                  notify('err', createKind === 'pyq' ? 'Please enter a Paper / Year Name.' : 'Please enter a Test Name.');
+                  return;
+                }
+                if (includeInstructions && !newFolderInstructions.trim()) {
+                  notify('err', 'Please enter Exam Instructions or uncheck Add Instructions.');
                   return;
                 }
                 const targetCount = Math.max(1, Math.min(500, Number(newFolderQuestionCount) || 25));
@@ -811,29 +1067,34 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   name: newFolderName.trim(),
                   subject: newFolderSubject.trim(),
                   chapterName: newFolderChapter.trim(),
-                  examLevel: newFolderExamLevel.trim(),
+                  examLevel: resolvedExamLevel,
                   language: draftLanguage,
                   visibility: 'private',
                   isFree: priceInr === 0,
                   priceInr,
-                  category: mode,
+                  category: createKind === 'pyq' ? 'pyq' : mode,
                   shuffleQuestions: true,
                   shuffleOptions: true,
-                  allowPyqPurchase: mode === 'pyq',
+                  allowPyqPurchase: createKind === 'pyq',
+                  description: includeInstructions ? newFolderInstructions.trim() : '',
                   targetQuestionCount: targetCount,
                   durationMinutes: durationMin,
                   launchAt: newFolderLaunchAt ? new Date(newFolderLaunchAt).toISOString() : null,
                   testMode: 'single',
+                  distributionMode: 'private',
                 });
                 setNewFolderName('');
                 setNewFolderChapter('');
                 setNewFolderPriceInr('0');
                 setNewFolderLaunchAt('');
+                setNewFolderInstructions('');
+                setIncludeInstructions(false);
+                setShowNewFolderForm(false);
                 setShowTestPreviewTab(true);
               }}
-              className="rounded-xl bg-[#1D5CE5] px-5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
+              className="rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-60 cursor-pointer"
             >
-              {busy ? 'Creating Test...' : 'Create Test & Save to Test List'}
+              {busy ? 'Creating...' : createKind === 'pyq' ? 'Create PYQ Paper & Save' : 'Create Test & Save to Test List'}
             </button>
           </div>
         </div>
@@ -874,11 +1135,144 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         </div>
       )}
 
+      {/* ================= 2.5 EXAM SECTIONS BAR (Section A-D + Inline Rename + Add Section; empty sections auto-omitted) ================= */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D8C7FF] bg-[#F5F0FF]/70 px-3.5 py-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11px] font-black uppercase tracking-wider text-[#6D28D9]">Sections:</span>
+          {sections.map((sec, sIdx) => {
+            const isActive = activeSection === sec;
+            const qCount = sectionCountMap.get(sec) || 0;
+            const isRenaming = renamingSectionIdx === sIdx;
+            return isRenaming ? (
+              <div key={`${sec}-${sIdx}`} className="inline-flex items-center gap-1 rounded-xl border border-[#8B5CF6] bg-white px-2 py-1">
+                <input
+                  autoFocus
+                  value={renameSectionInput}
+                  onChange={(e) => setRenameSectionInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const trimmed = renameSectionInput.trim();
+                      if (trimmed) {
+                        setSections((prev) => prev.map((item, i) => (i === sIdx ? trimmed : item)));
+                        if (activeSection === sec) setActiveSection(trimmed);
+                      }
+                      setRenamingSectionIdx(null);
+                    } else if (e.key === 'Escape') {
+                      setRenamingSectionIdx(null);
+                    }
+                  }}
+                  className="w-28 bg-transparent text-xs font-bold text-[#2E1065] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = renameSectionInput.trim();
+                    if (trimmed) {
+                      setSections((prev) => prev.map((item, i) => (i === sIdx ? trimmed : item)));
+                      if (activeSection === sec) setActiveSection(trimmed);
+                    }
+                    setRenamingSectionIdx(null);
+                  }}
+                  className="rounded bg-[#7C3AED] px-1.5 py-0.5 text-[10px] font-extrabold text-white cursor-pointer"
+                >
+                  OK
+                </button>
+              </div>
+            ) : (
+              <div
+                key={`${sec}-${sIdx}`}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition ${
+                  isActive
+                    ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                    : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-[#EDE6FF]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveSection(sec)}
+                  className="inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{sec}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-[#F5F0FF] text-[#6D28D9]'
+                    }`}
+                  >
+                    {qCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingSectionIdx(sIdx);
+                    setRenameSectionInput(sec);
+                  }}
+                  title="Rename Section (e.g. Maths, Reasoning)"
+                  className={`rounded p-0.5 cursor-pointer ${
+                    isActive ? 'text-white/80 hover:bg-white/20 hover:text-white' : 'text-slate-400 hover:bg-[#EDE6FF] hover:text-[#6D28D9]'
+                  }`}
+                >
+                  <Edit3 className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })}
+
+          {addingSection ? (
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[#8B5CF6] bg-white px-2 py-1">
+              <input
+                autoFocus
+                value={newSectionInput}
+                onChange={(e) => setNewSectionInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const trimmed = newSectionInput.trim() || `Section ${String.fromCharCode(65 + sections.length)}`;
+                    if (!sections.includes(trimmed)) setSections((prev) => [...prev, trimmed]);
+                    setActiveSection(trimmed);
+                    setNewSectionInput('');
+                    setAddingSection(false);
+                  } else if (e.key === 'Escape') {
+                    setAddingSection(false);
+                  }
+                }}
+                placeholder="e.g. Pedagogy"
+                className="w-28 bg-transparent text-xs font-bold text-[#2E1065] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = newSectionInput.trim() || `Section ${String.fromCharCode(65 + sections.length)}`;
+                  if (!sections.includes(trimmed)) setSections((prev) => [...prev, trimmed]);
+                  setActiveSection(trimmed);
+                  setNewSectionInput('');
+                  setAddingSection(false);
+                }}
+                className="rounded bg-[#7C3AED] px-2 py-0.5 text-[10px] font-extrabold text-white cursor-pointer"
+              >
+                Add
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingSection(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-dashed border-[#8B5CF6] bg-white px-2.5 py-1 text-xs font-extrabold text-[#7C3AED] hover:bg-[#EDE6FF] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Section
+            </button>
+          )}
+        </div>
+        <span className="text-[10px] font-bold text-[#6D28D9]/80">
+          Empty sections are auto-removed on publish
+        </span>
+      </div>
+
       {/* ================= 3. WHITE ACTION TOOLBAR (Auto-Synced — No Stale Math!) ================= */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE6F5] bg-white px-4 py-2.5 shadow-[0_2px_8px_rgba(15,35,95,0.04)]">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 pr-1">
-            <BookOpen className="h-5 w-5 text-[#1D5CE5]" />
+            <BookOpen className="h-5 w-5 text-[#7C3AED]" />
             {activeFolder ? (
               <select
                 value={activeFolder.id}
@@ -931,6 +1325,20 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               <input type="file" accept=".csv,.txt,text/plain" onChange={handleFileImport} className="hidden" />
             </label>
           </div>
+
+          <button
+            type="button"
+            disabled={!activeFolder}
+            onClick={() => {
+              setGallerySelectedIds([]);
+              setGallerySearch('');
+              setGallerySourceFolderId('all');
+              setShowGalleryModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
+          >
+            <ListChecks className="h-3.5 w-3.5" /> Import from Gallery
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1051,20 +1459,43 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                       <span className="rounded-full bg-white px-2 py-0.5 text-[#0B1942] border border-slate-200">
                         {f.questionCount}/{f.targetQuestionCount || 25} Qs
                       </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 ${
-                          f.testMode === 'group' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {f.testMode === 'group' ? 'Group' : 'Single'}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 ${
-                          f.visibility === 'private' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {f.visibility === 'private' ? 'Private' : 'Public'}
-                      </span>
+                      {f.category === 'pyq' && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">PYQ</span>
+                      )}
+                      {f.isPublished ? (
+                        <>
+                          <span
+                            className={`rounded-full px-2 py-0.5 ${
+                              f.testMode === 'group' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {f.testMode === 'group' ? 'Group' : 'Single'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 ${
+                              f.distributionMode === 'free'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : f.distributionMode === 'b2b' || f.distributionMode === 'both'
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : f.distributionMode === 'b2c' || f.visibility === 'public'
+                                    ? 'bg-sky-100 text-sky-800'
+                                    : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {f.distributionMode === 'free'
+                              ? 'Free Test'
+                              : f.distributionMode === 'b2b'
+                                ? 'B2B'
+                                : f.distributionMode === 'b2c'
+                                  ? 'B2C'
+                                  : f.distributionMode === 'both'
+                                    ? 'B2B + B2C'
+                                    : 'Private Link'}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">Draft</span>
+                      )}
                     </div>
                   </div>
                 );
@@ -1408,65 +1839,70 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </p>
           </div>
 
-          {/* Share Link & Final Submit CTA */}
+          {/* Distribution & Final Submit CTA (Direct Share Link ONLY for Private mode!) */}
           {activeFolder && (
             <div className="space-y-2.5 border-t border-slate-200 pt-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold text-[#0B1942]">Test Share Link</span>
-                <div className="flex items-center gap-1">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                      activeFolder.testMode === 'group' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {activeFolder.testMode === 'group' ? 'Group' : 'Single'}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                      activeFolder.visibility === 'private' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {activeFolder.visibility === 'private' ? 'Private' : 'Public'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[#D4DFEF] bg-[#F8FAFE] px-2.5 py-1.5">
-                  <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  <input
-                    readOnly
-                    value={shareUrl}
-                    className="min-w-0 flex-1 bg-transparent text-[11px] font-mono text-slate-700 focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(shareUrl);
-                    notify('ok', 'Share link copied!');
-                  }}
-                  title="Copy Link"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-[#BFD5FA] bg-white text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppShare(shareUrl, activeFolder.name)}
-                  title="Share on WhatsApp"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              {activeFolder.isPublished ? (
+                (activeFolder.distributionMode || (activeFolder.visibility === 'private' ? 'private' : 'b2c')) === 'private' ? (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-[#0B1942]">Private Test Share Link</span>
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                        {activeFolder.testMode === 'group' ? 'Group' : 'Single'} · Private
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[#D4DFEF] bg-[#F8FAFE] px-2.5 py-1.5">
+                        <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <input
+                          readOnly
+                          value={shareUrl}
+                          className="min-w-0 flex-1 bg-transparent text-[11px] font-mono text-slate-700 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(shareUrl);
+                          notify('ok', 'Private share link copied!');
+                        }}
+                        title="Copy Link"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-[#BFD5FA] bg-white text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleWhatsAppShare(shareUrl, activeFolder.name)}
+                        title="Share on WhatsApp"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px] text-emerald-950">
+                    <p className="font-extrabold">
+                      Published on Academy Page ({(activeFolder.distributionMode || 'public').toUpperCase()})
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-emerald-800">
+                      Direct test link is hidden for public B2B/B2C/Free tests. Share your Academy Web Page instead.
+                    </p>
+                  </div>
+                )
+              ) : (
+                <p className="rounded-xl border border-dashed border-[#D8C7FF] bg-[#F5F0FF]/60 p-2.5 text-[11px] font-semibold text-[#5B21B6]">
+                  Click <strong>Final Submit</strong> below to choose Single/Group and Private Link, B2B, B2C, or Free Test.
+                </p>
+              )}
 
               <button
                 type="button"
                 onClick={openFinalSubmitModal}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer"
               >
-                <Send className="h-3.5 w-3.5" /> Final Submit (Single / Group &amp; Link)
+                <Send className="h-3.5 w-3.5" /> Final Submit (Single / Group &amp; Distribution)
               </button>
             </div>
           )}
@@ -1518,10 +1954,32 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 </p>
               ) : (
                 <div className="space-y-3">
+                  {activeFolder.description && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-950">
+                      <span className="font-black">Instructions: </span>
+                      {activeFolder.description}
+                    </div>
+                  )}
+                  {nonEmptySections.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-extrabold text-[#6D28D9]">Active Sections:</span>
+                      {nonEmptySections.map((s) => (
+                        <span
+                          key={s.name}
+                          className="rounded-full border border-[#D8C7FF] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#5B21B6]"
+                        >
+                          {s.name} ({s.count})
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {folderQuestions.map((q, idx) => (
                     <div key={q.id} className="rounded-xl border border-[#D4E3FC] bg-white p-3.5 space-y-2 shadow-2xs">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs font-black text-[#0B1942]">
+                          <span className="mr-1.5 rounded bg-[#EDE6FF] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6D28D9]">
+                            {q.sectionName || 'Section A'}
+                          </span>
                           <span className="mr-1.5 text-[#1D5CE5]">Q{idx + 1}.</span>
                           {q.questionText}
                         </p>
@@ -1788,19 +2246,29 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         );
       })()}
 
-      {/* ================= 6. FINAL SUBMIT & PUBLISH MODAL ================= */}
+      {/* ================= 6. FINAL SUBMIT & DISTRIBUTION MODAL ================= */}
       {showFinalSubmitModal && activeFolder && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#16A34A]">
-                  Final Submit &amp; Generate Share Link
+                  Final Submit &amp; Distribution
                 </p>
                 <h3 className="mt-0.5 text-lg font-black text-[#0B1942]">{activeFolder.name}</h3>
                 <p className="text-[11px] text-slate-500">
                   {activeFolder.examLevel} · {activeFolder.subject} · {folderQuestions.length} Questions · {activeFolder.durationMinutes || 30} min
                 </p>
+                {nonEmptySections.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] font-extrabold text-[#6D28D9]">Active Sections:</span>
+                    {nonEmptySections.map((s) => (
+                      <span key={s.name} className="rounded-full bg-[#F5F0FF] px-2 py-0.5 text-[10px] font-bold text-[#5B21B6]">
+                        {s.name} ({s.count})
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -1840,87 +2308,132 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* 2. Visibility: Private vs Public */}
+            {/* 2. Distribution Channel: Private vs B2B vs B2C vs B2B+B2C vs Free Test */}
             <div className="space-y-1.5">
-              <label className="text-xs font-black text-[#0B1942]">2. Select Visibility</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSubmitVisibility('private')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                    submitVisibility === 'private'
-                      ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <Lock className="h-4 w-4" /> Private (Link Only)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSubmitVisibility('public')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                    submitVisibility === 'public'
-                      ? 'border-[#16A34A] bg-[#16A34A] text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <Globe className="h-4 w-4" /> Public (MCQ Mart)
-                </button>
+              <label className="text-xs font-black text-[#0B1942]">2. Select Distribution Mode</label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    { id: 'private' as McqDistributionMode, label: 'Private (Share Link Only)', desc: 'Generates direct academy test link', icon: <Lock className="h-4 w-4" />, active: 'border-[#7C3AED] bg-[#7C3AED] text-white' },
+                    { id: 'b2b' as McqDistributionMode, label: 'B2B (Institutes Import)', desc: 'Sell / share with coaching institutes', icon: <ShoppingCart className="h-4 w-4" />, active: 'border-indigo-600 bg-indigo-600 text-white' },
+                    { id: 'b2c' as McqDistributionMode, label: 'B2C (Paid on Web Page)', desc: 'Published on your Channel Web Page', icon: <Globe className="h-4 w-4" />, active: 'border-[#1D5CE5] bg-[#1D5CE5] text-white' },
+                    { id: 'both' as McqDistributionMode, label: 'B2B + B2C (Both)', desc: 'Live for both Students & Institutes', icon: <Users className="h-4 w-4" />, active: 'border-purple-700 bg-purple-700 text-white' },
+                    { id: 'free' as McqDistributionMode, label: 'Free Test (Open Traffic)', desc: '₹0 Free on Web Page to grow traffic', icon: <CheckCircle2 className="h-4 w-4" />, active: 'border-[#16A34A] bg-[#16A34A] text-white' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSubmitDistribution(opt.id);
+                      if (opt.id === 'free') setSubmitPriceInr('0');
+                    }}
+                    className={`flex items-start gap-2 rounded-xl border p-2.5 text-left transition cursor-pointer ${opt.id === 'free' ? 'sm:col-span-2' : ''} ${
+                      submitDistribution === opt.id ? opt.active : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="mt-0.5 shrink-0">{opt.icon}</span>
+                    <span>
+                      <span className="block text-xs font-extrabold">{opt.label}</span>
+                      <span className={`block text-[10px] ${submitDistribution === opt.id ? 'text-white/85' : 'text-slate-500'}`}>
+                        {opt.desc}
+                      </span>
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* 3. Per-Test Cost */}
+            {/* 3. Per-Test Cost (auto ₹0 for Free Test) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-black text-[#0B1942]">3. Per-Test Cost (₹)</label>
-                <span className="text-[10px] font-semibold text-slate-500">0 = Free · Auto-erased inside Mart Folder</span>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  {submitDistribution === 'free' ? 'Locked to ₹0 (Free Test)' : '0 = Free · Auto-erased inside Mart Folder'}
+                </span>
               </div>
               <input
                 type="number"
                 min={0}
-                value={submitPriceInr}
+                disabled={submitDistribution === 'free'}
+                value={submitDistribution === 'free' ? '0' : submitPriceInr}
                 onChange={(e) => setSubmitPriceInr(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
 
-            {/* Branded Share Link Box */}
-            <div className="rounded-2xl border border-[#BFD5FA] bg-[#EEF5FF] p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-black text-[#0B1942]">
-                  {finalSubmitted ? '✅ Test Ready — Share Your Link:' : 'Your Academy Test Link:'}
-                </span>
-                {finalSubmitted && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+            {/* Share Link Box — ONLY shown when Private is selected! */}
+            {submitDistribution === 'private' ? (
+              <div className="rounded-2xl border border-[#D8C7FF] bg-[#F5F0FF] p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-[#2E1065]">
+                    {finalSubmitted ? '✅ Private Test Ready — Share Your Link:' : 'Your Private Academy Test Link:'}
                   </span>
-                )}
+                  {finalSubmitted && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    readOnly
+                    value={shareUrl}
+                    className="min-w-0 flex-1 rounded-xl border border-[#C4B5FD] bg-white px-3 py-2 text-[11px] font-mono font-bold text-[#0B1942]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(shareUrl);
+                      notify('ok', 'Private test link copied!');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleWhatsAppShare(shareUrl, activeFolder.name)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                  >
+                    <Share2 className="h-3.5 w-3.5" /> Share
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  readOnly
-                  value={shareUrl}
-                  className="min-w-0 flex-1 rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-[11px] font-mono font-bold text-[#0B1942]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(shareUrl);
-                    notify('ok', 'Test link copied!');
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#1D5CE5] px-3 py-2 text-xs font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
-                >
-                  <Copy className="h-3.5 w-3.5" /> Copy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppShare(shareUrl, activeFolder.name)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
-                >
-                  <Share2 className="h-3.5 w-3.5" /> Share
-                </button>
+            ) : (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-emerald-950">
+                    No Private Link — Live on Your Academy Web Page
+                  </span>
+                  {finalSubmitted && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Published
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-emerald-900">
+                  Students &amp; institutes can access this test directly on your Academy Channel page. Share your channel page to grow traffic:
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    readOnly
+                    value={academyPageUrl}
+                    className="min-w-0 flex-1 rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-mono font-semibold text-emerald-950"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(academyPageUrl);
+                      notify('ok', 'Academy Web Page link copied!');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Copy Page
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
@@ -1939,6 +2452,137 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 <CheckCircle2 className="h-4 w-4" />
                 {busy ? 'Saving...' : finalSubmitted ? 'Update Settings' : 'Confirm Final Submit'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 6.5 IMPORT FROM GALLERY MODAL ================= */}
+      {showGalleryModal && activeFolder && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#7C3AED]">
+                  Import Questions from Gallery → {activeSection}
+                </p>
+                <h3 className="mt-0.5 text-base font-black text-[#0B1942]">
+                  Pick questions from your other tests to add into &ldquo;{activeFolder.name}&rdquo;
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGalleryModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <select
+                value={gallerySourceFolderId}
+                onChange={(e) => setGallerySourceFolderId(e.target.value)}
+                className="rounded-xl border border-[#D8C7FF] bg-[#F5F0FF]/50 px-3 py-2 text-xs font-bold text-[#2E1065]"
+              >
+                <option value="all">All My Other Tests ({galleryOtherFolders.length})</option>
+                {galleryOtherFolders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} ({f.subject} · {f.questionCount} Qs)
+                  </option>
+                ))}
+              </select>
+              <div className="flex min-w-[200px] flex-1 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+                <Search className="h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={gallerySearch}
+                  onChange={(e) => setGallerySearch(e.target.value)}
+                  placeholder="Search question text..."
+                  className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const visIds = galleryVisibleQuestions.map((q) => q.id);
+                  const allSelected = visIds.length > 0 && visIds.every((id) => gallerySelectedIds.includes(id));
+                  setGallerySelectedIds(allSelected ? [] : visIds);
+                }}
+                className="rounded-xl border border-[#D8C7FF] bg-white px-3 py-2 text-xs font-extrabold text-[#7C3AED] hover:bg-[#F5F0FF] cursor-pointer"
+              >
+                {galleryVisibleQuestions.length > 0 && galleryVisibleQuestions.every((q) => gallerySelectedIds.includes(q.id))
+                  ? 'Clear All'
+                  : `Select All (${galleryVisibleQuestions.length})`}
+              </button>
+            </div>
+
+            <div className="mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
+              {galleryVisibleQuestions.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-xs font-semibold text-slate-500">
+                  No questions found in your other tests. Create chapter tests first to pick questions into a mega mock test!
+                </div>
+              ) : (
+                galleryVisibleQuestions.map((q, idx) => {
+                  const checked = gallerySelectedIds.includes(q.id);
+                  const srcFolder = folders.find((f) => f.id === q.folderId);
+                  return (
+                    <label
+                      key={q.id}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 transition cursor-pointer ${
+                        checked ? 'border-[#7C3AED] bg-[#F5F0FF]/80' : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setGallerySelectedIds((prev) =>
+                            e.target.checked ? [...prev, q.id] : prev.filter((id) => id !== q.id),
+                          );
+                        }}
+                        className="mt-0.5 h-4 w-4 accent-[#7C3AED]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-black text-[#0B1942]">
+                          <span className="mr-1 text-[#7C3AED]">#{idx + 1}</span> {q.questionText}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-500">
+                          {srcFolder && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
+                              From: {srcFolder.name}
+                            </span>
+                          )}
+                          <span>{q.options.length} Options</span>
+                          <span>Ans: {LETTERS[q.correctIndex] || 'A'}</span>
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <span className="text-xs font-extrabold text-[#6D28D9]">
+                {gallerySelectedIds.length} question(s) selected → Target: {activeSection}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowGalleryModal(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || gallerySelectedIds.length === 0}
+                  onClick={() => void handleImportFromGallery()}
+                  className="rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
+                >
+                  {busy ? 'Importing...' : `Import ${gallerySelectedIds.length} to ${activeSection}`}
+                </button>
+              </div>
             </div>
           </div>
         </div>

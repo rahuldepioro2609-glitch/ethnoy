@@ -363,6 +363,8 @@ export interface McqStudentAttemptSummary {
 export type McqBankCategory = 'bank' | 'mock_test' | 'pyq';
 export type McqBankVisibility = 'private' | 'public';
 
+export type McqDistributionMode = 'private' | 'b2b' | 'b2c' | 'both' | 'free';
+
 export interface McqQuestionBankFolder {
   id: string;
   teacherId: string;
@@ -386,6 +388,7 @@ export interface McqQuestionBankFolder {
   durationMinutes?: number;
   launchAt?: string | null;
   testMode?: 'single' | 'group';
+  distributionMode?: McqDistributionMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -403,6 +406,7 @@ export interface McqBankQuestionItem {
   difficulty: string;
   points: number;
   negativeMarks?: number;
+  sectionName?: string;
   createdAt: string;
 }
 

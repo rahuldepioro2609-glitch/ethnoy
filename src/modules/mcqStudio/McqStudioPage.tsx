@@ -2061,10 +2061,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     shuffleQuestions: boolean;
     shuffleOptions: boolean;
     allowPyqPurchase: boolean;
+    description?: string;
     targetQuestionCount?: number;
     durationMinutes?: number;
     launchAt?: string | null;
     testMode?: 'single' | 'group';
+    distributionMode?: 'private' | 'b2b' | 'b2c' | 'both' | 'free';
   }) => {
     if (!isSignedIn) {
       openTeacherAuth('login');
@@ -2238,10 +2240,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       shuffleOptions: boolean;
       isPublished: boolean;
       allowPyqPurchase: boolean;
+      description: string;
       targetQuestionCount: number;
       durationMinutes: number;
       launchAt: string | null;
       testMode: 'single' | 'group';
+      distributionMode: 'private' | 'b2b' | 'b2c' | 'both' | 'free';
     }>,
   ) => {
     setQbBusy(true);
@@ -2790,12 +2794,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <span>Dashboard</span>
                   </button>
 
-                  {/* 2. MCQ Mart (Expandable Sub-Menu: Create Test/MCQ, Test List, Live MCQ Mart, Mock Tests, Previous Papers) */}
+                  {/* 2. MCQ Mart (Expandable Sub-Menu: Create Test/MCQ, Test List, Live MCQ Mart — PYQ & Instructions merged into Create Test) */}
                   <div className="shrink-0 space-y-1">
                     <button
                       type="button"
                       onClick={() => {
-                        const isInMartGroup = ['question-bank', 'test-list', 'mcq-mart', 'mock-tests', 'pyq'].includes(tab);
+                        const isInMartGroup = ['question-bank', 'test-list', 'mcq-mart'].includes(tab);
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
@@ -2805,7 +2809,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                        ['question-bank', 'test-list', 'mcq-mart', 'mock-tests', 'pyq'].includes(tab)
+                        ['question-bank', 'test-list', 'mcq-mart'].includes(tab)
                           ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
                           : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
                       }`}
@@ -2828,8 +2832,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             { id: 'question-bank' as StudioTab, label: 'Create Test / MCQ', icon: <Folder className="h-3.5 w-3.5" /> },
                             { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
                             { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
-                            { id: 'mock-tests' as StudioTab, label: 'Mock Tests', icon: <FileText className="h-3.5 w-3.5" /> },
-                            { id: 'pyq' as StudioTab, label: 'Previous Papers', icon: <BookOpen className="h-3.5 w-3.5" /> },
                           ] as const
                         ).map((subItem) => {
                           const isSubActive = tab === subItem.id;

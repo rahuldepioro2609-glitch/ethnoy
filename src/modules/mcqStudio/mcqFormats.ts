@@ -12,6 +12,7 @@ export interface ParsedBankQuestion {
   difficulty?: string;
   points?: number;
   negativeMarks?: number;
+  sectionName?: string;
 }
 
 export const COMMON_SUBJECTS: string[] = [
