@@ -532,6 +532,7 @@ const channelUpsertSchema = z.object({
   youtubeLiveUrl: z.string().trim().max(300).optional().or(z.literal('')),
   bannerTagline: z.string().trim().max(220).optional().default(''),
   accentColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).optional().default('#0F172A'),
+  logoUrl: z.string().trim().max(400_000).optional(),
   isPublic: z.boolean().optional().default(true),
 }).strict();
 
@@ -1293,14 +1294,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const teacher = mapTeacherRow(inserted.rows[0]);
 
     await ensureWallet(teacherId);
-    // Auto-publish channel immediately on Email OTP verified signup (no admin approval gate)
-    const initialHandle = slugifyHandle(data.channelName);
+    // Auto-publish channel immediately on Email OTP verified signup (guarantee unique handle even for same institute names)
+    let initialHandle = slugifyHandle(data.channelName);
+    const handleTaken = await database.query('SELECT 1 FROM mcq_studio_channels WHERE LOWER(handle) = $1 LIMIT 1', [initialHandle]);
+    if (handleTaken.rows.length > 0) {
+      initialHandle = `${initialHandle.slice(0, 26)}-${randomBytes(2).toString('hex')}`;
+    }
     await database.query(
       `INSERT INTO mcq_studio_channels (user_id, handle, channel_name, tagline, bio, logo_url, is_public)
        VALUES ($1,$2,$3,$4,$5,$6,true)
-       ON CONFLICT DO NOTHING`,
+       ON CONFLICT (user_id) DO NOTHING`,
       [teacherId, initialHandle, data.channelName, `${data.subject} · ${data.address}`, data.bio, data.logoUrl],
-    ).catch(() => undefined);
+    );
 
     const rawToken = newTeacherToken();
     const tokenHash = hashTeacherToken(rawToken);
@@ -1676,11 +1681,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'Enter a valid YouTube Live or video URL for your channel player.', 'INVALID_YOUTUBE_URL');
     }
 
+    const existingHandleRes = await database.query(
+      'SELECT user_id FROM mcq_studio_channels WHERE LOWER(handle) = $1 LIMIT 1',
+      [data.handle.toLowerCase()],
+    );
+    if (existingHandleRes.rows[0] && String(existingHandleRes.rows[0].user_id) !== user.id) {
+      throw new HttpError(409, `The handle @${data.handle} is already taken. Please choose a different handle.`, 'HANDLE_TAKEN');
+    }
+
+    const nextLogoUrl = typeof data.logoUrl === 'string' ? data.logoUrl : null;
     await database.query(
       `INSERT INTO mcq_studio_channels (
          user_id, handle, channel_name, tagline, bio, youtube_channel_url, youtube_live_url,
-         youtube_live_video_id, banner_tagline, accent_color, is_public, updated_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+         youtube_live_video_id, banner_tagline, accent_color, logo_url, is_public, updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11, ''),$12,NOW())
        ON CONFLICT (user_id) DO UPDATE SET
          handle = EXCLUDED.handle,
          channel_name = EXCLUDED.channel_name,
@@ -1691,6 +1705,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          youtube_live_video_id = EXCLUDED.youtube_live_video_id,
          banner_tagline = EXCLUDED.banner_tagline,
          accent_color = EXCLUDED.accent_color,
+         logo_url = COALESCE($11, mcq_studio_channels.logo_url),
          is_public = EXCLUDED.is_public,
          updated_at = NOW()`,
       [
@@ -1704,6 +1719,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         ytLiveVideoId,
         data.bannerTagline,
         data.accentColor,
+        nextLogoUrl,
         data.isPublic,
       ],
     );
@@ -2733,10 +2749,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(409, `Student pass order is already ${String(order.status)}.`, 'ALREADY_DECIDED');
     }
 
-    await database.query(
+    const upd = await database.query(
       `UPDATE mcq_studio_student_pass_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'pending_verification'`,
       [id, decision],
     );
+    if (!upd.rowCount) {
+      throw new HttpError(409, 'Pass order was already processed.', 'ALREADY_DECIDED');
+    }
 
     if (decision === 'approved') {
       const studentId = String(order.student_id);
@@ -2820,10 +2839,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(409, `Recharge order is already ${String(order.status)}.`, 'ALREADY_DECIDED');
     }
 
-    await database.query(
+    const upd = await database.query(
       `UPDATE mcq_studio_recharge_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'pending_verification'`,
       [id, decision],
     );
+    if (!upd.rowCount) {
+      throw new HttpError(409, 'Recharge order was already processed.', 'ALREADY_DECIDED');
+    }
 
     if (decision === 'approved') {
       const teacherId = String(order.teacher_id);
@@ -2855,10 +2877,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(409, `Storage order is already ${String(order.status)}.`, 'ALREADY_DECIDED');
     }
 
-    await database.query(
+    const upd = await database.query(
       `UPDATE mcq_studio_storage_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'pending_verification'`,
       [id, decision],
     );
+    if (!upd.rowCount) {
+      throw new HttpError(409, 'Storage order was already processed.', 'ALREADY_DECIDED');
+    }
 
     if (decision === 'approved') {
       const teacherId = String(order.teacher_id);
@@ -2886,10 +2911,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(409, `Payout request is already ${prevStatus}.`, 'ALREADY_DECIDED');
     }
 
-    await database.query(
-      `UPDATE mcq_studio_payout_requests SET status = $2, admin_note = $3, updated_at = NOW() WHERE id = $1`,
+    const upd = await database.query(
+      `UPDATE mcq_studio_payout_requests SET status = $2, admin_note = $3, updated_at = NOW() WHERE id = $1 AND status IN ('pending', 'approved')`,
       [id, decision, adminNote],
     );
+    if (!upd.rowCount) {
+      throw new HttpError(409, 'Payout request was already finalized.', 'ALREADY_DECIDED');
+    }
 
     if (decision === 'paid') {
       const teacherId = String(payout.teacher_id);

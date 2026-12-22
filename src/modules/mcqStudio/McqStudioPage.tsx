@@ -4923,21 +4923,63 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       );
                     })}
                   </div>
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <input
-                      value={storageUtrInput}
-                      onChange={(e) => setStorageUtrInput(e.target.value)}
-                      placeholder="Enter 12-digit UPI UTR / Transaction ID for Cloud Storage"
-                      className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleOrderStoragePack()}
-                      className="rounded-xl bg-[#6D28D9] px-6 py-2.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
-                    >
-                      Order Cloud Storage
-                    </button>
-                  </div>
+                  {(() => {
+                    const activeStorage = MCQ_STORAGE_PACKS.find((p) => p.code === selectedStoragePack) ?? MCQ_STORAGE_PACKS[0];
+                    const upiId = testUpiId || '8816876007@jio';
+                    const upiPayee = testUpiPayeeName || 'ELTNOY Technology';
+                    const upiUri = buildUpiUri({
+                      upiId,
+                      payeeName: upiPayee,
+                      amountPaise: activeStorage.amountInr * 100,
+                      note: `MCQCast Storage ${activeStorage.gb}GB ${teacherAccount?.email || ''}`.trim(),
+                    });
+                    const qrSvg = generateQrSvgMarkup(upiUri);
+                    return (
+                      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-purple-100 bg-purple-50/40 p-4 md:grid-cols-12">
+                        <div className="flex flex-col items-center justify-center text-center md:col-span-4">
+                          <p className="text-[11px] font-black text-[#0B1942]">Scan &amp; Pay ₹{activeStorage.amountInr} ({activeStorage.gb} GB)</p>
+                          <div
+                            className="mt-2 h-32 w-32 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs [&_svg]:h-full [&_svg]:w-full"
+                            dangerouslySetInnerHTML={{ __html: qrSvg }}
+                          />
+                          <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-800">
+                            <span className="font-mono">{upiId}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(upiId);
+                                notify('ok', `UPI ID copied: ${upiId}`);
+                              }}
+                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-black text-[#6D28D9] cursor-pointer"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-col justify-center gap-2.5 md:col-span-8">
+                          <p className="text-xs text-slate-600">
+                            Pay <strong>₹{activeStorage.amountInr}</strong> to <strong>{upiPayee}</strong> ({upiId}) for{' '}
+                            <strong>+{activeStorage.gb} GB Cloud Video Storage</strong>, then submit your 12-digit UTR below.
+                          </p>
+                          <div className="flex flex-col gap-3 sm:flex-row">
+                            <input
+                              value={storageUtrInput}
+                              onChange={(e) => setStorageUtrInput(e.target.value)}
+                              placeholder="Enter 12-digit UPI UTR / Transaction ID for Cloud Storage"
+                              className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleOrderStoragePack()}
+                              className="rounded-xl bg-[#6D28D9] px-6 py-2.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
+                            >
+                              Order Cloud Storage
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {storageOrders.length > 0 && (
                     <div className="space-y-1.5 pt-2">
                       <p className="text-xs font-black text-slate-600">Recent Storage Orders</p>
