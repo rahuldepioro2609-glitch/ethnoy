@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Copy,
   Download,
+  ExternalLink,
   GraduationCap,
   Heart,
   HeartHandshake,
@@ -20,6 +21,7 @@ import {
   QrCode,
   Radio,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -372,6 +374,8 @@ export const NgoAdminPortal: React.FC = () => {
     summary: '',
     linkUrl: '',
   });
+  const [updateSearch, setUpdateSearch] = useState('');
+  const [updateFilter, setUpdateFilter] = useState<'all' | 'published' | 'hidden'>('all');
 
   // Certificate & Notification forms
   const [certForm, setCertForm] = useState({
@@ -955,7 +959,7 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'donations', label: `Donations (${donations.length})`, icon: Heart },
           { id: 'team', label: `Team (${teamMembers.length})`, icon: Users },
           { id: 'stories', label: `Stories (${stories.length})`, icon: BookOpen },
-          { id: 'updates', label: `Updates (${updates.length})`, icon: Megaphone },
+          { id: 'updates', label: `Upload Notification (${updates.length})`, icon: Megaphone },
           { id: 'memberships', label: `Memberships (${memberships.length})`, icon: Award },
           { id: 'enquiries', label: `Enquiries (${generalEnquiries.length})`, icon: Mail },
           { id: 'actions', label: 'Certificates & Alerts', icon: Award },
@@ -1379,56 +1383,268 @@ export const NgoAdminPortal: React.FC = () => {
         </div>
       )}
 
-      {/* LATEST UPDATES CMS */}
-      {activeTab === 'updates' && (
-        <div className="space-y-5">
-          <form onSubmit={(e) => void handleAddUpdate(e)} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
-              <Plus className="h-4 w-4 text-[#087A35]" /> Publish Latest Update
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <input required value={updateForm.title} onChange={(e) => setUpdateForm((f) => ({ ...f, title: e.target.value }))} placeholder="Announcement Title *" className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
-              <input type="date" value={updateForm.publishedDate} onChange={(e) => setUpdateForm((f) => ({ ...f, publishedDate: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <select value={updateForm.category} onChange={(e) => setUpdateForm((f) => ({ ...f, category: e.target.value as typeof f.category }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                <option value="announcement">Announcement</option>
-                <option value="scholarship">Scholarship</option>
-                <option value="recruitment">Recruitment</option>
-                <option value="event">Event</option>
-                <option value="news">News</option>
-              </select>
-              <input value={updateForm.badgeText} onChange={(e) => setUpdateForm((f) => ({ ...f, badgeText: e.target.value }))} placeholder="Badge (e.g. New)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <input value={updateForm.linkUrl} onChange={(e) => setUpdateForm((f) => ({ ...f, linkUrl: e.target.value }))} placeholder="Optional Link URL" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <button type="submit" className="rounded-lg bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#06622A]">Publish Update</button>
-          </form>
+      {/* UPLOAD NOTIFICATION & LATEST UPDATES CMS */}
+      {activeTab === 'updates' && (() => {
+        const publishedUpdatesCount = updates.filter((u) => u.is_published).length;
+        const hiddenUpdatesCount = updates.length - publishedUpdatesCount;
+        const filteredUpdates = updates.filter((u) => {
+          if (updateFilter === 'published' && !u.is_published) return false;
+          if (updateFilter === 'hidden' && u.is_published) return false;
+          const q = updateSearch.trim().toLowerCase();
+          if (!q) return true;
+          return u.title.toLowerCase().includes(q) || (u.summary || '').toLowerCase().includes(q) || (u.category || '').toLowerCase().includes(q);
+        });
+        const quickTemplates = [
+          {
+            label: 'Scholarship Exam',
+            category: 'scholarship' as const,
+            badgeText: 'APPLY',
+            title: 'Scholarship Examination 2027 – Online Application Open',
+            summary: 'Eligible students can apply online before the last date. Check syllabus and exam instructions on the portal.',
+          },
+          {
+            label: 'Job / Bharti Vacancy',
+            category: 'recruitment' as const,
+            badgeText: 'NEW',
+            title: 'Job Recruitment – Coordinator & Staff Vacancy Notification',
+            summary: 'Applications invited for eligible candidates. Check post details and apply online.',
+          },
+          {
+            label: 'Admit Card Out',
+            category: 'announcement' as const,
+            badgeText: 'URGENT',
+            title: 'Admit Card Released – Download Hall Ticket Now',
+            summary: 'Registered candidates can log in to Student Portal to download their Admit Card.',
+          },
+          {
+            label: 'Event / Camp',
+            category: 'event' as const,
+            badgeText: 'EVENT',
+            title: 'Community Awareness & Education Support Camp',
+            summary: 'Join our upcoming district camp for free counseling, distribution, and volunteer orientation.',
+          },
+        ];
+        const badgePicks = ['New', 'APPLY', 'PDF', 'URGENT', ''];
+        const categoryPills: Array<{ id: typeof updateForm.category; label: string }> = [
+          { id: 'announcement', label: 'Announcement' },
+          { id: 'scholarship', label: 'Scholarship' },
+          { id: 'recruitment', label: 'Job / Bharti' },
+          { id: 'event', label: 'Event / Camp' },
+          { id: 'news', label: 'News' },
+        ];
 
-          <div className="space-y-3">
-            {updates.map((u) => (
-              <article key={u.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        return (
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <form onSubmit={(e) => void handleAddUpdate(e)} className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
+                  <Megaphone className="h-4 w-4 text-[#087A35]" /> Upload Website Notification / Announcement
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Publishes directly to your NGO website&apos;s Latest Updates ticker and Notification Box.
+                </p>
+              </div>
+
+              {/* 1-Click Quick Templates */}
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Quick 1-Click Templates</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {quickTemplates.map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => setUpdateForm((f) => ({ ...f, title: tpl.title, category: tpl.category, badgeText: tpl.badgeText, summary: tpl.summary }))}
+                      className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/70 px-3 py-1 text-xs font-bold text-[#087A35] transition hover:bg-emerald-100"
+                    >
+                      <Sparkles className="h-3 w-3" /> {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Category Pills */}
+              <div>
+                <p className="text-xs font-bold text-slate-700">1. Notification Category</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {categoryPills.map((cat) => {
+                    const active = updateForm.category === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setUpdateForm((f) => ({ ...f, category: cat.id }))}
+                        className={`rounded-full border px-3 py-1 text-xs font-bold transition ${active ? 'border-[#087A35] bg-[#087A35] text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'}`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                  2. Notification Headline *
+                  <input
+                    required
+                    value={updateForm.title}
+                    onChange={(e) => setUpdateForm((f) => ({ ...f, title: e.target.value }))}
+                    placeholder="e.g. Scholarship Exam 2027 Online Registration Open"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Publish Date
+                  <input
+                    type="date"
+                    value={updateForm.publishedDate}
+                    onChange={(e) => setUpdateForm((f) => ({ ...f, publishedDate: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+              </div>
+
+              <label className="block text-xs font-bold text-slate-700">
+                3. Details / Short Description (optional)
+                <textarea
+                  rows={2}
+                  value={updateForm.summary}
+                  onChange={(e) => setUpdateForm((f) => ({ ...f, summary: e.target.value }))}
+                  placeholder="Add last date, eligibility, or instructions for visitors…"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <p className="text-xs font-bold text-slate-500">{u.published_date} · {u.category}</p>
-                  <h4 className="text-sm font-extrabold text-[#102B55]">
-                    {u.title}{' '}
-                    {u.badge_text && <span className="ml-1 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{u.badge_text}</span>}
-                  </h4>
+                  <p className="text-xs font-bold text-slate-700">4. Highlight Badge</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {badgePicks.map((b) => {
+                      const active = updateForm.badgeText === b;
+                      return (
+                        <button
+                          key={b || 'none'}
+                          type="button"
+                          onClick={() => setUpdateForm((f) => ({ ...f, badgeText: b }))}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${active ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}
+                        >
+                          {b || 'None'}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handlePatchUpdate(u.id, { isPublished: !u.is_published })}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${u.is_published ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}
-                  >
-                    {u.is_published ? 'Published' : 'Hidden'}
-                  </button>
-                  <button type="button" onClick={() => void handlePatchUpdate(u.id, { removed: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                <label className="block text-xs font-bold text-slate-700">
+                  5. Circular / PDF / Form Link (optional)
+                  <input
+                    type="url"
+                    value={updateForm.linkUrl}
+                    onChange={(e) => setUpdateForm((f) => ({ ...f, linkUrl: e.target.value }))}
+                    placeholder="https://drive.google.com/..."
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+              </div>
+
+              {/* Live Website Card Preview */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Live Website Preview</p>
+                <div className="mt-1.5 flex items-start justify-between gap-2 rounded-xl border border-emerald-100 bg-white p-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase text-slate-500">{updateForm.publishedDate} · {updateForm.category}</p>
+                    <p className="mt-0.5 text-sm font-extrabold text-[#102B55]">
+                      {updateForm.title.trim() || 'Your notification headline will appear here…'}{' '}
+                      {updateForm.badgeText && (
+                        <span className="ml-1 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{updateForm.badgeText}</span>
+                      )}
+                    </p>
+                    {updateForm.summary.trim() && <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">{updateForm.summary.trim()}</p>}
+                  </div>
+                  <span className="shrink-0 rounded-full bg-[#087A35] px-2.5 py-1 text-[10px] font-extrabold text-white">View</span>
                 </div>
-              </article>
-            ))}
+              </div>
+
+              <button type="submit" className="inline-flex items-center gap-1.5 rounded-xl bg-[#087A35] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#06622A]">
+                <Megaphone className="h-4 w-4" /> Publish Notification Live
+              </button>
+            </form>
+
+            {/* Right: Searchable Notifications List */}
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[#102B55]">Uploaded Notifications ({updates.length})</h3>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                  {([
+                    ['all', `All (${updates.length})`],
+                    ['published', `Live (${publishedUpdatesCount})`],
+                    ['hidden', `Hidden (${hiddenUpdatesCount})`],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setUpdateFilter(key)}
+                      className={`rounded-md px-2 py-1 transition ${updateFilter === key ? 'bg-white text-[#087A35] shadow-2xs' : 'text-slate-600'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={updateSearch}
+                  onChange={(e) => setUpdateSearch(e.target.value)}
+                  placeholder="Search notifications by title or category…"
+                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs"
+                />
+              </div>
+
+              {filteredUpdates.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+                  <Bell className="mx-auto h-5 w-5 text-slate-400" />
+                  <p className="mt-1.5 text-xs font-bold text-slate-700">No notifications match</p>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+                  {filteredUpdates.map((u) => (
+                    <article key={u.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 transition hover:border-emerald-200 hover:bg-white">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold uppercase text-slate-500">{u.published_date} · {u.category}</p>
+                          <h4 className="mt-0.5 text-sm font-extrabold text-[#102B55]">
+                            {u.title}{' '}
+                            {u.badge_text && <span className="ml-1 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{u.badge_text}</span>}
+                          </h4>
+                          {u.summary && <p className="mt-1 line-clamp-2 text-xs text-slate-600">{u.summary}</p>}
+                          {u.link_url && (
+                            <a href={u.link_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#087A35] hover:underline">
+                              <ExternalLink className="h-3 w-3" /> Open Link
+                            </a>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handlePatchUpdate(u.id, { isPublished: !u.is_published })}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${u.is_published ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}
+                          >
+                            {u.is_published ? 'Live' : 'Hidden'}
+                          </button>
+                          <button type="button" onClick={() => void handlePatchUpdate(u.id, { removed: true })} className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ENQUIRIES */}
       {activeTab === 'enquiries' && (

@@ -859,19 +859,31 @@ export const NgoSiteTemplate: React.FC<{
       publishedDate: l.deadline || new Date().toISOString().slice(0, 10),
     })),
   ];
-  const baseNoticeUpdates: HomepageUpdate[] = feedUpdates.length > 0
-    ? feedUpdates
-    : [
-      ...data.notices.slice(0, 5).map((n, idx) => ({
-        id: n.id,
-        title: n.title,
-        category: 'Notice',
-        badgeText: idx === 0 ? 'New' : '',
-        linkUrl: n.linkUrl,
-        publishedDate: n.publishedAt || new Date().toISOString().slice(0, 10),
-      })),
-      ...DEFAULT_UPDATES,
-    ];
+  const mergedWebsiteNotices: HomepageUpdate[] = data.notices.map((n, idx) => ({
+    id: `site-notice-${n.id}`,
+    title: n.title,
+    category: /job|recruit|bharti|coordinator|vacanc/i.test(n.title)
+      ? 'Recruitment'
+      : /scholarship|shourya|pratibha|शौर्य|प्रतिभा|admit\s*card|exam/i.test(n.title)
+        ? 'Scholarship'
+        : 'Notice',
+    summary: n.body || '',
+    badgeText: idx === 0 ? 'New' : '',
+    linkUrl: n.linkUrl,
+    publishedDate: n.publishedAt || new Date().toISOString().slice(0, 10),
+  }));
+  const seenNoticeTitles = new Set<string>();
+  const combinedLiveNotices: HomepageUpdate[] = [...mergedWebsiteNotices, ...feedUpdates]
+    .filter((item) => {
+      const key = item.title.trim().toLowerCase();
+      if (!key || seenNoticeTitles.has(key)) return false;
+      seenNoticeTitles.add(key);
+      return true;
+    })
+    .sort((a, b) => String(b.publishedDate || '').localeCompare(String(a.publishedDate || '')));
+  const baseNoticeUpdates: HomepageUpdate[] = combinedLiveNotices.length > 0
+    ? combinedLiveNotices
+    : DEFAULT_UPDATES;
   const displayUpdates: HomepageUpdate[] = [
     ...activeFormUpdates,
     ...baseNoticeUpdates,

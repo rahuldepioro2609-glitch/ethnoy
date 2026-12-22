@@ -1,7 +1,7 @@
 // Institute Workspace → My Website. Manages the Institute's public website (eltnoy.com/i/<username>), rendered by the
 // shared template. Every action calls the real API; the website goes live only after ELTNOY approval.
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Eye, Globe, IndianRupee, Layout, Link2, Lock, Monitor, Palette, Plus, RefreshCw, RotateCcw, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, ToggleRight, Trash2, Upload, XCircle } from 'lucide-react';
+import { Bell, Calendar, CheckCircle2, Copy, ExternalLink, Eye, FileText, Globe, Image as ImageIcon, IndianRupee, Layout, Link2, Lock, Megaphone, Monitor, Palette, Plus, RefreshCw, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, ToggleRight, Trash2, Upload, XCircle } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
   BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
@@ -44,7 +44,7 @@ interface BuilderState {
   draft: BuilderContentPayload;
   programApplicationCounts?: ProgramApplicationCounts;
 }
-type Tab = 'setup' | 'builder' | 'controls' | 'content' | 'appearance' | 'preview' | 'settings';
+type Tab = 'setup' | 'notices' | 'controls' | 'builder' | 'content' | 'appearance' | 'preview' | 'settings';
 const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
 const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requested', activation_requested: 'Sent for ELTNOY approval', approved: 'Approved by ELTNOY', rejected: 'Not approved by ELTNOY', suspended: 'Suspended by ELTNOY', restored: 'Restored by ELTNOY', unpublished: 'Taken offline by the organisation' };
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
@@ -76,11 +76,13 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
   const reloadAll = () => { resource.reload(); builderRes.reload(); };
   const done = (text: string) => { setNotice({ ok: true, text }); reloadAll(); };
   const fail = (error: unknown) => setNotice({ ok: false, text: errorText(error) });
+  const publishedNoticeCount = data?.notices.filter((n) => n.published).length ?? 0;
   const tabs: Array<[Tab, string, React.ReactNode]> = [
     ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
-    ['builder', 'Visual Website Editor', <Sparkles key="b" className="h-4 w-4" />],
+    ['notices', `Upload Notification${data ? ` (${publishedNoticeCount})` : ''}`, <Bell key="n" className="h-4 w-4" />],
     ['controls', 'Forms, Limits & Fees', <ToggleRight key="f" className="h-4 w-4" />],
-    ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
+    ['builder', 'Visual Website Editor', <Sparkles key="b" className="h-4 w-4" />],
+    ['content', 'Website Info & Links', <Layout key="c" className="h-4 w-4" />],
     ['appearance', 'Theme & Photos', <Palette key="a" className="h-4 w-4" />],
     ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
     ['settings', 'Settings & White-Label', <SettingsIcon key="t" className="h-4 w-4" />],
@@ -96,7 +98,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">Manage your live website information, form open/close controls, fees, notices, theme colors, and photos anytime — updates publish live immediately. Logo, Organisation Name &amp; Registration Number are locked to ELTNOY Super Admin.</p>
+          <p className="text-sm text-slate-600">Manage your live website information, upload notifications, open/close forms, add custom forms, fees, theme colors, and photos anytime — updates publish live immediately. Logo, Organisation Name &amp; Registration Number are locked to ELTNOY Super Admin.</p>
           {builder?.instituteCode && (
             <p className="mt-1 text-xs font-semibold text-brand-800">
               Organisation ID: <span className="font-mono font-black">{builder.instituteCode}</span> · Completion: <strong>{builder.completion.percent}%</strong>
@@ -129,9 +131,13 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => { setTab('notices'); setNotice(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-brand-600">
+              <Bell className="h-3.5 w-3.5" /> + Upload Notification
+            </button>
+            <button type="button" onClick={() => { setTab('controls'); setNotice(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-600">
+              <FileText className="h-3.5 w-3.5" /> Manage Forms &amp; Fees
+            </button>
             <button type="button" onClick={() => setTab('builder')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-800">Edit Sections</button>
-            <button type="button" onClick={() => setTab('controls')} className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100">Form Limits &amp; Fees</button>
-            <button type="button" onClick={() => setTab('content')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-800">Notices &amp; Links</button>
             <button type="button" onClick={() => setTab('appearance')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-800">Theme &amp; Photos</button>
           </div>
         </div>
@@ -143,6 +149,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
       {resource.state.status === 'loading' && <Skeleton rows={6} label="Loading website" />}
       {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={reloadAll} />}
       {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
+      {data && tab === 'notices' && <NotificationsTab data={data} host={host} done={done} fail={fail} />}
       {data && tab === 'builder' && (
         <VisualBuilderEditor
           builder={builder}
@@ -156,7 +163,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
         />
       )}
       {data && tab === 'controls' && <FormsAndFeesTab data={data} builder={builder} done={done} fail={fail} />}
-      {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
+      {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} onOpenNotices={() => { setTab('notices'); setNotice(null); }} />}
       {data && tab === 'appearance' && <AppearanceTab data={data} builder={builder} done={done} fail={fail} />}
       {data && tab === 'preview' && <PreviewTab data={data} builder={builder} host={host} candidatePortal={candidatePortal} />}
       {data && tab === 'settings' && <SettingsTab data={data} done={done} fail={fail} />}
@@ -288,7 +295,7 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
   );
 };
 
-const ContentTab: React.FC<TabProps> = ({ data, done, fail }) => {
+const ContentTab: React.FC<TabProps & { onOpenNotices?: () => void }> = ({ data, done, fail, onOpenNotices }) => {
   const site = data.website;
   const [form, setForm] = useState({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: { ...site.socialLinks } as Record<string, string>, importantLinks: [...site.importantLinks] });
   const [saving, setSaving] = useState(false);
@@ -299,8 +306,9 @@ const ContentTab: React.FC<TabProps> = ({ data, done, fail }) => {
       done('Website content saved.');
     } catch (e) { fail(e); } finally { setSaving(false); }
   };
+  const publishedCount = data.notices.filter((n) => n.published).length;
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <Panel title="Website information" description="Edit tagline, about text, social links, and important links anytime — changes go live immediately. Organisation Name, Logo & Registration Number are locked to Super Admin.">
         <form onSubmit={(event) => void save(event)} className="space-y-3" aria-label="Website information">
           <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-2">
@@ -332,43 +340,516 @@ const ContentTab: React.FC<TabProps> = ({ data, done, fail }) => {
           <button type="submit" disabled={saving} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save website information'}</button>
         </form>
       </Panel>
-      <NoticesPanel data={data} done={done} fail={fail} />
+      <Panel title="Website Notifications & Circulars" description="Use the dedicated Upload Notification workspace for quick templates, circular image uploads, and live preview.">
+        <div className="space-y-3">
+          <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-700 text-white">
+                  <Bell className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-extrabold text-brand-950">{publishedCount} Live Notification{publishedCount === 1 ? '' : 's'}</p>
+                  <p className="text-xs text-slate-600">{data.notices.length - publishedCount} draft · Instant sync to your website</p>
+                </div>
+              </div>
+              {onOpenNotices && (
+                <button type="button" onClick={onOpenNotices} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-brand-600">
+                  <Plus className="h-3.5 w-3.5" /> Upload Notification
+                </button>
+              )}
+            </div>
+          </div>
+          {data.notices.slice(0, 5).length > 0 ? (
+            <ul className="divide-y divide-slate-100">
+              {data.notices.slice(0, 5).map((n) => (
+                <li key={n.id} className="flex items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-slate-900">{n.title}</p>
+                    <p className="text-[11px] text-slate-500">{n.published ? `Live · ${dateText(n.publishedAt)}` : 'Draft'}</p>
+                  </div>
+                  <Badge tone={n.published ? 'green' : 'slate'}>{n.published ? 'Live' : 'Draft'}</Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-slate-500">No notifications uploaded yet.</p>
+          )}
+        </div>
+      </Panel>
     </div>
   );
 };
 
-const NoticesPanel: React.FC<TabProps> = ({ data, done, fail }) => {
+const NOTICE_CATEGORIES = [
+  { id: 'general', label: 'General Notice', prefix: '', badge: 'NOTICE', tone: 'bg-slate-700' },
+  { id: 'scholarship', label: 'Scholarship', prefix: 'Scholarship Notice: ', badge: 'SCHOLARSHIP', tone: 'bg-emerald-700' },
+  { id: 'job', label: 'Job / Bharti', prefix: 'Job Vacancy: ', badge: 'RECRUITMENT', tone: 'bg-sky-700' },
+  { id: 'admit_card', label: 'Admit Card', prefix: 'Admit Card Released: ', badge: 'ADMIT CARD', tone: 'bg-amber-600' },
+  { id: 'result', label: 'Result', prefix: 'Result Declared: ', badge: 'RESULT', tone: 'bg-purple-700' },
+  { id: 'event', label: 'Event / Camp', prefix: 'Event Update: ', badge: 'EVENT', tone: 'bg-rose-600' },
+] as const;
+
+const NOTICE_QUICK_TEMPLATES = [
+  {
+    label: 'Scholarship Exam',
+    category: 'scholarship' as const,
+    title: 'Scholarship Examination 2027 – Online Application Open',
+    body: 'Eligible students can apply online before the last date. Check eligibility, syllabus, and exam date on the portal.',
+  },
+  {
+    label: 'Job / Bharti Vacancy',
+    category: 'job' as const,
+    title: 'Job Recruitment – Coordinator & Staff Vacancy Notification',
+    body: 'Applications are invited for eligible candidates. Review post details, qualification criteria, and apply online.',
+  },
+  {
+    label: 'Admit Card Out',
+    category: 'admit_card' as const,
+    title: 'Admit Card Released – Download Hall Ticket Now',
+    body: 'Registered candidates can download their Admit Card using their Registration Number and Mobile / DOB from Student Login.',
+  },
+  {
+    label: 'Result Declared',
+    category: 'result' as const,
+    title: 'Examination Result & Merit List Declared',
+    body: 'Candidates can check their scorecard and merit status online. Shortlisted students will receive further instructions.',
+  },
+];
+
+const NotificationsTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fail }) => {
   const empty = { id: '', title: '', body: '', linkUrl: '', publish: true };
   const [form, setForm] = useState(empty);
+  const [category, setCategory] = useState<(typeof NOTICE_CATEGORIES)[number]['id']>('general');
+  const [saving, setSaving] = useState(false);
+  const [uploadingCircular, setUploadingCircular] = useState(false);
+  const [uploadedPreviewId, setUploadedPreviewId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedCat = NOTICE_CATEGORIES.find((c) => c.id === category) ?? NOTICE_CATEGORIES[0];
+  const publicSlug = data.website.username || data.website.requestedUsername || '';
+
+  const applyTemplate = (tpl: (typeof NOTICE_QUICK_TEMPLATES)[number]) => {
+    setCategory(tpl.category);
+    setForm((prev) => ({
+      ...prev,
+      title: tpl.title,
+      body: tpl.body,
+      publish: true,
+    }));
+  };
+
+  const handleCircularUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      fail(new Error('Please choose a PNG or JPG image for the notice/circular. For PDFs, upload to Google Drive and paste the https:// link below.'));
+      return;
+    }
+    if (file.size > data.uploads.maxBytes) {
+      fail(new Error('The image is larger than 5 MB. Please upload a smaller circular image.'));
+      return;
+    }
+    setUploadingCircular(true);
+    try {
+      const response = await fetch('/api/center/website/media?kind=gallery', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      });
+      const body = (await response.json().catch(() => ({}))) as { id?: string; media?: { id?: string }; error?: string };
+      if (!response.ok) {
+        throw new Error(body.error || `Upload failed (${response.status}).`);
+      }
+      const mediaId = body.media?.id || body.id;
+      if (mediaId) {
+        setUploadedPreviewId(mediaId);
+        if (publicSlug) {
+          const cleanHost = (host || 'eltnoy.com').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+          const publicMediaUrl = `https://${cleanHost}/api/public/sites/${encodeURIComponent(publicSlug)}/media/${encodeURIComponent(mediaId)}`;
+          setForm((prev) => ({ ...prev, linkUrl: publicMediaUrl }));
+        }
+      }
+      done('Circular image uploaded and attached to your notification!');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setUploadingCircular(false);
+    }
+  };
+
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
+    const cleanTitle = form.title.trim();
+    if (cleanTitle.length < 4) {
+      fail(new Error('Notification title must be at least 4 characters.'));
+      return;
+    }
+    const cleanLink = form.linkUrl.trim();
+    if (cleanLink && !/^https:\/\//i.test(cleanLink)) {
+      fail(new Error('Attachment / link URL must start with https:// (or leave it blank).'));
+      return;
+    }
+    setSaving(true);
     try {
-      const payload = JSON.stringify({ title: form.title, body: form.body, linkUrl: form.linkUrl.trim(), publish: form.publish });
-      if (form.id) await apiRequest(`/api/center/website/notices/${encodeURIComponent(form.id)}`, { method: 'PUT', body: payload });
-      else await apiRequest('/api/center/website/notices', { method: 'POST', body: payload });
-      setForm(empty); done(form.publish ? 'Notice saved and published on your website.' : 'Notice saved as a draft.');
-    } catch (e) { fail(e); }
+      const payload = JSON.stringify({
+        title: cleanTitle,
+        body: form.body.trim(),
+        linkUrl: cleanLink,
+        publish: form.publish,
+      });
+      if (form.id) {
+        await apiRequest(`/api/center/website/notices/${encodeURIComponent(form.id)}`, { method: 'PUT', body: payload });
+      } else {
+        await apiRequest('/api/center/website/notices', { method: 'POST', body: payload });
+      }
+      setForm(empty);
+      setUploadedPreviewId(null);
+      setCategory('general');
+      done(form.publish ? 'Notification published live on your website!' : 'Notification saved as a draft.');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const publishedCount = data.notices.filter((n) => n.published).length;
+  const draftCount = data.notices.length - publishedCount;
+  const filteredNotices = data.notices.filter((n) => {
+    if (statusFilter === 'published' && !n.published) return false;
+    if (statusFilter === 'draft' && n.published) return false;
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return n.title.toLowerCase().includes(q) || (n.body || '').toLowerCase().includes(q);
+  });
+
+  const todayLabel = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
   return (
-    <Panel title="Notices" description="Published notices appear on your website while it is live.">
-      <form onSubmit={(event) => void save(event)} className="space-y-2 rounded-xl bg-slate-50 p-3" aria-label={form.id ? 'Edit notice' : 'New notice'}>
-        <label className="block text-xs font-bold text-slate-700">Title *<input className={input} required minLength={4} maxLength={160} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-        <label className="block text-xs font-bold text-slate-700">Details<textarea className={input} rows={3} maxLength={3000} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
-        <label className="block text-xs font-bold text-slate-700">Link (optional, https://)<input className={input} type="url" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} /></label>
-        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" checked={form.publish} onChange={(e) => setForm({ ...form, publish: e.target.checked })} />Publish on the website</label>
-        <div className="flex gap-2"><button type="submit" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">{form.id ? 'Save notice' : 'Add notice'}</button>{form.id && <button type="button" onClick={() => setForm(empty)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold">Cancel</button>}</div>
-      </form>
-      {data.notices.length ? <ul className="mt-3 divide-y divide-slate-100">{data.notices.map((n) => (
-        <li key={n.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-          <div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-900">{n.title}</p><p className="text-xs text-slate-500">{n.published ? `Published ${dateText(n.publishedAt)}` : 'Draft'}</p></div>
-          <div className="flex gap-2 text-xs font-bold">
-            <button type="button" onClick={() => setForm({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publish: n.published })} className="text-brand-700">Edit</button>
-            <button type="button" onClick={() => void apiRequest(`/api/center/website/notices/${encodeURIComponent(n.id)}`, { method: 'PUT', body: JSON.stringify({ title: n.title, body: n.body, linkUrl: n.linkUrl, publish: !n.published }) }).then(() => done(n.published ? 'Notice unpublished.' : 'Notice published.')).catch(fail)} className="text-slate-700">{n.published ? 'Unpublish' : 'Publish'}</button>
-            <button type="button" onClick={() => void apiRequest(`/api/center/website/notices/${encodeURIComponent(n.id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Notice removed.')).catch(fail)} className="text-rose-700">Remove</button>
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      {/* Left: Easy 1-Screen Notification Uploader */}
+      <Panel
+        title={form.id ? 'Edit Website Notification' : 'Upload New Notification / Circular'}
+        description="Publish announcements, scholarship alerts, job/bharti notices, admit cards, or circular images directly to your live website Notification Box."
+      >
+        {/* 1-Click Quick Templates */}
+        <div className="mb-4">
+          <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Quick 1-Click Templates</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {NOTICE_QUICK_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.label}
+                type="button"
+                onClick={() => applyTemplate(tpl)}
+                className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50/70 px-3 py-1 text-xs font-bold text-brand-800 transition hover:bg-brand-100"
+              >
+                <Sparkles className="h-3 w-3 text-brand-600" /> {tpl.label}
+              </button>
+            ))}
           </div>
-        </li>
-      ))}</ul> : <p className="mt-3 text-sm text-slate-500">No notices yet.</p>}
-    </Panel>
+        </div>
+
+        <form onSubmit={(event) => void save(event)} className="space-y-3.5" aria-label={form.id ? 'Edit notification' : 'Upload notification'}>
+          {/* Category Pills */}
+          <div>
+            <p className="text-xs font-bold text-slate-700">1. Notification Type</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {NOTICE_CATEGORIES.map((cat) => {
+                const active = category === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setCategory(cat.id)}
+                    className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                      active
+                        ? 'border-brand-700 bg-brand-700 text-white shadow-2xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Title */}
+          <label className="block text-xs font-bold text-slate-700">
+            <span className="flex items-center justify-between">
+              <span>2. Notification Headline *</span>
+              <span className="font-mono text-[11px] font-normal text-slate-500">{form.title.length}/160</span>
+            </span>
+            <input
+              className={input}
+              required
+              minLength={4}
+              maxLength={160}
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="e.g. Scholarship Exam 2027 Last Date Extended till 30 Jan"
+            />
+          </label>
+
+          {/* Details */}
+          <label className="block text-xs font-bold text-slate-700">
+            3. Full Details / Instructions (optional)
+            <textarea
+              className={input}
+              rows={3}
+              maxLength={3000}
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              placeholder="Write exam dates, eligibility, venue, or step-by-step instructions for students & applicants…"
+            />
+          </label>
+
+          {/* Circular Image Upload + PDF/Link Paste */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-extrabold text-slate-800">4. Attach Circular Image or PDF / Form Link (optional)</p>
+                <p className="text-[11px] text-slate-500">Upload a JPG/PNG notice image directly OR paste any https:// PDF / Google Drive link.</p>
+              </div>
+              {data.uploads.enabled && publicSlug && (
+                <button
+                  type="button"
+                  disabled={uploadingCircular}
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand-300 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-brand-50 disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" /> {uploadingCircular ? 'Uploading…' : 'Upload Notice Image'}
+                </button>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                className="sr-only"
+                tabIndex={-1}
+                accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleCircularUpload(file);
+                }}
+              />
+            </div>
+
+            {data.uploads.enabled && publicSlug && (
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => { e.preventDefault(); setDragging(false); void handleCircularUpload(e.dataTransfer.files[0]); }}
+                className={`rounded-xl border border-dashed p-3 text-center transition ${dragging ? 'border-brand-600 bg-brand-50' : 'border-slate-300 bg-white'}`}
+              >
+                <p className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <ImageIcon className="h-4 w-4 text-brand-600" /> Drag &amp; drop a circular/poster image (PNG/JPG, max 5 MB)
+                </p>
+              </div>
+            )}
+
+            {uploadedPreviewId && (
+              <div className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                <img
+                  src={`/api/center/website/media/${encodeURIComponent(uploadedPreviewId)}/content`}
+                  alt="Uploaded circular preview"
+                  className="h-12 w-12 rounded-lg border border-white object-cover"
+                />
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="font-bold text-emerald-900">Circular image attached</p>
+                  <p className="truncate text-[11px] text-emerald-700">Visitors can click this notification to view the full circular.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setUploadedPreviewId(null); setForm((prev) => ({ ...prev, linkUrl: '' })); }}
+                  className="rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            <label className="block text-xs font-bold text-slate-700">
+              Document / PDF / Webpage Link (https://)
+              <input
+                className={input}
+                type="url"
+                maxLength={300}
+                value={form.linkUrl}
+                onChange={(e) => setForm({ ...form, linkUrl: e.target.value })}
+                placeholder="https://drive.google.com/... or leave blank"
+              />
+            </label>
+          </div>
+
+          {/* Publish Toggle */}
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-extrabold text-slate-900">Publish Live on Website Immediately</p>
+              <p className="text-[11px] text-slate-600">Appears instantly in your website&apos;s Notification Box &amp; Latest Updates marquee.</p>
+            </div>
+            <input
+              type="checkbox"
+              checked={form.publish}
+              onChange={(e) => setForm({ ...form, publish: e.target.checked })}
+              className="h-4 w-4 accent-emerald-600"
+            />
+          </label>
+
+          {/* Live Preview Card */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Live Website Preview</p>
+            <div className="mt-2 flex items-start justify-between gap-3 rounded-xl border border-emerald-100 bg-[#F8FBF9] p-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase text-white ${selectedCat.tone}`}>
+                    {selectedCat.badge}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-500">{todayLabel}</span>
+                  {form.linkUrl.trim() && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700">
+                      <Link2 className="h-2.5 w-2.5" /> Attachment
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-sm font-extrabold text-slate-900">
+                  {form.title.trim() || 'Your notification headline will appear here…'}
+                </p>
+                {form.body.trim() && (
+                  <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">{form.body.trim()}</p>
+                )}
+              </div>
+              <span className="shrink-0 rounded-full bg-brand-700 px-3 py-1 text-[11px] font-extrabold text-white">
+                View
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-50"
+            >
+              <Megaphone className="h-4 w-4" />
+              {saving ? 'Publishing…' : form.id ? 'Update Notification' : form.publish ? 'Publish Notification Live' : 'Save as Draft'}
+            </button>
+            {form.id && (
+              <button
+                type="button"
+                onClick={() => { setForm(empty); setUploadedPreviewId(null); setCategory('general'); }}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
+        </form>
+      </Panel>
+
+      {/* Right: Manage Existing Notifications */}
+      <Panel
+        title={`Uploaded Notifications (${data.notices.length})`}
+        description="Search, edit, hide/publish, or remove notices anytime."
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search notifications…"
+                className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs"
+              />
+            </div>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+              {([
+                ['all', `All (${data.notices.length})`],
+                ['published', `Live (${publishedCount})`],
+                ['draft', `Draft (${draftCount})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`rounded-md px-2.5 py-1 transition ${statusFilter === key ? 'bg-white text-brand-800 shadow-2xs' : 'text-slate-600'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredNotices.length > 0 ? (
+            <ul className="space-y-2.5">
+              {filteredNotices.map((n) => (
+                <li key={n.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 transition hover:border-brand-200 hover:bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={n.published ? 'green' : 'slate'}>{n.published ? 'Live' : 'Draft'}</Badge>
+                        <span className="text-[11px] text-slate-500">
+                          {n.published ? `Published ${dateText(n.publishedAt)}` : `Updated ${dateText(n.updatedAt)}`}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm font-extrabold text-slate-900">{n.title}</p>
+                      {n.body && <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">{n.body}</p>}
+                      {n.linkUrl && (
+                        <a
+                          href={n.linkUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" /> Open Attachment / Link
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publish: n.published });
+                        setUploadedPreviewId(null);
+                      }}
+                      className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-brand-800 hover:bg-brand-100"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void apiRequest(`/api/center/website/notices/${encodeURIComponent(n.id)}`, { method: 'PUT', body: JSON.stringify({ title: n.title, body: n.body, linkUrl: n.linkUrl, publish: !n.published }) }).then(() => done(n.published ? 'Notification hidden (moved to draft).' : 'Notification published live!')).catch(fail)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50"
+                    >
+                      {n.published ? 'Unpublish' : 'Publish Live'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void apiRequest(`/api/center/website/notices/${encodeURIComponent(n.id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Notification removed.')).catch(fail)}
+                      className="ml-auto rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-rose-700 hover:bg-rose-100"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+              <Bell className="mx-auto h-6 w-6 text-slate-400" />
+              <p className="mt-2 text-sm font-bold text-slate-700">No notifications found</p>
+              <p className="mt-0.5 text-xs text-slate-500">Use the form on the left or pick a 1-click template to publish your first notice.</p>
+            </div>
+          )}
+        </div>
+      </Panel>
+    </div>
   );
 };
 
@@ -725,6 +1206,13 @@ const FORM_LIMIT_ITEMS: Array<{ key: ProgramLimitFormKey; label: string; desc: s
   { key: 'freeEducation', label: 'Free Education Form Limit', desc: 'Control total seats and last date for the Free Education programme.' },
 ];
 
+const CUSTOM_FORM_TYPES = [
+  { id: 'Scholarship / Exam Form', label: 'Scholarship / Exam Form', hint: 'Opens built-in Scholarship application portal if URL is blank.' },
+  { id: 'Job / Recruitment Form', label: 'Job / Recruitment Form', hint: 'Opens built-in Job / Recruitment application form if URL is blank.' },
+  { id: 'Free Education Form', label: 'Free Education Form', hint: 'Opens built-in Free Education form if URL is blank.' },
+  { id: 'Event / General Form', label: 'Event / General Form', hint: 'Great for camps, workshops, or external Google Form links.' },
+] as const;
+
 const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = ({ data, builder, done, fail }) => {
   const [controls, setControls] = useState<Required<BuilderPortalControls>>(() => resolvePortalControls(builder?.draft));
   const [feeInputs, setFeeInputs] = useState<Record<string, string>>(() => {
@@ -753,8 +1241,19 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
       },
     };
   });
+  const [customForm, setCustomForm] = useState({
+    name: '',
+    category: CUSTOM_FORM_TYPES[0].id as string,
+    deadline: '',
+    noDeadline: false,
+    url: '',
+  });
   const [saving, setSaving] = useState(false);
+  const [savingCustomForm, setSavingCustomForm] = useState(false);
   const counts: ProgramApplicationCounts = data.programApplicationCounts ?? builder?.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
+
+  const customFormRows = builder?.draft?.formTables?.table1Rows ?? [];
+  const openFormsCount = FORM_TOGGLE_ITEMS.filter(({ key }) => controls.forms[key] !== false).length;
 
   useEffect(() => {
     const resolved = resolvePortalControls(builder?.draft);
@@ -781,22 +1280,141 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
     });
   }, [builder]);
 
+  const applyPreset = (preset: 'all_open' | 'scholarship_job' | 'all_closed') => {
+    if (preset === 'all_open' || preset === 'all_closed') {
+      const val = preset === 'all_open';
+      setControls((prev) => ({
+        ...prev,
+        forms: {
+          scholarship: val,
+          freeEducation: val,
+          membership: val,
+          volunteer: val,
+          job: val,
+          internship: val,
+          partnership: val,
+          donation: val,
+        },
+      }));
+    } else {
+      setControls((prev) => ({
+        ...prev,
+        forms: {
+          scholarship: true,
+          job: true,
+          freeEducation: false,
+          membership: false,
+          volunteer: false,
+          internship: false,
+          partnership: false,
+          donation: true,
+        },
+      }));
+    }
+  };
+
+  const saveDraftPatch = async (patch: Partial<BuilderContentPayload>, successMessage: string) => {
+    const orgCode: OrgTypeCode = builder?.organizationTypeCode ?? (data.website.siteTemplate === 'ngo' ? 'ET-002' : data.website.siteTemplate === 'hospital' ? 'ET-003' : 'ET-001');
+    const templateFamily: TemplateFamily = builder?.templateFamily ?? 'premium_modern';
+    const baseDraft = builder?.draft ?? defaultBuilderContent(orgCode, data.facts?.name ?? data.website.title ?? 'Organization');
+    await apiRequest('/api/center/website-builder/draft', {
+      method: 'PUT',
+      body: JSON.stringify({
+        organizationTypeCode: orgCode,
+        templateFamily,
+        ...baseDraft,
+        ...patch,
+      }),
+    });
+    done(successMessage);
+  };
+
+  const handleAddCustomForm = async () => {
+    const cleanName = customForm.name.trim();
+    if (cleanName.length < 3) {
+      fail(new Error('Please enter a form title (at least 3 characters).'));
+      return;
+    }
+    const cleanUrl = customForm.url.trim();
+    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+      fail(new Error('External form link must start with https:// (or leave blank to use your built-in apply form).'));
+      return;
+    }
+    setSavingCustomForm(true);
+    try {
+      const orgCode: OrgTypeCode = builder?.organizationTypeCode ?? (data.website.siteTemplate === 'ngo' ? 'ET-002' : data.website.siteTemplate === 'hospital' ? 'ET-003' : 'ET-001');
+      const baseDraft = builder?.draft ?? defaultBuilderContent(orgCode, data.facts?.name ?? data.website.title ?? 'Organization');
+      const existingTables = baseDraft.formTables ?? {
+        table1Title: 'Active Online Application Forms',
+        table1Rows: [],
+        table2Title: 'Additional Forms & Downloads',
+        table2Rows: [],
+      };
+      const formattedDeadline = customForm.noDeadline
+        ? 'Open'
+        : (customForm.deadline
+          ? new Date(`${customForm.deadline}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : 'Open');
+      const nextRow = {
+        id: `form-${Date.now()}`,
+        name: cleanName,
+        category: customForm.category,
+        deadline: formattedDeadline,
+        url: cleanUrl,
+      };
+      await saveDraftPatch(
+        {
+          formTables: {
+            ...existingTables,
+            table1Rows: [nextRow, ...(existingTables.table1Rows ?? [])],
+          },
+        },
+        `Form "${cleanName}" added to your live website!`,
+      );
+      setCustomForm({
+        name: '',
+        category: CUSTOM_FORM_TYPES[0].id,
+        deadline: '',
+        noDeadline: false,
+        url: '',
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSavingCustomForm(false);
+    }
+  };
+
+  const handleRemoveCustomForm = async (rowId: string) => {
+    setSavingCustomForm(true);
+    try {
+      const orgCode: OrgTypeCode = builder?.organizationTypeCode ?? (data.website.siteTemplate === 'ngo' ? 'ET-002' : data.website.siteTemplate === 'hospital' ? 'ET-003' : 'ET-001');
+      const baseDraft = builder?.draft ?? defaultBuilderContent(orgCode, data.facts?.name ?? data.website.title ?? 'Organization');
+      const existingTables = baseDraft.formTables;
+      if (!existingTables) return;
+      await saveDraftPatch(
+        {
+          formTables: {
+            ...existingTables,
+            table1Rows: (existingTables.table1Rows ?? []).filter((r) => r.id !== rowId),
+          },
+        },
+        'Custom form removed from your website.',
+      );
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSavingCustomForm(false);
+    }
+  };
+
   const saveControls = async (nextControls: Required<BuilderPortalControls>) => {
     setSaving(true);
     try {
-      const orgCode: OrgTypeCode = builder?.organizationTypeCode ?? (data.website.siteTemplate === 'ngo' ? 'ET-002' : data.website.siteTemplate === 'hospital' ? 'ET-003' : 'ET-001');
-      const templateFamily: TemplateFamily = builder?.templateFamily ?? 'premium_modern';
-      const baseDraft = builder?.draft ?? defaultBuilderContent(orgCode, data.facts?.name ?? data.website.title ?? 'Organization');
-      await apiRequest('/api/center/website-builder/draft', {
-        method: 'PUT',
-        body: JSON.stringify({
-          organizationTypeCode: orgCode,
-          templateFamily,
-          ...baseDraft,
-          portalControls: nextControls,
-        }),
-      });
-      done('Forms & Fees settings updated and published live immediately!');
+      await saveDraftPatch(
+        { portalControls: nextControls },
+        'Forms & Fees settings updated and published live immediately!',
+      );
     } catch (e) {
       fail(e);
     } finally {
@@ -852,178 +1470,347 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <div className="space-y-4">
+      {/* Quick Add Custom Form to Website */}
       <Panel
-        title="Public Form Open / Close Controls"
-        description="Turn any website form Open or Closed anytime. Closed forms immediately show your custom notice on the live website — no Super Admin needed."
+        title="Quick Add Form to Live Website"
+        description="Publish a new Scholarship, Job/Bharti, Free Education, or Event form listing directly to your website in seconds."
       >
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {FORM_TOGGLE_ITEMS.map(({ key, label, desc }) => {
-            const isOpen = controls.forms[key] !== false;
-            return (
-              <label
-                key={key}
-                className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3.5 transition ${isOpen ? 'border-emerald-200 bg-emerald-50/40' : 'border-rose-200 bg-rose-50/50'}`}
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-slate-900">{label}</p>
-                  <p className="mt-0.5 text-xs text-slate-600">{desc}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                    {isOpen ? 'Open' : 'Closed'}
-                  </span>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <div className="space-y-3 rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-4">
+            <div>
+              <p className="text-xs font-bold text-slate-700">1. Choose Form Type</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {CUSTOM_FORM_TYPES.map((ft) => {
+                  const active = customForm.category === ft.id;
+                  return (
+                    <button
+                      key={ft.id}
+                      type="button"
+                      onClick={() => setCustomForm((prev) => ({ ...prev, category: ft.id }))}
+                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                        active
+                          ? 'border-emerald-700 bg-emerald-700 text-white shadow-2xs'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
+                      }`}
+                    >
+                      {ft.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {CUSTOM_FORM_TYPES.find((f) => f.id === customForm.category)?.hint}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                2. Form Title *
+                <input
+                  className={input}
+                  maxLength={140}
+                  value={customForm.name}
+                  onChange={(e) => setCustomForm((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="e.g. National Scholarship Exam 2027 Form"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  3. Last Date to Apply
+                  <input
+                    type="date"
+                    disabled={customForm.noDeadline}
+                    className={`${input} disabled:bg-slate-100 disabled:text-slate-400`}
+                    value={customForm.deadline}
+                    onChange={(e) => setCustomForm((prev) => ({ ...prev, deadline: e.target.value }))}
+                  />
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-600">
                   <input
                     type="checkbox"
-                    checked={isOpen}
-                    onChange={(e) => setControls((prev) => ({ ...prev, forms: { ...prev.forms, [key]: e.target.checked } }))}
-                    className="h-4 w-4 accent-emerald-600"
+                    checked={customForm.noDeadline}
+                    onChange={(e) => setCustomForm((prev) => ({ ...prev, noDeadline: e.target.checked, deadline: e.target.checked ? '' : prev.deadline }))}
+                    className="h-3.5 w-3.5 accent-emerald-600"
                   />
-                </div>
-              </label>
-            );
-          })}
-        </div>
-        <label className="mt-4 block text-xs font-bold text-slate-700">
-          Custom Closed-Form Notice (shown to visitors when a form is closed)
-          <textarea
-            className={input}
-            rows={2}
-            maxLength={400}
-            value={controls.closedNotice}
-            onChange={(e) => setControls((prev) => ({ ...prev, closedNotice: e.target.value }))}
-            placeholder={DEFAULT_PORTAL_CONTROLS.closedNotice}
-          />
-        </label>
-      </Panel>
-
-      <Panel
-        title="Scholarship, Job & Free Education Application Limits"
-        description="Set a maximum seat cap, auto-close last date (IST), and 1-application-per-applicant lock. Once full or expired, the public form closes automatically and blocks extra submissions server-side."
-      >
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {FORM_LIMIT_ITEMS.map(({ key, label, desc }) => {
-            const row = limitInputs[key];
-            const parsedMax = row.maxApplications.trim() ? Math.floor(Number(row.maxApplications.trim())) : null;
-            const previewEval = evaluateFormLimitStatus(
-              {
-                maxApplications: parsedMax && parsedMax > 0 ? parsedMax : null,
-                deadline: row.deadline.trim() || null,
-                onePerApplicant: row.onePerApplicant,
-              },
-              counts[key] ?? 0,
-            );
-            const pct = previewEval.maxApplications ? Math.min(100, Math.round((previewEval.usedCount / previewEval.maxApplications) * 100)) : 0;
-            const isManuallyClosed = controls.forms[key] === false;
-            const tone = isManuallyClosed || !previewEval.open ? 'red' : (previewEval.remaining !== null && previewEval.remaining <= 5 ? 'amber' : 'green');
-            const statusText = isManuallyClosed ? 'Manually Closed' : (!previewEval.open ? (previewEval.badgeLabel || 'Auto-Closed') : (previewEval.badgeLabel || 'Open · Unlimited'));
-            return (
-              <div key={key} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-extrabold text-slate-900">{label}</h4>
-                    <Badge tone={tone}>{statusText}</Badge>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-600">{desc}</p>
-
-                  <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-600">Received (Active)</span>
-                      <span className="font-black text-slate-900">
-                        {previewEval.usedCount.toLocaleString('en-IN')}
-                        {previewEval.maxApplications ? ` / ${previewEval.maxApplications.toLocaleString('en-IN')}` : ' (No cap)'}
-                      </span>
-                    </div>
-                    {previewEval.maxApplications !== null && (
-                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full transition-all ${pct >= 100 ? 'bg-rose-600' : pct >= 85 ? 'bg-amber-500' : 'bg-emerald-600'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-3 space-y-2.5">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Max Applications (blank = unlimited)
-                      <input
-                        type="number"
-                        min={1}
-                        max={1000000}
-                        step={1}
-                        className={input}
-                        value={row.maxApplications}
-                        onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], maxApplications: e.target.value } }))}
-                        placeholder="e.g. 500"
-                      />
-                    </label>
-                    <label className="block text-xs font-bold text-slate-700">
-                      Auto-Close Last Date (IST, inclusive)
-                      <input
-                        type="date"
-                        className={input}
-                        value={row.deadline}
-                        onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], deadline: e.target.value } }))}
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={row.onePerApplicant}
-                        onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], onePerApplicant: e.target.checked } }))}
-                        className="h-4 w-4 accent-emerald-600"
-                      />
-                      <span>1 application per applicant (Mobile/Email lock)</span>
-                    </label>
-                  </div>
-                </div>
+                  Open / No Deadline
+                </label>
               </div>
-            );
-          })}
+
+              <label className="block text-xs font-bold text-slate-700">
+                4. External Form URL (optional)
+                <input
+                  type="url"
+                  className={input}
+                  maxLength={300}
+                  value={customForm.url}
+                  onChange={(e) => setCustomForm((prev) => ({ ...prev, url: e.target.value }))}
+                  placeholder="Leave blank for built-in online form"
+                />
+              </label>
+            </div>
+
+            <button
+              type="button"
+              disabled={savingCustomForm}
+              onClick={() => void handleAddCustomForm()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-600 disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" /> {savingCustomForm ? 'Adding Form…' : '+ Add Form to Live Website'}
+            </button>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-extrabold text-slate-900">Active Custom Forms ({customFormRows.length})</p>
+              <Badge tone={customFormRows.length > 0 ? 'green' : 'slate'}>
+                {customFormRows.length > 0 ? 'Shown on Website' : 'None Added'}
+              </Badge>
+            </div>
+            {customFormRows.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center">
+                <FileText className="mx-auto h-5 w-5 text-slate-400" />
+                <p className="mt-1.5 text-xs font-bold text-slate-700">No custom forms listed yet</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">Add a Scholarship, Job, or Event form on the left to display it in your website&apos;s Active Forms list.</p>
+              </div>
+            ) : (
+              <ul className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                {customFormRows.map((row) => (
+                  <li key={row.id} className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-slate-900">{row.name}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-800">{row.category || 'Form'}</span>
+                        <span className="inline-flex items-center gap-0.5"><Calendar className="h-3 w-3" /> {row.deadline || 'Open'}</span>
+                      </p>
+                      {row.url && (
+                        <a href={row.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:underline">
+                          <ExternalLink className="h-3 w-3" /> External Link
+                        </a>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingCustomForm}
+                      onClick={() => void handleRemoveCustomForm(row.id)}
+                      className="shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       </Panel>
 
-      <Panel
-        title="Form Fee Settings (Increase, Decrease, or Set ₹0 Free)"
-        description="Leave any box blank to keep the default fee, enter 0 to make a form Free, or enter any new ₹ amount to increase/decrease fees live."
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {FEE_CONFIG_ITEMS.map(({ key, label, defaultHint }) => (
-            <label key={key} className="block rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs font-bold text-slate-700">
-              <span className="flex items-center gap-1"><IndianRupee className="h-3.5 w-3.5 text-brand-700" /> {label}</span>
-              <input
-                type="number"
-                min={0}
-                max={1000000}
-                step={1}
-                className={input}
-                value={feeInputs[key] ?? ''}
-                onChange={(e) => setFeeInputs((prev) => ({ ...prev, [key]: e.target.value }))}
-                placeholder={defaultHint}
-              />
-              <span className="mt-1 block text-[11px] font-normal text-slate-500">{defaultHint}</span>
-            </label>
-          ))}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => setFeeInputs(Object.fromEntries(FEE_CONFIG_ITEMS.map(({ key }) => [key, ''])))}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" /> Reset Default Fees
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" /> {saving ? 'Publishing…' : 'Save & Publish Forms, Limits & Fees Live'}
-          </button>
-        </div>
-      </Panel>
-    </form>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Panel
+          title="Public Form Open / Close Controls"
+          description="Turn any website form Open or Closed anytime. Closed forms immediately show your custom notice on the live website — no Super Admin needed."
+        >
+          {/* Summary & 1-Click Presets */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge tone={openFormsCount > 0 ? 'green' : 'red'}>{openFormsCount} / {FORM_TOGGLE_ITEMS.length} Built-in Forms Open</Badge>
+              <Badge tone="slate">{customFormRows.length} Custom Website Forms</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-500">Quick Presets:</span>
+              <button
+                type="button"
+                onClick={() => applyPreset('all_open')}
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+              >
+                Open All Forms
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('scholarship_job')}
+                className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] font-extrabold text-brand-800 hover:bg-brand-100"
+              >
+                Scholarship + Job Only
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('all_closed')}
+                className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-800 hover:bg-rose-100"
+              >
+                Close All Forms
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {FORM_TOGGLE_ITEMS.map(({ key, label, desc }) => {
+              const isOpen = controls.forms[key] !== false;
+              return (
+                <label
+                  key={key}
+                  className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3.5 transition ${isOpen ? 'border-emerald-200 bg-emerald-50/40' : 'border-rose-200 bg-rose-50/50'}`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-slate-900">{label}</p>
+                    <p className="mt-0.5 text-xs text-slate-600">{desc}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                      {isOpen ? 'Open' : 'Closed'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={isOpen}
+                      onChange={(e) => setControls((prev) => ({ ...prev, forms: { ...prev.forms, [key]: e.target.checked } }))}
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+          <label className="mt-4 block text-xs font-bold text-slate-700">
+            Custom Closed-Form Notice (shown to visitors when a form is closed)
+            <textarea
+              className={input}
+              rows={2}
+              maxLength={400}
+              value={controls.closedNotice}
+              onChange={(e) => setControls((prev) => ({ ...prev, closedNotice: e.target.value }))}
+              placeholder={DEFAULT_PORTAL_CONTROLS.closedNotice}
+            />
+          </label>
+        </Panel>
+
+        <Panel
+          title="Scholarship, Job & Free Education Application Limits"
+          description="Set a maximum seat cap, auto-close last date (IST), and 1-application-per-applicant lock. Once full or expired, the public form closes automatically and blocks extra submissions server-side."
+        >
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {FORM_LIMIT_ITEMS.map(({ key, label, desc }) => {
+              const row = limitInputs[key];
+              const parsedMax = row.maxApplications.trim() ? Math.floor(Number(row.maxApplications.trim())) : null;
+              const previewEval = evaluateFormLimitStatus(
+                {
+                  maxApplications: parsedMax && parsedMax > 0 ? parsedMax : null,
+                  deadline: row.deadline.trim() || null,
+                  onePerApplicant: row.onePerApplicant,
+                },
+                counts[key] ?? 0,
+              );
+              const pct = previewEval.maxApplications ? Math.min(100, Math.round((previewEval.usedCount / previewEval.maxApplications) * 100)) : 0;
+              const isManuallyClosed = controls.forms[key] === false;
+              const tone = isManuallyClosed || !previewEval.open ? 'red' : (previewEval.remaining !== null && previewEval.remaining <= 5 ? 'amber' : 'green');
+              const statusText = isManuallyClosed ? 'Manually Closed' : (!previewEval.open ? (previewEval.badgeLabel || 'Auto-Closed') : (previewEval.badgeLabel || 'Open · Unlimited'));
+              return (
+                <div key={key} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-sm font-extrabold text-slate-900">{label}</h4>
+                      <Badge tone={tone}>{statusText}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">{desc}</p>
+
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-600">Received (Active)</span>
+                        <span className="font-black text-slate-900">
+                          {previewEval.usedCount.toLocaleString('en-IN')}
+                          {previewEval.maxApplications ? ` / ${previewEval.maxApplications.toLocaleString('en-IN')}` : ' (No cap)'}
+                        </span>
+                      </div>
+                      {previewEval.maxApplications !== null && (
+                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className={`h-full rounded-full transition-all ${pct >= 100 ? 'bg-rose-600' : pct >= 85 ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-3 space-y-2.5">
+                      <label className="block text-xs font-bold text-slate-700">
+                        Max Applications (blank = unlimited)
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000000}
+                          step={1}
+                          className={input}
+                          value={row.maxApplications}
+                          onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], maxApplications: e.target.value } }))}
+                          placeholder="e.g. 500"
+                        />
+                      </label>
+                      <label className="block text-xs font-bold text-slate-700">
+                        Auto-Close Last Date (IST, inclusive)
+                        <input
+                          type="date"
+                          className={input}
+                          value={row.deadline}
+                          onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], deadline: e.target.value } }))}
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={row.onePerApplicant}
+                          onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], onePerApplicant: e.target.checked } }))}
+                          className="h-4 w-4 accent-emerald-600"
+                        />
+                        <span>1 application per applicant (Mobile/Email lock)</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Panel>
+
+        <Panel
+          title="Form Fee Settings (Increase, Decrease, or Set ₹0 Free)"
+          description="Leave any box blank to keep the default fee, enter 0 to make a form Free, or enter any new ₹ amount to increase/decrease fees live."
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {FEE_CONFIG_ITEMS.map(({ key, label, defaultHint }) => (
+              <label key={key} className="block rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs font-bold text-slate-700">
+                <span className="flex items-center gap-1"><IndianRupee className="h-3.5 w-3.5 text-brand-700" /> {label}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  step={1}
+                  className={input}
+                  value={feeInputs[key] ?? ''}
+                  onChange={(e) => setFeeInputs((prev) => ({ ...prev, [key]: e.target.value }))}
+                  placeholder={defaultHint}
+                />
+                <span className="mt-1 block text-[11px] font-normal text-slate-500">{defaultHint}</span>
+              </label>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setFeeInputs(Object.fromEntries(FEE_CONFIG_ITEMS.map(({ key }) => [key, ''])))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Default Fees
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" /> {saving ? 'Publishing…' : 'Save & Publish Forms, Limits & Fees Live'}
+            </button>
+          </div>
+        </Panel>
+      </form>
+    </div>
   );
 };
