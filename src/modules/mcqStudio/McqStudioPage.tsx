@@ -1130,17 +1130,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     if (isSignedIn) void loadAuthenticatedData();
   }, [isSignedIn, loadAuthenticatedData]);
 
-  // Never show the login screen to an already signed-in teacher (or student on student auth tab)
+  // Never show the login screen to an already signed-in teacher (or student, unless setting optional password right after OTP)
   useEffect(() => {
     if (!teacherAuthChecked) return;
     if (isSignedIn && tab === 'auth') {
       setTab('dashboard');
       return;
     }
-    if (studentAccount && !isSignedIn && tab === 'auth' && authMode === 'student') {
+    if (studentAccount && !isSignedIn && tab === 'auth' && authMode === 'student' && !studentNeedsPasswordSetup) {
       setTab('explore');
     }
-  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode]);
+  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup]);
 
   // Handle initial deep links (/mcq-studio/channel/:handle or ?session= / ?test=)
   useEffect(() => {
