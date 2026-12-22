@@ -2363,33 +2363,38 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         </div>
       )}
 
-      {/* ================= SHELL: HORIZONTAL TOP TAB BAR + WORKSPACE ================= */}
+      {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
       <div className="flex flex-1 flex-col bg-[#F4F7FC]">
-        {/* Clean White Horizontal Top Navigation Bar (Matches Reference Mockup) */}
+        {/* Top White Horizontal Bar (Matches Reference Image: Creator Studio | Question Bank | Exams | MCQ Mart | Mock Tests | Previous Papers) */}
         {isSignedIn && (
           <div className="border-b border-[#DCE6F5] bg-white shadow-[0_1px_4px_rgba(15,35,95,0.04)]">
             <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4">
               <nav className="flex flex-1 items-center gap-1 overflow-x-auto">
-                {navItems.map((item) => {
-                  const isViewingOwnChannel =
-                    tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
-                  const isActive =
-                    tab === item.id ||
-                    (item.id === 'my-channel' && isViewingOwnChannel) ||
-                    (item.id === 'explore' && (tab === 'viewer' || tab === 'test' || (tab === 'channel-view' && !isViewingOwnChannel)));
+                {(
+                  [
+                    { id: 'studio' as StudioTab, label: 'Creator Studio' },
+                    { id: 'question-bank' as StudioTab, label: 'Question Bank' },
+                    { id: 'exam-analytics' as StudioTab, label: 'Exams' },
+                    { id: 'mcq-mart' as StudioTab, label: 'MCQ Mart' },
+                    { id: 'pdf-mart' as StudioTab, label: 'PDF Mart' },
+                    { id: 'mock-tests' as StudioTab, label: 'Mock Tests' },
+                    { id: 'pyq' as StudioTab, label: 'Previous Papers' },
+                    { id: 'explore' as StudioTab, label: 'Channels & Live' },
+                  ] as const
+                ).map((topItem) => {
+                  const isActive = tab === topItem.id;
                   return (
                     <button
-                      key={item.id}
+                      key={topItem.id}
                       type="button"
-                      onClick={() => handleNavClick(item)}
-                      className={`relative flex shrink-0 items-center gap-1.5 border-b-[3px] px-3.5 py-3 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                      onClick={() => setTab(topItem.id)}
+                      className={`relative shrink-0 border-b-[3px] px-3.5 py-3 text-xs font-extrabold whitespace-nowrap transition cursor-pointer ${
                         isActive
                           ? 'border-[#1D5CE5] text-[#1D5CE5]'
-                          : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-[#0B1942]'
+                          : 'border-transparent text-[#0B1942] hover:border-slate-300 hover:text-[#1D5CE5]'
                       }`}
                     >
-                      {item.icon}
-                      <span>{item.label}</span>
+                      {topItem.label}
                     </button>
                   );
                 })}
@@ -2398,7 +2403,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('recharge')}
-                className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-[#BFD5FA] bg-[#EEF5FF] px-3 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-[#DCEBFF] xl:inline-flex cursor-pointer"
+                className="hidden shrink-0 items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#174BC2] xl:inline-flex cursor-pointer"
               >
                 <Wallet className="h-3.5 w-3.5" />
                 <span>₹199 = 30 Hrs</span>
@@ -2407,10 +2412,66 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </div>
         )}
 
+        {/* Body Shell: Left Dark Royal-Navy Sidebar (with bottom blue wave) + Workspace */}
+        <div className="flex flex-1 flex-col lg:flex-row">
+          {isSignedIn && (
+            <aside className="relative flex shrink-0 flex-col justify-between overflow-hidden bg-gradient-to-b from-[#071A4B] via-[#07153E] to-[#050E2B] text-slate-200 lg:w-56">
+              <div className="relative z-10 p-3">
+                <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+                  {(
+                    [
+                      { id: 'dashboard' as StudioTab, label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
+                      { id: 'question-bank' as StudioTab, label: 'My MCQ Banks', icon: <Folder className="h-4 w-4" /> },
+                      { id: 'converter' as StudioTab, label: 'Question Library', icon: <ListChecks className="h-4 w-4" /> },
+                      { id: 'studio' as StudioTab, label: 'Test Builder & Live', icon: <Tv className="h-4 w-4" /> },
+                      { id: 'mcq-mart' as StudioTab, label: 'Published Banks', icon: <BookOpen className="h-4 w-4" /> },
+                      { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
+                      { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
+                      { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
+                      { id: 'recordings' as StudioTab, label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
+                      { id: 'earnings' as StudioTab, label: 'Earnings', icon: <IndianRupee className="h-4 w-4" /> },
+                      { id: 'recharge' as StudioTab, label: 'Settings & Plan', icon: <Wallet className="h-4 w-4" /> },
+                    ] as const
+                  ).map((item) => {
+                    const isViewingOwnChannel =
+                      tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
+                    const isActive = tab === item.id || (item.id === 'my-channel' && isViewingOwnChannel);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                          isActive
+                            ? 'bg-[#1D5CE5] text-white shadow-[0_4px_12px_rgba(29,92,229,0.45)]'
+                            : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              {/* Signature Bright Blue Wave at Bottom of Left Sidebar (Exact Match to Reference Image) */}
+              <div className="pointer-events-none relative z-0 hidden h-28 overflow-hidden lg:block">
+                <svg viewBox="0 0 220 120" preserveAspectRatio="none" className="absolute bottom-0 left-0 h-full w-full">
+                  <path d="M0,75 C70,40 140,105 220,30 L220,120 L0,120 Z" fill="#1D5CE5" opacity="0.85" />
+                  <path d="M0,95 C80,65 150,115 220,55 L220,120 L0,120 Z" fill="#2563EB" />
+                </svg>
+                <p className="relative z-10 px-4 pt-16 text-center text-[10px] font-bold text-white/90">
+                  by ELTNOY Technology
+                </p>
+              </div>
+            </aside>
+          )}
+
         {/* Main Content Area */}
-        <div className="flex flex-1 flex-col">
+        <div className="flex flex-1 flex-col min-w-0">
           {/* Website Ads Monetization Banner (Explicitly Excluded from Recording) */}
-          {tab !== 'auth' && (
+          {tab !== 'auth' && tab !== 'question-bank' && (
             <div className="border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
               <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2431,8 +2492,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           )}
 
           <main
-            className={`mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 ${
-              tab === 'auth' ? 'flex items-center py-8 sm:py-12' : 'py-5'
+            className={`mx-auto w-full flex-1 px-4 sm:px-6 ${
+              tab === 'question-bank'
+                ? 'max-w-[1440px] py-5'
+                : tab === 'auth'
+                  ? 'max-w-6xl flex items-center py-8 sm:py-12'
+                  : 'max-w-6xl py-5'
             }`}
           >
             {/* ================= 0A. INSTITUTE & STUDENT AUTH PORTAL ================= */}
@@ -6358,6 +6423,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             <span className="font-black text-[#0B1942]">MCQCast</span> — Create. Teach. Broadcast. ·{' '}
             <span className="font-extrabold text-[#6D28D9]">Powered by ELTNOY Technology</span>
           </footer>
+        </div>
         </div>
       </div>
     </div>
