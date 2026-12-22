@@ -989,7 +989,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
                FROM mcq_studio_bank_questions
               GROUP BY folder_id
            ) cnt ON cnt.folder_id = f.id
-          WHERE f.teacher_id = $1 AND f.is_published = true AND f.visibility = 'public'
+          WHERE f.teacher_id = $1
+            AND f.is_published = true
+            AND f.visibility = 'public'
+            AND COALESCE(f.distribution_mode, 'b2c') <> 'b2b'
           ORDER BY f.updated_at DESC, f.created_at DESC
           LIMIT 80`,
         [channel.userId],
@@ -1022,6 +1025,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         shuffleOptions: r.shuffle_options !== false,
         isPublished: true,
         allowPyqPurchase: Boolean(r.allow_pyq_purchase),
+        distributionMode: String(r.distribution_mode ?? (r.is_free !== false ? 'free' : 'b2c')),
         description: String(r.description ?? ''),
         questionCount: Number(r.question_count ?? 0),
         academyName: channel.channelName,
@@ -1109,11 +1113,23 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       };
     });
     if (folder.shuffle_questions !== false && questions.length > 1) {
-      for (let i = questions.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [questions[i], questions[j]] = [questions[j], questions[i]];
+      // Group by sectionName so multi-section exams shuffle within each section without mixing subjects
+      const sectionGroups = new Map<string, typeof questions>();
+      for (const q of questions) {
+        const sec = q.sectionName || 'Section A';
+        const list = sectionGroups.get(sec) ?? [];
+        list.push(q);
+        sectionGroups.set(sec, list);
       }
-      questions = questions.map((q, idx) => ({ ...q, orderIndex: idx }));
+      const shuffledGrouped: typeof questions = [];
+      for (const group of sectionGroups.values()) {
+        for (let i = group.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [group[i], group[j]] = [group[j], group[i]];
+        }
+        shuffledGrouped.push(...group);
+      }
+      questions = shuffledGrouped.map((q, idx) => ({ ...q, orderIndex: idx }));
     }
     const firstPoints = questions[0]?.points ?? 1;
     const firstNegative = questions[0]?.negativeMarks ?? 0;
@@ -4270,8 +4286,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       `INSERT INTO mcq_studio_question_folders (
          id, teacher_id, name, subject, chapter_name, exam_level, language,
          visibility, is_free, price_paise, category, share_slug,
-         shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,'pyq',$8,true,true,false,false,$9)
+         shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
+         target_question_count, duration_minutes
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,'pyq',$8,true,true,false,false,$9,$10,$11)
        RETURNING *`,
       [
         newFolderId,
@@ -4283,6 +4300,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         String(src.language ?? 'English'),
         newSlug,
         String(src.description ?? ''),
+        Number(src.target_question_count ?? Math.max(1, srcQs.rows.length)),
+        Number(src.duration_minutes ?? Math.max(1, srcQs.rows.length)),
       ],
     );
 
@@ -4292,8 +4311,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const { rows: qRows } = await database.query(
         `INSERT INTO mcq_studio_bank_questions (
            id, folder_id, teacher_id, question_text, question_image_url,
-           options_json, option_images_json, correct_index, explanation, difficulty, points
-         ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11)
+           options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
+         ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
          RETURNING *`,
         [
           qId,
@@ -4307,6 +4326,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           String(q.explanation ?? ''),
           String(q.difficulty ?? 'Medium'),
           Number(q.points ?? 1),
+          Number(q.negative_marks ?? 0),
+          String(q.section_name ?? 'Section A'),
         ],
       );
       if (qRows[0]) copiedQuestions.push(qRows[0]);

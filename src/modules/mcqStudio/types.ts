@@ -79,6 +79,7 @@ export interface McqQuestionView {
   explanation?: string | null;
   points?: number;
   negativeMarks?: number;
+  sectionName?: string;
 }
 
 export interface McqNoteItem {
@@ -98,6 +99,7 @@ export interface McqTestSeriesSummary {
   teacherName: string;
   title: string;
   subject: string;
+  description?: string;
   questionCount: number;
   pricePaise: number;
   durationMinutes?: number;

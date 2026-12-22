@@ -325,16 +325,46 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     return questions.filter((q) => q.folderId === activeFolder.id);
   }, [questions, activeFolder]);
 
-  // Merge default Section A-D with any saved custom section names from this test's questions
+  const savedSectionKey = useMemo(
+    () =>
+      Array.from(new Set(folderQuestions.map((q) => (q.sectionName || 'Section A').trim()).filter(Boolean))).join('|'),
+    [folderQuestions],
+  );
+
+  // Merge default Section A-D with any saved custom section names (also reacts when questions load after refresh)
   useEffect(() => {
-    const savedNames = Array.from(
-      new Set(folderQuestions.map((q) => (q.sectionName || 'Section A').trim()).filter(Boolean)),
-    );
+    const savedNames = savedSectionKey ? savedSectionKey.split('|').filter(Boolean) : [];
     const merged = Array.from(new Set([...DEFAULT_SECTIONS, ...savedNames]));
     setSections(merged);
     setActiveSection((prev) => (merged.includes(prev) ? prev : merged[0] || 'Section A'));
     setRenamingSectionIdx(null);
-  }, [activeFolder?.id]);
+  }, [activeFolder?.id, savedSectionKey]);
+
+  const handleCommitSectionRename = async (sIdx: number, oldName: string) => {
+    const trimmed = renameSectionInput.trim();
+    setRenamingSectionIdx(null);
+    if (!trimmed || trimmed === oldName) return;
+    setSections((prev) => prev.map((item, i) => (i === sIdx ? trimmed : item)));
+    if (activeSection === oldName) setActiveSection(trimmed);
+    // Persist rename to any questions already saved under oldName so refresh won't duplicate sections
+    if (onUpdateQuestion) {
+      const affected = folderQuestions.filter((q) => ((q.sectionName || 'Section A').trim() || 'Section A') === oldName);
+      for (const q of affected) {
+        await onUpdateQuestion(q.id, {
+          questionText: q.questionText,
+          questionImageUrl: q.questionImageUrl || '',
+          options: q.options,
+          optionImages: q.optionImages || [],
+          correctIndex: q.correctIndex,
+          explanation: q.explanation || '',
+          difficulty: q.difficulty || 'Medium',
+          points: q.points || 1,
+          negativeMarks: q.negativeMarks ?? 0,
+          sectionName: trimmed,
+        });
+      }
+    }
+  };
 
   // Non-empty sections (auto-omits empty sections in preview & finalized test summary)
   const nonEmptySections = useMemo(() => {
@@ -1151,12 +1181,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   onChange={(e) => setRenameSectionInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      const trimmed = renameSectionInput.trim();
-                      if (trimmed) {
-                        setSections((prev) => prev.map((item, i) => (i === sIdx ? trimmed : item)));
-                        if (activeSection === sec) setActiveSection(trimmed);
-                      }
-                      setRenamingSectionIdx(null);
+                      void handleCommitSectionRename(sIdx, sec);
                     } else if (e.key === 'Escape') {
                       setRenamingSectionIdx(null);
                     }
@@ -1165,14 +1190,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    const trimmed = renameSectionInput.trim();
-                    if (trimmed) {
-                      setSections((prev) => prev.map((item, i) => (i === sIdx ? trimmed : item)));
-                      if (activeSection === sec) setActiveSection(trimmed);
-                    }
-                    setRenamingSectionIdx(null);
-                  }}
+                  onClick={() => void handleCommitSectionRename(sIdx, sec)}
                   className="rounded bg-[#7C3AED] px-1.5 py-0.5 text-[10px] font-extrabold text-white cursor-pointer"
                 >
                   OK

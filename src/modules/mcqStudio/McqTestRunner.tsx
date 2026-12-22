@@ -761,6 +761,55 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Main Question Area */}
           <div className="space-y-4 lg:col-span-8">
+            {/* Exam Instructions Banner (if teacher added instructions) */}
+            {testSeries.description && testSeries.description.trim() && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950">
+                <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800">Exam Instructions</p>
+                <p className="mt-1 whitespace-pre-line font-medium leading-relaxed">{testSeries.description}</p>
+              </div>
+            )}
+
+            {/* Section Tabs Bar (auto-shown when test has 2+ non-empty sections) */}
+            {(() => {
+              const secMap = new Map<string, { firstIdx: number; count: number }>();
+              questions.forEach((q, idx) => {
+                const sec = (q.sectionName || 'Section A').trim() || 'Section A';
+                const existing = secMap.get(sec);
+                if (existing) existing.count += 1;
+                else secMap.set(sec, { firstIdx: idx, count: 1 });
+              });
+              if (secMap.size <= 1) return null;
+              const activeSecName = (currentQ?.sectionName || 'Section A').trim() || 'Section A';
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#D8C7FF] bg-[#F5F0FF]/80 px-3.5 py-2">
+                  <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#6D28D9]">Sections:</span>
+                  {Array.from(secMap.entries()).map(([secName, info]) => {
+                    const isCur = activeSecName === secName;
+                    return (
+                      <button
+                        key={secName}
+                        type="button"
+                        onClick={() => {
+                          setViewMode('single');
+                          setCurrentIndex(info.firstIdx);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-extrabold transition cursor-pointer ${
+                          isCur
+                            ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                            : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-[#EDE6FF]'
+                        }`}
+                      >
+                        <span>{secName}</span>
+                        <span className={`rounded-full px-1.5 text-[10px] ${isCur ? 'bg-white/20 text-white' : 'bg-[#F5F0FF] text-[#6D28D9]'}`}>
+                          {info.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
             {/* Mode Switcher Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5">
               <p className="text-xs font-extrabold text-slate-700">
@@ -797,12 +846,19 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
             ) : viewMode === 'single' && currentQ ? (
               <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
                 <div className="flex items-start justify-between gap-3">
-                  <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-indigo-800">
-                    Q.{currentIndex + 1} · +{currentQ.points ?? testSeries.marksPerQuestion ?? 1} Mark{(currentQ.points ?? testSeries.marksPerQuestion ?? 1) > 1 ? 's' : ''} ·{' '}
-                    {(currentQ.negativeMarks ?? testSeries.negativeMarks ?? 0) > 0
-                      ? `-${currentQ.negativeMarks ?? testSeries.negativeMarks} Negative`
-                      : 'No Negative Marking'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {currentQ.sectionName && (
+                      <span className="rounded-lg bg-[#EDE6FF] px-2.5 py-1 text-[11px] font-black text-[#6D28D9]">
+                        {currentQ.sectionName}
+                      </span>
+                    )}
+                    <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-indigo-800">
+                      Q.{currentIndex + 1} · +{currentQ.points ?? testSeries.marksPerQuestion ?? 1} Mark{(currentQ.points ?? testSeries.marksPerQuestion ?? 1) > 1 ? 's' : ''} ·{' '}
+                      {(currentQ.negativeMarks ?? testSeries.negativeMarks ?? 0) > 0
+                        ? `-${currentQ.negativeMarks ?? testSeries.negativeMarks} Negative`
+                        : 'No Negative Marking'}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"

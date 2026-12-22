@@ -92,6 +92,7 @@ export interface TestListViewProps {
       visibility: 'private' | 'public';
       testMode: 'single' | 'group';
       isPublished: boolean;
+      distributionMode: 'private' | 'b2b' | 'b2c' | 'both' | 'free';
     }>,
   ) => Promise<void>;
   onDeleteTest: (testId: string) => Promise<void>;
@@ -310,24 +311,44 @@ export const TestListView: React.FC<TestListViewProps> = ({
                           >
                             {test.testMode === 'group' ? 'Group Test' : 'Single Test'}
                           </button>
-                          <button
-                            type="button"
-                            disabled={busy || !onUpdateTest}
-                            onClick={() =>
-                              onUpdateTest &&
-                              void onUpdateTest(test.id, {
-                                visibility: test.visibility === 'private' ? 'public' : 'private',
-                              })
-                            }
-                            title="Click to switch Private / Public Visibility"
-                            className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition cursor-pointer ${
-                              test.visibility === 'private'
-                                ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                                : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            }`}
-                          >
-                            {test.visibility === 'private' ? 'Private' : 'Public'}
-                          </button>
+                          {test.isPublished ? (
+                            <button
+                              type="button"
+                              disabled={busy || !onUpdateTest}
+                              onClick={() => {
+                                if (!onUpdateTest) return;
+                                const isPriv = (test.distributionMode || test.visibility) === 'private';
+                                void onUpdateTest(test.id, {
+                                  visibility: isPriv ? 'public' : 'private',
+                                  distributionMode: isPriv ? 'b2c' : 'private',
+                                });
+                              }}
+                              title="Click to switch Private Link / Public"
+                              className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition cursor-pointer ${
+                                (test.distributionMode || test.visibility) === 'private'
+                                  ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                  : test.distributionMode === 'free'
+                                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                    : 'bg-sky-100 text-sky-800 hover:bg-sky-200'
+                              }`}
+                            >
+                              {test.distributionMode === 'free'
+                                ? 'Free Test'
+                                : test.distributionMode === 'b2b'
+                                  ? 'B2B'
+                                  : test.distributionMode === 'both'
+                                    ? 'B2B + B2C'
+                                    : test.distributionMode === 'b2c'
+                                      ? 'B2C'
+                                      : test.visibility === 'private'
+                                        ? 'Private Link'
+                                        : 'Public'}
+                            </button>
+                          ) : (
+                            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-extrabold text-slate-500">
+                              Draft
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
@@ -356,17 +377,19 @@ export const TestListView: React.FC<TestListViewProps> = ({
                               </button>
                             );
                           })()}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigator.clipboard.writeText(link);
-                              if (notify) notify('ok', `Share link copied: ${link}`);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-[11px] font-extrabold text-[#7C3AED] hover:bg-purple-100 cursor-pointer"
-                            title={link}
-                          >
-                            <Share2 className="h-3.5 w-3.5" /> Link
-                          </button>
+                          {test.isPublished && (test.distributionMode || test.visibility) === 'private' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(link);
+                                if (notify) notify('ok', `Private share link copied: ${link}`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-[11px] font-extrabold text-[#7C3AED] hover:bg-purple-100 cursor-pointer"
+                              title={link}
+                            >
+                              <Share2 className="h-3.5 w-3.5" /> Link
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onOpenTestEditor(test.id)}
