@@ -520,3 +520,53 @@ ALTER TABLE mcq_studio_bank_questions
 ALTER TABLE mcq_studio_bank_questions
   ADD COLUMN IF NOT EXISTS points integer NOT NULL DEFAULT 1;
 
+-- Phase 6: Custom Teacher Courses/Subjects, Target Question Count & Live MCQ Mart Nested Folders (B2C/B2B Folder Pricing)
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS target_question_count integer NOT NULL DEFAULT 25;
+
+CREATE TABLE IF NOT EXISTS mcq_studio_teacher_taxonomy (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('course', 'subject')),
+  name text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (teacher_id, kind, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_teacher_taxonomy_lookup
+  ON mcq_studio_teacher_taxonomy (teacher_id, kind, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_mart_folders (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  parent_folder_id text REFERENCES mcq_studio_mart_folders(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  icon_key text NOT NULL DEFAULT 'folder',
+  logo_url text NOT NULL DEFAULT '',
+  sell_b2c boolean NOT NULL DEFAULT true,
+  b2c_price_paise integer NOT NULL DEFAULT 0 CHECK (b2c_price_paise >= 0),
+  sell_b2b boolean NOT NULL DEFAULT false,
+  b2b_price_paise integer NOT NULL DEFAULT 0 CHECK (b2b_price_paise >= 0),
+  is_published boolean NOT NULL DEFAULT false,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_mart_folders_teacher
+  ON mcq_studio_mart_folders (teacher_id, parent_folder_id, sort_order, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_mart_folder_tests (
+  id text PRIMARY KEY,
+  mart_folder_id text NOT NULL REFERENCES mcq_studio_mart_folders(id) ON DELETE CASCADE,
+  test_folder_id text NOT NULL REFERENCES mcq_studio_question_folders(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (mart_folder_id, test_folder_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_mart_folder_tests_folder
+  ON mcq_studio_mart_folder_tests (mart_folder_id, sort_order, created_at ASC);
+

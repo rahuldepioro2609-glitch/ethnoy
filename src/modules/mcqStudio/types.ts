@@ -378,6 +378,7 @@ export interface McqQuestionBankFolder {
   allowPyqPurchase: boolean;
   description: string;
   questionCount: number;
+  targetQuestionCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -445,6 +446,39 @@ export interface McqPdfMartItem {
   compressedSizeBytes?: number;
   compressionRatioPercent?: number;
   isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McqMartFolderTestSummary {
+  id: string;
+  name: string;
+  subject: string;
+  examLevel: string;
+  chapterName: string;
+  language: string;
+  questionCount: number;
+  targetQuestionCount: number;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+}
+
+export interface McqMartFolderItem {
+  id: string;
+  teacherId: string;
+  parentFolderId: string | null;
+  name: string;
+  description: string;
+  iconKey: string;
+  logoUrl: string;
+  sellB2c: boolean;
+  b2cPricePaise: number;
+  sellB2b: boolean;
+  b2bPricePaise: number;
+  isPublished: boolean;
+  sortOrder: number;
+  testIds: string[];
+  tests?: McqMartFolderTestSummary[];
   createdAt: string;
   updatedAt: string;
 }

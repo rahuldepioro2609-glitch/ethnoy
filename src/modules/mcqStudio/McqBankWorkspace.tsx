@@ -146,6 +146,7 @@ export interface McqBankWorkspaceProps {
     shuffleQuestions: boolean;
     shuffleOptions: boolean;
     allowPyqPurchase: boolean;
+    targetQuestionCount?: number;
   }) => Promise<void>;
   onUpdateFolder: (
     folderId: string,
@@ -163,6 +164,7 @@ export interface McqBankWorkspaceProps {
       shuffleOptions: boolean;
       isPublished: boolean;
       allowPyqPurchase: boolean;
+      targetQuestionCount: number;
     }>,
   ) => Promise<void>;
   onDeleteFolder: (folderId: string, folderName: string) => Promise<void>;
@@ -170,6 +172,9 @@ export interface McqBankWorkspaceProps {
   onDeleteQuestion: (questionId: string) => Promise<void>;
   onOpenConverterImport: (folderId: string) => void;
   onImportPyqFromMarket: (sourceFolderId: string) => Promise<void>;
+  courses?: string[];
+  subjects?: string[];
+  onAddTaxonomy?: (kind: 'course' | 'subject', name: string) => Promise<void>;
   notify: (kind: 'ok' | 'err', msg: string) => void;
 }
 
@@ -207,21 +212,33 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   onDeleteQuestion,
   onOpenConverterImport,
   onImportPyqFromMarket,
+  courses,
+  subjects,
+  onAddTaxonomy,
   notify,
 }) => {
+  const [localCourses, setLocalCourses] = useState<string[]>([]);
   const [customSubjects, setCustomSubjects] = useState<string[]>([]);
   const [customChapters, setCustomChapters] = useState<string[]>([]);
+  const [addingCourse, setAddingCourse] = useState(false);
+  const [newCourseInput, setNewCourseInput] = useState('');
   const [addingSubject, setAddingSubject] = useState(false);
   const [newSubjectInput, setNewSubjectInput] = useState('');
   const [addingChapter, setAddingChapter] = useState(false);
   const [newChapterInput, setNewChapterInput] = useState('');
 
-  // New bank / folder quick form
+  // New test / bank quick form (Course* -> Subject* -> Optional Chapter -> No. of Questions -> Test Name*)
   const [showNewFolderForm, setShowNewFolderForm] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
-  const [newFolderChapter, setNewFolderChapter] = useState('Percentage');
-  const [newFolderExamLevel, setNewFolderExamLevel] = useState('Class 10');
+  const [newFolderChapter, setNewFolderChapter] = useState('');
+  const [newFolderExamLevel, setNewFolderExamLevel] = useState('SSC');
+  const [newFolderQuestionCount, setNewFolderQuestionCount] = useState('25');
+
+  const allCourses = useMemo(
+    () => Array.from(new Set([...(courses && courses.length ? courses : ['SSC', 'UPSC', 'School', 'Banking', 'Railway', 'NEET / JEE', 'State PCS']), ...EXAM_LEVELS, ...localCourses])),
+    [courses, localCourses],
+  );
 
   // Import toolbar state
   const [importFormat, setImportFormat] = useState<McqImportFormat>('classplus');
@@ -263,8 +280,16 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   }, [isSampleMode, questions, activeFolder]);
 
   const allSubjects = useMemo(
-    () => Array.from(new Set([...COMMON_SUBJECTS, ...customSubjects, ...folders.map((f) => f.subject).filter(Boolean)])),
-    [customSubjects, folders],
+    () =>
+      Array.from(
+        new Set([
+          ...(subjects && subjects.length ? subjects : COMMON_SUBJECTS),
+          ...COMMON_SUBJECTS,
+          ...customSubjects,
+          ...folders.map((f) => f.subject).filter(Boolean),
+        ]),
+      ),
+    [subjects, customSubjects, folders],
   );
 
   const chaptersForActiveSubject = useMemo(() => {
@@ -423,77 +448,204 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
           onClick={() => setShowNewFolderForm((v) => !v)}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-5 py-2.5 text-xs font-extrabold text-white shadow-[0_4px_12px_rgba(29,92,229,0.28)] hover:bg-[#174BC2] cursor-pointer"
         >
-          <Plus className="h-4 w-4" /> New MCQ Bank
+          <Plus className="h-4 w-4" /> Create New Test
         </button>
       </div>
 
-      {/* Create New MCQ Bank Inline Bar */}
+      {/* Create New Test Structured Bar (Course* -> Subject* -> Chapter (Optional) -> No. of Questions -> Test Name*) */}
       {showNewFolderForm && (
-        <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#BFD5FA] bg-[#EEF5FF] p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-5">
-          <input
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            placeholder={mode === 'pyq' ? 'e.g., CTET 2025 Paper 1' : 'Bank Title (e.g., Mathematics — Class 10)'}
-            className="rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
-          />
-          <select
-            value={newFolderSubject}
-            onChange={(e) => setNewFolderSubject(e.target.value)}
-            className="rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
-          >
-            {allSubjects.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <input
-            value={newFolderChapter}
-            onChange={(e) => setNewFolderChapter(e.target.value)}
-            placeholder="Chapter Name (e.g., Percentage)"
-            className="rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs"
-          />
-          <select
-            value={newFolderExamLevel}
-            onChange={(e) => setNewFolderExamLevel(e.target.value)}
-            className="rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
-          >
-            {EXAM_LEVELS.map((lvl) => (
-              <option key={lvl} value={lvl}>
-                {lvl}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              if (!newFolderName.trim()) {
-                notify('err', 'Enter a bank or folder title.');
-                return;
-              }
-              await onCreateFolder({
-                name: newFolderName.trim(),
-                subject: newFolderSubject || 'Common / All Subjects',
-                chapterName: newFolderChapter.trim(),
-                examLevel: newFolderExamLevel,
-                language: 'English',
-                visibility: mode === 'mock_test' ? 'public' : 'private',
-                isFree: true,
-                priceInr: 0,
-                category: mode,
-                shuffleQuestions: true,
-                shuffleOptions: true,
-                allowPyqPurchase: mode === 'pyq',
-              });
-              setNewFolderName('');
-              setNewFolderChapter('');
-              setShowNewFolderForm(false);
-            }}
-            className="rounded-xl bg-[#1D5CE5] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
-          >
-            {busy ? 'Creating...' : 'Create Bank'}
-          </button>
+        <div className="space-y-3 rounded-2xl border border-[#BFD5FA] bg-[#EEF5FF] p-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-black text-[#0B1942]">
+              Create New Test (Automatically saves to Test List &amp; Live MCQ Mart Import Picker)
+            </p>
+            <span className="text-[10px] font-bold text-[#1D5CE5]">
+              Course &amp; Subject required · Chapter is optional
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {/* 1. Select the Course + Add Course */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-extrabold text-[#0B1942]">1. Select Course *</label>
+                <button
+                  type="button"
+                  onClick={() => setAddingCourse((v) => !v)}
+                  className="text-[10px] font-extrabold text-[#1D5CE5] hover:underline cursor-pointer"
+                >
+                  {addingCourse ? 'Close' : '+ Add Course'}
+                </button>
+              </div>
+              <select
+                value={newFolderExamLevel}
+                onChange={(e) => setNewFolderExamLevel(e.target.value)}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
+              >
+                {allCourses.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              {addingCourse && (
+                <div className="flex items-center gap-1">
+                  <input
+                    value={newCourseInput}
+                    onChange={(e) => setNewCourseInput(e.target.value)}
+                    placeholder="New Course (e.g. MPPSC)"
+                    className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const trimmed = newCourseInput.trim();
+                      if (!trimmed) return;
+                      if (onAddTaxonomy) await onAddTaxonomy('course', trimmed);
+                      else setLocalCourses((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                      setNewFolderExamLevel(trimmed);
+                      setNewCourseInput('');
+                      setAddingCourse(false);
+                    }}
+                    className="rounded-lg bg-[#1D5CE5] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 2. Select the Subject + Add Subject */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-extrabold text-[#0B1942]">2. Select Subject *</label>
+                <button
+                  type="button"
+                  onClick={() => setAddingSubject((v) => !v)}
+                  className="text-[10px] font-extrabold text-[#1D5CE5] hover:underline cursor-pointer"
+                >
+                  {addingSubject ? 'Close' : '+ Add Subject'}
+                </button>
+              </div>
+              <select
+                value={newFolderSubject}
+                onChange={(e) => setNewFolderSubject(e.target.value)}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
+              >
+                {allSubjects.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              {addingSubject && (
+                <div className="flex items-center gap-1">
+                  <input
+                    value={newSubjectInput}
+                    onChange={(e) => setNewSubjectInput(e.target.value)}
+                    placeholder="New Subject (e.g. Polity)"
+                    className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const trimmed = newSubjectInput.trim();
+                      if (!trimmed) return;
+                      if (onAddTaxonomy) await onAddTaxonomy('subject', trimmed);
+                      else setCustomSubjects((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                      setNewFolderSubject(trimmed);
+                      setNewSubjectInput('');
+                      setAddingSubject(false);
+                    }}
+                    className="rounded-lg bg-[#1D5CE5] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Chapter Name (Optional - Teacher types own chapter name) */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">3. Chapter Name (Optional)</label>
+              <input
+                value={newFolderChapter}
+                onChange={(e) => setNewFolderChapter(e.target.value)}
+                placeholder="Add Chapter Name (Optional)"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs"
+              />
+            </div>
+
+            {/* 4. Number of Questions */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">4. No. of Questions</label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={newFolderQuestionCount}
+                onChange={(e) => setNewFolderQuestionCount(e.target.value)}
+                placeholder="e.g. 25"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
+              />
+            </div>
+
+            {/* 5. Test Name */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">5. Test Name *</label>
+              <input
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder={mode === 'pyq' ? 'e.g. SSC CGL 2025 Paper 1' : 'e.g. SSC Math Mock Test 01'}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!newFolderExamLevel.trim()) {
+                  notify('err', 'Please select or add a Course.');
+                  return;
+                }
+                if (!newFolderSubject.trim()) {
+                  notify('err', 'Please select or add a Subject.');
+                  return;
+                }
+                if (!newFolderName.trim()) {
+                  notify('err', 'Please enter a Test Name.');
+                  return;
+                }
+                const targetCount = Math.max(1, Math.min(500, Number(newFolderQuestionCount) || 25));
+                await onCreateFolder({
+                  name: newFolderName.trim(),
+                  subject: newFolderSubject.trim(),
+                  chapterName: newFolderChapter.trim(),
+                  examLevel: newFolderExamLevel.trim(),
+                  language: 'English',
+                  visibility: mode === 'mock_test' ? 'public' : 'private',
+                  isFree: true,
+                  priceInr: 0,
+                  category: mode,
+                  shuffleQuestions: true,
+                  shuffleOptions: true,
+                  allowPyqPurchase: mode === 'pyq',
+                  targetQuestionCount: targetCount,
+                });
+                setNewFolderName('');
+                setNewFolderChapter('');
+                setShowNewFolderForm(false);
+              }}
+              className="rounded-xl bg-[#1D5CE5] px-5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
+            >
+              {busy ? 'Creating Test...' : 'Create Test & Save to Test List'}
+            </button>
+          </div>
         </div>
       )}
 

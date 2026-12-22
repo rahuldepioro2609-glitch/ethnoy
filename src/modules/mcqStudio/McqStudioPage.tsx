@@ -102,8 +102,10 @@ import { buildUpiUri } from '../../utils/subscription';
 import { McqCastHomeFeed } from './McqCastHomeFeed';
 import { McqTestRunner } from './McqTestRunner';
 import { McqBankWorkspace } from './McqBankWorkspace';
-import { ExamAnalyticsView, McqMartView } from './McqMartAndAnalytics';
+import { ExamAnalyticsView } from './McqMartAndAnalytics';
+import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
+import type { McqMartFolderItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
 
 interface McqStudioPageProps {
@@ -121,6 +123,7 @@ type StudioTab =
   | 'studio'
   | 'converter'
   | 'question-bank'
+  | 'test-list'
   | 'mcq-mart'
   | 'pdf-mart'
   | 'exam-analytics'
@@ -440,8 +443,24 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [viewedChannelRecordings, setViewedChannelRecordings] = useState<McqRecordingItem[]>([]);
   const [viewedChannelMcqMart, setViewedChannelMcqMart] = useState<McqMartBankItem[]>([]);
   const [viewedChannelPdfMart, setViewedChannelPdfMart] = useState<McqPdfMartItem[]>([]);
+  const [viewedChannelMartFolders, setViewedChannelMartFolders] = useState<McqMartFolderItem[]>([]);
   const [channelSubTab, setChannelSubTab] = useState<'overview' | 'mcq-mart' | 'pdf-mart'>('overview');
   const [channelLoading, setChannelLoading] = useState(false);
+
+  // Teacher Custom Taxonomy (Auto-Saved Courses & Subjects) & Live MCQ Mart Nested Folders
+  const [teacherCourses, setTeacherCourses] = useState<string[]>(['SSC', 'UPSC', 'School', 'Banking', 'Railway', 'NEET / JEE', 'State PCS']);
+  const [teacherSubjects, setTeacherSubjects] = useState<string[]>([
+    'Mathematics',
+    'General Studies',
+    'Reasoning',
+    'English Grammar',
+    'Science',
+    'Hindi',
+    'Current Affairs',
+    'Computer',
+  ]);
+  const [martFolders, setMartFolders] = useState<McqMartFolderItem[]>([]);
+  const [martFolderBusy, setMartFolderBusy] = useState(false);
 
   // Cloud Video Storage & Compressed Recordings state
   const [publicRecordings, setPublicRecordings] = useState<McqRecordingItem[]>([]);
@@ -1061,7 +1080,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const loadAuthenticatedData = useCallback(async () => {
     if (!isSignedIn) return;
     try {
-      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes, mcqMartRes, analyticsRes] = await Promise.all([
+      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes, mcqMartRes, analyticsRes, taxRes, martFoldersRes] = await Promise.all([
         apiRequest<{ wallet: McqWallet; orders: RechargeOrderItem[]; storageOrders?: McqStorageOrder[] }>('/api/mcq-studio/wallet'),
         apiRequest<{ sessions: McqSessionSummary[] }>('/api/mcq-studio/my-sessions'),
         apiRequest<{ channel: McqChannelProfile | null }>('/api/mcq-studio/channel'),
@@ -1072,6 +1091,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         apiRequest<{ items: McqPdfMartItem[] }>('/api/mcq-studio/pdf-mart').catch(() => ({ items: [] })),
         apiRequest<{ banks: McqMartBankItem[] }>('/api/mcq-studio/mcq-mart').catch(() => ({ banks: [] })),
         apiRequest<{ summary: McqExamAnalyticsSummary | null; attempts: McqExamAnalyticsRow[] }>('/api/mcq-studio/exam-analytics').catch(() => ({ summary: null, attempts: [] })),
+        apiRequest<{ courses: string[]; subjects: string[] }>('/api/mcq-studio/taxonomy').catch(() => ({ courses: [], subjects: [] })),
+        apiRequest<{ folders: McqMartFolderItem[] }>('/api/mcq-studio/mart-folders').catch(() => ({ folders: [] })),
       ]);
       setWallet(wRes.wallet);
       setRechargeOrders(wRes.orders ?? []);
@@ -1086,6 +1107,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setMcqMartBanks(mcqMartRes.banks ?? []);
       setExamAnalyticsSummary(analyticsRes.summary ?? null);
       setExamAnalyticsAttempts(analyticsRes.attempts ?? []);
+      if (taxRes.courses?.length) setTeacherCourses(taxRes.courses);
+      if (taxRes.subjects?.length) setTeacherSubjects(taxRes.subjects);
+      setMartFolders(martFoldersRes.folders ?? []);
       if ((qbRes.folders ?? []).length > 0) {
         setSelectedQbFolderId((prev) => prev || qbRes.folders[0].id);
         setImportFolderId((prev) => prev || qbRes.folders[0].id);
@@ -1127,6 +1151,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           recordings?: McqRecordingItem[];
           mcqMartBanks?: McqMartBankItem[];
           pdfMartItems?: McqPdfMartItem[];
+          martFolders?: McqMartFolderItem[];
         }>(`/api/public/mcq-studio/channels/${encodeURIComponent(handle)}`);
         setViewedChannel(res.channel);
         setViewedChannelSessions(res.sessions);
@@ -1135,6 +1160,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         setViewedChannelRecordings(res.recordings ?? []);
         setViewedChannelMcqMart(res.mcqMartBanks ?? []);
         setViewedChannelPdfMart(res.pdfMartItems ?? []);
+        setViewedChannelMartFolders(res.martFolders ?? []);
         setChannelSubTab(initialSubTab);
         setTab('channel-view');
         if (pushUrl) {
@@ -1965,6 +1991,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     shuffleQuestions: boolean;
     shuffleOptions: boolean;
     allowPyqPurchase: boolean;
+    targetQuestionCount?: number;
   }) => {
     if (!isSignedIn) {
       openTeacherAuth('login');
@@ -1980,11 +2007,141 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setSelectedQbFolderId(res.folder.id);
       setImportFolderId((prev) => prev || res.folder.id);
       setSaveToBankFolderId((prev) => prev || res.folder.id);
-      notify('ok', `Folder "${res.folder.name}" created!`);
+      notify('ok', `Test "${res.folder.name}" created & saved to Test List!`);
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Could not create folder.');
+      notify('err', err instanceof Error ? err.message : 'Could not create test.');
     } finally {
       setQbBusy(false);
+    }
+  };
+
+  const handleAddTaxonomy = async (kind: 'course' | 'subject', name: string) => {
+    try {
+      const res = await apiRequest<{ courses: string[]; subjects: string[] }>('/api/mcq-studio/taxonomy', {
+        method: 'POST',
+        body: JSON.stringify({ kind, name }),
+      });
+      setTeacherCourses(res.courses ?? []);
+      setTeacherSubjects(res.subjects ?? []);
+      notify('ok', `Saved ${kind === 'course' ? 'Course' : 'Subject'} "${name}" permanently!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save custom option.');
+    }
+  };
+
+  const handleCreateMartFolder = async (payload: {
+    parentFolderId: string | null;
+    name: string;
+    description: string;
+    iconKey: string;
+    logoUrl: string;
+    sellB2c: boolean;
+    b2cPriceInr: number;
+    sellB2b: boolean;
+    b2bPriceInr: number;
+    isPublished: boolean;
+  }) => {
+    setMartFolderBusy(true);
+    try {
+      const res = await apiRequest<{ folders: McqMartFolderItem[] }>('/api/mcq-studio/mart-folders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setMartFolders(res.folders ?? []);
+      notify('ok', `Folder "${payload.name}" created in Live MCQ Mart!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not create Mart folder.');
+    } finally {
+      setMartFolderBusy(false);
+    }
+  };
+
+  const handleUpdateMartFolder = async (
+    folderId: string,
+    payload: {
+      name?: string;
+      description?: string;
+      iconKey?: string;
+      logoUrl?: string;
+      sellB2c?: boolean;
+      b2cPriceInr?: number;
+      sellB2b?: boolean;
+      b2bPriceInr?: number;
+      isPublished?: boolean;
+    },
+  ) => {
+    setMartFolderBusy(true);
+    try {
+      const res = await apiRequest<{ folders: McqMartFolderItem[] }>(
+        `/api/mcq-studio/mart-folders/${encodeURIComponent(folderId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        },
+      );
+      setMartFolders(res.folders ?? []);
+      if (payload.isPublished === true) {
+        notify('ok', 'Folder published! It is now live on your Channel MCQ Mart page.');
+      } else if (payload.isPublished === false) {
+        notify('ok', 'Folder unpublished (moved back to Draft).');
+      } else {
+        notify('ok', 'Folder settings & pricing saved!');
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not update Mart folder.');
+    } finally {
+      setMartFolderBusy(false);
+    }
+  };
+
+  const handleDeleteMartFolder = async (folderId: string) => {
+    setMartFolderBusy(true);
+    try {
+      const res = await apiRequest<{ folders: McqMartFolderItem[] }>(
+        `/api/mcq-studio/mart-folders/${encodeURIComponent(folderId)}`,
+        { method: 'DELETE' },
+      );
+      setMartFolders(res.folders ?? []);
+      notify('ok', 'Folder deleted from Live MCQ Mart.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not delete Mart folder.');
+    } finally {
+      setMartFolderBusy(false);
+    }
+  };
+
+  const handleImportTestsToMartFolder = async (folderId: string, testIds: string[]) => {
+    setMartFolderBusy(true);
+    try {
+      const res = await apiRequest<{ folders: McqMartFolderItem[] }>(
+        `/api/mcq-studio/mart-folders/${encodeURIComponent(folderId)}/tests`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ testIds }),
+        },
+      );
+      setMartFolders(res.folders ?? []);
+      notify('ok', `${testIds.length} test(s) imported into folder!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not import tests.');
+    } finally {
+      setMartFolderBusy(false);
+    }
+  };
+
+  const handleRemoveTestFromMartFolder = async (folderId: string, testId: string) => {
+    setMartFolderBusy(true);
+    try {
+      const res = await apiRequest<{ folders: McqMartFolderItem[] }>(
+        `/api/mcq-studio/mart-folders/${encodeURIComponent(folderId)}/tests/${encodeURIComponent(testId)}`,
+        { method: 'DELETE' },
+      );
+      setMartFolders(res.folders ?? []);
+      notify('ok', 'Test removed from folder.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not remove test.');
+    } finally {
+      setMartFolderBusy(false);
     }
   };
 
@@ -2542,10 +2699,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {(
                     [
                       { id: 'dashboard' as StudioTab, label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
-                      { id: 'question-bank' as StudioTab, label: 'My MCQ Banks', icon: <Folder className="h-4 w-4" /> },
-                      { id: 'converter' as StudioTab, label: 'Question Library', icon: <ListChecks className="h-4 w-4" /> },
-                      { id: 'studio' as StudioTab, label: 'Test Builder & Live', icon: <Tv className="h-4 w-4" /> },
-                      { id: 'mcq-mart' as StudioTab, label: 'Published Banks', icon: <BookOpen className="h-4 w-4" /> },
+                      { id: 'question-bank' as StudioTab, label: 'Create Test / MCQ', icon: <Folder className="h-4 w-4" /> },
+                      { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-4 w-4" /> },
+                      { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-4 w-4" /> },
+                      { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
                       { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
                       { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
                       { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
@@ -4301,26 +4458,45 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           <div>
                             <h2 className="flex items-center gap-2 text-base font-black text-[#0B1942]">
                               <ShoppingBag className="h-5 w-5 text-[#6D28D9]" />
-                              {viewedChannel.channelName} — MCQ Mart
+                              {viewedChannel.channelName} — Live MCQ Mart
                             </h2>
                             <p className="mt-0.5 text-xs text-slate-500">
-                              All published MCQ Tests &amp; Question Banks by {viewedChannel.channelName}. Pick any test and start practicing immediately.
+                              Published Test Folders &amp; Series by {viewedChannel.channelName}. Open any folder to browse sub-folders and attempt tests inside.
                             </p>
                           </div>
                           <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-extrabold text-[#6D28D9]">
-                            {viewedChannelMcqMart.length + viewedChannelTests.length} Published Tests
+                            {viewedChannelMartFolders.filter((f) => !f.parentFolderId).length > 0
+                              ? `${viewedChannelMartFolders.filter((f) => !f.parentFolderId).length} Published Folders`
+                              : `${viewedChannelMcqMart.length + viewedChannelTests.length} Published Tests`}
                           </span>
                         </div>
 
-                        {viewedChannelMcqMart.length === 0 && viewedChannelTests.length === 0 ? (
+                        {viewedChannelMartFolders.length > 0 && (
+                          <StudentChannelMartFolders
+                            channelName={viewedChannel.channelName}
+                            channelHandle={viewedChannel.handle}
+                            martFolders={viewedChannelMartFolders}
+                            onAttemptTest={(testId) => void openMcqMartBankTest(testId)}
+                            onShareFolder={(folderName) =>
+                              void shareLink(
+                                folderName,
+                                `/mcq-studio/channel/${encodeURIComponent(viewedChannel.handle)}`,
+                                `Check out "${folderName}" folder on ${viewedChannel.channelName} MCQ Mart:`,
+                                true,
+                              )
+                            }
+                          />
+                        )}
+
+                        {viewedChannelMartFolders.length === 0 && viewedChannelMcqMart.length === 0 && viewedChannelTests.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center">
                             <ListChecks className="mx-auto h-9 w-9 text-slate-300" />
-                            <p className="mt-2 text-sm font-black text-[#0B1942]">No Published Tests in MCQ Mart Yet</p>
+                            <p className="mt-2 text-sm font-black text-[#0B1942]">No Published Folders or Tests in MCQ Mart Yet</p>
                             <p className="mt-1 text-xs text-slate-500">
-                              Published MCQ Banks and Test Series from this teacher will appear here automatically.
+                              Published MCQ Mart folders from this teacher will appear here automatically.
                             </p>
                           </div>
-                        ) : (
+                        ) : viewedChannelMartFolders.length === 0 ? (
                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             {viewedChannelMcqMart.map((bank) => (
                               <div
@@ -4420,7 +4596,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                               </div>
                             ))}
                           </div>
-                        )}
+                        ) : null}
                       </section>
                     )}
 
@@ -5600,20 +5776,48 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   setTab('converter');
                 }}
                 onImportPyqFromMarket={handleImportPyqFromMarket}
+                courses={teacherCourses}
+                subjects={teacherSubjects}
+                onAddTaxonomy={handleAddTaxonomy}
                 notify={notify}
               />
             )}
 
-            {/* ================= 4B2. MCQ MART (PUBLISHED ACADEMY TEST STOREFRONT) ================= */}
-            {tab === 'mcq-mart' && (
-              <McqMartView
-                channel={myChannel}
-                teacherName={teacherAccount?.fullName || 'Educator'}
-                banks={mcqMartBanks}
-                onOpenBankInEditor={(bankId) => {
-                  setSelectedQbFolderId(bankId);
+            {/* ================= 4B1. TEST LIST (EXAM LIST — ALL CREATED TESTS) ================= */}
+            {tab === 'test-list' && (
+              <TestListView
+                tests={qbFolders}
+                busy={qbBusy}
+                onCreateNewTest={() => setTab('question-bank')}
+                onOpenTestEditor={(testId) => {
+                  setSelectedQbFolderId(testId);
                   setTab('question-bank');
                 }}
+                onDeleteTest={async (testId) => {
+                  const found = qbFolders.find((f) => f.id === testId);
+                  await handleDeleteQbFolder(testId, found?.name || 'Test');
+                }}
+                onOpenLiveMart={() => setTab('mcq-mart')}
+              />
+            )}
+
+            {/* ================= 4B2. LIVE MCQ MART (NESTED FOLDERS + IMPORT TESTS + B2C/B2B PRICING + PUBLISH) ================= */}
+            {tab === 'mcq-mart' && (
+              <LiveMcqMartManager
+                channel={myChannel}
+                martFolders={martFolders}
+                allTests={qbFolders}
+                busy={martFolderBusy}
+                onCreateFolder={handleCreateMartFolder}
+                onUpdateFolder={handleUpdateMartFolder}
+                onDeleteFolder={handleDeleteMartFolder}
+                onImportTestsToFolder={handleImportTestsToMartFolder}
+                onRemoveTestFromFolder={handleRemoveTestFromMartFolder}
+                onOpenTestEditor={(testId) => {
+                  setSelectedQbFolderId(testId);
+                  setTab('question-bank');
+                }}
+                notify={notify}
               />
             )}
 

@@ -1032,6 +1032,21 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         updatedAt: iso(r.updated_at) ?? '',
       })),
       pdfMartItems: pdfMartRes.rows.map(mapPdfMartRow),
+      martFolders: await (async () => {
+        const allFolders = await loadTeacherMartFolders(channel.userId);
+        const byId = new Map(allFolders.map((f) => [f.id, f]));
+        const isUnderPublishedRoot = (f: (typeof allFolders)[number]): boolean => {
+          let cur: (typeof allFolders)[number] | undefined = f;
+          const seen = new Set<string>();
+          while (cur && !seen.has(cur.id)) {
+            seen.add(cur.id);
+            if (!cur.parentFolderId) return Boolean(cur.isPublished);
+            cur = byId.get(cur.parentFolderId);
+          }
+          return false;
+        };
+        return allFolders.filter(isUnderPublishedRoot);
+      })(),
     });
   }));
 
@@ -1044,7 +1059,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
          LEFT JOIN mcq_studio_users u ON u.id = f.teacher_id
-        WHERE f.id = $1 AND f.is_published = true
+        WHERE f.id = $1
+          AND (
+            f.is_published = true
+            OR EXISTS (
+              SELECT 1 FROM mcq_studio_mart_folder_tests l WHERE l.test_folder_id = f.id
+            )
+          )
         LIMIT 1`,
       [id],
     );
@@ -3392,6 +3413,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     isPublished: z.boolean().optional().default(false),
     allowPyqPurchase: z.boolean().optional().default(false),
     description: z.string().trim().max(400).optional().default(''),
+    targetQuestionCount: z.coerce.number().int().min(1).max(500).optional().default(25),
   }).strict();
 
   const questionFolderUpdateSchema = z.object({
@@ -3409,6 +3431,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     isPublished: z.boolean().optional(),
     allowPyqPurchase: z.boolean().optional(),
     description: z.string().trim().max(400).optional(),
+    targetQuestionCount: z.coerce.number().int().min(1).max(500).optional(),
   }).strict();
 
   const bankQuestionItemSchema = z.object({
@@ -3445,6 +3468,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     allowPyqPurchase: Boolean(r.allow_pyq_purchase),
     description: String(r.description ?? ''),
     questionCount: Number(r.question_count ?? 0),
+    targetQuestionCount: Number(r.target_question_count ?? 25),
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   });
@@ -3531,8 +3555,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       `INSERT INTO mcq_studio_question_folders (
          id, teacher_id, name, subject, chapter_name, exam_level, language,
          visibility, is_free, price_paise, category, share_slug,
-         shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+         shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description, target_question_count
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        RETURNING *`,
       [
         id,
@@ -3552,6 +3576,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.isPublished,
         data.allowPyqPurchase,
         data.description,
+        data.targetQuestionCount,
       ],
     );
     response.status(201).json({
@@ -4136,6 +4161,323 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       },
       attempts,
     });
+  }));
+
+  // ============================================================================
+  // 14. CUSTOM TEACHER TAXONOMY (AUTO-SAVED COURSES & SUBJECTS)
+  // ============================================================================
+  const DEFAULT_COURSES = ['SSC', 'UPSC', 'School', 'Banking', 'Railway', 'NEET / JEE', 'State PCS'];
+  const DEFAULT_SUBJECTS = [
+    'Mathematics',
+    'General Studies',
+    'Reasoning',
+    'English Grammar',
+    'Science',
+    'Hindi',
+    'Current Affairs',
+    'Computer',
+  ];
+
+  const taxonomyInputSchema = z.object({
+    kind: z.enum(['course', 'subject']),
+    name: z.string().trim().min(1, 'Enter a name').max(80),
+  }).strict();
+
+  const loadTeacherTaxonomy = async (teacherId: string) => {
+    const { rows } = await database.query(
+      `SELECT kind, name FROM mcq_studio_teacher_taxonomy WHERE teacher_id = $1 ORDER BY created_at ASC`,
+      [teacherId],
+    );
+    const customCourses = rows.filter((r) => r.kind === 'course').map((r) => String(r.name));
+    const customSubjects = rows.filter((r) => r.kind === 'subject').map((r) => String(r.name));
+    const mergeUnique = (base: string[], extra: string[]) => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of [...base, ...extra]) {
+        const key = item.trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(item.trim());
+      }
+      return out;
+    };
+    return {
+      courses: mergeUnique(DEFAULT_COURSES, customCourses),
+      subjects: mergeUnique(DEFAULT_SUBJECTS, customSubjects),
+      customCourses,
+      customSubjects,
+    };
+  };
+
+  router.get('/mcq-studio/taxonomy', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = await loadTeacherTaxonomy(user.id);
+    response.set('Cache-Control', 'no-store').json(data);
+  }));
+
+  router.post('/mcq-studio/taxonomy', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(taxonomyInputSchema, request);
+    const id = `mcqt-${randomUUID().slice(0, 12)}`;
+    await database.query(
+      `INSERT INTO mcq_studio_teacher_taxonomy (id, teacher_id, kind, name)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (teacher_id, kind, name) DO NOTHING`,
+      [id, user.id, data.kind, data.name],
+    );
+    const updated = await loadTeacherTaxonomy(user.id);
+    response.status(201).json(updated);
+  }));
+
+  router.delete('/mcq-studio/taxonomy', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(taxonomyInputSchema, request);
+    await database.query(
+      `DELETE FROM mcq_studio_teacher_taxonomy WHERE teacher_id = $1 AND kind = $2 AND LOWER(name) = LOWER($3)`,
+      [user.id, data.kind, data.name],
+    );
+    const updated = await loadTeacherTaxonomy(user.id);
+    response.json(updated);
+  }));
+
+  // ============================================================================
+  // 15. LIVE MCQ MART — NESTED FOLDERS, CUSTOM ICON/LOGO, IMPORT TESTS, B2C/B2B FOLDER PRICING
+  // ============================================================================
+  const martFolderCreateSchema = z.object({
+    parentFolderId: z.string().trim().max(80).nullable().optional().default(null),
+    name: z.string().trim().min(1, 'Enter a folder name').max(120),
+    description: z.string().trim().max(400).optional().default(''),
+    iconKey: z.string().trim().max(40).optional().default('folder'),
+    logoUrl: z.string().trim().max(350_000).optional().default(''),
+    sellB2c: z.boolean().optional().default(true),
+    b2cPriceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
+    sellB2b: z.boolean().optional().default(false),
+    b2bPriceInr: z.coerce.number().min(0).max(200_000).optional().default(0),
+    isPublished: z.boolean().optional().default(false),
+  }).strict();
+
+  const martFolderUpdateSchema = z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().trim().max(400).optional(),
+    iconKey: z.string().trim().max(40).optional(),
+    logoUrl: z.string().trim().max(350_000).optional(),
+    sellB2c: z.boolean().optional(),
+    b2cPriceInr: z.coerce.number().min(0).max(50_000).optional(),
+    sellB2b: z.boolean().optional(),
+    b2bPriceInr: z.coerce.number().min(0).max(200_000).optional(),
+    isPublished: z.boolean().optional(),
+  }).strict();
+
+  const martFolderTestsSchema = z.object({
+    testIds: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
+  }).strict();
+
+  const loadTeacherMartFolders = async (teacherId: string) => {
+    const [foldersRes, linksRes] = await Promise.all([
+      database.query(
+        `SELECT * FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1
+          ORDER BY sort_order ASC, created_at ASC`,
+        [teacherId],
+      ),
+      database.query(
+        `SELECT l.mart_folder_id, l.test_folder_id,
+                f.name, f.subject, f.exam_level, f.chapter_name, f.language,
+                f.target_question_count, f.shuffle_questions, f.shuffle_options,
+                (SELECT COUNT(*)::int FROM mcq_studio_bank_questions q WHERE q.folder_id = f.id) AS question_count
+           FROM mcq_studio_mart_folder_tests l
+           JOIN mcq_studio_question_folders f ON f.id = l.test_folder_id
+          WHERE l.teacher_id = $1
+          ORDER BY l.sort_order ASC, l.created_at ASC`,
+        [teacherId],
+      ),
+    ]);
+
+    const testsByFolder = new Map<string, Array<Record<string, unknown>>>();
+    for (const row of linksRes.rows) {
+      const fid = String(row.mart_folder_id);
+      const list = testsByFolder.get(fid) ?? [];
+      list.push({
+        id: String(row.test_folder_id),
+        name: String(row.name),
+        subject: String(row.subject ?? 'General'),
+        examLevel: String(row.exam_level ?? ''),
+        chapterName: String(row.chapter_name ?? ''),
+        language: String(row.language ?? 'English'),
+        questionCount: Number(row.question_count ?? 0),
+        targetQuestionCount: Number(row.target_question_count ?? 25),
+        shuffleQuestions: row.shuffle_questions !== false,
+        shuffleOptions: row.shuffle_options !== false,
+      });
+      testsByFolder.set(fid, list);
+    }
+
+    return foldersRes.rows.map((r) => {
+      const id = String(r.id);
+      const tests = testsByFolder.get(id) ?? [];
+      return {
+        id,
+        teacherId: String(r.teacher_id),
+        parentFolderId: r.parent_folder_id ? String(r.parent_folder_id) : null,
+        name: String(r.name),
+        description: String(r.description ?? ''),
+        iconKey: String(r.icon_key ?? 'folder'),
+        logoUrl: String(r.logo_url ?? ''),
+        sellB2c: r.sell_b2c !== false,
+        b2cPricePaise: Number(r.b2c_price_paise ?? 0),
+        sellB2b: Boolean(r.sell_b2b),
+        b2bPricePaise: Number(r.b2b_price_paise ?? 0),
+        isPublished: Boolean(r.is_published),
+        sortOrder: Number(r.sort_order ?? 0),
+        testIds: tests.map((t) => String(t.id)),
+        tests,
+        createdAt: iso(r.created_at) ?? '',
+        updatedAt: iso(r.updated_at) ?? '',
+      };
+    });
+  };
+
+  router.get('/mcq-studio/mart-folders', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const folders = await loadTeacherMartFolders(user.id);
+    response.set('Cache-Control', 'no-store').json({ folders });
+  }));
+
+  router.post('/mcq-studio/mart-folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(martFolderCreateSchema, request);
+    let parentId: string | null = data.parentFolderId || null;
+    if (parentId) {
+      const parentCheck = await database.query(
+        'SELECT id FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        [parentId, user.id],
+      );
+      if (!parentCheck.rows[0]) throw new HttpError(404, 'Parent folder not found.', 'NOT_FOUND');
+    }
+    const id = `mcqmf-${randomUUID().slice(0, 12)}`;
+    await database.query(
+      `INSERT INTO mcq_studio_mart_folders (
+         id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+         sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        id,
+        user.id,
+        parentId,
+        data.name,
+        data.description,
+        data.iconKey || 'folder',
+        data.logoUrl || '',
+        data.sellB2c,
+        Math.round(data.b2cPriceInr * 100),
+        data.sellB2b,
+        Math.round(data.b2bPriceInr * 100),
+        data.isPublished,
+      ],
+    );
+    const folders = await loadTeacherMartFolders(user.id);
+    const folder = folders.find((f) => f.id === id) ?? null;
+    response.status(201).json({ folder, folders });
+  }));
+
+  router.patch('/mcq-studio/mart-folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const data = parseBody(martFolderUpdateSchema, request);
+    const existing = await database.query(
+      'SELECT * FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      [id, user.id],
+    );
+    const cur = existing.rows[0];
+    if (!cur) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+
+    await database.query(
+      `UPDATE mcq_studio_mart_folders
+          SET name = $1,
+              description = $2,
+              icon_key = $3,
+              logo_url = $4,
+              sell_b2c = $5,
+              b2c_price_paise = $6,
+              sell_b2b = $7,
+              b2b_price_paise = $8,
+              is_published = $9,
+              updated_at = now()
+        WHERE id = $10 AND teacher_id = $11`,
+      [
+        data.name ?? cur.name,
+        data.description ?? cur.description,
+        data.iconKey ?? cur.icon_key,
+        data.logoUrl !== undefined ? data.logoUrl : cur.logo_url,
+        data.sellB2c !== undefined ? data.sellB2c : cur.sell_b2c,
+        data.b2cPriceInr !== undefined ? Math.round(data.b2cPriceInr * 100) : Number(cur.b2c_price_paise ?? 0),
+        data.sellB2b !== undefined ? data.sellB2b : cur.sell_b2b,
+        data.b2bPriceInr !== undefined ? Math.round(data.b2bPriceInr * 100) : Number(cur.b2b_price_paise ?? 0),
+        data.isPublished !== undefined ? data.isPublished : cur.is_published,
+        id,
+        user.id,
+      ],
+    );
+    const folders = await loadTeacherMartFolders(user.id);
+    const folder = folders.find((f) => f.id === id) ?? null;
+    response.json({ folder, folders });
+  }));
+
+  router.delete('/mcq-studio/mart-folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const del = await database.query(
+      'DELETE FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 RETURNING id',
+      [id, user.id],
+    );
+    if (!del.rows[0]) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const folders = await loadTeacherMartFolders(user.id);
+    response.json({ ok: true, id, folders });
+  }));
+
+  router.post('/mcq-studio/mart-folders/:id/tests', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const data = parseBody(martFolderTestsSchema, request);
+    const folderCheck = await database.query(
+      'SELECT id FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      [id, user.id],
+    );
+    if (!folderCheck.rows[0]) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+
+    const ownedTests = await database.query(
+      'SELECT id FROM mcq_studio_question_folders WHERE teacher_id = $1 AND id = ANY($2::text[])',
+      [user.id, data.testIds],
+    );
+    for (const row of ownedTests.rows) {
+      const linkId = `mcqmft-${randomUUID().slice(0, 12)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+        [linkId, id, String(row.id), user.id],
+      );
+    }
+    const folders = await loadTeacherMartFolders(user.id);
+    response.status(201).json({ folders });
+  }));
+
+  router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    const testId = String(request.params.testId ?? '');
+    if (!UUID_OR_ID.test(id) || !UUID_OR_ID.test(testId)) {
+      throw new HttpError(404, 'Link not found.', 'NOT_FOUND');
+    }
+    await database.query(
+      'DELETE FROM mcq_studio_mart_folder_tests WHERE mart_folder_id = $1 AND test_folder_id = $2 AND teacher_id = $3',
+      [id, testId, user.id],
+    );
+    const folders = await loadTeacherMartFolders(user.id);
+    response.json({ ok: true, folders });
   }));
 
   return router;
