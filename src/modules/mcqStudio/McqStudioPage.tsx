@@ -438,6 +438,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [viewedChannelTests, setViewedChannelTests] = useState<McqTestSeriesSummary[]>([]);
   const [viewedChannelNotes, setViewedChannelNotes] = useState<McqNoteItem[]>([]);
   const [viewedChannelRecordings, setViewedChannelRecordings] = useState<McqRecordingItem[]>([]);
+  const [viewedChannelMcqMart, setViewedChannelMcqMart] = useState<McqMartBankItem[]>([]);
+  const [viewedChannelPdfMart, setViewedChannelPdfMart] = useState<McqPdfMartItem[]>([]);
+  const [channelSubTab, setChannelSubTab] = useState<'overview' | 'mcq-mart' | 'pdf-mart'>('overview');
   const [channelLoading, setChannelLoading] = useState(false);
 
   // Cloud Video Storage & Compressed Recordings state
@@ -474,10 +477,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   // Earnings & Payouts state
   const [payoutSummary, setPayoutSummary] = useState<PayoutSummary | null>(null);
   const [payoutAmountInr, setPayoutAmountInr] = useState(String(MCQ_MIN_PAYOUT_INR));
-  const [payoutMethod, setPayoutMethod] = useState<'upi' | 'bank'>('upi');
+  const [payoutMethod, setPayoutMethod] = useState<'upi' | 'bank'>('bank');
   const [payoutUpi, setPayoutUpi] = useState('');
   const [payoutBankHolder, setPayoutBankHolder] = useState('');
   const [payoutBankAcc, setPayoutBankAcc] = useState('');
+  const [payoutBankAccConfirm, setPayoutBankAccConfirm] = useState('');
   const [payoutBankIfsc, setPayoutBankIfsc] = useState('');
 
   // Studio / Converter Builder state
@@ -522,8 +526,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [selectedImportIds, setSelectedImportIds] = useState<Set<string>>(new Set());
   const [saveToBankFolderId, setSaveToBankFolderId] = useState<string>('');
 
-  // PDF Mart (Reusable Paid/Free PDF Library + 90/10 Revenue Split)
+  // PDF Mart (Reusable Paid/Free PDF Library + Auto-Compressor + 90/10 Revenue Split)
   const [pdfMartItems, setPdfMartItems] = useState<McqPdfMartItem[]>([]);
+  const [martMode, setMartMode] = useState<'upload' | 'link'>('upload');
+  const [martSelectedFile, setMartSelectedFile] = useState<File | null>(null);
+  const [martUploadStatus, setMartUploadStatus] = useState('');
   const [martTitle, setMartTitle] = useState('');
   const [martSubject, setMartSubject] = useState('General Science');
   const [martDesc, setMartDesc] = useState('');
@@ -1109,7 +1116,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   }, [activeUserName, isSignedIn, notify, teacherAccount?.channelName]);
 
   const openChannelPage = useCallback(
-    async (handle: string, pushUrl = true) => {
+    async (handle: string, pushUrl = true, initialSubTab: 'overview' | 'mcq-mart' | 'pdf-mart' = 'overview') => {
       setChannelLoading(true);
       try {
         const res = await apiRequest<{
@@ -1118,12 +1125,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           testSeries: McqTestSeriesSummary[];
           notes: McqNoteItem[];
           recordings?: McqRecordingItem[];
+          mcqMartBanks?: McqMartBankItem[];
+          pdfMartItems?: McqPdfMartItem[];
         }>(`/api/public/mcq-studio/channels/${encodeURIComponent(handle)}`);
         setViewedChannel(res.channel);
         setViewedChannelSessions(res.sessions);
         setViewedChannelTests(res.testSeries);
         setViewedChannelNotes(res.notes);
         setViewedChannelRecordings(res.recordings ?? []);
+        setViewedChannelMcqMart(res.mcqMartBanks ?? []);
+        setViewedChannelPdfMart(res.pdfMartItems ?? []);
+        setChannelSubTab(initialSubTab);
         setTab('channel-view');
         if (pushUrl) {
           const nextPath = `/mcq-studio/channel/${encodeURIComponent(res.channel.handle)}`;
@@ -1138,6 +1150,29 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       }
     },
     [notify, onNavigate],
+  );
+
+  const openMcqMartBankTest = useCallback(
+    async (bankId: string) => {
+      try {
+        const res = await apiRequest<{
+          testSeries: McqTestSeriesSummary;
+          questions: McqQuestionView[];
+          requiresPass?: boolean;
+          leaderboard?: McqLeaderboardEntry[];
+        }>(`/api/public/mcq-studio/mcq-mart/${encodeURIComponent(bankId)}/questions`);
+        setActiveTestSeries(res.testSeries);
+        setTestQuestions(res.questions);
+        setTestRequiresPass(Boolean(res.requiresPass));
+        setTestUpiId('8816876007@jio');
+        setTestUpiPayeeName('ELTNOY Technology');
+        setTestLeaderboard(res.leaderboard ?? []);
+        setTab('test');
+      } catch (err) {
+        notify('err', err instanceof Error ? err.message : 'Could not load MCQ Mart test.');
+      }
+    },
+    [notify],
   );
 
   const openStudentViewer = useCallback(
@@ -1824,6 +1859,73 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
+  const handleUploadPdfToMart = async () => {
+    if (!isSignedIn) {
+      openTeacherAuth('login');
+      return;
+    }
+    if (!martSelectedFile) {
+      notify('err', 'Please select a PDF file to upload and auto-compress.');
+      return;
+    }
+    if (!martTitle.trim()) {
+      notify('err', 'Enter a title for this PDF.');
+      return;
+    }
+    if (martSelectedFile.size > 150 * 1024 * 1024) {
+      notify('err', 'PDF is larger than 150 MB limit.');
+      return;
+    }
+    setMartBusy(true);
+    setMartUploadStatus(`Uploading ${formatStorageBytes(martSelectedFile.size)} & running server auto-compressor...`);
+    try {
+      const qs = new URLSearchParams({
+        title: martTitle.trim(),
+        subject: martSubject.trim() || 'General',
+        description: martDesc.trim(),
+        priceInr: String(Math.max(0, Number(martPriceInr) || 0)),
+      });
+      const resp = await fetch(`/api/mcq-studio/pdf-mart/upload?${qs.toString()}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/pdf',
+        },
+        body: martSelectedFile,
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        item?: McqPdfMartItem;
+        error?: string;
+        compression?: {
+          originalSizeBytes: number;
+          compressedSizeBytes: number;
+          savedPercent: number;
+        };
+      };
+      if (!resp.ok || !data.item) {
+        throw new Error(data.error || `PDF upload failed (${resp.status}).`);
+      }
+      setPdfMartItems((prev) => [data.item!, ...prev]);
+      setMartTitle('');
+      setMartDesc('');
+      setMartSelectedFile(null);
+      const savedPct = data.compression?.savedPercent ?? data.item.compressionRatioPercent ?? 0;
+      const origSize = formatStorageBytes(data.compression?.originalSizeBytes ?? data.item.originalSizeBytes ?? 0);
+      const compSize = formatStorageBytes(data.compression?.compressedSizeBytes ?? data.item.compressedSizeBytes ?? 0);
+      notify(
+        'ok',
+        savedPct > 0
+          ? `"${data.item.title}" auto-compressed from ${origSize} → ${compSize} (${savedPct}% space saved)!`
+          : `"${data.item.title}" uploaded & optimized (${compSize}) to PDF Mart!`,
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'PDF upload & compression failed.');
+    } finally {
+      setMartBusy(false);
+      setMartUploadStatus('');
+    }
+  };
+
   const handleDeletePdfMartItem = async (itemId: string) => {
     setMartBusy(true);
     try {
@@ -2073,19 +2175,38 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       openTeacherAuth('login');
       return;
     }
+    const amt = Number(payoutAmountInr);
+    if (!Number.isFinite(amt) || amt < MCQ_MIN_PAYOUT_INR) {
+      notify('err', `Minimum payout request is ₹${MCQ_MIN_PAYOUT_INR}.`);
+      return;
+    }
+    if (payoutMethod === 'bank') {
+      if (!payoutBankHolder.trim() || !payoutBankAcc.trim() || !payoutBankIfsc.trim()) {
+        notify('err', 'Please enter Account Holder Name, Bank Account Number, and IFSC Code.');
+        return;
+      }
+      if (payoutBankAccConfirm.trim() && payoutBankAcc.trim() !== payoutBankAccConfirm.trim()) {
+        notify('err', 'Bank Account Number and Confirm Account Number do not match.');
+        return;
+      }
+    } else if (!payoutUpi.trim()) {
+      notify('err', 'Please enter a valid UPI ID.');
+      return;
+    }
     try {
       const res = await apiRequest<{ message: string }>('/api/mcq-studio/payouts', {
         method: 'POST',
         body: JSON.stringify({
-          amountInr: Number(payoutAmountInr),
+          amountInr: amt,
           payoutMethod,
           upiId: payoutMethod === 'upi' ? payoutUpi.trim() : '',
           bankAccountHolder: payoutMethod === 'bank' ? payoutBankHolder.trim() : '',
           bankAccountNumber: payoutMethod === 'bank' ? payoutBankAcc.trim() : '',
-          bankIfsc: payoutMethod === 'bank' ? payoutBankIfsc.trim() : '',
+          bankIfsc: payoutMethod === 'bank' ? payoutBankIfsc.trim().toUpperCase() : '',
         }),
       });
       notify('ok', res.message);
+      setPayoutBankAccConfirm('');
       void loadAuthenticatedData();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Payout request failed.');
@@ -3883,6 +4004,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             )}
                             <button
                               type="button"
+                              onClick={() => setChannelSubTab('mcq-mart')}
+                              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                                channelSubTab === 'mcq-mart'
+                                  ? 'bg-[#2563EB] text-white shadow-sm'
+                                  : 'border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                              }`}
+                            >
+                              <ShoppingBag className="h-3.5 w-3.5" /> MCQ Mart ({viewedChannelMcqMart.length + viewedChannelTests.length})
+                            </button>
+                            <button
+                              type="button"
                               onClick={() =>
                                 void shareLink(
                                   'Channel Page',
@@ -3912,9 +4044,48 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         </div>
                         {viewedChannel.tagline && <p className="mt-3 text-sm font-bold text-slate-800">{viewedChannel.tagline}</p>}
                         {viewedChannel.bio && <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-600">{viewedChannel.bio}</p>}
+
+                        {/* Channel Sub-Navigation: Overview | MCQ Mart | PDF Mart */}
+                        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                          <button
+                            type="button"
+                            onClick={() => setChannelSubTab('overview')}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                              channelSubTab === 'overview'
+                                ? 'bg-[#0B1942] text-white'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            <Tv className="h-3.5 w-3.5" /> Channel Overview
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setChannelSubTab('mcq-mart')}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                              channelSubTab === 'mcq-mart'
+                                ? 'bg-[#2563EB] text-white'
+                                : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
+                            }`}
+                          >
+                            <ShoppingBag className="h-3.5 w-3.5" /> MCQ Mart ({viewedChannelMcqMart.length + viewedChannelTests.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setChannelSubTab('pdf-mart')}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                              channelSubTab === 'pdf-mart'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            <FileText className="h-3.5 w-3.5" /> PDF Mart ({viewedChannelPdfMart.length + viewedChannelNotes.length})
+                          </button>
+                        </div>
                       </div>
                     </div>
 
+                    {channelSubTab === 'overview' && (
+                      <>
                     {/* Embedded YouTube Live Player on Channel Page */}
                     {viewedChannel.youtubeLiveVideoId && (
                       <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -4118,6 +4289,205 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             </div>
                           ))}
                         </div>
+                      </section>
+                    )}
+                      </>
+                    )}
+
+                    {/* STUDENT-FACING MCQ MART PAGE ON TEACHER CHANNEL */}
+                    {channelSubTab === 'mcq-mart' && (
+                      <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h2 className="flex items-center gap-2 text-base font-black text-[#0B1942]">
+                              <ShoppingBag className="h-5 w-5 text-[#6D28D9]" />
+                              {viewedChannel.channelName} — MCQ Mart
+                            </h2>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              All published MCQ Tests &amp; Question Banks by {viewedChannel.channelName}. Pick any test and start practicing immediately.
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-extrabold text-[#6D28D9]">
+                            {viewedChannelMcqMart.length + viewedChannelTests.length} Published Tests
+                          </span>
+                        </div>
+
+                        {viewedChannelMcqMart.length === 0 && viewedChannelTests.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center">
+                            <ListChecks className="mx-auto h-9 w-9 text-slate-300" />
+                            <p className="mt-2 text-sm font-black text-[#0B1942]">No Published Tests in MCQ Mart Yet</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              Published MCQ Banks and Test Series from this teacher will appear here automatically.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {viewedChannelMcqMart.map((bank) => (
+                              <div
+                                key={`bank-${bank.id}`}
+                                className="flex flex-col justify-between rounded-2xl border border-blue-200/80 bg-gradient-to-br from-blue-50/40 via-white to-white p-4 shadow-xs transition hover:border-blue-300"
+                              >
+                                <div>
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-black text-blue-900">
+                                      {bank.subject || 'MCQ Bank'}
+                                    </span>
+                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                                      PUBLISHED · FREE
+                                    </span>
+                                  </div>
+                                  <h3 className="mt-2.5 text-sm font-black text-[#0B1942]">{bank.name}</h3>
+                                  <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                                    {bank.examLevel ? `${bank.examLevel} · ` : ''}
+                                    {bank.language || 'English'} · {bank.questionCount} Questions
+                                  </p>
+                                  {bank.shuffleQuestions && (
+                                    <p className="mt-1 text-[10px] font-bold text-indigo-600">
+                                      Smart Shuffle Enabled (Questions{bank.shuffleOptions ? ' + Options' : ''})
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="mt-4 flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openMcqMartBankTest(bank.id)}
+                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] py-2 text-xs font-extrabold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                                  >
+                                    <Play className="h-3.5 w-3.5" /> Attempt Test
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void shareLink(
+                                        bank.name,
+                                        `/mcq-studio/channel/${encodeURIComponent(viewedChannel.handle)}`,
+                                        `Attempt "${bank.name}" (${bank.questionCount} MCQs) on ${viewedChannel.channelName} MCQ Mart:`,
+                                        true,
+                                      )
+                                    }
+                                    className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                    title="Share on WhatsApp"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+
+                            {viewedChannelTests.map((ts) => (
+                              <div
+                                key={`ts-${ts.id}`}
+                                className="flex flex-col justify-between rounded-2xl border border-purple-200/80 bg-gradient-to-br from-purple-50/40 via-white to-white p-4 shadow-xs transition hover:border-purple-300"
+                              >
+                                <div>
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-[#231059]">
+                                      {ts.subject}
+                                    </span>
+                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                                      {ts.pricePaise > 0 ? formatInrFromPaise(ts.pricePaise) : 'FREE'}
+                                    </span>
+                                  </div>
+                                  <h3 className="mt-2.5 text-sm font-black text-[#0B1942]">{ts.title}</h3>
+                                  <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                                    {ts.questionCount} Questions{ts.durationMinutes ? ` · ${ts.durationMinutes} min` : ''}
+                                  </p>
+                                </div>
+                                <div className="mt-4 flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openTestSeries(ts.id)}
+                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#6D28D9] py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
+                                  >
+                                    <Play className="h-3.5 w-3.5" /> Attempt Test
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void shareLink(
+                                        ts.title,
+                                        `/mcq-studio?test=${encodeURIComponent(ts.id)}`,
+                                        `Attempt "${ts.title}" on ${viewedChannel.channelName} MCQ Mart:`,
+                                        true,
+                                      )
+                                    }
+                                    className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                    title="Share on WhatsApp"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    )}
+
+                    {/* STUDENT-FACING PDF MART & NOTES TAB ON TEACHER CHANNEL */}
+                    {channelSubTab === 'pdf-mart' && (
+                      <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h2 className="flex items-center gap-2 text-base font-black text-[#0B1942]">
+                              <FileText className="h-5 w-5 text-emerald-600" />
+                              {viewedChannel.channelName} — PDF Mart &amp; Study Notes
+                            </h2>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              Compressed, fast-loading PDF notes &amp; study sheets published by this academy.
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                            {viewedChannelPdfMart.length + viewedChannelNotes.length} PDFs Available
+                          </span>
+                        </div>
+
+                        {viewedChannelPdfMart.length === 0 && viewedChannelNotes.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center">
+                            <FileText className="mx-auto h-9 w-9 text-slate-300" />
+                            <p className="mt-2 text-sm font-black text-[#0B1942]">No PDFs Published Yet</p>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {viewedChannelPdfMart.map((pdf) => {
+                              const priceInr = Math.round(pdf.defaultPricePaise) / 100;
+                              return (
+                                <div
+                                  key={`pdfmart-${pdf.id}`}
+                                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4"
+                                >
+                                  <div>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-[#231059]">
+                                        {pdf.subject}
+                                      </span>
+                                      <span className="text-xs font-black text-emerald-700">
+                                        {priceInr > 0 ? `₹${priceInr}` : 'FREE'}
+                                      </span>
+                                    </div>
+                                    <h3 className="mt-2 text-sm font-black text-[#0B1942]">{pdf.title}</h3>
+                                    {pdf.description && (
+                                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{pdf.description}</p>
+                                    )}
+                                    {Boolean(pdf.compressedSizeBytes) && (
+                                      <p className="mt-1.5 text-[10px] font-bold text-emerald-700">
+                                        Optimized PDF · {formatStorageBytes(pdf.compressedSizeBytes || 0)}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <a
+                                    href={pdf.fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#182B64]"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" /> Open / Download PDF
+                                  </a>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </section>
                     )}
                   </>
@@ -5260,15 +5630,37 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {/* ================= 4C. PDF MART (REUSABLE STUDY MATERIAL + 90/10 SPLIT) ================= */}
             {tab === 'pdf-mart' && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Add PDF to PDF Mart */}
+                {/* Add PDF to PDF Mart (Auto-Compressed Upload or Link) */}
                 <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5">
                   <div>
                     <h2 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
                       <ShoppingBag className="h-4 w-4 text-[#6D28D9]" /> Add Material to PDF Mart
                     </h2>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Upload all your PDF notes &amp; sheets once. Import any PDF into your live videos and set your own price.
+                      Upload any PDF (5 MB – 150 MB). Our server auto-compresses large PDFs to save space and speed up student downloads.
                     </p>
+                  </div>
+
+                  {/* Mode Switch: Direct PDF Auto-Compress vs External Link */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setMartMode('upload')}
+                      className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                        martMode === 'upload' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileUp className="h-3.5 w-3.5 text-[#6D28D9]" /> Upload PDF (Auto-Compress)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMartMode('link')}
+                      className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                        martMode === 'link' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-slate-500" /> Drive / External Link
+                    </button>
                   </div>
 
                   <input
@@ -5283,12 +5675,54 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     placeholder="Subject / Category (e.g., Science, SSC, NEET)"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   />
-                  <input
-                    value={martUrl}
-                    onChange={(e) => setMartUrl(e.target.value)}
-                    placeholder="PDF / Google Drive Share Link"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
+
+                  {martMode === 'upload' ? (
+                    <div className="rounded-2xl border-2 border-dashed border-purple-200 bg-purple-50/40 p-3.5 text-center">
+                      <input
+                        id="pdf-mart-file-input"
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          setMartSelectedFile(file);
+                          if (file && !martTitle.trim()) {
+                            setMartTitle(file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
+                          }
+                        }}
+                        className="hidden"
+                      />
+                      <label
+                        htmlFor="pdf-mart-file-input"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#231059] shadow-xs ring-1 ring-purple-200 hover:bg-purple-50 cursor-pointer"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-[#6D28D9]" />
+                        {martSelectedFile ? 'Change PDF File' : 'Choose PDF File (up to 150 MB)'}
+                      </label>
+                      {martSelectedFile ? (
+                        <div className="mt-2 rounded-xl bg-white px-3 py-2 text-left text-[11px] ring-1 ring-purple-100">
+                          <p className="truncate font-extrabold text-[#0B1942]">{martSelectedFile.name}</p>
+                          <p className="mt-0.5 text-[10px] font-semibold text-purple-700">
+                            Original size: {formatStorageBytes(martSelectedFile.size)} · Will auto-compress on server
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-[10px] font-medium text-slate-500">
+                          Supports 5 MB, 10 MB, 50 MB, 100 MB+ PDFs. Automatically shrunk before saving on disk.
+                        </p>
+                      )}
+                      {martUploadStatus && (
+                        <p className="mt-2 text-[11px] font-bold text-[#6D28D9]">{martUploadStatus}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <input
+                      value={martUrl}
+                      onChange={(e) => setMartUrl(e.target.value)}
+                      placeholder="PDF / Google Drive Share Link"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  )}
+
                   <textarea
                     rows={2}
                     value={martDesc}
@@ -5329,10 +5763,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   <button
                     type="button"
                     disabled={martBusy}
-                    onClick={() => void handleCreatePdfMartItem()}
+                    onClick={() => void (martMode === 'upload' ? handleUploadPdfToMart() : handleCreatePdfMartItem())}
                     className="w-full rounded-xl bg-[#6D28D9] py-2.5 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
                   >
-                    {martBusy ? 'Saving...' : 'Save to PDF Mart'}
+                    {martBusy
+                      ? martMode === 'upload'
+                        ? 'Uploading & Compressing PDF...'
+                        : 'Saving...'
+                      : martMode === 'upload'
+                        ? 'Upload & Auto-Compress PDF'
+                        : 'Save Link to PDF Mart'}
                   </button>
                 </div>
 
@@ -5352,7 +5792,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <ShoppingBag className="mx-auto h-8 w-8 text-slate-300" />
                       <p className="mt-2 text-sm font-black text-[#0B1942]">Your PDF Mart is Empty</p>
                       <p className="mt-1 text-xs text-slate-500">
-                        Add your study notes, chapter PDFs, or question sheets on the left to reuse them across all live videos.
+                        Upload your study notes, chapter PDFs, or question sheets on the left — large files are auto-compressed before saving.
                       </p>
                     </div>
                   ) : (
@@ -5361,6 +5801,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         const priceInr = Math.round(item.defaultPricePaise) / 100;
                         const commissionPct = item.platformCommissionPercent || MCQ_PLATFORM_COMMISSION_PERCENT;
                         const teacherShare = Math.round(priceInr * ((100 - commissionPct) / 100) * 100) / 100;
+                        const hasCompressedMeta = Boolean(item.originalSizeBytes && item.compressedSizeBytes);
                         return (
                           <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-4">
                             <div>
@@ -5381,6 +5822,15 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                               <h3 className="mt-2 text-sm font-black text-[#0B1942]">{item.title}</h3>
                               {item.description && (
                                 <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{item.description}</p>
+                              )}
+                              {hasCompressedMeta && (
+                                <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">
+                                  <HardDrive className="h-3 w-3 shrink-0" />
+                                  <span>
+                                    {formatStorageBytes(item.originalSizeBytes || 0)} → {formatStorageBytes(item.compressedSizeBytes || 0)}
+                                    {(item.compressionRatioPercent || 0) > 0 ? ` (${item.compressionRatioPercent}% saved)` : ''}
+                                  </span>
+                                </div>
                               )}
                             </div>
                             <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-2.5">
@@ -5878,55 +6328,72 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 </div>
 
                 <div className="rounded-3xl border border-slate-200 bg-white p-6">
-                  <h2 className="text-base font-black text-[#0B1942]">Request Payout (Minimum ₹{MCQ_MIN_PAYOUT_INR})</h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    You keep <strong>{100 - MCQ_PLATFORM_COMMISSION_PERCENT}%</strong> of every PDF Note &amp; Test Series sale. Withdraw anytime once your balance reaches <strong>₹{MCQ_MIN_PAYOUT_INR}</strong>.
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-black text-[#0B1942]">Request Bank Payout (Minimum ₹{MCQ_MIN_PAYOUT_INR})</h2>
+                      <p className="mt-1 text-xs text-slate-500">
+                        You keep <strong>{100 - MCQ_PLATFORM_COMMISSION_PERCENT}%</strong> of every PDF Note &amp; Test Series sale. Enter your bank details below — ELTNOY team transfers directly via NEFT/IMPS once your balance reaches <strong>₹{MCQ_MIN_PAYOUT_INR}</strong>.
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-black text-emerald-800">
+                      <IndianRupee className="h-3.5 w-3.5" /> Min Request: ₹{MCQ_MIN_PAYOUT_INR}
+                    </span>
+                  </div>
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <input
                       type="number"
                       min={MCQ_MIN_PAYOUT_INR}
                       value={payoutAmountInr}
                       onChange={(e) => setPayoutAmountInr(e.target.value)}
-                      placeholder={`Amount in ₹ (min ${MCQ_MIN_PAYOUT_INR})`}
-                      className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
+                      placeholder={`Amount in ₹ (minimum ₹${MCQ_MIN_PAYOUT_INR})`}
+                      className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold"
                     />
                     <select
                       value={payoutMethod}
                       onChange={(e) => setPayoutMethod(e.target.value as 'upi' | 'bank')}
                       className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
                     >
+                      <option value="bank">Bank Account Transfer (NEFT / IMPS)</option>
                       <option value="upi">UPI Transfer</option>
-                      <option value="bank">Bank Account (NEFT/IMPS)</option>
                     </select>
-                    {payoutMethod === 'upi' ? (
+                    {payoutMethod === 'bank' ? (
+                      <>
+                        <input
+                          value={payoutBankHolder}
+                          onChange={(e) => setPayoutBankHolder(e.target.value)}
+                          placeholder="Account Holder Name (as per Bank Passbook)"
+                          className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
+                        />
+                        <input
+                          value={payoutBankIfsc}
+                          onChange={(e) => setPayoutBankIfsc(e.target.value.toUpperCase())}
+                          placeholder="IFSC Code (e.g. SBIN0001234)"
+                          className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-mono uppercase"
+                        />
+                        <input
+                          value={payoutBankAcc}
+                          onChange={(e) => setPayoutBankAcc(e.target.value.replace(/\s+/g, ''))}
+                          placeholder="Bank Account Number"
+                          className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-mono"
+                        />
+                        <input
+                          value={payoutBankAccConfirm}
+                          onChange={(e) => setPayoutBankAccConfirm(e.target.value.replace(/\s+/g, ''))}
+                          placeholder="Confirm Bank Account Number"
+                          className={`rounded-xl border px-3 py-2.5 text-xs font-mono ${
+                            payoutBankAccConfirm && payoutBankAcc !== payoutBankAccConfirm
+                              ? 'border-rose-400 bg-rose-50/50'
+                              : 'border-slate-200'
+                          }`}
+                        />
+                      </>
+                    ) : (
                       <input
                         value={payoutUpi}
                         onChange={(e) => setPayoutUpi(e.target.value)}
                         placeholder="UPI ID (e.g. teacher@upi)"
                         className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs sm:col-span-2"
                       />
-                    ) : (
-                      <>
-                        <input
-                          value={payoutBankHolder}
-                          onChange={(e) => setPayoutBankHolder(e.target.value)}
-                          placeholder="Account Holder Name"
-                          className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
-                        />
-                        <input
-                          value={payoutBankAcc}
-                          onChange={(e) => setPayoutBankAcc(e.target.value)}
-                          placeholder="Account Number"
-                          className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs"
-                        />
-                        <input
-                          value={payoutBankIfsc}
-                          onChange={(e) => setPayoutBankIfsc(e.target.value.toUpperCase())}
-                          placeholder="IFSC Code"
-                          className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs sm:col-span-2"
-                        />
-                      </>
                     )}
                   </div>
                   <button
@@ -5934,7 +6401,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     onClick={() => void handleRequestPayout()}
                     className="mt-4 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
                   >
-                    Submit Payout Request
+                    Submit Bank Payout Request (Min ₹{MCQ_MIN_PAYOUT_INR})
                   </button>
                 </div>
 

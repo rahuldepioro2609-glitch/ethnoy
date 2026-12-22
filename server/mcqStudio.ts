@@ -7,9 +7,11 @@
 // - Local MediaRecorder support (zero server video hosting) + optional compressed cloud add-on
 // - Auto Test Series generation on session end + PDF Notes marketplace (10% commission, ₹1,000 min payout)
 
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { createReadStream, promises as fs } from 'node:fs';
+import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
@@ -433,10 +435,91 @@ function mapPayoutRow(row: Row) {
 }
 
 const MAX_CLOUD_VIDEO_BYTES = 180 * 1024 * 1024;
+const MAX_PDF_UPLOAD_BYTES = 150 * 1024 * 1024;
+const execFileAsync = promisify(execFile);
 
 function recordingsDir(): string {
   const baseDir = (process.env.INSTITUTION_DOCUMENTS_DIR || '/var/lib/eltnoy/documents').trim();
   return path.join(baseDir, 'mcqcast-videos');
+}
+
+function pdfMartDir(): string {
+  const baseDir = (process.env.INSTITUTION_DOCUMENTS_DIR || '/var/lib/eltnoy/documents').trim();
+  return path.join(baseDir, 'mcqcast-pdfs');
+}
+
+function mapPdfMartRow(r: Row) {
+  return {
+    id: String(r.id),
+    teacherId: String(r.teacher_id),
+    title: String(r.title),
+    subject: String(r.subject ?? 'General'),
+    description: String(r.description ?? ''),
+    fileUrl: String(r.file_url),
+    defaultPricePaise: Number(r.default_price_paise ?? 0),
+    platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
+    storageKey: r.storage_key ? String(r.storage_key) : null,
+    originalSizeBytes: Number(r.original_size_bytes ?? 0),
+    compressedSizeBytes: Number(r.compressed_size_bytes ?? 0),
+    compressionRatioPercent: Number(r.compression_ratio_percent ?? 0),
+    isActive: Boolean(r.is_active),
+    createdAt: iso(r.created_at) ?? '',
+    updatedAt: iso(r.updated_at) ?? '',
+  };
+}
+
+async function compressPdfWithGhostscript(
+  inputPath: string,
+  outputPath: string,
+  originalBytes: number,
+): Promise<{ finalBytes: number; savedPercent: number; engine: string }> {
+  // Adaptive quality so 5MB, 10MB, 50MB, 60MB, 100MB+ PDFs shrink dramatically while staying readable.
+  const isHuge = originalBytes > 40 * 1024 * 1024;
+  const isLarge = originalBytes > 10 * 1024 * 1024;
+  const pdfSetting = isHuge ? '/screen' : '/ebook';
+  const colorDpi = isHuge ? '110' : isLarge ? '125' : '140';
+  const monoDpi = isHuge ? '150' : isLarge ? '180' : '200';
+
+  const gsArgs = [
+    '-sDEVICE=pdfwrite',
+    '-dCompatibilityLevel=1.4',
+    `-dPDFSETTINGS=${pdfSetting}`,
+    '-dNOPAUSE',
+    '-dQUIET',
+    '-dBATCH',
+    '-dDetectDuplicateImages=true',
+    '-dCompressFonts=true',
+    '-dSubsetFonts=true',
+    '-dDownsampleColorImages=true',
+    `-dColorImageResolution=${colorDpi}`,
+    '-dColorImageDownsampleType=/Bicubic',
+    '-dDownsampleGrayImages=true',
+    `-dGrayImageResolution=${colorDpi}`,
+    '-dGrayImageDownsampleType=/Bicubic',
+    '-dDownsampleMonoImages=true',
+    `-dMonoImageResolution=${monoDpi}`,
+    '-dAutoRotatePages=/None',
+    `-sOutputFile=${outputPath}`,
+    inputPath,
+  ];
+
+  try {
+    await execFileAsync('gs', gsArgs, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 });
+    const outStat = await fs.stat(outputPath);
+    if (outStat.size > 0 && outStat.size < originalBytes) {
+      const savedPercent = Math.max(0, Math.min(99, Math.round(((originalBytes - outStat.size) / originalBytes) * 100)));
+      return { finalBytes: outStat.size, savedPercent, engine: `ghostscript-${pdfSetting.slice(1)}-${colorDpi}dpi` };
+    }
+    // If already maximally compressed, keep the smaller original file.
+    await fs.unlink(outputPath).catch(() => undefined);
+    await fs.rename(inputPath, outputPath);
+    return { finalBytes: originalBytes, savedPercent: 0, engine: 'already-optimized' };
+  } catch {
+    // Graceful fallback if Ghostscript is unavailable in local dev.
+    await fs.unlink(outputPath).catch(() => undefined);
+    await fs.rename(inputPath, outputPath);
+    return { finalBytes: originalBytes, savedPercent: 0, engine: 'passthrough' };
+  }
 }
 
 function mapStorageOrderRow(row: Row) {
@@ -881,13 +964,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.handle = $1 AND c.is_public = true LIMIT 1`, [handle]);
     if (!rows[0]) throw new HttpError(404, 'Channel not found.', 'NOT_FOUND');
     const channel = mapChannelRow(rows[0]);
-    const [sessionsRes, tsRes, notesRes, recordingsRes] = await Promise.all([
+    const [sessionsRes, tsRes, notesRes, recordingsRes, mcqMartRes, pdfMartRes] = await Promise.all([
       database.query(
         `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY CASE WHEN s.status = 'live' THEN 0 ELSE 1 END, s.updated_at DESC LIMIT 30`,
         [channel.userId],
       ),
       database.query(
-        `SELECT * FROM mcq_studio_test_series WHERE teacher_id = $1 AND is_published = true ORDER BY created_at DESC LIMIT 30`,
+        `SELECT * FROM mcq_studio_test_series WHERE teacher_id = $1 AND is_published = true ORDER BY created_at DESC LIMIT 50`,
         [channel.userId],
       ),
       database.query(
@@ -898,6 +981,23 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND is_public = true AND status = 'active' ORDER BY created_at DESC LIMIT 30`,
         [channel.userId],
       ),
+      database.query(
+        `SELECT f.*, COALESCE(cnt.q_count, 0)::int AS question_count
+           FROM mcq_studio_question_folders f
+           LEFT JOIN (
+             SELECT folder_id, COUNT(*)::int AS q_count
+               FROM mcq_studio_bank_questions
+              GROUP BY folder_id
+           ) cnt ON cnt.folder_id = f.id
+          WHERE f.teacher_id = $1 AND f.is_published = true AND f.visibility = 'public'
+          ORDER BY f.updated_at DESC, f.created_at DESC
+          LIMIT 80`,
+        [channel.userId],
+      ),
+      database.query(
+        `SELECT * FROM mcq_studio_pdf_mart WHERE teacher_id = $1 AND is_active = true ORDER BY updated_at DESC, created_at DESC LIMIT 60`,
+        [channel.userId],
+      ),
     ]);
     response.set('Cache-Control', 'no-store').json({
       channel,
@@ -905,7 +1005,129 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       testSeries: tsRes.rows.map(mapTestSeriesRow),
       notes: notesRes.rows.map(mapNoteRow),
       recordings: recordingsRes.rows.map(mapRecordingRow),
+      mcqMartBanks: mcqMartRes.rows.map((r) => ({
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        name: String(r.name),
+        subject: String(r.subject ?? 'General'),
+        chapterName: String(r.chapter_name ?? ''),
+        examLevel: String(r.exam_level ?? 'Competitive Exam'),
+        language: String(r.language ?? 'English'),
+        visibility: 'public' as const,
+        isFree: r.is_free !== false,
+        pricePaise: Number(r.price_paise ?? 0),
+        category: r.category === 'mock_test' || r.category === 'pyq' ? r.category : 'bank',
+        shareSlug: String(r.share_slug ?? ''),
+        shuffleQuestions: r.shuffle_questions !== false,
+        shuffleOptions: r.shuffle_options !== false,
+        isPublished: true,
+        allowPyqPurchase: Boolean(r.allow_pyq_purchase),
+        description: String(r.description ?? ''),
+        questionCount: Number(r.question_count ?? 0),
+        academyName: channel.channelName,
+        academyLogoUrl: channel.logoUrl || '',
+        teacherName: channel.channelName,
+        channelHandle: channel.handle,
+        createdAt: iso(r.created_at) ?? '',
+        updatedAt: iso(r.updated_at) ?? '',
+      })),
+      pdfMartItems: pdfMartRes.rows.map(mapPdfMartRow),
     });
+  }));
+
+  // Public MCQ Mart Bank Test Launcher (for students clicking Attempt on a teacher's Channel MCQ Mart)
+  router.get('/public/mcq-studio/mcq-mart/:id/questions', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Published test not found.', 'NOT_FOUND');
+    const { rows: folderRows } = await database.query(
+      `SELECT f.*, COALESCE(ch.channel_name, u.name, 'Educator') AS teacher_name
+         FROM mcq_studio_question_folders f
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+         LEFT JOIN mcq_studio_users u ON u.id = f.teacher_id
+        WHERE f.id = $1 AND f.is_published = true
+        LIMIT 1`,
+      [id],
+    );
+    const folder = folderRows[0];
+    if (!folder) throw new HttpError(404, 'Published test not found.', 'NOT_FOUND');
+    const { rows: qRows } = await database.query(
+      `SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200`,
+      [id],
+    );
+    let questions = qRows.map((q, idx) => {
+      const rawOptions = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
+      let correctIdx = Number(q.correct_index ?? 0);
+      let options = rawOptions;
+      if (folder.shuffle_options !== false && rawOptions.length > 1) {
+        const indexed = rawOptions.map((text, i) => ({ text, isCorrect: i === correctIdx }));
+        for (let i = indexed.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+        }
+        options = indexed.map((it) => it.text);
+        correctIdx = Math.max(0, indexed.findIndex((it) => it.isCorrect));
+      }
+      return {
+        id: String(q.id),
+        orderIndex: idx,
+        questionText: String(q.question_text),
+        options,
+        correctIndex: correctIdx,
+        explanation: String(q.explanation ?? ''),
+      };
+    });
+    if (folder.shuffle_questions !== false && questions.length > 1) {
+      for (let i = questions.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [questions[i], questions[j]] = [questions[j], questions[i]];
+      }
+      questions = questions.map((q, idx) => ({ ...q, orderIndex: idx }));
+    }
+    response.set('Cache-Control', 'no-store').json({
+      testSeries: {
+        id: String(folder.id),
+        sessionId: String(folder.id),
+        teacherId: String(folder.teacher_id),
+        teacherName: String(folder.teacher_name ?? 'Educator'),
+        title: String(folder.name),
+        subject: String(folder.subject ?? 'General'),
+        description: String(folder.description ?? ''),
+        pricePaise: folder.is_free === false ? Number(folder.price_paise ?? 0) : 0,
+        isPublished: true,
+        questionCount: questions.length,
+        attemptCount: 0,
+        createdAt: iso(folder.created_at) ?? '',
+      },
+      questions,
+      requiresPass: false,
+      leaderboard: [],
+    });
+  }));
+
+  // Public Compressed PDF Mart File Stream
+  router.get('/public/mcq-studio/pdf-mart/:id/file', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    const { rows } = await database.query(
+      `SELECT id, title, storage_key FROM mcq_studio_pdf_mart WHERE id = $1 AND is_active = true LIMIT 1`,
+      [id],
+    );
+    const row = rows[0];
+    if (!row || !row.storage_key) throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
+    const storageKey = path.basename(String(row.storage_key));
+    const filePath = path.join(pdfMartDir(), storageKey);
+    let stat;
+    try {
+      stat = await fs.stat(filePath);
+    } catch {
+      throw new HttpError(404, 'PDF file missing on server.', 'NOT_FOUND');
+    }
+    const safeName = String(row.title ?? 'notes').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'notes';
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Length', String(stat.size));
+    response.setHeader('Content-Disposition', `inline; filename="${safeName}.pdf"`);
+    response.setHeader('Cache-Control', 'public, max-age=3600');
+    createReadStream(filePath).pipe(response);
   }));
 
   router.get('/public/mcq-studio/recordings', publicLimiter, asyncRoute(async (request, response) => {
@@ -3473,7 +3695,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id });
   }));
 
-  // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY, 90/10 SPLIT) =================
+  // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY + AUTO-COMPRESSOR, 90/10 SPLIT) =================
   router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
@@ -3484,19 +3706,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [user.id],
     );
     response.set('Cache-Control', 'no-store').json({
-      items: rows.map((r) => ({
-        id: String(r.id),
-        teacherId: String(r.teacher_id),
-        title: String(r.title),
-        subject: String(r.subject ?? 'General'),
-        description: String(r.description ?? ''),
-        fileUrl: String(r.file_url),
-        defaultPricePaise: Number(r.default_price_paise ?? 0),
-        platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
-        isActive: Boolean(r.is_active),
-        createdAt: iso(r.created_at),
-        updatedAt: iso(r.updated_at),
-      })),
+      items: rows.map(mapPdfMartRow),
     });
   }));
 
@@ -3512,22 +3722,122 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
        RETURNING *`,
       [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT],
     );
-    const r = rows[0];
     response.status(201).json({
-      item: {
-        id: String(r.id),
-        teacherId: String(r.teacher_id),
-        title: String(r.title),
-        subject: String(r.subject ?? 'General'),
-        description: String(r.description ?? ''),
-        fileUrl: String(r.file_url),
-        defaultPricePaise: Number(r.default_price_paise ?? 0),
-        platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
-        isActive: Boolean(r.is_active),
-        createdAt: iso(r.created_at),
-        updatedAt: iso(r.updated_at),
-      },
+      item: mapPdfMartRow(rows[0]),
     });
+  }));
+
+  // Direct PDF Upload with Streaming to Disk + Automatic Ghostscript Compression (supports 5MB, 10MB, 50MB, 60MB, 100MB+ up to 150MB)
+  router.post('/mcq-studio/pdf-mart/upload', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const rawTitle = decodeURIComponent(String(request.headers['x-pdf-title'] ?? '')).trim().slice(0, 160);
+    if (rawTitle.length < 2) {
+      throw new HttpError(400, 'Enter a valid PDF title (min 2 chars).', 'INVALID_TITLE');
+    }
+    const rawSubject = decodeURIComponent(String(request.headers['x-pdf-subject'] ?? 'General')).trim().slice(0, 80) || 'General';
+    const rawDesc = decodeURIComponent(String(request.headers['x-pdf-description'] ?? '')).trim().slice(0, 500);
+    const priceInr = Math.max(0, Math.min(50_000, Number(request.headers['x-pdf-price-inr'] ?? 0) || 0));
+    const pricePaise = Math.round(priceInr * 100);
+
+    const dir = pdfMartDir();
+    await fs.mkdir(dir, { recursive: true });
+    const id = `mcqp-${randomUUID().slice(0, 12)}`;
+    const storageKey = `${id}-${randomUUID().slice(0, 8)}.pdf`;
+    const tmpInputPath = path.join(dir, `.tmp-${id}-${randomUUID().slice(0, 6)}.pdf`);
+    const finalOutputPath = path.join(dir, storageKey);
+
+    let receivedBytes = 0;
+    let checkedHeader = false;
+    let isValidPdf = false;
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const ws = createWriteStream(tmpInputPath, { flags: 'w' });
+        let settled = false;
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          ws.destroy();
+          request.destroy();
+          reject(err);
+        };
+        request.on('data', (chunk: Buffer) => {
+          if (settled) return;
+          if (!checkedHeader) {
+            checkedHeader = true;
+            isValidPdf = chunk.subarray(0, 5).toString('ascii') === '%PDF-';
+            if (!isValidPdf) {
+              fail(new HttpError(400, 'Uploaded file must be a valid PDF document.', 'INVALID_PDF'));
+              return;
+            }
+          }
+          receivedBytes += chunk.length;
+          if (receivedBytes > MAX_PDF_UPLOAD_BYTES) {
+            fail(new HttpError(413, 'PDF exceeds the 150 MB upload limit.', 'PDF_TOO_LARGE'));
+            return;
+          }
+          if (!ws.write(chunk)) {
+            request.pause();
+            ws.once('drain', () => request.resume());
+          }
+        });
+        request.on('end', () => {
+          if (settled) return;
+          ws.end();
+        });
+        request.on('error', (err) => fail(err));
+        ws.on('error', (err) => fail(err));
+        ws.on('finish', () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        });
+      });
+
+      if (receivedBytes === 0 || !isValidPdf) {
+        throw new HttpError(400, 'Uploaded PDF file is empty or invalid.', 'EMPTY_PDF');
+      }
+
+      const comp = await compressPdfWithGhostscript(tmpInputPath, finalOutputPath, receivedBytes);
+      const fileUrl = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(id)}/file`;
+
+      const { rows } = await database.query(
+        `INSERT INTO mcq_studio_pdf_mart (
+           id, teacher_id, title, subject, description, file_url, default_price_paise,
+           platform_commission_percent, storage_key, original_size_bytes, compressed_size_bytes, compression_ratio_percent
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING *`,
+        [
+          id,
+          user.id,
+          rawTitle,
+          rawSubject,
+          rawDesc,
+          fileUrl,
+          pricePaise,
+          DEFAULT_COMMISSION_PERCENT,
+          storageKey,
+          receivedBytes,
+          comp.finalBytes,
+          comp.savedPercent,
+        ],
+      );
+
+      response.status(201).json({
+        item: mapPdfMartRow(rows[0]),
+        compression: {
+          originalBytes: receivedBytes,
+          compressedBytes: comp.finalBytes,
+          savedPercent: comp.savedPercent,
+          engine: comp.engine,
+        },
+      });
+    } catch (err) {
+      await fs.unlink(finalOutputPath).catch(() => undefined);
+      throw err;
+    } finally {
+      await fs.unlink(tmpInputPath).catch(() => undefined);
+    }
   }));
 
   router.patch('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
@@ -3564,21 +3874,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         user.id,
       ],
     );
-    const r = rows[0];
     response.json({
-      item: {
-        id: String(r.id),
-        teacherId: String(r.teacher_id),
-        title: String(r.title),
-        subject: String(r.subject ?? 'General'),
-        description: String(r.description ?? ''),
-        fileUrl: String(r.file_url),
-        defaultPricePaise: Number(r.default_price_paise ?? 0),
-        platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
-        isActive: Boolean(r.is_active),
-        createdAt: iso(r.created_at),
-        updatedAt: iso(r.updated_at),
-      },
+      item: mapPdfMartRow(rows[0]),
     });
   }));
 
@@ -3587,10 +3884,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
     const del = await database.query(
-      'DELETE FROM mcq_studio_pdf_mart WHERE id = $1 AND teacher_id = $2 RETURNING id',
+      'DELETE FROM mcq_studio_pdf_mart WHERE id = $1 AND teacher_id = $2 RETURNING id, storage_key',
       [id, user.id],
     );
     if (!del.rows[0]) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    if (del.rows[0].storage_key) {
+      const filePath = path.join(pdfMartDir(), path.basename(String(del.rows[0].storage_key)));
+      await fs.unlink(filePath).catch(() => undefined);
+    }
     response.json({ ok: true, id });
   }));
 

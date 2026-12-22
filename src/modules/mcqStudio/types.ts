@@ -440,6 +440,10 @@ export interface McqPdfMartItem {
   fileUrl: string;
   defaultPricePaise: number;
   platformCommissionPercent: number;
+  storageKey?: string | null;
+  originalSizeBytes?: number;
+  compressedSizeBytes?: number;
+  compressionRatioPercent?: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

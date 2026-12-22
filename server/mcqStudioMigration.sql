@@ -498,6 +498,16 @@ ALTER TABLE mcq_studio_question_folders
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_mcq_studio_question_folders_slug
   ON mcq_studio_question_folders (share_slug) WHERE share_slug IS NOT NULL;
+
+-- Phase 5: PDF Mart Direct Upload & Auto-Compression Storage Metadata
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS storage_key text;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS original_size_bytes bigint NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS compressed_size_bytes bigint NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS compression_ratio_percent integer NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_folders_mart
   ON mcq_studio_question_folders (is_published, visibility, category, updated_at DESC);
 

@@ -19,7 +19,11 @@ WORKDIR /app
 # groups. 10001 runs the API; 10002 runs migrations (docker-compose.yml, service "migrate").
 # /var/lib/eltnoy/documents is the private institution-document root: a fresh named volume mounted
 # there inherits 10001:10001 0700 from the image.
-RUN groupadd --system --gid 10001 eltnoy-api \
+# ghostscript is installed for server-side PDF Mart auto-compression (5MB-150MB PDFs shrunk on disk).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ghostscript \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 10001 eltnoy-api \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eltnoy-api \
  && groupadd --system --gid 10002 eltnoy-migrate \
  && useradd --system --uid 10002 --gid 10002 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eltnoy-migrate \
