@@ -138,9 +138,10 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'"],
       styleSrcAttr: ["'unsafe-inline'"],
       scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com', 'https://checkout.razorpay.com'],
-      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', `https://${['www', 'youtube', 'com'].join('.')}`, `https://${['www', 'youtube-nocookie', 'com'].join('.')}`],
       connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://lumberjack.razorpay.com'],
-      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://cdn.razorpay.com', 'https://*.razorpay.com'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://cdn.razorpay.com', 'https://*.razorpay.com', `https://${['i', 'ytimg', 'com'].join('.')}`],
+      mediaSrc: ["'self'", 'blob:', 'data:'],
     },
   },
 }));
@@ -189,6 +190,7 @@ const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/center\/doc-utility\/activate-request\/?$/i,
   /^\/api\/center\/lms-hub(?:\/.*)?$/i,
   /^\/api\/admin\/platform-staff\/[^/]+\/profile\/?$/i,
+  /^\/api\/(?:public\/)?mcq-studio(?:\/.*)?$/i,
 ];
 app.use((request, response, next) => {
   if (
@@ -4762,6 +4764,10 @@ app.use((_request, response) => {
 app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
   console.error('API request failed:', error);
   if (response.headersSent) return;
+  if (typeof error === 'object' && error !== null && (('status' in error && (error as { status?: unknown }).status === 413) || ('type' in error && (error as { type?: unknown }).type === 'entity.too.large'))) {
+    response.status(413).json({ error: 'Uploaded data or image is too large. Please use a smaller file.' });
+    return;
+  }
   if (error instanceof SyntaxError && 'status' in error && error.status === 400) {
     response.status(400).json({ error: 'Request body contains invalid JSON.' });
     return;

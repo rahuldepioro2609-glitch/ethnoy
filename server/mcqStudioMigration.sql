@@ -399,3 +399,25 @@ CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_leaderboard
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_student_test
   ON mcq_studio_student_test_ledger (student_id, test_series_id, created_at DESC);
+
+-- Phase 2 CBT Test Series: Custom Exam Duration, Marks/Question, Negative Marking & Student Attempt History
+ALTER TABLE mcq_studio_test_series
+  ADD COLUMN IF NOT EXISTS duration_minutes integer NOT NULL DEFAULT 0 CHECK (duration_minutes >= 0);
+ALTER TABLE mcq_studio_test_series
+  ADD COLUMN IF NOT EXISTS marks_per_question numeric(6,2) NOT NULL DEFAULT 1 CHECK (marks_per_question > 0);
+ALTER TABLE mcq_studio_test_series
+  ADD COLUMN IF NOT EXISTS negative_marks numeric(6,2) NOT NULL DEFAULT 0 CHECK (negative_marks >= 0);
+
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS marks_obtained numeric(8,2) NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS max_marks numeric(8,2) NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS correct_count integer NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS wrong_count integer NOT NULL DEFAULT 0;
+ALTER TABLE mcq_studio_student_test_ledger
+  ADD COLUMN IF NOT EXISTS skipped_count integer NOT NULL DEFAULT 0;
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_student_history
+  ON mcq_studio_student_test_ledger (student_id, created_at DESC);

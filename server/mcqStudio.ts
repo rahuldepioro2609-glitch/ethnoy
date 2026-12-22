@@ -11,6 +11,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
+import ExcelJS from 'exceljs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -385,6 +386,9 @@ function mapTestSeriesRow(row: Row) {
     subject: String(row.subject ?? 'General'),
     questionCount: Number(row.question_count ?? 0),
     pricePaise: Number(row.price_paise ?? 0),
+    durationMinutes: Number(row.duration_minutes ?? 0),
+    marksPerQuestion: Number(row.marks_per_question ?? 1),
+    negativeMarks: Number(row.negative_marks ?? 0),
     platformCommissionPercent: Number(row.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
     createdAt: iso(row.created_at) ?? '',
   };
@@ -503,6 +507,17 @@ const controlSchema = z.object({
 
 const endSessionSchema = z.object({
   testSeriesPriceInr: z.coerce.number().min(0).max(100_000).optional().default(0),
+  durationMinutes: z.coerce.number().int().min(0).max(300).optional().default(0),
+  marksPerQuestion: z.coerce.number().min(0.25).max(100).optional().default(1),
+  negativeMarks: z.coerce.number().min(0).max(100).optional().default(0),
+}).strict();
+
+const testSeriesSettingsSchema = z.object({
+  title: z.string().trim().min(3).max(200).optional(),
+  priceInr: z.coerce.number().min(0).max(100_000).optional(),
+  durationMinutes: z.coerce.number().int().min(0).max(300).optional(),
+  marksPerQuestion: z.coerce.number().min(0.25).max(100).optional(),
+  negativeMarks: z.coerce.number().min(0).max(100).optional(),
 }).strict();
 
 const noteSchema = z.object({
@@ -2124,13 +2139,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     // Automatically generate a Test Series from this session's MCQs (10% platform commission)
     const tsId = `mcqts-${randomUUID().slice(0, 12)}`;
     const pricePaise = Math.round(data.testSeriesPriceInr * 100);
+    const durationMinutes = Number(data.durationMinutes ?? 0);
+    const marksPerQuestion = Math.round(Number(data.marksPerQuestion ?? 1) * 100) / 100;
+    const negativeMarks = Math.round(Number(data.negativeMarks ?? 0) * 100) / 100;
     await database.query(
       `INSERT INTO mcq_studio_test_series (
-         id, session_id, teacher_id, teacher_name, title, subject, question_count, price_paise, platform_commission_percent, is_published
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE)
+         id, session_id, teacher_id, teacher_name, title, subject, question_count, price_paise,
+         duration_minutes, marks_per_question, negative_marks, platform_commission_percent, is_published
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,TRUE)
        ON CONFLICT (session_id) DO UPDATE SET
          question_count = EXCLUDED.question_count,
          price_paise = EXCLUDED.price_paise,
+         duration_minutes = EXCLUDED.duration_minutes,
+         marks_per_question = EXCLUDED.marks_per_question,
+         negative_marks = EXCLUDED.negative_marks,
          is_published = TRUE`,
       [
         tsId,
@@ -2141,6 +2163,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         String(sess.subject ?? 'General'),
         questionCount,
         pricePaise,
+        durationMinutes,
+        marksPerQuestion,
+        negativeMarks,
         DEFAULT_COMMISSION_PERCENT,
       ],
     );
@@ -2213,10 +2238,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
                 total_questions,
                 percentage,
                 time_taken_seconds,
+                CASE WHEN max_marks > 0 THEN marks_obtained ELSE score::numeric END AS effective_marks,
+                CASE WHEN max_marks > 0 THEN max_marks ELSE total_questions::numeric END AS effective_max_marks,
                 created_at
            FROM mcq_studio_student_test_ledger
           WHERE test_series_id = $1 AND total_questions > 0
-          ORDER BY student_id, score DESC, time_taken_seconds ASC, created_at ASC
+          ORDER BY student_id,
+                   (CASE WHEN max_marks > 0 THEN marks_obtained ELSE score::numeric END) DESC,
+                   score DESC,
+                   time_taken_seconds ASC,
+                   created_at ASC
        ),
        ranked AS (
          SELECT student_id,
@@ -2225,7 +2256,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
                 total_questions,
                 percentage,
                 time_taken_seconds,
-                RANK() OVER (ORDER BY score DESC, time_taken_seconds ASC, created_at ASC)::int AS rank_num,
+                effective_marks,
+                effective_max_marks,
+                RANK() OVER (ORDER BY effective_marks DESC, score DESC, time_taken_seconds ASC, created_at ASC)::int AS rank_num,
                 COUNT(*) OVER ()::int AS total_participants
            FROM best_per_student
        )
@@ -2246,12 +2279,185 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       studentName: String(r.student_name || 'Student'),
       score: Number(r.score ?? 0),
       total: Number(r.total_questions ?? 0),
+      marksObtained: Number(r.effective_marks ?? r.score ?? 0),
+      maxMarks: Number(r.effective_max_marks ?? r.total_questions ?? 0),
       percentage: Number(r.percentage ?? 0),
       timeTakenSeconds: Number(r.time_taken_seconds ?? 0),
       isCurrentUser: Boolean(currentStudentId && String(r.student_id) === currentStudentId),
     }));
     return { rank, totalParticipants, percentile, leaderboard };
   }
+
+  router.get('/mcq-studio/student/attempts', requireMcqAuth, asyncRoute(async (request, response) => {
+    const mcqStudent = (request as McqAuthRequest).mcqStudent;
+    const studentId = mcqStudent?.id ?? userOf(request).id;
+    const { rows } = await database.query(
+      `SELECT l.id,
+              l.test_series_id,
+              l.score,
+              l.total_questions,
+              l.percentage,
+              l.time_taken_seconds,
+              l.marks_obtained,
+              l.max_marks,
+              l.correct_count,
+              l.wrong_count,
+              l.skipped_count,
+              l.is_free_trial,
+              l.created_at,
+              COALESCE(ts.title, 'CBT Test Series') AS test_title,
+              COALESCE(ts.subject, 'General') AS subject,
+              COALESCE(ts.teacher_name, 'Educator') AS teacher_name,
+              COALESCE(ts.marks_per_question, 1) AS marks_per_question,
+              COALESCE(ts.negative_marks, 0) AS negative_marks
+         FROM mcq_studio_student_test_ledger l
+         LEFT JOIN mcq_studio_test_series ts ON ts.id = l.test_series_id
+        WHERE l.student_id = $1 AND l.total_questions > 0
+        ORDER BY l.created_at DESC
+        LIMIT 100`,
+      [studentId],
+    );
+    const attempts = rows.map((r) => {
+      const score = Number(r.score ?? 0);
+      const totalQuestions = Number(r.total_questions ?? 0);
+      const maxMarks = Number(r.max_marks ?? 0) > 0 ? Number(r.max_marks) : totalQuestions;
+      const marksObtained = Number(r.max_marks ?? 0) > 0 ? Number(r.marks_obtained ?? 0) : score;
+      const correctCount = Number(r.correct_count ?? 0) || score;
+      const wrongCount = Number(r.wrong_count ?? 0);
+      const skippedCount = Number(r.skipped_count ?? Math.max(0, totalQuestions - correctCount - wrongCount));
+      return {
+        id: String(r.id),
+        testSeriesId: String(r.test_series_id),
+        testTitle: String(r.test_title ?? 'CBT Test Series'),
+        subject: String(r.subject ?? 'General'),
+        teacherName: String(r.teacher_name ?? 'Educator'),
+        score,
+        totalQuestions,
+        marksObtained,
+        maxMarks,
+        marksPerQuestion: Number(r.marks_per_question ?? 1),
+        negativeMarks: Number(r.negative_marks ?? 0),
+        correctCount,
+        wrongCount,
+        skippedCount,
+        percentage: Number(r.percentage ?? 0),
+        timeTakenSeconds: Number(r.time_taken_seconds ?? 0),
+        isFreeTrial: Boolean(r.is_free_trial),
+        createdAt: iso(r.created_at) ?? '',
+      };
+    });
+    const totalAttempts = attempts.length;
+    const avgPercentage = totalAttempts > 0 ? Math.round(attempts.reduce((s, a) => s + a.percentage, 0) / totalAttempts) : 0;
+    const bestPercentage = totalAttempts > 0 ? Math.max(...attempts.map((a) => a.percentage)) : 0;
+    const totalQuestionsSolved = attempts.reduce((s, a) => s + a.totalQuestions, 0);
+    response.set('Cache-Control', 'no-store').json({
+      attempts,
+      summary: {
+        totalAttempts,
+        avgPercentage,
+        bestPercentage,
+        totalQuestionsSolved,
+      },
+    });
+  }));
+
+  router.post(
+    '/mcq-studio/import-spreadsheet',
+    requireMcqAuth,
+    writeLimiter,
+    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '5mb' }),
+    asyncRoute(async (request, response) => {
+      const buffer = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      if (buffer.length === 0) {
+        throw new HttpError(400, 'Excel file is empty.', 'EMPTY_FILE');
+      }
+      const workbook = new ExcelJS.Workbook();
+      try {
+        await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+      } catch {
+        throw new HttpError(400, 'Could not read Excel (.xlsx) file. Please use a valid .xlsx workbook.', 'INVALID_XLSX');
+      }
+      const sheet = workbook.worksheets[0];
+      if (!sheet) {
+        throw new HttpError(400, 'No worksheet found inside the uploaded Excel file.', 'EMPTY_WORKBOOK');
+      }
+      const cellText = (v: ExcelJS.CellValue): string => {
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v).trim();
+        if (typeof v === 'object') {
+          if ('richText' in v && Array.isArray(v.richText)) return v.richText.map((r) => r.text).join('').trim();
+          if ('result' in v && v.result !== undefined && v.result !== null) return String(v.result).trim();
+          if ('text' in v && typeof v.text === 'string') return v.text.trim();
+        }
+        return '';
+      };
+      const parsed: Array<{ questionText: string; options: string[]; correctIndex: number; explanation: string }> = [];
+      sheet.eachRow((row, rowNumber) => {
+        if (parsed.length >= 150) return;
+        const cols = [1, 2, 3, 4, 5, 6, 7].map((idx) => cellText(row.getCell(idx).value));
+        const [qText, optA, optB, optC, optD, rawAns, expl] = cols;
+        if (!qText || !optA || !optB) return;
+        if (rowNumber === 1 && /^question/i.test(qText) && /^opt/i.test(optA)) return;
+        const options = [optA, optB, optC, optD].filter(Boolean);
+        if (options.length < 2) return;
+        let correctIndex = 0;
+        const ansNorm = rawAns.trim().toUpperCase();
+        if (/^[A-F]$/.test(ansNorm)) {
+          correctIndex = ansNorm.charCodeAt(0) - 65;
+        } else if (/^[1-6]$/.test(ansNorm)) {
+          correctIndex = Number(ansNorm) - 1;
+        } else if (ansNorm) {
+          const matchIdx = options.findIndex((o) => o.toLowerCase() === rawAns.trim().toLowerCase());
+          if (matchIdx >= 0) correctIndex = matchIdx;
+        }
+        if (correctIndex < 0 || correctIndex >= options.length) correctIndex = 0;
+        parsed.push({
+          questionText: qText.slice(0, 2000),
+          options: options.map((o) => o.slice(0, 500)),
+          correctIndex,
+          explanation: (expl || '').slice(0, 2500),
+        });
+      });
+      if (parsed.length === 0) {
+        throw new HttpError(
+          400,
+          'No valid MCQs found. Columns should be: Question, Option A, Option B, Option C, Option D, Correct (A-D), Explanation.',
+          'NO_QUESTIONS_FOUND',
+        );
+      }
+      response.json({ questions: parsed, count: parsed.length });
+    }),
+  );
+
+  router.patch('/mcq-studio/test-series/:id/settings', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+    const user = userOf(request);
+    const data = parseBody(testSeriesSettingsSchema, request);
+    const { rows } = await database.query('SELECT * FROM mcq_studio_test_series WHERE id = $1 LIMIT 1', [id]);
+    const ts = rows[0];
+    if (!ts) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+    if (String(ts.teacher_id) !== user.id && !user.isSuperAdmin) {
+      throw new HttpError(403, 'Only the owner teacher can update test series settings.', 'FORBIDDEN');
+    }
+    const nextTitle = data.title ?? String(ts.title);
+    const nextPricePaise = data.priceInr !== undefined ? Math.round(data.priceInr * 100) : Number(ts.price_paise ?? 0);
+    const nextDuration = data.durationMinutes !== undefined ? data.durationMinutes : Number(ts.duration_minutes ?? 0);
+    const nextMarks = data.marksPerQuestion !== undefined ? Math.round(data.marksPerQuestion * 100) / 100 : Number(ts.marks_per_question ?? 1);
+    const nextNeg = data.negativeMarks !== undefined ? Math.round(data.negativeMarks * 100) / 100 : Number(ts.negative_marks ?? 0);
+    const updated = await database.query(
+      `UPDATE mcq_studio_test_series
+          SET title = $2,
+              price_paise = $3,
+              duration_minutes = $4,
+              marks_per_question = $5,
+              negative_marks = $6
+        WHERE id = $1
+        RETURNING *`,
+      [id, nextTitle, nextPricePaise, nextDuration, nextMarks, nextNeg],
+    );
+    response.json({ testSeries: mapTestSeriesRow(updated.rows[0]) });
+  }));
 
   router.get('/mcq-studio/test-series/:id', requireMcqAuth, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
@@ -2315,11 +2521,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const mcqStudent = (request as McqAuthRequest).mcqStudent;
 
     const { rows: tsRows } = await database.query(
-      'SELECT session_id, teacher_id, title FROM mcq_studio_test_series WHERE id = $1 LIMIT 1',
+      'SELECT session_id, teacher_id, title, marks_per_question, negative_marks FROM mcq_studio_test_series WHERE id = $1 LIMIT 1',
       [id],
     );
     if (!tsRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
     const tsTeacherId = String(tsRows[0].teacher_id ?? '');
+    const marksPerQuestion = Number(tsRows[0].marks_per_question ?? 1);
+    const negativeMarks = Number(tsRows[0].negative_marks ?? 0);
 
     let updatedStudent: McqStudentAccount | null = null;
     let isPaidAttempt = false;
@@ -2382,7 +2590,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     const score = correctCount;
     const total = qRows.length;
-    const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
+    const marksObtained = Math.round((correctCount * marksPerQuestion - wrongCount * negativeMarks) * 100) / 100;
+    const maxMarks = Math.round(total * marksPerQuestion * 100) / 100;
+    const percentage = maxMarks > 0 ? Math.max(0, Math.round((marksObtained / maxMarks) * 100)) : 0;
     const attemptedCount = correctCount + wrongCount;
     const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
     const timeTakenSeconds = Number(data.timeTakenSeconds ?? 0);
@@ -2413,8 +2623,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       await database.query(
         `INSERT INTO mcq_studio_student_test_ledger (
            id, student_id, student_name, test_series_id, teacher_id,
-           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
+           marks_obtained, max_marks, correct_count, wrong_count, skipped_count
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [
           `mcql-${randomUUID().slice(0, 12)}`,
           mcqStudent.id,
@@ -2427,6 +2638,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           total,
           percentage,
           timeTakenSeconds,
+          marksObtained,
+          maxMarks,
+          correctCount,
+          wrongCount,
+          skippedCount,
         ],
       );
     }
@@ -2442,6 +2658,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       result: {
         score,
         total,
+        marksObtained,
+        maxMarks,
+        marksPerQuestion,
+        negativeMarks,
         percentage,
         correctCount,
         wrongCount,

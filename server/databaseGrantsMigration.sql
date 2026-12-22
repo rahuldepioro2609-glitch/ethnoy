@@ -365,7 +365,7 @@ BEGIN
     ('mcq_studio_wallets',                   'SELECT, INSERT',         ARRAY['free_trials_remaining', 'credits_minutes', 'credits_seconds', 'earnings_paise', 'wallet2_test_paise', 'paid_out_paise', 'storage_quota_bytes', 'storage_used_bytes', 'total_sessions_completed', 'updated_at']),
     ('mcq_studio_sessions',                  'SELECT, INSERT',         ARRAY['status', 'is_free_trial', 'max_duration_minutes', 'current_question_index', 'revealed_option_index', 'show_explanation', 'theme_key', 'ticker_text', 'timer_seconds', 'started_at', 'ended_at', 'updated_at']),
     ('mcq_studio_questions',                 'SELECT, INSERT',         ARRAY['is_active']),
-    ('mcq_studio_test_series',               'SELECT, INSERT',         ARRAY['question_count', 'price_paise', 'is_published']),
+    ('mcq_studio_test_series',               'SELECT, INSERT',         ARRAY['title', 'question_count', 'price_paise', 'duration_minutes', 'marks_per_question', 'negative_marks', 'is_published']),
     ('mcq_studio_notes',                     'SELECT, INSERT',         NULL),
     ('mcq_studio_recharge_orders',           'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_storage_orders',            'SELECT, INSERT',         ARRAY['status', 'updated_at']),

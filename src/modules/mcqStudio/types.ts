@@ -96,6 +96,9 @@ export interface McqTestSeriesSummary {
   subject: string;
   questionCount: number;
   pricePaise: number;
+  durationMinutes?: number;
+  marksPerQuestion?: number;
+  negativeMarks?: number;
   platformCommissionPercent: number;
   createdAt: string;
 }
@@ -292,6 +295,8 @@ export interface McqLeaderboardEntry {
   studentName: string;
   score: number;
   total: number;
+  marksObtained?: number;
+  maxMarks?: number;
   percentage: number;
   timeTakenSeconds: number;
   isCurrentUser?: boolean;
@@ -300,6 +305,10 @@ export interface McqLeaderboardEntry {
 export interface McqAttemptResult {
   score: number;
   total: number;
+  marksObtained?: number;
+  maxMarks?: number;
+  marksPerQuestion?: number;
+  negativeMarks?: number;
   percentage: number;
   correctCount?: number;
   wrongCount?: number;
@@ -317,4 +326,32 @@ export interface McqAttemptResult {
     isCorrect: boolean;
     explanation: string;
   }>;
+}
+
+export interface McqStudentAttemptItem {
+  id: string;
+  testSeriesId: string;
+  testTitle: string;
+  subject: string;
+  teacherName: string;
+  score: number;
+  totalQuestions: number;
+  marksObtained: number;
+  maxMarks: number;
+  marksPerQuestion: number;
+  negativeMarks: number;
+  correctCount: number;
+  wrongCount: number;
+  skippedCount: number;
+  percentage: number;
+  timeTakenSeconds: number;
+  isFreeTrial: boolean;
+  createdAt: string;
+}
+
+export interface McqStudentAttemptSummary {
+  totalAttempts: number;
+  avgPercentage: number;
+  bestPercentage: number;
+  totalQuestionsSolved: number;
 }
