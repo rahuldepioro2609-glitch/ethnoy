@@ -3809,6 +3809,155 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id });
   }));
 
+  router.patch('/mcq-studio/question-bank/questions/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
+    const parsed = bankQuestionItemSchema.parse(request.body ?? {});
+    const safeOptions = parsed.options.map((o) => String(o ?? '').trim());
+    const safeOptionImages = Array.isArray(parsed.optionImages)
+      ? parsed.optionImages.slice(0, safeOptions.length).map((u) => String(u ?? '').trim())
+      : [];
+    const safeCorrectIndex = Math.min(Math.max(0, parsed.correctIndex), Math.max(0, safeOptions.length - 1));
+    const { rows } = await database.query(
+      `UPDATE mcq_studio_bank_questions
+       SET question_text = $1,
+           question_image_url = $2,
+           options_json = $3::jsonb,
+           option_images_json = $4::jsonb,
+           correct_index = $5,
+           explanation = $6,
+           difficulty = $7,
+           points = $8,
+           negative_marks = $9
+       WHERE id = $10 AND teacher_id = $11
+       RETURNING *`,
+      [
+        parsed.questionText,
+        parsed.questionImageUrl || '',
+        JSON.stringify(safeOptions),
+        JSON.stringify(safeOptionImages),
+        safeCorrectIndex,
+        parsed.explanation || '',
+        parsed.difficulty || 'Medium',
+        parsed.points ?? 1,
+        parsed.negativeMarks ?? 0,
+        id,
+        user.id,
+      ],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
+    await database.query('UPDATE mcq_studio_question_folders SET updated_at = NOW() WHERE id = $1', [
+      String(rows[0].folder_id),
+    ]);
+    response.json({ question: mapBankQuestion(rows[0]) });
+  }));
+
+  // ================= STUDENT QUESTION REPORTING (REPORT WRONG QUESTION / TYPO / ANSWER KEY) =================
+  const questionReportSchema = z.object({
+    testId: z.string().trim().min(1).max(120),
+    questionId: z.string().trim().max(120).optional().default(''),
+    questionNumber: z.coerce.number().int().min(1).max(5000).optional().default(1),
+    reason: z.string().trim().min(2).max(120).optional().default('Wrong Answer Key'),
+    details: z.string().trim().max(1000).optional().default(''),
+    reporterName: z.string().trim().max(120).optional().default(''),
+  }).strict();
+
+  const mapQuestionReport = (r: Record<string, unknown>) => ({
+    id: String(r.id),
+    teacherId: String(r.teacher_id),
+    testId: String(r.test_id),
+    questionId: String(r.question_id ?? ''),
+    questionNumber: Number(r.question_number ?? 1),
+    reason: String(r.reason ?? 'Wrong Answer Key'),
+    details: String(r.details ?? ''),
+    reporterName: String(r.reporter_name ?? 'Student'),
+    status: String(r.status ?? 'open') === 'resolved' ? 'resolved' : 'open',
+    resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
+    createdAt: String(r.created_at ?? ''),
+  });
+
+  router.post('/public/mcq-studio/question-reports', writeLimiter, asyncRoute(async (request, response) => {
+    const parsed = questionReportSchema.parse(request.body ?? {});
+    const student = await loadStudentFromCookie(request);
+    let teacherId = '';
+    const folderLookup = await database.query(
+      'SELECT teacher_id FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+      [parsed.testId],
+    );
+    if (folderLookup.rows[0]?.teacher_id) {
+      teacherId = String(folderLookup.rows[0].teacher_id);
+    } else {
+      const seriesLookup = await database.query(
+        'SELECT teacher_id FROM mcq_studio_test_series WHERE id = $1 LIMIT 1',
+        [parsed.testId],
+      );
+      if (seriesLookup.rows[0]?.teacher_id) {
+        teacherId = String(seriesLookup.rows[0].teacher_id);
+      } else if (parsed.questionId) {
+        const qLookup = await database.query(
+          'SELECT teacher_id FROM mcq_studio_bank_questions WHERE id = $1 LIMIT 1',
+          [parsed.questionId],
+        );
+        if (qLookup.rows[0]?.teacher_id) {
+          teacherId = String(qLookup.rows[0].teacher_id);
+        }
+      }
+    }
+    if (!teacherId) {
+      throw new HttpError(404, 'Test not found for reporting.', 'NOT_FOUND');
+    }
+
+    const reportId = `qr_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const reporterName = (parsed.reporterName || student?.fullName || 'Student').trim().slice(0, 120);
+    const { rows } = await database.query(
+      `INSERT INTO mcq_studio_question_reports (
+        id, teacher_id, test_id, question_id, question_number, reason, details, reporter_name, reporter_user_id, status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'open')
+      RETURNING *`,
+      [
+        reportId,
+        teacherId,
+        parsed.testId,
+        parsed.questionId || '',
+        parsed.questionNumber,
+        parsed.reason,
+        parsed.details || '',
+        reporterName,
+        student?.id ?? null,
+      ],
+    );
+    response.status(201).json({ report: mapQuestionReport(rows[0]) });
+  }));
+
+  router.get('/mcq-studio/question-reports', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const { rows } = await database.query(
+      `SELECT *
+       FROM mcq_studio_question_reports
+       WHERE teacher_id = $1
+       ORDER BY (status = 'open') DESC, created_at DESC
+       LIMIT 300`,
+      [user.id],
+    );
+    response.json({ reports: rows.map((r) => mapQuestionReport(r)) });
+  }));
+
+  router.patch('/mcq-studio/question-reports/:id/resolve', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Report not found.', 'NOT_FOUND');
+    const { rows } = await database.query(
+      `UPDATE mcq_studio_question_reports
+       SET status = 'resolved', resolved_at = NOW(), resolved_by = $1
+       WHERE id = $2 AND teacher_id = $1
+       RETURNING *`,
+      [user.id, id],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Report not found.', 'NOT_FOUND');
+    response.json({ report: mapQuestionReport(rows[0]) });
+  }));
+
   // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY + AUTO-COMPRESSOR, 90/10 SPLIT) =================
   router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);

@@ -578,3 +578,26 @@ CREATE TABLE IF NOT EXISTS mcq_studio_mart_folder_tests (
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_mart_folder_tests_folder
   ON mcq_studio_mart_folder_tests (mart_folder_id, sort_order, created_at ASC);
 
+-- Student question error/typo reports (visible to teacher in Test List -> Report)
+CREATE TABLE IF NOT EXISTS mcq_studio_question_reports (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  test_id text NOT NULL,
+  question_id text NOT NULL DEFAULT '',
+  question_number integer NOT NULL DEFAULT 1,
+  reason text NOT NULL DEFAULT 'Wrong Answer Key',
+  details text NOT NULL DEFAULT '',
+  reporter_name text NOT NULL DEFAULT 'Student',
+  reporter_user_id text,
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+  resolved_at timestamptz,
+  resolved_by text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_reports_teacher
+  ON mcq_studio_question_reports (teacher_id, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_reports_test
+  ON mcq_studio_question_reports (test_id, created_at DESC);
+

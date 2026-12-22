@@ -97,6 +97,43 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
   const [solutionFilter, setSolutionFilter] = useState<SolutionFilter>('all');
   const [copiedUpi, setCopiedUpi] = useState(false);
   const autoSubmittedRef = useRef(false);
+  const [reportingQuestion, setReportingQuestion] = useState<{ questionId: string; questionNumber: number; questionText: string } | null>(null);
+  const [reportReason, setReportReason] = useState('Wrong Answer Key');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportedQuestionIds, setReportedQuestionIds] = useState<Set<string>>(() => new Set());
+
+  const handleSubmitQuestionReport = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!reportingQuestion) return;
+    setReportBusy(true);
+    try {
+      await apiRequest('/api/public/mcq-studio/question-reports', {
+        method: 'POST',
+        body: JSON.stringify({
+          testId: testSeries.id,
+          questionId: reportingQuestion.questionId,
+          questionNumber: reportingQuestion.questionNumber,
+          reason: reportReason,
+          details: reportDetails.trim(),
+          reporterName: studentAccount?.fullName || 'Student',
+        }),
+      });
+      setReportedQuestionIds((prev) => {
+        const next = new Set(prev);
+        next.add(reportingQuestion.questionId);
+        return next;
+      });
+      notify('ok', `Question #${reportingQuestion.questionNumber} reported to the teacher.`);
+      setReportingQuestion(null);
+      setReportDetails('');
+      setReportReason('Wrong Answer Key');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not submit question report.');
+    } finally {
+      setReportBusy(false);
+    }
+  };
 
   const isLocked = Boolean(
     requiresPass ||
@@ -634,19 +671,37 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                       <p className="text-sm font-extrabold text-slate-900">
                         Q{idx + 1}. {q.questionText}
                       </p>
-                      {breakdown?.selectedIndex === null ? (
-                        <span className="shrink-0 rounded-full bg-slate-200 px-2.5 py-0.5 text-[10px] font-black text-slate-700">
-                          Skipped
-                        </span>
-                      ) : breakdown?.isCorrect ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
-                          <CheckCircle2 className="h-3 w-3" /> Correct
-                        </span>
-                      ) : (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-black text-rose-700">
-                          <XCircle className="h-3 w-3" /> Wrong
-                        </span>
-                      )}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportingQuestion({ questionId: q.id, questionNumber: idx + 1, questionText: q.questionText });
+                            setReportReason('Wrong Answer Key');
+                            setReportDetails('');
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                            reportedQuestionIds.has(q.id)
+                              ? 'border-amber-300 bg-amber-50 text-amber-800'
+                              : 'border-rose-200 bg-white text-rose-600 hover:bg-rose-50'
+                          }`}
+                        >
+                          <AlertTriangle className="h-3 w-3" />
+                          {reportedQuestionIds.has(q.id) ? 'Reported' : 'Report'}
+                        </button>
+                        {breakdown?.selectedIndex === null ? (
+                          <span className="shrink-0 rounded-full bg-slate-200 px-2.5 py-0.5 text-[10px] font-black text-slate-700">
+                            Skipped
+                          </span>
+                        ) : breakdown?.isCorrect ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" /> Correct
+                          </span>
+                        ) : (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-black text-rose-700">
+                            <XCircle className="h-3 w-3" /> Wrong
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {q.questionImageUrl && (
                       <img
@@ -744,18 +799,40 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                       ? `-${currentQ.negativeMarks ?? testSeries.negativeMarks} Negative`
                       : 'No Negative Marking'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => toggleReview(currentQ.id)}
-                    className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
-                      markedReview.has(currentQ.id)
-                        ? 'border-purple-500 bg-purple-600 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50'
-                    }`}
-                  >
-                    <Flag className="h-3 w-3" />
-                    {markedReview.has(currentQ.id) ? 'Marked for Review' : 'Mark for Review'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportingQuestion({
+                          questionId: currentQ.id,
+                          questionNumber: currentIndex + 1,
+                          questionText: currentQ.questionText,
+                        });
+                        setReportReason('Wrong Answer Key');
+                        setReportDetails('');
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                        reportedQuestionIds.has(currentQ.id)
+                          ? 'border-amber-300 bg-amber-50 text-amber-800'
+                          : 'border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100'
+                      }`}
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      {reportedQuestionIds.has(currentQ.id) ? 'Reported' : 'Report Question'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleReview(currentQ.id)}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                        markedReview.has(currentQ.id)
+                          ? 'border-purple-500 bg-purple-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50'
+                      }`}
+                    >
+                      <Flag className="h-3 w-3" />
+                      {markedReview.has(currentQ.id) ? 'Marked for Review' : 'Mark for Review'}
+                    </button>
+                  </div>
                 </div>
 
                 <h3 className="mt-4 text-base font-black leading-relaxed text-slate-900 sm:text-lg">
@@ -854,17 +931,34 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                           (+{q.points ?? testSeries.marksPerQuestion ?? 1}{(q.negativeMarks ?? testSeries.negativeMarks ?? 0) > 0 ? ` / -${q.negativeMarks ?? testSeries.negativeMarks}` : ''})
                         </span>
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => toggleReview(q.id)}
-                        className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
-                          markedReview.has(q.id)
-                            ? 'border-purple-500 bg-purple-600 text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-600'
-                        }`}
-                      >
-                        <Flag className="inline h-3 w-3" /> {markedReview.has(q.id) ? 'Marked' : 'Review'}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportingQuestion({ questionId: q.id, questionNumber: idx + 1, questionText: q.questionText });
+                            setReportReason('Wrong Answer Key');
+                            setReportDetails('');
+                          }}
+                          className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
+                            reportedQuestionIds.has(q.id)
+                              ? 'border-amber-300 bg-amber-50 text-amber-800'
+                              : 'border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100'
+                          }`}
+                        >
+                          <AlertTriangle className="inline h-3 w-3" /> {reportedQuestionIds.has(q.id) ? 'Reported' : 'Report'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleReview(q.id)}
+                          className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
+                            markedReview.has(q.id)
+                              ? 'border-purple-500 bg-purple-600 text-white'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <Flag className="inline h-3 w-3" /> {markedReview.has(q.id) ? 'Marked' : 'Review'}
+                        </button>
+                      </div>
                     </div>
                     {q.questionImageUrl && (
                       <img
@@ -1027,6 +1121,78 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ================= REPORT QUESTION MODAL ================= */}
+      {reportingQuestion && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => void handleSubmitQuestionReport(e)}
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-[#0B1942]">
+                <AlertTriangle className="h-5 w-5 text-rose-500" />
+                <h3 className="text-base font-black">Report Question #{reportingQuestion.questionNumber}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportingQuestion(null)}
+                className="rounded-lg px-2 py-1 text-xs font-bold text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="line-clamp-2 rounded-xl bg-slate-50 p-2.5 text-xs font-semibold text-slate-700 border border-slate-200/80">
+              {reportingQuestion.questionText}
+            </p>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-extrabold text-[#0B1942]">What is wrong with this question?</label>
+              <div className="grid grid-cols-2 gap-2">
+                {['Wrong Answer Key', 'Typo / Unclear Question', 'Wrong Options', 'Other'].map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => setReportReason(reason)}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                      reportReason === reason
+                        ? 'border-rose-500 bg-rose-50 text-rose-800'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-extrabold text-[#0B1942]">Additional Note (Optional)</label>
+              <textarea
+                rows={3}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="e.g. Option B should be 42 instead of 24..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-800 focus:border-rose-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setReportingQuestion(null)}
+                className="flex-1 rounded-xl border border-slate-200 bg-white py-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={reportBusy}
+                className="flex-1 rounded-xl bg-rose-600 py-2.5 text-xs font-black text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                {reportBusy ? 'Sending…' : 'Submit Report'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

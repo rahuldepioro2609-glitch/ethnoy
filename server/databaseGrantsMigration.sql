@@ -379,6 +379,7 @@ BEGIN
     ('mcq_studio_teacher_taxonomy',          'SELECT, INSERT',         NULL),
     ('mcq_studio_mart_folders',              'SELECT, INSERT, DELETE', ARRAY['parent_folder_id', 'name', 'description', 'icon_key', 'logo_url', 'sell_b2c', 'b2c_price_paise', 'sell_b2b', 'b2b_price_paise', 'is_published', 'sort_order', 'updated_at']),
     ('mcq_studio_mart_folder_tests',         'SELECT, INSERT, DELETE', NULL),
+    ('mcq_studio_question_reports',          'SELECT, INSERT',         ARRAY['status', 'resolved_at', 'resolved_by']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

@@ -490,3 +490,17 @@ export interface McqMartFolderItem {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface McqQuestionReportItem {
+  id: string;
+  teacherId: string;
+  testId: string;
+  questionId: string;
+  questionNumber: number;
+  reason: string;
+  details: string;
+  reporterName: string;
+  status: 'open' | 'resolved';
+  resolvedAt: string | null;
+  createdAt: string;
+}

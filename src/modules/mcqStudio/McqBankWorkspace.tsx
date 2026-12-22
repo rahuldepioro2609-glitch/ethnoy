@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -31,6 +32,7 @@ import type {
   McqBankVisibility,
   McqMartBankItem,
   McqQuestionBankFolder,
+  McqQuestionReportItem,
 } from './types';
 import {
   COMMON_SUBJECTS,
@@ -107,9 +109,12 @@ export interface McqBankWorkspaceProps {
   ) => Promise<void>;
   onDeleteFolder: (folderId: string, folderName: string) => Promise<void>;
   onAddQuestions: (folderId: string, items: ParsedBankQuestion[]) => Promise<void>;
+  onUpdateQuestion?: (questionId: string, item: ParsedBankQuestion) => Promise<void>;
   onDeleteQuestion: (questionId: string) => Promise<void>;
   onOpenConverterImport: (folderId: string) => void;
   onImportPyqFromMarket: (sourceFolderId: string) => Promise<void>;
+  questionReports?: McqQuestionReportItem[];
+  onResolveReport?: (reportId: string) => Promise<void>;
   courses?: string[];
   subjects?: string[];
   onAddTaxonomy?: (kind: 'course' | 'subject', name: string) => Promise<void>;
@@ -153,8 +158,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   onUpdateFolder,
   onDeleteFolder,
   onAddQuestions,
+  onUpdateQuestion,
   onDeleteQuestion,
   onImportPyqFromMarket,
+  questionReports = [],
+  onResolveReport,
   courses,
   subjects,
   onAddTaxonomy,
@@ -174,7 +182,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [newFolderChapter, setNewFolderChapter] = useState('');
   const [newFolderExamLevel, setNewFolderExamLevel] = useState('SSC');
   const [newFolderQuestionCount, setNewFolderQuestionCount] = useState('25');
-  const [newFolderDuration, setNewFolderDuration] = useState('30');
+  const [newFolderDuration, setNewFolderDuration] = useState('25');
   const [newFolderLaunchAt, setNewFolderLaunchAt] = useState('');
   const [newFolderPriceInr, setNewFolderPriceInr] = useState('0');
   const [draftLanguage, setDraftLanguage] = useState('English');
@@ -194,7 +202,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [submitPriceInr, setSubmitPriceInr] = useState('0');
   const [finalSubmitted, setFinalSubmitted] = useState(false);
 
-  // Center form: Add New Question
+  // Center form: Add / Edit Question
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
+  const [reportModalFolderId, setReportModalFolderId] = useState<string | null>(null);
+  const questionEditorRef = useRef<HTMLDivElement | null>(null);
   const [qText, setQText] = useState('');
   const [qImageUrl, setQImageUrl] = useState('');
   const [qOptions, setQOptions] = useState<string[]>(['', '', '', '']);
@@ -233,6 +244,33 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       ),
     [subjects, customSubjects, folders],
   );
+
+  // Auto-saved Chapters with test count in brackets e.g. Profit & Loss (10)
+  const savedChapters = useMemo(() => {
+    const map = new Map<string, { name: string; count: number }>();
+    for (const f of folders) {
+      const ch = (f.chapterName || '').trim();
+      if (!ch) continue;
+      const key = ch.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { name: ch, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [folders]);
+
+  const reportsByTestId = useMemo(() => {
+    const map = new Map<string, McqQuestionReportItem[]>();
+    for (const r of questionReports) {
+      const arr = map.get(r.testId) ?? [];
+      arr.push(r);
+      map.set(r.testId, arr);
+    }
+    return map;
+  }, [questionReports]);
 
   const realVisibleFolders = useMemo(() => {
     if (mode === 'bank') return folders;
@@ -282,6 +320,37 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     }
   };
 
+  const startEditQuestion = (q: McqBankQuestionItem) => {
+    if (q.folderId && q.folderId !== selectedFolderId) {
+      onSelectFolder(q.folderId);
+    }
+    setEditingQuestionId(q.id);
+    setQText(q.questionText || '');
+    setQImageUrl(q.questionImageUrl || '');
+    const paddedOpts = [0, 1, 2, 3].map((i) => q.options?.[i] ?? '');
+    const paddedImgs = [0, 1, 2, 3].map((i) => q.optionImages?.[i] ?? '');
+    setQOptions(paddedOpts);
+    setQOptionImages(paddedImgs);
+    setQCorrectIndex(Math.min(Math.max(0, q.correctIndex ?? 0), 3));
+    setQExplanation(q.explanation || '');
+    setQDifficulty(q.difficulty || 'Medium');
+    setQMarks(String(q.points ?? 1));
+    setQNegativeMarks(String(q.negativeMarks ?? 0));
+    setTimeout(() => {
+      questionEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
+
+  const cancelEditQuestion = () => {
+    setEditingQuestionId(null);
+    setQText('');
+    setQImageUrl('');
+    setQOptions(['', '', '', '']);
+    setQOptionImages(['', '', '', '']);
+    setQCorrectIndex(0);
+    setQExplanation('');
+  };
+
   const handleSaveSingleQuestion = async () => {
     if (!activeFolder) {
       setShowNewFolderForm(true);
@@ -299,19 +368,23 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       notify('err', 'Fill at least 2 options (text or image).');
       return;
     }
-    await onAddQuestions(activeFolder.id, [
-      {
-        questionText: qText.trim() || 'Image Question',
-        questionImageUrl: qImageUrl,
-        options: cleanOptions,
-        optionImages: qOptionImages,
-        correctIndex: qCorrectIndex,
-        explanation: qExplanation.trim(),
-        difficulty: qDifficulty,
-        points: Math.max(1, Number(qMarks) || 1),
-        negativeMarks: Math.max(0, Number(qNegativeMarks) || 0),
-      },
-    ]);
+    const payload: ParsedBankQuestion = {
+      questionText: qText.trim() || 'Image Question',
+      questionImageUrl: qImageUrl,
+      options: cleanOptions,
+      optionImages: qOptionImages,
+      correctIndex: qCorrectIndex,
+      explanation: qExplanation.trim(),
+      difficulty: qDifficulty,
+      points: Math.max(1, Number(qMarks) || 1),
+      negativeMarks: Math.max(0, Number(qNegativeMarks) || 0),
+    };
+    if (editingQuestionId && onUpdateQuestion) {
+      await onUpdateQuestion(editingQuestionId, payload);
+      setEditingQuestionId(null);
+    } else {
+      await onAddQuestions(activeFolder.id, [payload]);
+    }
     setQText('');
     setQImageUrl('');
     setQOptions(['', '', '', '']);
@@ -552,15 +625,41 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               )}
             </div>
 
-            {/* 3. Chapter Name (Optional) */}
+            {/* 3. Chapter Name (Optional) — Auto-saved with test count in brackets */}
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">3. Chapter Name (Optional)</label>
+              <div className="flex items-center justify-between gap-1">
+                <label className="block text-[11px] font-extrabold text-[#0B1942]">3. Chapter Name (Optional)</label>
+                {savedChapters.length > 0 && (
+                  <span className="text-[10px] font-bold text-[#1D5CE5]">{savedChapters.length} saved</span>
+                )}
+              </div>
               <input
                 value={newFolderChapter}
                 onChange={(e) => setNewFolderChapter(e.target.value)}
-                placeholder="Add Chapter Name (Optional)"
+                placeholder="Type or pick saved chapter..."
                 className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs"
               />
+              {savedChapters.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {savedChapters.slice(0, 8).map((ch) => {
+                    const isPicked = newFolderChapter.trim().toLowerCase() === ch.name.toLowerCase();
+                    return (
+                      <button
+                        key={ch.name}
+                        type="button"
+                        onClick={() => setNewFolderChapter(ch.name)}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                          isPicked
+                            ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                            : 'border-[#BFD5FA] bg-white text-[#0B1942] hover:bg-[#EEF5FF]'
+                        }`}
+                      >
+                        {ch.name} ({ch.count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* 4. Test Name */}
@@ -575,16 +674,26 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Row 2: 5. No. of Questions, 6. Duration, 7. Launch Date & Time, 8. Per-Test Cost */}
+          {/* Row 2: 5. No. of Questions (Auto-linked 1 min/Q), 6. Duration (+/-10m), 7. Launch Date & Time, 8. Per-Test Cost */}
           <div className="grid grid-cols-1 gap-3 border-t border-[#C7DAFA]/70 pt-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">5. No. of Questions</label>
+              <div className="flex items-center justify-between">
+                <label className="block text-[11px] font-extrabold text-[#0B1942]">5. No. of Questions</label>
+                <span className="text-[9.5px] font-bold text-emerald-700">1 Q = 1 min auto</span>
+              </div>
               <input
                 type="number"
                 min={1}
                 max={500}
                 value={newFolderQuestionCount}
-                onChange={(e) => setNewFolderQuestionCount(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNewFolderQuestionCount(val);
+                  const parsedNum = Number(val);
+                  if (Number.isFinite(parsedNum) && parsedNum >= 1) {
+                    setNewFolderDuration(String(Math.min(360, Math.round(parsedNum))));
+                  }
+                }}
                 placeholder="25"
                 className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
               />
@@ -592,15 +701,39 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
 
             <div className="space-y-1">
               <label className="block text-[11px] font-extrabold text-[#0B1942]">6. Test Duration (Minutes)</label>
-              <input
-                type="number"
-                min={1}
-                max={360}
-                value={newFolderDuration}
-                onChange={(e) => setNewFolderDuration(e.target.value)}
-                placeholder="30"
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
-              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cur = Number(newFolderDuration) || 25;
+                    setNewFolderDuration(String(Math.max(1, cur - 10)));
+                  }}
+                  className="shrink-0 rounded-xl border border-[#BFD5FA] bg-white px-2.5 py-2 text-[11px] font-black text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+                  title="Decrease 10 minutes"
+                >
+                  -10m
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={360}
+                  value={newFolderDuration}
+                  onChange={(e) => setNewFolderDuration(e.target.value)}
+                  placeholder="25"
+                  className="w-full min-w-0 rounded-xl border border-[#C7DAFA] bg-white px-2.5 py-2 text-center text-xs font-bold"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cur = Number(newFolderDuration) || 25;
+                    setNewFolderDuration(String(Math.min(360, cur + 10)));
+                  }}
+                  className="shrink-0 rounded-xl border border-[#BFD5FA] bg-white px-2.5 py-2 text-[11px] font-black text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+                  title="Increase 10 minutes"
+                >
+                  +10m
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -915,18 +1048,30 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* CENTER COLUMN (5 cols): Add New Question Card */}
-        <div className="space-y-4 lg:col-span-5">
-          <div className="space-y-3.5 rounded-2xl border border-[#DCE6F5] bg-white p-5 shadow-[0_2px_8px_rgba(15,35,95,0.04)]">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        {/* CENTER COLUMN (5 cols): Add / Edit Question Card */}
+        <div ref={questionEditorRef} className="space-y-4 lg:col-span-5">
+          <div className={`space-y-3.5 rounded-2xl border bg-white p-5 shadow-[0_2px_8px_rgba(15,35,95,0.04)] ${editingQuestionId ? 'border-amber-400 ring-2 ring-amber-200/70' : 'border-[#DCE6F5]'}`}>
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
               <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
-                <Edit3 className="h-4 w-4 text-[#1D5CE5]" /> Add New Question
+                <Edit3 className={`h-4 w-4 ${editingQuestionId ? 'text-amber-600' : 'text-[#1D5CE5]'}`} />
+                {editingQuestionId ? 'Edit Question' : 'Add New Question'}
               </h3>
-              {activeFolder && (
-                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1D5CE5]">
-                  {activeFolder.name}
-                </span>
-              )}
+              <div className="flex items-center gap-1.5">
+                {editingQuestionId && (
+                  <button
+                    type="button"
+                    onClick={cancelEditQuestion}
+                    className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+                {activeFolder && (
+                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1D5CE5]">
+                    {activeFolder.name}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Question Row with inline Add Image */}
@@ -1109,9 +1254,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleSaveSingleQuestion()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-xs disabled:opacity-60 cursor-pointer ${
+                  editingQuestionId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#1D5CE5] hover:bg-[#174BC2]'
+                }`}
               >
-                <Save className="h-3.5 w-3.5" /> {busy ? 'Saving...' : 'Save Question'}
+                <Save className="h-3.5 w-3.5" /> {busy ? 'Saving...' : editingQuestionId ? 'Update Question' : 'Save Question'}
               </button>
             </div>
 
@@ -1301,53 +1448,70 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* ================= 5. INLINE TEST PREVIEW TAB BELOW WORKSPACE ================= */}
-      {activeFolder && (
-        <div className="rounded-2xl border border-[#DCE6F5] bg-white shadow-[0_2px_8px_rgba(15,35,95,0.04)] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F8FAFE] px-5 py-3">
+      {/* ================= 5. SIDE-BY-SIDE: BLUE PREVIEW BOX + LIGHT-GREEN TEST LIST BOX ================= */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* LEFT HALF (6 cols): Blue-tinted Test Preview Box */}
+        <div className="rounded-2xl border border-[#BFD5FA] bg-[#F4F8FF]/70 shadow-[0_2px_8px_rgba(15,35,95,0.04)] overflow-hidden lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BFD5FA]/80 bg-[#EAF2FF] px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <Eye className="h-4 w-4 text-[#1D5CE5]" />
               <h3 className="text-sm font-black text-[#0B1942]">
-                Test Preview: {activeFolder.name}
+                {activeFolder ? `Test Preview: ${activeFolder.name}` : 'Test Preview'}
               </h3>
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-extrabold text-blue-800">
-                {activeFolder.examLevel} · {activeFolder.subject}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                <Clock className="h-3 w-3" /> {activeFolder.durationMinutes || 30} min
-              </span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-700">
-                {folderQuestions.length} / {activeFolder.targetQuestionCount || 25} Questions Added
-              </span>
+              {activeFolder && (
+                <>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#1D5CE5] border border-[#BFD5FA]">
+                    {activeFolder.examLevel} · {activeFolder.subject}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-emerald-800 border border-emerald-200">
+                    <Clock className="h-3 w-3" /> {activeFolder.durationMinutes || 25} min
+                  </span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-700 border border-slate-200">
+                    {folderQuestions.length} / {activeFolder.targetQuestionCount || 25} Qs
+                  </span>
+                </>
+              )}
             </div>
             <button
               type="button"
               onClick={() => setShowTestPreviewTab((v) => !v)}
-              className="rounded-lg border border-[#BFD5FA] bg-white px-3 py-1 text-[11px] font-bold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+              className="rounded-lg border border-[#BFD5FA] bg-white px-2.5 py-1 text-[11px] font-bold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
             >
-              {showTestPreviewTab ? 'Hide Preview' : 'Show Preview'}
+              {showTestPreviewTab ? 'Hide' : 'Show'}
             </button>
           </div>
 
           {showTestPreviewTab && (
-            <div className="p-5">
-              {folderQuestions.length === 0 ? (
-                <p className="py-6 text-center text-xs font-semibold text-slate-500">
-                  No questions added to <strong>{activeFolder.name}</strong> yet. Add questions using the form above or upload a CSV/Text file.
+            <div className="max-h-[460px] overflow-y-auto p-4">
+              {!activeFolder ? (
+                <p className="py-8 text-center text-xs font-semibold text-slate-500">
+                  Select or create a test to preview its questions here.
+                </p>
+              ) : folderQuestions.length === 0 ? (
+                <p className="py-8 text-center text-xs font-semibold text-slate-500">
+                  No questions added to <strong>{activeFolder.name}</strong> yet. Add questions using the editor above.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="space-y-3">
                   {folderQuestions.map((q, idx) => (
-                    <div key={q.id} className="rounded-xl border border-[#E2EAF5] bg-[#F8FAFE] p-3.5 space-y-2">
+                    <div key={q.id} className="rounded-xl border border-[#D4E3FC] bg-white p-3.5 space-y-2 shadow-2xs">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs font-black text-[#0B1942]">
                           <span className="mr-1.5 text-[#1D5CE5]">Q{idx + 1}.</span>
                           {q.questionText}
                         </p>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
+                        <div className="flex shrink-0 items-center gap-1">
+                          <span className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
                             +{q.points} / -{q.negativeMarks ?? 0}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => startEditQuestion(q)}
+                            className="rounded p-1 text-[#1D5CE5] hover:bg-blue-50 cursor-pointer"
+                            title="Edit Question"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void onDeleteQuestion(q.id)}
@@ -1368,7 +1532,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                             className={`rounded-lg px-2.5 py-1 text-[11px] ${
                               oIdx === q.correctIndex
                                 ? 'bg-emerald-100 font-extrabold text-emerald-900'
-                                : 'bg-white text-slate-700 border border-slate-200/70'
+                                : 'bg-slate-50 text-slate-700 border border-slate-200/70'
                             }`}
                           >
                             <strong>{LETTERS[oIdx]}.</strong> {opt}
@@ -1387,7 +1551,207 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
           )}
         </div>
-      )}
+
+        {/* RIGHT HALF (6 cols): Light-Green Test List Box (Edit, Preview, Report) */}
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 shadow-[0_2px_8px_rgba(15,35,95,0.04)] overflow-hidden lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 bg-emerald-100/70 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <ListChecks className="h-4 w-4 text-emerald-700" />
+              <h3 className="text-sm font-black text-emerald-950">Test List</h3>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800 border border-emerald-200">
+                {realVisibleFolders.length} Tests
+              </span>
+            </div>
+            <span className="text-[10.5px] font-bold text-emerald-800/80">
+              Edit · Preview · Student Reports
+            </span>
+          </div>
+
+          <div className="max-h-[460px] overflow-y-auto p-4">
+            {realVisibleFolders.length === 0 ? (
+              <p className="py-8 text-center text-xs font-semibold text-emerald-800/70">
+                No tests created yet. Use the form above to create your first test.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {realVisibleFolders.map((folder) => {
+                  const isSelected = activeFolder?.id === folder.id;
+                  const testReports = reportsByTestId.get(folder.id) ?? [];
+                  const openReportsCount = testReports.filter((r) => r.status === 'open').length;
+                  return (
+                    <div
+                      key={folder.id}
+                      className={`rounded-xl border bg-white p-3 transition shadow-2xs ${
+                        isSelected ? 'border-emerald-500 ring-1 ring-emerald-300' : 'border-emerald-200/80 hover:border-emerald-400'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
+                          <p className="mt-0.5 text-[10.5px] font-semibold text-slate-500">
+                            {folder.examLevel} · {folder.subject}
+                            {folder.chapterName ? ` · ${folder.chapterName}` : ''} · {folder.questionCount} Qs ·{' '}
+                            {folder.durationMinutes || 25} min
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectFolder(folder.id);
+                              questionEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-blue-100 cursor-pointer"
+                          >
+                            <Edit3 className="h-3 w-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectFolder(folder.id);
+                              setShowTestPreviewTab(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            <Eye className="h-3 w-3" /> Preview
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReportModalFolderId(folder.id)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                              openReportsCount > 0
+                                ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <AlertTriangle className="h-3 w-3" />
+                            {openReportsCount > 0 ? `Report (${openReportsCount})` : testReports.length > 0 ? `Report (${testReports.length})` : 'Report'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ================= 5B. STUDENT QUESTION REPORTS INSPECTOR MODAL ================= */}
+      {reportModalFolderId && (() => {
+        const targetFolder = folders.find((f) => f.id === reportModalFolderId) ?? null;
+        const testReports = reportsByTestId.get(reportModalFolderId) ?? [];
+        const folderQs = questions.filter((q) => q.folderId === reportModalFolderId);
+        return (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <p className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-rose-600">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Student Question Reports
+                  </p>
+                  <h3 className="mt-0.5 text-lg font-black text-[#0B1942]">
+                    {targetFolder?.name || 'Test Reports'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportModalFolderId(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {testReports.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/50 p-8 text-center">
+                  <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-600" />
+                  <p className="mt-2 text-sm font-black text-emerald-950">No student reports for this test!</p>
+                  <p className="mt-1 text-xs text-emerald-800/80">
+                    Whenever a student flags a wrong answer or typo during this test, the exact Question Number will appear here.
+                  </p>
+                </div>
+              ) : (
+                <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                  {testReports.map((rep) => {
+                    const matchedQ =
+                      folderQs.find((q) => q.id === rep.questionId) ??
+                      (rep.questionNumber >= 1 ? folderQs[rep.questionNumber - 1] : undefined);
+                    return (
+                      <div
+                        key={rep.id}
+                        className={`rounded-2xl border p-3.5 space-y-2 ${
+                          rep.status === 'open'
+                            ? 'border-rose-200 bg-rose-50/50'
+                            : 'border-slate-200 bg-slate-50/70 opacity-80'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-lg bg-rose-600 px-2 py-0.5 text-[11px] font-black text-white">
+                              Q.{rep.questionNumber}
+                            </span>
+                            <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-rose-800 border border-rose-200">
+                              {rep.reason}
+                            </span>
+                            <span className="text-[10.5px] font-semibold text-slate-500">
+                              by {rep.reporterName || 'Student'}
+                            </span>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                              rep.status === 'open'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {rep.status}
+                          </span>
+                        </div>
+                        {matchedQ && (
+                          <p className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-[#0B1942] border border-slate-200/80">
+                            {matchedQ.questionText}
+                          </p>
+                        )}
+                        {rep.details && (
+                          <p className="text-xs text-slate-700">
+                            <strong>Student Note:</strong> {rep.details}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          {matchedQ && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReportModalFolderId(null);
+                                startEditQuestion(matchedQ);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl bg-[#1D5CE5] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
+                            >
+                              <Edit3 className="h-3 w-3" /> Edit Q.{rep.questionNumber}
+                            </button>
+                          )}
+                          {rep.status === 'open' && onResolveReport && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void onResolveReport(rep.id)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-3 w-3" /> Mark Resolved
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ================= 6. FINAL SUBMIT & PUBLISH MODAL ================= */}
       {showFinalSubmitModal && activeFolder && (

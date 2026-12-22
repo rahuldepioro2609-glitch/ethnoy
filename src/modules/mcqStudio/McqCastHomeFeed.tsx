@@ -76,7 +76,7 @@ export interface McqCastHomeFeedProps {
   onStudentLogout: () => void;
 }
 
-type FeedNavId = 'home' | 'discover' | 'live' | 'videos' | 'following' | 'saved' | 'my-channel';
+type FeedNavId = 'home' | 'mcq-mart' | 'discover' | 'live' | 'videos' | 'following' | 'saved' | 'my-channel';
 
 const SUBJECT_FILTERS = [
   { id: 'all', label: 'All Subjects', icon: null },
@@ -248,6 +248,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
   const [sampleSelectedOpt, setSampleSelectedOpt] = useState<number | null>(null);
   const [playingVideo, setPlayingVideo] = useState<ShowcaseVideo | null>(null);
   const [feedToast, setFeedToast] = useState<string | null>(null);
+  const [mcqMartMenuOpen, setMcqMartMenuOpen] = useState<boolean>(true);
 
   const moreSubjectsRef = useRef<HTMLDivElement | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
@@ -467,14 +468,17 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
 
   const isStudentOnly = Boolean(studentAccount) && !isSignedIn;
 
-  const navItems: Array<{ id: FeedNavId; label: string; Icon: React.ElementType; badge?: number }> = [
-    { id: 'home', label: 'Home', Icon: Home },
-    { id: 'discover', label: 'Discover', Icon: Compass },
+  const mcqMartSubItems: Array<{ id: FeedNavId; label: string; Icon: React.ElementType; badge?: number }> = [
+    { id: 'mcq-mart', label: 'Test Series', Icon: BookOpen, badge: testSeries.length > 0 ? testSeries.length : undefined },
     { id: 'live', label: 'Live Classes', Icon: Radio, badge: liveSessions.length > 0 ? liveSessions.length : undefined },
     { id: 'videos', label: 'Teacher Videos', Icon: Play },
+  ];
+
+  const navItemsAfterMart: Array<{ id: FeedNavId; label: string; Icon: React.ElementType; badge?: number }> = [
     { id: 'following', label: 'Following', Icon: Users, badge: followingIds.size > 0 ? followingIds.size : undefined },
     { id: 'saved', label: 'Saved', Icon: Bookmark, badge: savedIds.size > 0 ? savedIds.size : undefined },
     ...(!isStudentOnly ? [{ id: 'my-channel' as FeedNavId, label: 'My Channel', Icon: Youtube }] : []),
+    { id: 'discover', label: 'Discover', Icon: Compass },
   ];
 
   const handleSidebarSelect = (id: FeedNavId) => {
@@ -535,8 +539,80 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
       </div>
 
       {/* Navigation Links */}
-      <nav className="flex-1 space-y-1 px-3">
-        {navItems.map(({ id, label, Icon, badge }) => {
+      <nav className="flex-1 space-y-1 px-3 overflow-y-auto">
+        {/* 1. Home */}
+        <button
+          type="button"
+          onClick={() => handleSidebarSelect('home')}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition cursor-pointer ${
+            activeNav === 'home'
+              ? 'bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] text-white shadow-[0_6px_20px_rgba(24,104,255,0.45)]'
+              : 'text-slate-300 hover:bg-white/8 hover:text-white'
+          }`}
+        >
+          <span className="flex items-center gap-3">
+            <Home className={`h-[18px] w-[18px] ${activeNav === 'home' ? 'text-white' : 'text-slate-300/90'}`} />
+            <span>Home</span>
+          </span>
+        </button>
+
+        {/* 2. MCQ Mart (Expandable with Test Series, Live Classes, Teacher Videos) */}
+        <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMcqMartMenuOpen((prev) => !prev);
+              setActiveNav('mcq-mart');
+            }}
+            className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition cursor-pointer ${
+              activeNav === 'mcq-mart'
+                ? 'bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] text-white shadow-[0_6px_20px_rgba(24,104,255,0.45)]'
+                : 'text-slate-300 hover:bg-white/8 hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <Sparkles className={`h-[18px] w-[18px] ${activeNav === 'mcq-mart' ? 'text-white' : 'text-[#00E5B4]'}`} />
+              <span>MCQ Mart</span>
+            </span>
+            {mcqMartMenuOpen ? (
+              <ChevronDown className="h-4 w-4 opacity-80" />
+            ) : (
+              <ChevronRight className="h-4 w-4 opacity-80" />
+            )}
+          </button>
+          {mcqMartMenuOpen && (
+            <div className="ml-4 space-y-0.5 border-l border-white/12 pl-2.5 pt-0.5">
+              {mcqMartSubItems.map(({ id, label, Icon, badge }) => {
+                const active = activeNav === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSidebarSelect(id)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[12.5px] font-semibold transition cursor-pointer ${
+                      active
+                        ? 'bg-white/15 text-white'
+                        : 'text-slate-300/90 hover:bg-white/8 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className={`h-4 w-4 ${active ? 'text-[#00E5B4]' : 'text-slate-400'}`} />
+                      <span>{label}</span>
+                    </span>
+                    {badge !== undefined && (
+                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-[#00E5B4]/25 text-[#00E5B4]' : 'bg-white/10 text-slate-300'}`}>
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 3. Following, Saved, My Channel, and Discover at the bottom */}
+        {navItemsAfterMart.map(({ id, label, Icon, badge }) => {
           const active = activeNav === id;
           return (
             <button
@@ -707,7 +783,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
           </span>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {filteredTestSeries.slice(0, activeNav === 'discover' ? 12 : 4).map((ts) => (
+          {filteredTestSeries.slice(0, activeNav === 'discover' || activeNav === 'mcq-mart' ? 24 : 4).map((ts) => (
             <article
               key={ts.id}
               className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs transition hover:border-blue-300 hover:shadow-sm"
@@ -1085,9 +1161,46 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         </div>
 
         {/* ================================================================= */}
-        {/* DEDICATED SIDEBAR VIEWS: DISCOVER / LIVE / VIDEOS / SAVED         */}
+        {/* DEDICATED SIDEBAR VIEWS: MCQ MART / DISCOVER / LIVE / VIDEOS / SAVED */}
         {/* ================================================================= */}
-        {activeNav === 'discover' ? (
+        {activeNav === 'mcq-mart' ? (
+          <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-3.5 py-5 sm:px-5">
+            <div className="rounded-2xl border border-blue-200/80 bg-gradient-to-r from-[#0B1942] via-[#122D6E] to-[#1760FF] p-5 text-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00E5B4]/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#00E5B4]">
+                    <Sparkles className="h-3 w-3" /> MCQ Mart
+                  </span>
+                  <h2 className="mt-1.5 text-xl font-black tracking-tight">Published Test Series &amp; Live Practice</h2>
+                  <p className="mt-0.5 text-xs text-blue-100/90">
+                    Browse educator test series, mock tests, and live MCQ practice across all exams.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('live')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-white/25 cursor-pointer"
+                  >
+                    <Radio className="h-3.5 w-3.5 text-[#00E5B4]" /> Live Classes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('videos')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-white/25 cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 text-[#00E5B4]" /> Teacher Videos
+                  </button>
+                </div>
+              </div>
+            </div>
+            {renderTestSeriesSection('MCQ Mart — All Published Test Series') ?? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm font-semibold text-slate-500">
+                No published test series match your current filter yet.
+              </div>
+            )}
+          </main>
+        ) : activeNav === 'discover' ? (
           <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-3.5 py-5 sm:px-5">
             <section>
               <div className="mb-3 flex items-center justify-between gap-2">

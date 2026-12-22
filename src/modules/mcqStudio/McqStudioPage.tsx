@@ -105,7 +105,7 @@ import { McqBankWorkspace } from './McqBankWorkspace';
 import { ExamAnalyticsView } from './McqMartAndAnalytics';
 import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
-import type { McqMartFolderItem } from './types';
+import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
 
 interface McqStudioPageProps {
@@ -537,6 +537,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   // Question Bank (Folders + Reusable Saved Questions + Checkbox Import)
   const [qbFolders, setQbFolders] = useState<McqQuestionBankFolder[]>([]);
   const [qbQuestions, setQbQuestions] = useState<McqBankQuestionItem[]>([]);
+  const [qbQuestionReports, setQbQuestionReports] = useState<McqQuestionReportItem[]>([]);
   const [selectedQbFolderId, setSelectedQbFolderId] = useState<string>('');
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('General Science');
@@ -1082,7 +1083,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const loadAuthenticatedData = useCallback(async () => {
     if (!isSignedIn) return;
     try {
-      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes, mcqMartRes, analyticsRes, taxRes, martFoldersRes] = await Promise.all([
+      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes, mcqMartRes, analyticsRes, taxRes, martFoldersRes, reportsRes] = await Promise.all([
         apiRequest<{ wallet: McqWallet; orders: RechargeOrderItem[]; storageOrders?: McqStorageOrder[] }>('/api/mcq-studio/wallet'),
         apiRequest<{ sessions: McqSessionSummary[] }>('/api/mcq-studio/my-sessions'),
         apiRequest<{ channel: McqChannelProfile | null }>('/api/mcq-studio/channel'),
@@ -1095,6 +1096,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         apiRequest<{ summary: McqExamAnalyticsSummary | null; attempts: McqExamAnalyticsRow[] }>('/api/mcq-studio/exam-analytics').catch(() => ({ summary: null, attempts: [] })),
         apiRequest<{ courses: string[]; subjects: string[] }>('/api/mcq-studio/taxonomy').catch(() => ({ courses: [], subjects: [] })),
         apiRequest<{ folders: McqMartFolderItem[] }>('/api/mcq-studio/mart-folders').catch(() => ({ folders: [] })),
+        apiRequest<{ reports: McqQuestionReportItem[] }>('/api/mcq-studio/question-reports').catch(() => ({ reports: [] })),
       ]);
       setWallet(wRes.wallet);
       setRechargeOrders(wRes.orders ?? []);
@@ -1112,6 +1114,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       if (taxRes.courses?.length) setTeacherCourses(taxRes.courses);
       if (taxRes.subjects?.length) setTeacherSubjects(taxRes.subjects);
       setMartFolders(martFoldersRes.folders ?? []);
+      setQbQuestionReports(reportsRes.reports ?? []);
       if ((qbRes.folders ?? []).length > 0) {
         setSelectedQbFolderId((prev) => prev || qbRes.folders[0].id);
         setImportFolderId((prev) => prev || qbRes.folders[0].id);
@@ -1768,6 +1771,41 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       notify('ok', `Saved ${res.savedCount} MCQs into folder!`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not save questions to folder.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleUpdateBankQuestion = async (questionId: string, item: ParsedBankQuestion) => {
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ question: McqBankQuestionItem }>(
+        `/api/mcq-studio/question-bank/questions/${encodeURIComponent(questionId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(item),
+        },
+      );
+      setQbQuestions((prev) => prev.map((q) => (q.id === questionId ? res.question : q)));
+      notify('ok', 'Question updated successfully!');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not update question.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleResolveQuestionReport = async (reportId: string) => {
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ report: McqQuestionReportItem }>(
+        `/api/mcq-studio/question-reports/${encodeURIComponent(reportId)}/resolve`,
+        { method: 'PATCH' },
+      );
+      setQbQuestionReports((prev) => prev.map((r) => (r.id === reportId ? res.report : r)));
+      notify('ok', 'Report marked as resolved.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not resolve report.');
     } finally {
       setQbBusy(false);
     }
@@ -2661,40 +2699,36 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
       {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
       <div className="flex flex-1 flex-col bg-[#F4F7FC]">
-        {/* Top White Horizontal Bar (Matches Reference Image: Creator Studio | Question Bank | Exams | MCQ Mart | Mock Tests | Previous Papers) */}
+        {/* Top Daily Current Affairs & Latest Updates Ticker Bar */}
         {isSignedIn && (
-          <div className="border-b border-[#DCE6F5] bg-white shadow-[0_1px_4px_rgba(15,35,95,0.04)]">
-            <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4">
-              <nav className="flex flex-1 items-center gap-1 overflow-x-auto">
-                {(
-                  [
-                    { id: 'studio' as StudioTab, label: 'Creator Studio' },
-                    { id: 'question-bank' as StudioTab, label: 'Question Bank' },
-                    { id: 'exam-analytics' as StudioTab, label: 'Exams' },
-                    { id: 'mcq-mart' as StudioTab, label: 'MCQ Mart' },
-                    { id: 'pdf-mart' as StudioTab, label: 'PDF Mart' },
-                    { id: 'mock-tests' as StudioTab, label: 'Mock Tests' },
-                    { id: 'pyq' as StudioTab, label: 'Previous Papers' },
-                    { id: 'explore' as StudioTab, label: 'Channels & Live' },
-                  ] as const
-                ).map((topItem) => {
-                  const isActive = tab === topItem.id;
-                  return (
-                    <button
-                      key={topItem.id}
-                      type="button"
-                      onClick={() => setTab(topItem.id)}
-                      className={`relative shrink-0 border-b-[3px] px-3.5 py-3 text-xs font-extrabold whitespace-nowrap transition cursor-pointer ${
-                        isActive
-                          ? 'border-[#1D5CE5] text-[#1D5CE5]'
-                          : 'border-transparent text-[#0B1942] hover:border-slate-300 hover:text-[#1D5CE5]'
-                      }`}
-                    >
-                      {topItem.label}
-                    </button>
-                  );
-                })}
-              </nav>
+          <div className="border-b border-[#DCE6F5] bg-gradient-to-r from-[#EEF5FF] via-white to-[#ECFDF5] shadow-[0_1px_4px_rgba(15,35,95,0.04)]">
+            <style>{`@keyframes mcqAffairsScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } } .mcq-affairs-track { display: flex; width: max-content; animation: mcqAffairsScroll 38s linear infinite; } .mcq-affairs-track:hover { animation-play-state: paused; }`}</style>
+            <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-2">
+              <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1D5CE5] px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-white shadow-2xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#00E5B4] animate-pulse" />
+                  Daily Current Affairs
+                </span>
+                <div className="relative min-w-0 flex-1 overflow-hidden">
+                  <div className="mcq-affairs-track items-center gap-8 text-xs font-bold text-[#0B1942]">
+                    {[
+                      'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
+                      'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
+                      'Student Question Reporting is now live — check Test List -> Report to fix any flagged question in 1 click',
+                      'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
+                      'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
+                      'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
+                      'Student Question Reporting is now live — check Test List -> Report to fix any flagged question in 1 click',
+                      'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
+                    ].map((headline, i) => (
+                      <span key={i} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        {headline}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -5787,7 +5821,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onUpdateFolder={handleUpdateBankFolder}
                 onDeleteFolder={handleDeleteQbFolder}
                 onAddQuestions={handleAddBankQuestionsV2}
+                onUpdateQuestion={handleUpdateBankQuestion}
                 onDeleteQuestion={handleDeleteBankQuestion}
+                questionReports={qbQuestionReports}
+                onResolveReport={handleResolveQuestionReport}
                 onOpenConverterImport={(folderId) => {
                   setImportFolderId(folderId);
                   setSelectedImportIds(new Set());
