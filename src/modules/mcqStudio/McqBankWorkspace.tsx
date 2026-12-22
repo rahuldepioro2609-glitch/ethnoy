@@ -225,6 +225,35 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
   const [newFolderChapter, setNewFolderChapter] = useState('');
+  const [addingChapter, setAddingChapter] = useState(false);
+  const [newChapterInput, setNewChapterInput] = useState('');
+  const [customChaptersBySubject, setCustomChaptersBySubject] = useState<Record<string, string[]>>(() => {
+    try {
+      const raw = window.localStorage.getItem('mcqcast_subject_chapters_v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, string[]>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const saveChapterForSubject = (subjectName: string, chapterName: string) => {
+    const subjKey = (subjectName || 'General').trim().toLowerCase();
+    const cleanCh = chapterName.trim();
+    if (!subjKey || !cleanCh) return;
+    setCustomChaptersBySubject((prev) => {
+      const list = prev[subjKey] ?? [];
+      if (list.some((c) => c.toLowerCase() === cleanCh.toLowerCase())) return prev;
+      const next = { ...prev, [subjKey]: [...list, cleanCh] };
+      try {
+        window.localStorage.setItem('mcqcast_subject_chapters_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
   const [newFolderExamLevel, setNewFolderExamLevel] = useState('SSC');
   const [newFolderQuestionCount, setNewFolderQuestionCount] = useState('25');
   const [newFolderDuration, setNewFolderDuration] = useState('25');
@@ -312,10 +341,12 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     [subjects, customSubjects, folders],
   );
 
-  // Auto-saved Chapters with test count in brackets e.g. Profit & Loss (10)
+  // Subject-scoped Auto-Saved Chapters with test count in brackets e.g. Profit & Loss (10)
   const savedChapters = useMemo(() => {
+    const subjKey = (newFolderSubject || '').trim().toLowerCase();
     const map = new Map<string, { name: string; count: number }>();
     for (const f of folders) {
+      if (subjKey && (f.subject || '').trim().toLowerCase() !== subjKey) continue;
       const ch = (f.chapterName || '').trim();
       if (!ch) continue;
       const key = ch.toLowerCase();
@@ -326,8 +357,23 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         map.set(key, { name: ch, count: 1 });
       }
     }
+    for (const ch of customChaptersBySubject[subjKey] ?? []) {
+      const clean = ch.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, { name: clean, count: 0 });
+      }
+    }
     return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  }, [folders]);
+  }, [folders, newFolderSubject, customChaptersBySubject]);
+
+  // Reset selected chapter if teacher switches to a different subject
+  useEffect(() => {
+    if (!newFolderChapter) return;
+    const exists = savedChapters.some((c) => c.name.toLowerCase() === newFolderChapter.trim().toLowerCase());
+    if (!exists) setNewFolderChapter('');
+  }, [newFolderSubject, savedChapters]);
 
   const reportsByTestId = useMemo(() => {
     const map = new Map<string, McqQuestionReportItem[]>();
@@ -979,35 +1025,59 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <label className="block text-[11px] font-extrabold text-[#0B1942]">3. Chapter Name (Optional)</label>
-                  {savedChapters.length > 0 && (
-                    <span className="text-[10px] font-bold text-[#1D5CE5]">{savedChapters.length} saved</span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setAddingChapter((v) => !v)}
+                    className="text-[10px] font-extrabold text-[#7C3AED] hover:underline cursor-pointer"
+                  >
+                    {addingChapter ? 'Close' : '+ Add Chapter'}
+                  </button>
                 </div>
-                <input
+                <select
                   value={newFolderChapter}
                   onChange={(e) => setNewFolderChapter(e.target.value)}
-                  placeholder="Type or pick saved chapter..."
-                  className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs"
-                />
-                {savedChapters.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-0.5">
-                    {savedChapters.slice(0, 8).map((ch) => {
-                      const isPicked = newFolderChapter.trim().toLowerCase() === ch.name.toLowerCase();
-                      return (
-                        <button
-                          key={ch.name}
-                          type="button"
-                          onClick={() => setNewFolderChapter(ch.name)}
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                            isPicked
-                              ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
-                              : 'border-[#BFD5FA] bg-white text-[#0B1942] hover:bg-[#EEF5FF]'
-                          }`}
-                        >
-                          {ch.name} ({ch.count})
-                        </button>
-                      );
-                    })}
+                  className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="">-- Select Chapter (Optional) --</option>
+                  {savedChapters.map((ch) => (
+                    <option key={ch.name} value={ch.name}>
+                      {ch.name} ({ch.count})
+                    </option>
+                  ))}
+                </select>
+                {addingChapter && (
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={newChapterInput}
+                      onChange={(e) => setNewChapterInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const trimmed = newChapterInput.trim();
+                          if (!trimmed) return;
+                          saveChapterForSubject(newFolderSubject, trimmed);
+                          setNewFolderChapter(trimmed);
+                          setNewChapterInput('');
+                          setAddingChapter(false);
+                        }
+                      }}
+                      placeholder={`New chapter for ${newFolderSubject}...`}
+                      className="min-w-0 flex-1 rounded-lg border border-[#D8C7FF] bg-white px-2.5 py-1.5 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = newChapterInput.trim();
+                        if (!trimmed) return;
+                        saveChapterForSubject(newFolderSubject, trimmed);
+                        setNewFolderChapter(trimmed);
+                        setNewChapterInput('');
+                        setAddingChapter(false);
+                      }}
+                      className="rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                    >
+                      Save
+                    </button>
                   </div>
                 )}
               </div>
