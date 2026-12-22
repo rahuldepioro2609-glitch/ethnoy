@@ -100,6 +100,7 @@ interface PublicDirectApplyModalProps {
   brandingRemoved?: boolean;
   paymentGateway?: { upiId: string; upiPayeeName: string };
   razorpayConfig?: NgoRazorpayConfig;
+  customJobFeeInr?: number;
   studentLoginHref: string;
   onOpenStudentLogin?: (regNumber?: string) => void;
   onClose: () => void;
@@ -171,6 +172,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   brandingRemoved = false,
   paymentGateway,
   razorpayConfig,
+  customJobFeeInr,
   studentLoginHref,
   onOpenStudentLogin,
   onClose,
@@ -284,6 +286,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
         brandingRemoved={brandingRemoved}
         paymentGateway={paymentGateway}
         razorpayConfig={razorpayConfig}
+        customFeeInr={customJobFeeInr}
         onClose={onClose}
       />
     );

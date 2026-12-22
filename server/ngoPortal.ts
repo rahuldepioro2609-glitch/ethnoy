@@ -1242,7 +1242,7 @@ async function assertProgramFormAllowed(
   instituteId: string,
   programType: 'scholarship' | 'free_education' | 'job',
   applicant: { email?: string; mobile?: string; userId?: string },
-): Promise<{ allowed: true } | { allowed: false; status: number; error: string }> {
+): Promise<{ allowed: true; portalControls: ReturnType<typeof resolvePortalControls> } | { allowed: false; status: number; error: string }> {
   const limitKey = PROGRAM_TYPE_TO_LIMIT_KEY[programType];
   const contentRes = await database.query(
     `SELECT published_json, draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
@@ -1302,7 +1302,7 @@ async function assertProgramFormAllowed(
     }
   }
 
-  return { allowed: true };
+  return { allowed: true, portalControls };
 }
 
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
@@ -1910,12 +1910,18 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
       const normalizedCat = d.category.trim().toUpperCase();
-      computedFeePaise = normalizedCat === 'SC' || normalizedCat === 'ST' ? 35000 : 40000;
+      const customJobFeeInr = limitCheck.portalControls.fees.jobFeeInr;
+      computedFeePaise = typeof customJobFeeInr === 'number' && Number.isFinite(customJobFeeInr) && customJobFeeInr >= 0
+        ? Math.round(customJobFeeInr * 100)
+        : (normalizedCat === 'SC' || normalizedCat === 'ST' ? 35000 : 40000);
 
       const rzpEnabled = isRazorpayAllowedForSlug(institute.slug)
         && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
 
-      if (d.razorpayOrderId && d.razorpayPaymentId) {
+      if (computedFeePaise === 0) {
+        verifiedPaymentRef = 'FREE_FORM';
+        verifiedGateway = null;
+      } else if (d.razorpayOrderId && d.razorpayPaymentId) {
         const payCheck = await database.query(
           `SELECT id, amount_paise, razorpay_payment_id, status
            FROM ngo_donations
@@ -2555,14 +2561,29 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const d = parsed.data;
-    const split = calculateNgoScholarshipFeeSplit(NGO_SCHOLARSHIP_FORM_FEE_PAISE);
+    const emailLower = d.email.toLowerCase();
+    const limitCheck = await assertProgramFormAllowed(database, institute.instituteId, 'scholarship', {
+      email: emailLower,
+      mobile: normalizeTenDigitMobile(d.mobile),
+    });
+    if (!limitCheck.allowed) {
+      response.status(limitCheck.status).json({ error: limitCheck.error });
+      return;
+    }
+    const customScholarshipFeeInr = limitCheck.portalControls.fees.scholarshipFeeInr;
+    const effectiveScholarshipFeePaise = typeof customScholarshipFeeInr === 'number' && Number.isFinite(customScholarshipFeeInr) && customScholarshipFeeInr >= 0
+      ? Math.round(customScholarshipFeeInr * 100)
+      : NGO_SCHOLARSHIP_FORM_FEE_PAISE;
+    const split = calculateNgoScholarshipFeeSplit(effectiveScholarshipFeePaise);
     const razorpayOrderId = (d.razorpayOrderId ?? '').trim();
     const razorpayPaymentId = (d.razorpayPaymentId ?? '').trim();
     let isRazorpayPayment = false;
     let paymentRef = '';
     const rzpRequiredForScholarship = isRazorpayAllowedForSlug(institute.slug)
       && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
-    if (razorpayOrderId && razorpayPaymentId) {
+    if (split.grossFeePaise === 0) {
+      paymentRef = 'FREE_FORM';
+    } else if (razorpayOrderId && razorpayPaymentId) {
       const rzpCheck = await database.query(
         `SELECT amount_paise FROM ngo_donations
           WHERE institute_id = $1 AND razorpay_order_id = $2 AND razorpay_payment_id = $3 AND status = 'verified'
@@ -2586,15 +2607,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       paymentRef = normalizeUtr(d.utrNumber);
     } else {
       response.status(400).json({ error: 'Complete payment via Razorpay or enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
-      return;
-    }
-    const emailLower = d.email.toLowerCase();
-    const limitCheck = await assertProgramFormAllowed(database, institute.instituteId, 'scholarship', {
-      email: emailLower,
-      mobile: normalizeTenDigitMobile(d.mobile),
-    });
-    if (!limitCheck.allowed) {
-      response.status(limitCheck.status).json({ error: limitCheck.error });
       return;
     }
     const aadhaarDigits = (d.aadhaarNumber || '').replace(/[^0-9]/g, '');
@@ -2771,7 +2783,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         feeSplit: split,
         createdAt: insertedApp!.created_at,
       },
-      message: `Scholarship application ${String(insertedApp!.application_code)} submitted and ₹400 payment recorded!`,
+      message: split.grossFeePaise > 0
+        ? `Scholarship application ${String(insertedApp!.application_code)} submitted and ₹${Math.round(split.grossFeePaise / 100)} payment recorded!`
+        : `Scholarship application ${String(insertedApp!.application_code)} submitted successfully!`,
     });
   }));
 
@@ -2794,7 +2808,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(404).json({ error: 'Published content is unavailable.' });
       return;
     }
-    response.set('Cache-Control', 'public, max-age=60').json({
+    response.set('Cache-Control', 'no-store').json({
       instituteName: institute.instituteName,
       slug: institute.slug,
       content: rows[0],
@@ -2815,7 +2829,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
        LIMIT 50`,
       [institute.instituteId],
     );
-    response.set('Cache-Control', 'public, max-age=60').json({ notices: rows });
+    response.set('Cache-Control', 'no-store').json({ notices: rows });
   }));
 
   router.get('/ngo/:username/statistics', asyncRoute(async (request, response) => {
@@ -2854,7 +2868,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     ]);
     const byType = Object.fromEntries(appsRes.rows.map((r) => [String(r.program_type), Number(r.total)]));
     const upiRow = paymentRes.rows[0];
-    response.set('Cache-Control', 'public, max-age=60').json({
+    response.set('Cache-Control', 'no-store').json({
       verifiedCounts: {
         approvedScholarships: byType.scholarship ?? 0,
         approvedFreeEducation: byType.free_education ?? 0,
@@ -4153,7 +4167,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const razorpayKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
     const razorpayEnabled = isRazorpayAllowedForSlug(institute.slug)
       && Boolean(razorpayKeyId && (process.env.RAZORPAY_KEY_SECRET || '').trim());
-    response.set('Cache-Control', 'public, max-age=30').json({
+    response.set('Cache-Control', 'no-store').json({
       instituteName: institute.instituteName,
       slug: institute.slug,
       teamMembers: teamRes.rows.map((r) => ({

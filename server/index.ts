@@ -4652,6 +4652,7 @@ if (existsSync(builtClient)) {
     const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
     const baseHtml = resolvedSlug ? readIndexHtml() : null;
     if (!resolvedSlug || !baseHtml) {
+      response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       response.sendFile(builtIndexPath);
       return;
     }
@@ -4742,11 +4743,12 @@ if (existsSync(builtClient)) {
           noindex: isEltnoyNoindexPath,
         });
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
-        response.setHeader('Cache-Control', 'no-cache');
+        response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         response.send(rendered);
         return;
       }
       if (!response.headersSent) {
+        response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         response.sendFile(builtIndexPath);
       }
     })();

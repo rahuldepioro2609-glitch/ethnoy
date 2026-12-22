@@ -901,10 +901,22 @@ export const NgoSiteTemplate: React.FC<{
     directTarget?: DirectApplyTarget;
     page?: NgoPageId;
   };
+  const portalControls = resolvePortalControls(cms);
+  const appCounts = data.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
+  const scholarshipLimit = evaluateFormLimitStatus(portalControls.limits.scholarship, appCounts.scholarship);
+  const freeEduLimit = evaluateFormLimitStatus(portalControls.limits.freeEducation, appCounts.freeEducation);
+  const jobLimit = evaluateFormLimitStatus(portalControls.limits.job, appCounts.job);
+  const scholarshipOpen = portalControls.forms.scholarship !== false && scholarshipLimit.open;
+  const freeEduOpen = portalControls.forms.freeEducation !== false && freeEduLimit.open;
+  const jobOpen = portalControls.forms.job !== false && jobLimit.open;
+  const isProgramOpen = (programType: 'job' | 'free_education' | 'scholarship') =>
+    programType === 'job' ? jobOpen : programType === 'free_education' ? freeEduOpen : scholarshipOpen;
+
   const liveExamRows: NgoTableRow[] = data.examinations.map((exam) => {
     const isRecruitmentExam =
       exam.section === 'recruitment' ||
       /job|recruit|bharti|coordinator|vacanc/i.test(`${exam.title} ${exam.category}`);
+    const isRowClosed = exam.status === 'closed' || (isRecruitmentExam ? !jobOpen : !scholarshipOpen);
     return {
       id: `exam-${exam.id}`,
       name: exam.title,
@@ -913,8 +925,8 @@ export const NgoSiteTemplate: React.FC<{
       url: isRecruitmentExam
         ? candidateUrl(candidatePortal, { service: 'job', site: siteSlug })
         : candidateUrl(candidatePortal, { exam: exam.code, site: siteSlug }),
-      actionLabel: exam.status === 'closed' ? 'Closed' : 'Apply Now',
-      directTarget: exam.status === 'closed' ? undefined : (
+      actionLabel: isRowClosed ? 'Closed' : 'Apply Now',
+      directTarget: isRowClosed ? undefined : (
         isRecruitmentExam
           ? {
               kind: 'program',
@@ -941,36 +953,46 @@ export const NgoSiteTemplate: React.FC<{
     const isJobListing =
       l.type === 'teacher_recruitment' ||
       /job|recruit|bharti|coordinator|vacanc/i.test(`${l.title} ${l.type}`);
+    const programType: 'job' | 'scholarship' = isJobListing ? 'job' : 'scholarship';
+    const isRowOpen = isProgramOpen(programType);
     return {
       id: `listing-${l.id}`,
       name: l.title,
       category: l.type.replace(/_/g, ' '),
       deadline: l.deadline ? dateText(l.deadline) : 'Open',
       url: l.applyUrl || candidateUrl(candidatePortal, { site: siteSlug }),
-      actionLabel: 'Apply Now',
-      directTarget: l.applyUrl ? undefined : {
+      actionLabel: isRowOpen ? 'Apply Now' : 'Closed',
+      directTarget: l.applyUrl || !isRowOpen ? undefined : {
         kind: 'program',
-        programType: isJobListing ? 'job' : 'scholarship',
+        programType,
         title: l.title,
         formId: l.id,
         deadline: l.deadline ? dateText(l.deadline) : undefined,
       },
     };
   });
-  const customTable1Rows: NgoTableRow[] = (cms?.formTables?.table1Rows ?? []).map((r) => ({
-    id: r.id,
-    name: r.name,
-    category: r.category || 'Application Form',
-    deadline: r.deadline || 'Open',
-    url: r.url || candidateUrl(candidatePortal, { site: siteSlug }),
-    actionLabel: 'Apply Now',
-    directTarget: r.url ? undefined : {
-      kind: 'program',
-      programType: /job|recruit|bharti|coordinator|vacanc/i.test(`${r.name} ${r.category}`) ? 'job' : /free\s*edu/i.test(`${r.name} ${r.category}`) ? 'free_education' : 'scholarship',
-      title: r.name,
-      deadline: r.deadline || undefined,
-    },
-  }));
+  const customTable1Rows: NgoTableRow[] = (cms?.formTables?.table1Rows ?? []).map((r) => {
+    const programType: 'job' | 'free_education' | 'scholarship' = /job|recruit|bharti|coordinator|vacanc/i.test(`${r.name} ${r.category}`)
+      ? 'job'
+      : /free\s*edu/i.test(`${r.name} ${r.category}`)
+        ? 'free_education'
+        : 'scholarship';
+    const isRowOpen = isProgramOpen(programType);
+    return {
+      id: r.id,
+      name: r.name,
+      category: r.category || 'Application Form',
+      deadline: r.deadline || 'Open',
+      url: r.url || candidateUrl(candidatePortal, { site: siteSlug }),
+      actionLabel: isRowOpen ? 'Apply Now' : 'Closed',
+      directTarget: r.url || !isRowOpen ? undefined : {
+        kind: 'program',
+        programType,
+        title: r.name,
+        deadline: r.deadline || undefined,
+      },
+    };
+  });
   const liveETestRows: NgoTableRow[] = liveETests.map((et) => ({
     id: `etest-${et.id}`,
     name: et.title,
@@ -980,15 +1002,6 @@ export const NgoSiteTemplate: React.FC<{
     actionLabel: 'Start E-Test',
   }));
   const table1Rows: NgoTableRow[] = [...liveExamRows, ...liveETestRows, ...liveListingRows, ...customTable1Rows];
-
-  const portalControls = resolvePortalControls(cms);
-  const appCounts = data.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
-  const scholarshipLimit = evaluateFormLimitStatus(portalControls.limits.scholarship, appCounts.scholarship);
-  const freeEduLimit = evaluateFormLimitStatus(portalControls.limits.freeEducation, appCounts.freeEducation);
-  const jobLimit = evaluateFormLimitStatus(portalControls.limits.job, appCounts.job);
-  const scholarshipOpen = portalControls.forms.scholarship !== false && scholarshipLimit.open;
-  const freeEduOpen = portalControls.forms.freeEducation !== false && freeEduLimit.open;
-  const jobOpen = portalControls.forms.job !== false && jobLimit.open;
   const formatLimitMeta = (isOpen: boolean, ev: ReturnType<typeof evaluateFormLimitStatus>) => {
     if (!isOpen) return ev.badgeLabel || 'Closed';
     if (ev.badgeLabel) return ev.badgeLabel;
@@ -3221,6 +3234,7 @@ export const NgoSiteTemplate: React.FC<{
           brandingRemoved={brandingRemoved}
           paymentGateway={paymentGateway}
           razorpayConfig={razorpayConfig}
+          customJobFeeInr={portalControls.fees.jobFeeInr ?? undefined}
           studentLoginHref={studentLoginHref}
           onOpenStudentLogin={() => {
             setDirectApplyTarget(null);

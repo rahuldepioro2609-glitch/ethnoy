@@ -1461,7 +1461,11 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                         <IndianRupee className={`mx-auto h-7 w-7 ${hasSubmittedApp ? 'text-[#15803D]' : 'text-amber-600'}`} />
                         <p className="mt-2 text-xs font-black text-slate-800">Payment</p>
                         <p className="text-[11px] font-bold text-slate-600">
-                          {latestApp ? `Paid ${formatInrFromPaise(latestApp.feePaise)}` : 'Not Paid (₹400)'}
+                          {latestApp
+                            ? `Paid ${formatInrFromPaise(latestApp.feePaise)}`
+                            : feeSplit.grossFeePaise === 0
+                              ? 'Free (₹0)'
+                              : `Not Paid (${formatInrFromPaise(feeSplit.grossFeePaise)})`}
                         </p>
                       </div>
                       <div className="rounded-xl border border-purple-100 bg-purple-50/40 p-4 text-center">

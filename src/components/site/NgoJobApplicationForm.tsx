@@ -62,6 +62,7 @@ interface NgoJobApplicationFormProps {
   brandingRemoved?: boolean;
   paymentGateway?: { upiId: string; upiPayeeName: string };
   razorpayConfig?: NgoRazorpayConfig;
+  customFeeInr?: number;
   onClose: () => void;
 }
 
@@ -102,7 +103,10 @@ const EXPERIENCE_CATEGORIES: ExperienceCategoryOption[] = [
   '5+ Years',
 ];
 
-function computeFeeInr(category: JobCategoryOption | ''): number {
+function computeFeeInr(category: JobCategoryOption | '', customFeeInr?: number): number {
+  if (typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0) {
+    return Math.round(customFeeInr);
+  }
   if (category === 'SC' || category === 'ST') return 350;
   return 400;
 }
@@ -138,6 +142,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
   brandingRemoved = false,
   paymentGateway,
   razorpayConfig,
+  customFeeInr,
   onClose,
 }) => {
   const [jobPost, setJobPost] = useState<JobPostOption>('District Coordinator');
@@ -237,7 +242,8 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
     ? customBlock.trim()
     : blockSelect;
 
-  const feeInr = computeFeeInr(category);
+  const hasCustomFee = typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0;
+  const feeInr = computeFeeInr(category, customFeeInr);
   const feePaise = feeInr * 100;
   const activeUpiId = paymentGateway?.upiId || '';
   const activePayee = paymentGateway?.upiPayeeName || organizationName;
@@ -550,8 +556,9 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
       return;
     }
 
-    const useRazorpay = Boolean(razorpayConfig?.enabled && siteSlug);
-    if (!useRazorpay && !isValidUtr(utrNumber.trim())) {
+    const isFreeApplication = feeInr === 0;
+    const useRazorpay = !isFreeApplication && Boolean(razorpayConfig?.enabled && siteSlug);
+    if (!isFreeApplication && !useRazorpay && !isValidUtr(utrNumber.trim())) {
       setError('Please pay the application fee via UPI QR and enter a valid 6–40 character UTR number.');
       return;
     }
@@ -575,7 +582,9 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
         throw new Error(checkBody.error || 'This Email ID or Mobile Number has already been used for an application.');
       }
 
-      if (useRazorpay && siteSlug) {
+      if (isFreeApplication) {
+        await submitJobApplication({});
+      } else if (useRazorpay && siteSlug) {
         const payRes = await openNgoRazorpayCheckout({
           siteSlug,
           orgName: organizationName,
@@ -690,8 +699,12 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#087A35]">Applying For</p>
                 <p className="mt-0.5 text-sm font-black text-[#0B2545]">{receipt ? receipt.jobPost : jobPost}</p>
                 <p className="mt-0.5 text-xs font-black text-[#1D4ED8]">
-                  Application Fee: ₹{receipt ? Math.round(receipt.feePaise / 100) : feeInr}{' '}
-                  {(receipt ? receipt.category : category) ? `(${receipt ? receipt.category : category})` : '(Gen/OBC ₹400 · SC/ST ₹350)'}
+                  Application Fee: {receipt ? `₹${Math.round(receipt.feePaise / 100)}` : (feeInr === 0 ? 'Free (₹0)' : `₹${feeInr}`)}{' '}
+                  {(receipt ? receipt.category : category)
+                    ? `(${receipt ? receipt.category : category})`
+                    : hasCustomFee
+                      ? '(All Categories)'
+                      : '(Gen/OBC ₹400 · SC/ST ₹350)'}
                 </p>
                 {deadline && !receipt && <p className="mt-0.5 text-[10px] font-bold text-slate-600">Last Date: {deadline}</p>}
               </div>
@@ -811,9 +824,9 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                     <label className="text-xs font-extrabold text-slate-800">
                       <span className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-[#087A35]" /> Category (Fee Auto-Set) <span className="text-rose-600">*</span></span>
                       <select required value={category} onChange={(e) => setCategory(e.target.value as JobCategoryOption)} className={`mt-1 ${inputCls}`}>
-                        <option value="">Select Category (Gen/OBC ₹400 · SC/ST ₹350)</option>
+                        <option value="">{hasCustomFee ? `Select Category (Fee ₹${feeInr})` : 'Select Category (Gen/OBC ₹400 · SC/ST ₹350)'}</option>
                         {JOB_CATEGORIES.map((c) => (
-                          <option key={c.value} value={c.value}>{c.label} — ₹{c.feeInr}</option>
+                          <option key={c.value} value={c.value}>{c.label} — ₹{hasCustomFee ? feeInr : c.feeInr}</option>
                         ))}
                       </select>
                     </label>
@@ -1228,16 +1241,20 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                         Post: {jobPost} · Category: {category || 'Select Category'}
                       </p>
                       <p className="text-xs font-semibold text-slate-600">
-                        General / OBC / EWS: <strong>₹400</strong> · SC / ST: <strong>₹350</strong>
+                        {feeInr === 0
+                          ? <>No application fee required — <strong>Free Application (₹0)</strong></>
+                          : hasCustomFee
+                            ? <>Application Fee (All Categories): <strong>₹{feeInr}</strong></>
+                            : <>General / OBC / EWS: <strong>₹400</strong> · SC / ST: <strong>₹350</strong></>}
                       </p>
                     </div>
                     <div className="rounded-xl border-2 border-emerald-300 bg-white px-4 py-2 text-right">
                       <p className="text-[10px] font-bold uppercase text-slate-500">Payable Fee</p>
-                      <p className="text-2xl font-black text-[#065F2A]">₹{feeInr}</p>
+                      <p className="text-2xl font-black text-[#065F2A]">{feeInr === 0 ? 'Free' : `₹${feeInr}`}</p>
                     </div>
                   </div>
 
-                  {!razorpayConfig?.enabled && (
+                  {feeInr > 0 && !razorpayConfig?.enabled && (
                     <div className="mt-4 grid items-center gap-4 rounded-xl border border-emerald-200 bg-white p-4 md:grid-cols-12">
                       <div className="flex flex-col items-center md:col-span-4">
                         {qrSvg && <div className="rounded-lg border p-1.5 [&>svg]:h-32 [&>svg]:w-32" dangerouslySetInnerHTML={{ __html: qrSvg }} />}
@@ -1254,7 +1271,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                           <input
                             value={utrNumber}
                             onChange={(e) => setUtrNumber(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
-                            placeholder="Enter 12-digit UPI UTR after paying ₹400 / ₹350"
+                            placeholder={`Enter 12-digit UPI UTR after paying ₹${feeInr}`}
                             className={`mt-1.5 font-mono ${inputCls}`}
                           />
                         </label>
@@ -1285,7 +1302,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                   >
                     {busy ? (
                       <><Loader2 className="h-4 w-4 animate-spin" /> Processing &amp; Generating ID…</>
-                    ) : razorpayConfig?.enabled ? (
+                    ) : feeInr > 0 && razorpayConfig?.enabled ? (
                       <><CreditCard className="h-4 w-4" /> Pay ₹{feeInr} via Razorpay &amp; Submit</>
                     ) : (
                       <><Briefcase className="h-4 w-4" /> Submit Job Application &amp; Generate ID</>
