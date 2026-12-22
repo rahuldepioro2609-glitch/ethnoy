@@ -62,10 +62,10 @@ export const EXAM_LEVELS: string[] = [
 export const BANK_LANGUAGES: string[] = ['English', 'Hindi', 'Sanskrit', 'Bilingual (Hindi + English)'];
 
 export const IMPORT_FORMAT_META: Array<{ id: McqImportFormat; label: string; ext: string; hint: string }> = [
-  { id: 'classplus', label: 'Classplus Format (.csv)', ext: '.csv', hint: 'Question, Option A, Option B, Option C, Option D, Correct (1-4/A-D), Solution, Marks' },
-  { id: 'v3v4', label: 'V3 / V4 Standard (.csv)', ext: '.csv', hint: 'QNo, Question, A, B, C, D, Answer, Explanation, Difficulty, Marks' },
-  { id: 'csv', label: 'Generic Excel / CSV (.csv)', ext: '.csv', hint: 'Question, Option A, Option B, Option C, Option D, Correct, Explanation' },
-  { id: 'pipe', label: 'ELTNOY Pipe / Q-A-B-C-D (.txt)', ext: '.txt', hint: 'Question | Opt A | Opt B | Opt C | Opt D | 2 | Explanation' },
+  { id: 'classplus', label: 'E1 — Standard Format (.csv)', ext: '.csv', hint: 'Question, Option A, Option B, Option C, Option D, Correct (1-4/A-D), Solution, Marks' },
+  { id: 'v3v4', label: 'E2 — Numbered Format (.csv)', ext: '.csv', hint: 'QNo, Question, A, B, C, D, Answer, Explanation, Difficulty, Marks' },
+  { id: 'csv', label: 'E3 — Excel / CSV (.csv)', ext: '.csv', hint: 'Question, Option A, Option B, Option C, Option D, Correct, Explanation' },
+  { id: 'pipe', label: 'E4 — Quick Pipe / Text (.txt)', ext: '.txt', hint: 'Question | Opt A | Opt B | Opt C | Opt D | 2 | Explanation' },
 ];
 
 const parseCsvLine = (line: string): string[] => {
@@ -214,21 +214,21 @@ export function downloadSampleTemplate(format: McqImportFormat): void {
   let content = '';
   let filename = 'mcq-template.csv';
   if (format === 'classplus') {
-    filename = 'mcqcast-classplus-template.csv';
+    filename = 'mcqcast-e1-template.csv';
     content = [
       'Question,Option A,Option B,Option C,Option D,Correct Option,Solution,Marks',
       '"What is 15% of 200?",15,20,30,40,C,"15% of 200 = (15/100) x 200 = 30.",1',
       '"Which organelle is the powerhouse of the cell?",Nucleus,Mitochondria,Ribosome,Golgi,B,"Mitochondria produces ATP energy.",1',
     ].join('\n');
   } else if (format === 'v3v4') {
-    filename = 'mcqcast-v3-v4-template.csv';
+    filename = 'mcqcast-e2-template.csv';
     content = [
       'QNo,Question,Option A,Option B,Option C,Option D,Answer,Explanation,Difficulty,Marks',
       '1,"What is the SI unit of Force?",Joule,Newton,Watt,Pascal,B,"Force = mass x acceleration, measured in Newton (N).",Easy,1',
       '2,"Solve: 2x + 6 = 16",3,4,5,6,C,"2x = 10 => x = 5.",Medium,2',
     ].join('\n');
   } else if (format === 'csv') {
-    filename = 'mcqcast-excel-csv-template.csv';
+    filename = 'mcqcast-e3-template.csv';
     content = [
       'Question,Option A,Option B,Option C,Option D,Correct,Explanation',
       '"Capital of Chhattisgarh is?",Bilaspur,Raipur,Durg,Korba,B,"Raipur is the capital of Chhattisgarh."',
@@ -363,36 +363,281 @@ export function exportQuestionBankPdf(
 
 export function printStudentCertificate(params: {
   academyName: string;
+  academySubtitle?: string;
+  academyLogoUrl?: string;
   studentName: string;
   studentEmail: string;
   testTitle: string;
+  testId?: string;
   marksObtained: number;
   maxMarks: number;
   percentage: number;
   dateLabel: string;
+  durationMinutes?: number;
+  timeConsumedLabel?: string;
+  correctCount?: number;
+  wrongCount?: number;
+  skippedCount?: number;
+  groupRankLabel?: string;
+  scoringRule?: string;
+  verificationId?: string;
+  sections?: Array<{
+    name: string;
+    questions: number;
+    correct: number;
+    incorrect: number;
+    unattempted: number;
+    score: string;
+    percentage: number;
+  }>;
 }): void {
-  const win = window.open('', '_blank', 'width=900,height=640');
+  const win = window.open('', '_blank', 'width=1020,height=740');
   if (!win) return;
-  win.document.write(`<!doctype html><html><head><title>Certificate - ${escapeHtml(params.studentName)}</title></head><body style="font-family:Georgia,serif;background:#f8fafc;padding:30px;">
-    <div style="max-width:780px;margin:auto;background:#fff;border:10px double #0B1942;padding:42px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,0.08);">
-      <div style="font-family:system-ui,sans-serif;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#6D28D9;font-weight:800;">MCQCast · ELTNOY Technology Verified</div>
-      <h1 style="font-size:32px;color:#0B1942;margin:12px 0 4px;">CERTIFICATE OF ACHIEVEMENT</h1>
-      <p style="font-size:14px;color:#475569;margin:0 0 24px;">Awarded by <strong>${escapeHtml(params.academyName)}</strong></p>
-      <p style="font-size:15px;color:#334155;">This is to certify that</p>
-      <div style="font-size:28px;font-weight:700;color:#6D28D9;border-bottom:2px solid #e2e8f0;display:inline-block;padding:4px 28px;margin:8px 0;">${escapeHtml(params.studentName)}</div>
-      <p style="font-size:13px;color:#64748b;margin:4px 0 18px;">${escapeHtml(params.studentEmail)}</p>
-      <p style="font-size:15px;color:#334155;line-height:1.6;">has successfully completed the online examination<br/><strong style="font-size:18px;color:#0B1942;">${escapeHtml(params.testTitle)}</strong></p>
-      <div style="display:inline-flex;gap:24px;margin:22px 0;padding:12px 24px;background:#f1f5f9;border-radius:12px;font-family:system-ui,sans-serif;">
-        <div><div style="font-size:11px;color:#64748b;">SCORE</div><div style="font-size:18px;font-weight:900;color:#0B1942;">${params.marksObtained} / ${params.maxMarks}</div></div>
-        <div><div style="font-size:11px;color:#64748b;">PERCENTAGE</div><div style="font-size:18px;font-weight:900;color:#059669;">${params.percentage}%</div></div>
-        <div><div style="font-size:11px;color:#64748b;">DATE</div><div style="font-size:15px;font-weight:700;color:#0B1942;">${escapeHtml(params.dateLabel)}</div></div>
-      </div>
-      <div style="margin-top:28px;display:flex;justify-content:space-between;font-family:system-ui,sans-serif;font-size:12px;color:#475569;">
-        <div>_______________________<br/><strong>${escapeHtml(params.academyName)}</strong></div>
-        <div>_______________________<br/><strong>Verified Digital Record</strong></div>
+  const totalQ = (params.correctCount ?? 0) + (params.wrongCount ?? 0) + (params.skippedCount ?? 0) || Math.max(1, params.maxMarks);
+  const correct = params.correctCount ?? params.marksObtained;
+  const wrong = params.wrongCount ?? Math.max(0, totalQ - correct);
+  const skipped = params.skippedCount ?? 0;
+  const sections = params.sections && params.sections.length > 0
+    ? params.sections
+    : [
+        {
+          name: params.testTitle,
+          questions: totalQ,
+          correct,
+          incorrect: wrong,
+          unattempted: skipped,
+          score: `${params.marksObtained}/${params.maxMarks}`,
+          percentage: params.percentage,
+        },
+      ];
+  const testId = params.testId || `MCQ-${Math.abs(params.testTitle.length * 137 + Math.round(params.percentage))}`;
+  const verifyId = params.verificationId || `CERT-${testId}`;
+  const durationLabel = `${params.durationMinutes || 30} min`;
+  const timeConsumed = params.timeConsumedLabel || `${Math.max(1, Math.round((params.durationMinutes || 30) * 0.7))} min`;
+  const scoringRule = params.scoringRule || '+1 correct, 0 incorrect';
+  const groupRank = params.groupRankLabel || 'Verified Rank';
+  const subtitle = params.academySubtitle || 'INSTITUTE OF COMPETITIVE LEARNING';
+
+  const sectionRowsHtml = sections
+    .map(
+      (s) => `
+      <tr>
+        <td style="text-align:left;font-weight:700;color:#0B1942;padding:9px 14px;border-bottom:1px solid #cbd5e1;">${escapeHtml(s.name)}</td>
+        <td style="padding:9px 10px;border-bottom:1px solid #cbd5e1;">${s.questions}</td>
+        <td style="padding:9px 10px;border-bottom:1px solid #cbd5e1;">${s.correct}</td>
+        <td style="padding:9px 10px;border-bottom:1px solid #cbd5e1;">${s.incorrect}</td>
+        <td style="padding:9px 10px;border-bottom:1px solid #cbd5e1;">${s.unattempted}</td>
+        <td style="padding:9px 10px;border-bottom:1px solid #cbd5e1;font-weight:700;">${escapeHtml(s.score)}</td>
+        <td style="padding:9px 10px;border-bottom:1px solid #cbd5e1;font-weight:700;">${s.percentage}%</td>
+      </tr>`,
+    )
+    .join('');
+
+  win.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Test Completion Certificate - ${escapeHtml(params.studentName)}</title>
+  <style>
+    @page { size: landscape; margin: 10mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px; background: #e2e8f0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0B1942; }
+    .cert {
+      position: relative;
+      max-width: 960px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 3px solid #0B1942;
+      padding: 14px;
+      box-shadow: 0 18px 45px rgba(11, 25, 66, 0.16);
+    }
+    .cert-inner {
+      position: relative;
+      border: 2px solid #c59b27;
+      padding: 26px 34px 22px;
+      background: radial-gradient(circle at top center, #fefce8 0%, #ffffff 36%);
+    }
+    .corner { position: absolute; width: 34px; height: 34px; border: 4px solid #0B1942; }
+    .c-tl { top: -2px; left: -2px; border-right: none; border-bottom: none; }
+    .c-tr { top: -2px; right: -2px; border-left: none; border-bottom: none; }
+    .c-bl { bottom: -2px; left: -2px; border-right: none; border-top: none; }
+    .c-br { bottom: -2px; right: -2px; border-left: none; border-top: none; }
+    .header { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 14px; }
+    .logo-box { width: 52px; height: 52px; border-radius: 12px; border: 2px solid #c59b27; background: #0B1942; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 20px; overflow: hidden; }
+    .logo-box img { width: 100%; height: 100%; object-fit: cover; }
+    .acad-name { font-family: Georgia, serif; font-size: 30px; font-weight: 800; color: #0B1942; letter-spacing: 0.4px; margin: 0; line-height: 1.1; }
+    .acad-sub { font-size: 10px; font-weight: 800; letter-spacing: 2.2px; color: #64748b; margin-top: 3px; text-transform: uppercase; }
+    .ribbon {
+      display: inline-block;
+      background: linear-gradient(90deg, #061338, #0f2a6d, #061338);
+      color: #ffffff;
+      border-top: 2px solid #d4af37;
+      border-bottom: 2px solid #d4af37;
+      padding: 8px 46px;
+      font-family: Georgia, serif;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 2.4px;
+      text-transform: uppercase;
+      margin: 6px auto 12px;
+    }
+    .student-name {
+      font-family: Georgia, serif;
+      font-size: 34px;
+      font-weight: 800;
+      color: #0B1942;
+      margin: 4px 0 6px;
+    }
+    .meta-strip {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      border: 1.5px solid #94a3b8;
+      border-radius: 10px;
+      background: #f8fafc;
+      margin: 14px 0 16px;
+      overflow: hidden;
+    }
+    .meta-cell { padding: 9px 10px; border-right: 1px solid #cbd5e1; text-align: left; }
+    .meta-cell:last-child { border-right: none; }
+    .meta-lbl { font-size: 10px; color: #475569; font-weight: 600; }
+    .meta-val { font-size: 13px; font-weight: 800; color: #0B1942; margin-top: 2px; }
+    .sec-ribbon {
+      display: inline-block;
+      background: linear-gradient(90deg, #0b2157, #163b91, #0b2157);
+      color: #fff;
+      font-family: Georgia, serif;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 6px 34px;
+      border-radius: 4px;
+      margin-bottom: 10px;
+      letter-spacing: 0.6px;
+    }
+    table { width: 100%; border-collapse: collapse; border: 1.5px solid #0B1942; border-radius: 8px; overflow: hidden; font-size: 12px; }
+    thead th { background: #0B1942; color: #ffffff; padding: 9px 10px; font-weight: 700; text-align: center; }
+    thead th:first-child { text-align: left; padding-left: 14px; }
+    tbody td { text-align: center; color: #1e293b; }
+    tfoot td { background: #dbeafe; font-weight: 900; color: #0B1942; padding: 9px 10px; text-align: center; border-top: 2px solid #0B1942; }
+    tfoot td:first-child { text-align: left; padding-left: 14px; }
+    .summary-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+      padding: 9px 16px;
+      border: 1.5px solid #c59b27;
+      border-radius: 8px;
+      background: #fffbeb;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0B1942;
+    }
+    .footer {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: end;
+      gap: 16px;
+      margin-top: 18px;
+      padding-top: 10px;
+      font-size: 11px;
+      color: #334155;
+    }
+    .brand { text-align: center; }
+    .brand-title { font-size: 20px; font-weight: 900; color: #0B1942; letter-spacing: -0.3px; }
+    .brand-sub { font-size: 10px; font-weight: 700; color: #475569; margin-top: 2px; }
+    .sig { text-align: right; }
+    .sig-line { border-top: 1.5px solid #0B1942; width: 190px; margin-left: auto; padding-top: 5px; font-weight: 700; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="cert">
+    <div class="cert-inner">
+      <div class="corner c-tl"></div>
+      <div class="corner c-tr"></div>
+      <div class="corner c-bl"></div>
+      <div class="corner c-br"></div>
+
+      <div style="text-align:center;">
+        <div class="header">
+          <div class="logo-box">
+            ${params.academyLogoUrl ? `<img src="${escapeHtml(params.academyLogoUrl)}" alt="Logo" />` : escapeHtml(params.academyName.slice(0, 2).toUpperCase())}
+          </div>
+          <div style="text-align:left;border-left:2px solid #cbd5e1;padding-left:14px;">
+            <h1 class="acad-name">${escapeHtml(params.academyName)}</h1>
+            <div class="acad-sub">${escapeHtml(subtitle)}</div>
+          </div>
+        </div>
+
+        <div class="ribbon">TEST COMPLETION CERTIFICATE</div>
+
+        <div style="font-family:Georgia,serif;font-style:italic;font-size:15px;color:#334155;">This certifies that</div>
+        <div class="student-name">${escapeHtml(params.studentName)}</div>
+        <div style="font-size:14px;color:#1e293b;">
+          has successfully completed the <strong>${escapeHtml(params.testTitle)}</strong>.
+        </div>
+
+        <div class="meta-strip">
+          <div class="meta-cell"><div class="meta-lbl">Test Date</div><div class="meta-val">${escapeHtml(params.dateLabel)}</div></div>
+          <div class="meta-cell"><div class="meta-lbl">Duration</div><div class="meta-val">${escapeHtml(durationLabel)}</div></div>
+          <div class="meta-cell"><div class="meta-lbl">Time Consumed</div><div class="meta-val">${escapeHtml(timeConsumed)}</div></div>
+          <div class="meta-cell"><div class="meta-lbl">Test ID</div><div class="meta-val">${escapeHtml(testId)}</div></div>
+          <div class="meta-cell"><div class="meta-lbl">Result</div><div class="meta-val" style="color:#047857;">${params.percentage}%</div></div>
+        </div>
+
+        <div class="sec-ribbon">Section-wise Scorecard</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Section</th>
+              <th>Questions</th>
+              <th>Correct</th>
+              <th>Incorrect</th>
+              <th>Unattempted</th>
+              <th>Score</th>
+              <th>Percentage</th>
+            </tr>
+          </thead>
+          <tbody>${sectionRowsHtml}</tbody>
+          <tfoot>
+            <tr>
+              <td>Total</td>
+              <td>${totalQ}</td>
+              <td>${correct}</td>
+              <td>${wrong}</td>
+              <td>${skipped}</td>
+              <td>${params.marksObtained}/${params.maxMarks}</td>
+              <td>${params.percentage}%</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div class="summary-strip">
+          <span>Final Score: <strong>${params.marksObtained}/${params.maxMarks}</strong></span>
+          <span>Percentage: <strong>${params.percentage}%</strong></span>
+          <span>Group Rank: <strong>${escapeHtml(groupRank)}</strong></span>
+          <span>Scoring: <strong>${escapeHtml(scoringRule)}</strong></span>
+        </div>
+
+        <div class="footer">
+          <div style="text-align:left;">
+            <div style="font-style:italic;color:#475569;">Group rank is issued after group test closes.</div>
+            <div style="margin-top:4px;">Certificate Verification ID: <strong>${escapeHtml(verifyId)}</strong></div>
+          </div>
+          <div class="brand">
+            <div class="brand-title">MCQCast</div>
+            <div class="brand-sub">Powered by <strong>ELTNOY Technology</strong></div>
+          </div>
+          <div class="sig">
+            <div class="sig-line">Authorized Signature<br/>(Institute)</div>
+          </div>
+        </div>
       </div>
     </div>
-    <script>window.onload = function(){ window.print(); };</script>
-  </body></html>`);
+  </div>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`);
   win.document.close();
 }

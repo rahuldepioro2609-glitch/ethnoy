@@ -235,7 +235,27 @@ export const TestListView: React.FC<TestListViewProps> = ({
                   <tr key={test.id} className="hover:bg-blue-50/30">
                     <td className="px-4 py-3.5">
                       <p className="font-black text-[#0B1942]">{test.name}</p>
-                      <p className="text-[10px] font-semibold text-slate-400">{test.language || 'English'}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                        <span className={`rounded-full px-2 py-0.5 ${test.testMode === 'group' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-600'}`}>
+                          {test.testMode === 'group' ? 'Group Test' : 'Single Test'}
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 ${test.visibility === 'private' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>
+                          {test.visibility === 'private' ? 'Private' : 'Public'}
+                        </span>
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                          {test.durationMinutes || 30} min
+                        </span>
+                        {test.pricePaise > 0 && (
+                          <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
+                            ₹{Math.round(test.pricePaise / 100)}
+                          </span>
+                        )}
+                        {test.launchAt && (
+                          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
+                            Launch: {new Date(test.launchAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5">
                       <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-800">

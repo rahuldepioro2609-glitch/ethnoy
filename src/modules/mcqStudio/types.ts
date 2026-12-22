@@ -379,6 +379,9 @@ export interface McqQuestionBankFolder {
   description: string;
   questionCount: number;
   targetQuestionCount?: number;
+  durationMinutes?: number;
+  launchAt?: string | null;
+  testMode?: 'single' | 'group';
   createdAt: string;
   updatedAt: string;
 }

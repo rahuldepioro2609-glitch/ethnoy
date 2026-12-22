@@ -147,6 +147,9 @@ export interface McqBankWorkspaceProps {
     shuffleOptions: boolean;
     allowPyqPurchase: boolean;
     targetQuestionCount?: number;
+    durationMinutes?: number;
+    launchAt?: string | null;
+    testMode?: 'single' | 'group';
   }) => Promise<void>;
   onUpdateFolder: (
     folderId: string,
@@ -165,6 +168,9 @@ export interface McqBankWorkspaceProps {
       isPublished: boolean;
       allowPyqPurchase: boolean;
       targetQuestionCount: number;
+      durationMinutes: number;
+      launchAt: string | null;
+      testMode: 'single' | 'group';
     }>,
   ) => Promise<void>;
   onDeleteFolder: (folderId: string, folderName: string) => Promise<void>;
@@ -234,6 +240,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [newFolderChapter, setNewFolderChapter] = useState('');
   const [newFolderExamLevel, setNewFolderExamLevel] = useState('SSC');
   const [newFolderQuestionCount, setNewFolderQuestionCount] = useState('25');
+  const [newFolderDuration, setNewFolderDuration] = useState('30');
+  const [newFolderLaunchAt, setNewFolderLaunchAt] = useState('');
+  const [newFolderPriceInr, setNewFolderPriceInr] = useState('0');
+  const [newFolderTestMode, setNewFolderTestMode] = useState<'single' | 'group'>('single');
+  const [newFolderVisibility, setNewFolderVisibility] = useState<McqBankVisibility>('private');
 
   const allCourses = useMemo(
     () => Array.from(new Set([...(courses && courses.length ? courses : ['SSC', 'UPSC', 'School', 'Banking', 'Railway', 'NEET / JEE', 'State PCS']), ...EXAM_LEVELS, ...localCourses])),
@@ -578,23 +589,9 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               />
             </div>
 
-            {/* 4. Number of Questions */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">4. No. of Questions</label>
-              <input
-                type="number"
-                min={1}
-                max={500}
-                value={newFolderQuestionCount}
-                onChange={(e) => setNewFolderQuestionCount(e.target.value)}
-                placeholder="e.g. 25"
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
-              />
-            </div>
-
-            {/* 5. Test Name */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">5. Test Name *</label>
+            {/* 4. Test Name */}
+            <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">4. Test Name *</label>
               <input
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
@@ -604,7 +601,109 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="flex justify-end">
+          {/* Row 2: No. of Questions, Duration, Launch Time, Per-Test Cost, Single/Group & Private/Public */}
+          <div className="grid grid-cols-1 gap-3 border-t border-[#C7DAFA]/70 pt-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">5. No. of Questions</label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={newFolderQuestionCount}
+                onChange={(e) => setNewFolderQuestionCount(e.target.value)}
+                placeholder="25"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">6. Time (Minutes)</label>
+              <input
+                type="number"
+                min={1}
+                max={360}
+                value={newFolderDuration}
+                onChange={(e) => setNewFolderDuration(e.target.value)}
+                placeholder="30"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">7. Launch Time (Optional)</label>
+              <input
+                type="datetime-local"
+                value={newFolderLaunchAt}
+                onChange={(e) => setNewFolderLaunchAt(e.target.value)}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-2.5 py-2 text-[11px] font-semibold"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">8. Per-Test Cost (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={newFolderPriceInr}
+                onChange={(e) => setNewFolderPriceInr(e.target.value)}
+                placeholder="0 = Free"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">9. Test Type</label>
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#C7DAFA] bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setNewFolderTestMode('single')}
+                  className={`rounded-lg py-1 text-[10px] font-extrabold cursor-pointer ${
+                    newFolderTestMode === 'single' ? 'bg-[#0B1942] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  Single
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewFolderTestMode('group')}
+                  className={`rounded-lg py-1 text-[10px] font-extrabold cursor-pointer ${
+                    newFolderTestMode === 'group' ? 'bg-[#6D28D9] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  Group
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">10. Visibility</label>
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#C7DAFA] bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setNewFolderVisibility('private')}
+                  className={`rounded-lg py-1 text-[10px] font-extrabold cursor-pointer ${
+                    newFolderVisibility === 'private' ? 'bg-[#1D5CE5] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  Private
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewFolderVisibility('public')}
+                  className={`rounded-lg py-1 text-[10px] font-extrabold cursor-pointer ${
+                    newFolderVisibility === 'public' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                  }`}
+                >
+                  Public
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold text-slate-600">
+              Note: Scheduled Launch Time locks Private/Public links until start time. Importing a test into a Live MCQ Mart Folder auto-erases per-test cost.
+            </p>
             <button
               type="button"
               disabled={busy}
@@ -622,23 +721,30 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   return;
                 }
                 const targetCount = Math.max(1, Math.min(500, Number(newFolderQuestionCount) || 25));
+                const durationMin = Math.max(1, Math.min(360, Number(newFolderDuration) || 30));
+                const priceInr = Math.max(0, Number(newFolderPriceInr) || 0);
                 await onCreateFolder({
                   name: newFolderName.trim(),
                   subject: newFolderSubject.trim(),
                   chapterName: newFolderChapter.trim(),
                   examLevel: newFolderExamLevel.trim(),
                   language: 'English',
-                  visibility: mode === 'mock_test' ? 'public' : 'private',
-                  isFree: true,
-                  priceInr: 0,
+                  visibility: newFolderVisibility,
+                  isFree: priceInr === 0,
+                  priceInr,
                   category: mode,
                   shuffleQuestions: true,
                   shuffleOptions: true,
                   allowPyqPurchase: mode === 'pyq',
                   targetQuestionCount: targetCount,
+                  durationMinutes: durationMin,
+                  launchAt: newFolderLaunchAt ? new Date(newFolderLaunchAt).toISOString() : null,
+                  testMode: newFolderTestMode,
                 });
                 setNewFolderName('');
                 setNewFolderChapter('');
+                setNewFolderPriceInr('0');
+                setNewFolderLaunchAt('');
                 setShowNewFolderForm(false);
               }}
               className="rounded-xl bg-[#1D5CE5] px-5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
@@ -1303,35 +1409,124 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               </select>
             </div>
 
-            {/* Visibility */}
+            {/* Visibility (Private / Public) */}
             <div className="grid grid-cols-12 items-center gap-2 pt-0.5">
               <label className="col-span-4 font-bold text-[#0B1942]">Visibility</label>
-              <div className="col-span-8 flex items-center gap-4">
-                <label className="inline-flex items-center gap-1.5 font-bold text-[#0B1942] cursor-pointer">
-                  <input
-                    type="radio"
-                    name={`vis-${activeFolder.id}`}
-                    checked={activeFolder.visibility === 'private'}
-                    onChange={() => !isSampleMode && void onUpdateFolder(activeFolder.id, { visibility: 'private' })}
-                    className="accent-[#1D5CE5]"
-                  />
-                  <Lock className="h-3.5 w-3.5 text-slate-600" /> Private
-                </label>
-                <label className="inline-flex items-center gap-1.5 font-bold text-[#0B1942] cursor-pointer">
-                  <input
-                    type="radio"
-                    name={`vis-${activeFolder.id}`}
-                    checked={activeFolder.visibility === 'public'}
-                    onChange={() => !isSampleMode && void onUpdateFolder(activeFolder.id, { visibility: 'public', isFree: true, priceInr: 0 })}
-                    className="accent-[#1D5CE5]"
-                  />
-                  <Globe className="h-3.5 w-3.5 text-[#1D5CE5]" /> Public
-                </label>
+              <div className="col-span-8 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSampleMode) {
+                      notify('err', 'Create a real test first using "+ Create New Test" above to switch Private / Public.');
+                      return;
+                    }
+                    void onUpdateFolder(activeFolder.id, { visibility: 'private' });
+                  }}
+                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                    activeFolder.visibility === 'private'
+                      ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                      : 'border-[#D4DFEF] bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Lock className="h-3 w-3" /> Private
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSampleMode) {
+                      notify('err', 'Create a real test first using "+ Create New Test" above to switch Private / Public.');
+                      return;
+                    }
+                    void onUpdateFolder(activeFolder.id, { visibility: 'public' });
+                  }}
+                  className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                    activeFolder.visibility === 'public'
+                      ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                      : 'border-[#D4DFEF] bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Globe className="h-3 w-3" /> Public
+                </button>
               </div>
             </div>
 
-            {/* Private Free/Paid Sub-control */}
-            {!isSampleMode && activeFolder.visibility === 'private' && (
+            {/* Test Mode: Single Test vs Group Test */}
+            {!isSampleMode && (
+              <div className="grid grid-cols-12 items-center gap-2">
+                <label className="col-span-4 font-bold text-[#0B1942]">Test Mode</label>
+                <div className="col-span-8 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void onUpdateFolder(activeFolder.id, { testMode: 'single' })}
+                    className={`rounded-lg py-1 text-[11px] font-extrabold cursor-pointer ${
+                      (activeFolder.testMode || 'single') === 'single'
+                        ? 'bg-[#0B1942] text-white'
+                        : 'border border-[#D4DFEF] bg-white text-slate-600'
+                    }`}
+                  >
+                    Single Test
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onUpdateFolder(activeFolder.id, { testMode: 'group' })}
+                    className={`rounded-lg py-1 text-[11px] font-extrabold cursor-pointer ${
+                      activeFolder.testMode === 'group'
+                        ? 'bg-[#6D28D9] text-white'
+                        : 'border border-[#D4DFEF] bg-white text-slate-600'
+                    }`}
+                  >
+                    Group Test
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Duration & Scheduled Launch Time */}
+            {!isSampleMode && (
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#0B1942]">Duration (min):</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="360"
+                    key={`dur-${activeFolder.id}-${activeFolder.durationMinutes ?? 30}`}
+                    defaultValue={activeFolder.durationMinutes ?? 30}
+                    onBlur={(e) =>
+                      void onUpdateFolder(activeFolder.id, {
+                        durationMinutes: Math.max(1, Math.min(360, Number(e.target.value) || 30)),
+                      })
+                    }
+                    className="w-20 rounded-lg border border-[#C7DAFA] bg-white px-2 py-1 text-xs font-black"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-[10px] font-bold text-[#0B1942]">
+                    Launch Time (locked before start):
+                  </span>
+                  <input
+                    type="datetime-local"
+                    key={`launch-${activeFolder.id}-${activeFolder.launchAt ?? ''}`}
+                    defaultValue={
+                      activeFolder.launchAt
+                        ? new Date(new Date(activeFolder.launchAt).getTime() - new Date().getTimezoneOffset() * 60000)
+                            .toISOString()
+                            .slice(0, 16)
+                        : ''
+                    }
+                    onBlur={(e) =>
+                      void onUpdateFolder(activeFolder.id, {
+                        launchAt: e.target.value ? new Date(e.target.value).toISOString() : null,
+                      })
+                    }
+                    className="w-full rounded-lg border border-[#C7DAFA] bg-white px-2 py-1 text-[11px] font-semibold"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Per-Test Pricing (Both Private & Public — auto-erased if imported into a Mart Folder) */}
+            {!isSampleMode && (
               <div className="rounded-xl border border-[#C7DAFA] bg-[#EEF5FF] p-2.5 space-y-2">
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -1341,7 +1536,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                       activeFolder.isFree ? 'bg-[#1D5CE5] text-white' : 'bg-white text-slate-600 border border-[#D4DFEF]'
                     }`}
                   >
-                    Free (WhatsApp)
+                    Free Test
                   </button>
                   <button
                     type="button"
@@ -1360,10 +1555,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 </div>
                 {!activeFolder.isFree && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-[#0B1942]">Fee (₹):</span>
+                    <span className="text-[11px] font-bold text-[#0B1942]">Per-Test Cost (₹):</span>
                     <input
                       type="number"
                       min="1"
+                      key={`price-${activeFolder.id}-${activeFolder.pricePaise}`}
                       defaultValue={Math.round(activeFolder.pricePaise / 100) || 10}
                       onBlur={(e) =>
                         void onUpdateFolder(activeFolder.id, {
@@ -1375,6 +1571,9 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                     />
                   </div>
                 )}
+                <p className="text-[10px] leading-tight text-slate-500">
+                  If imported into a Live MCQ Mart Folder, per-test cost auto-erases and folder price applies.
+                </p>
               </div>
             )}
 

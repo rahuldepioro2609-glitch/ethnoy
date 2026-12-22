@@ -1050,18 +1050,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  // Public MCQ Mart Bank Test Launcher (for students clicking Attempt on a teacher's Channel MCQ Mart)
+  // Public / Private-Link MCQ Mart Test Launcher (enforces scheduled launch_at lock!)
   router.get('/public/mcq-studio/mcq-mart/:id/questions', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '').trim();
-    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Published test not found.', 'NOT_FOUND');
+    if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
     const { rows: folderRows } = await database.query(
       `SELECT f.*, COALESCE(ch.channel_name, u.name, 'Educator') AS teacher_name
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
          LEFT JOIN mcq_studio_users u ON u.id = f.teacher_id
-        WHERE f.id = $1
+        WHERE (f.id = $1 OR f.share_slug = $1)
           AND (
             f.is_published = true
+            OR f.visibility = 'private'
             OR EXISTS (
               SELECT 1 FROM mcq_studio_mart_folder_tests l WHERE l.test_folder_id = f.id
             )
@@ -1070,10 +1071,25 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [id],
     );
     const folder = folderRows[0];
-    if (!folder) throw new HttpError(404, 'Published test not found.', 'NOT_FOUND');
+    if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    if (folder.launch_at) {
+      const launchMs = new Date(String(folder.launch_at)).getTime();
+      if (Number.isFinite(launchMs) && launchMs > Date.now()) {
+        const formatted = new Date(launchMs).toLocaleString('en-IN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: 'Asia/Kolkata',
+        });
+        throw new HttpError(
+          403,
+          `This test is scheduled to launch on ${formatted} IST. You cannot start before the scheduled launch time.`,
+          'TEST_NOT_LAUNCHED_YET',
+        );
+      }
+    }
     const { rows: qRows } = await database.query(
       `SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200`,
-      [id],
+      [String(folder.id)],
     );
     let questions = qRows.map((q, idx) => {
       const rawOptions = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
@@ -3414,6 +3430,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     allowPyqPurchase: z.boolean().optional().default(false),
     description: z.string().trim().max(400).optional().default(''),
     targetQuestionCount: z.coerce.number().int().min(1).max(500).optional().default(25),
+    durationMinutes: z.coerce.number().int().min(1).max(360).optional().default(30),
+    launchAt: z.string().trim().max(64).nullable().optional().default(null),
+    testMode: z.enum(['single', 'group']).optional().default('single'),
   }).strict();
 
   const questionFolderUpdateSchema = z.object({
@@ -3432,6 +3451,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     allowPyqPurchase: z.boolean().optional(),
     description: z.string().trim().max(400).optional(),
     targetQuestionCount: z.coerce.number().int().min(1).max(500).optional(),
+    durationMinutes: z.coerce.number().int().min(1).max(360).optional(),
+    launchAt: z.string().trim().max(64).nullable().optional(),
+    testMode: z.enum(['single', 'group']).optional(),
   }).strict();
 
   const bankQuestionItemSchema = z.object({
@@ -3469,6 +3491,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     description: String(r.description ?? ''),
     questionCount: Number(r.question_count ?? 0),
     targetQuestionCount: Number(r.target_question_count ?? 25),
+    durationMinutes: Number(r.duration_minutes ?? 30),
+    launchAt: iso(r.launch_at) ?? null,
+    testMode: r.test_mode === 'group' ? ('group' as const) : ('single' as const),
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   });
@@ -3551,12 +3576,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = `mcqf-${randomUUID().slice(0, 12)}`;
     const shareSlug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'bank'}-${randomUUID().slice(0, 6)}`;
     const pricePaise = data.isFree ? 0 : Math.round(data.priceInr * 100);
+    const launchAtIso = data.launchAt && data.launchAt.trim() ? new Date(data.launchAt).toISOString() : null;
     const { rows } = await database.query(
       `INSERT INTO mcq_studio_question_folders (
          id, teacher_id, name, subject, chapter_name, exam_level, language,
          visibility, is_free, price_paise, category, share_slug,
-         shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description, target_question_count
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
+         target_question_count, duration_minutes, launch_at, test_mode
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
        RETURNING *`,
       [
         id,
@@ -3577,6 +3604,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.allowPyqPurchase,
         data.description,
         data.targetQuestionCount,
+        data.durationMinutes,
+        launchAtIso,
+        data.testMode,
       ],
     );
     response.status(201).json({
@@ -3603,6 +3633,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         ? Math.round(data.priceInr * 100)
         : Number(cur.price_paise ?? 0);
 
+    const nextLaunchAt =
+      data.launchAt === undefined
+        ? cur.launch_at ?? null
+        : data.launchAt && data.launchAt.trim()
+          ? new Date(data.launchAt).toISOString()
+          : null;
+
     const { rows } = await database.query(
       `UPDATE mcq_studio_question_folders
           SET name = $1,
@@ -3619,8 +3656,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               is_published = $12,
               allow_pyq_purchase = $13,
               description = $14,
+              target_question_count = $15,
+              duration_minutes = $16,
+              launch_at = $17,
+              test_mode = $18,
               updated_at = NOW()
-        WHERE id = $15 AND teacher_id = $16
+        WHERE id = $19 AND teacher_id = $20
         RETURNING *`,
       [
         data.name ?? cur.name,
@@ -3637,6 +3678,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.isPublished !== undefined ? data.isPublished : Boolean(cur.is_published),
         data.allowPyqPurchase !== undefined ? data.allowPyqPurchase : Boolean(cur.allow_pyq_purchase),
         data.description ?? cur.description ?? '',
+        data.targetQuestionCount !== undefined ? data.targetQuestionCount : Number(cur.target_question_count ?? 25),
+        data.durationMinutes !== undefined ? data.durationMinutes : Number(cur.duration_minutes ?? 30),
+        nextLaunchAt,
+        data.testMode ?? (cur.test_mode === 'group' ? 'group' : 'single'),
         id,
         user.id,
       ],
@@ -4452,17 +4497,29 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       'SELECT id FROM mcq_studio_question_folders WHERE teacher_id = $1 AND id = ANY($2::text[])',
       [user.id, data.testIds],
     );
-    for (const row of ownedTests.rows) {
+    const ownedIds = ownedTests.rows.map((row) => String(row.id));
+    for (const testId of ownedIds) {
       const linkId = `mcqmft-${randomUUID().slice(0, 12)}`;
       await database.query(
         `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
-        [linkId, id, String(row.id), user.id],
+        [linkId, id, testId, user.id],
+      );
+    }
+    // Automatically erase individual per-test price when imported into a folder — folder package price applies instead
+    if (ownedIds.length > 0) {
+      await database.query(
+        `UPDATE mcq_studio_question_folders
+            SET price_paise = 0,
+                is_free = true,
+                updated_at = NOW()
+          WHERE teacher_id = $1 AND id = ANY($2::text[])`,
+        [user.id, ownedIds],
       );
     }
     const folders = await loadTeacherMartFolders(user.id);
-    response.status(201).json({ folders });
+    response.status(201).json({ folders, erasedTestIds: ownedIds });
   }));
 
   router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {

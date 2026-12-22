@@ -523,6 +523,12 @@ ALTER TABLE mcq_studio_bank_questions
 -- Phase 6: Custom Teacher Courses/Subjects, Target Question Count & Live MCQ Mart Nested Folders (B2C/B2B Folder Pricing)
 ALTER TABLE mcq_studio_question_folders
   ADD COLUMN IF NOT EXISTS target_question_count integer NOT NULL DEFAULT 25;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS duration_minutes integer NOT NULL DEFAULT 30;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS launch_at timestamptz;
+ALTER TABLE mcq_studio_question_folders
+  ADD COLUMN IF NOT EXISTS test_mode text NOT NULL DEFAULT 'single';
 
 CREATE TABLE IF NOT EXISTS mcq_studio_teacher_taxonomy (
   id text PRIMARY KEY,

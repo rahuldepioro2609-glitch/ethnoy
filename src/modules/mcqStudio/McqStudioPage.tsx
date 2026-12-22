@@ -1992,6 +1992,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     shuffleOptions: boolean;
     allowPyqPurchase: boolean;
     targetQuestionCount?: number;
+    durationMinutes?: number;
+    launchAt?: string | null;
+    testMode?: 'single' | 'group';
   }) => {
     if (!isSignedIn) {
       openTeacherAuth('login');
@@ -2113,7 +2116,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const handleImportTestsToMartFolder = async (folderId: string, testIds: string[]) => {
     setMartFolderBusy(true);
     try {
-      const res = await apiRequest<{ folders: McqMartFolderItem[] }>(
+      const res = await apiRequest<{ folders: McqMartFolderItem[]; erasedTestIds?: string[] }>(
         `/api/mcq-studio/mart-folders/${encodeURIComponent(folderId)}/tests`,
         {
           method: 'POST',
@@ -2121,7 +2124,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         },
       );
       setMartFolders(res.folders ?? []);
-      notify('ok', `${testIds.length} test(s) imported into folder!`);
+      const erasedSet = new Set(res.erasedTestIds ?? testIds);
+      setQbFolders((prev) =>
+        prev.map((f) => (erasedSet.has(f.id) ? { ...f, pricePaise: 0, isFree: true } : f)),
+      );
+      notify('ok', `${testIds.length} test(s) imported into folder! Individual per-test cost auto-erased — folder price now applies.`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not import tests.');
     } finally {
@@ -2161,6 +2168,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       shuffleOptions: boolean;
       isPublished: boolean;
       allowPyqPurchase: boolean;
+      targetQuestionCount: number;
+      durationMinutes: number;
+      launchAt: string | null;
+      testMode: 'single' | 'group';
     }>,
   ) => {
     setQbBusy(true);
