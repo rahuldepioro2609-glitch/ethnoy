@@ -23,15 +23,15 @@ interface GrowIndiaScholarshipAdvertisementCardProps {
 }
 
 const PRIZE_ROWS = [
-  { rank: 'Rank 1', amount: '₹ 11,000' },
-  { rank: 'Rank 2', amount: '₹ 5,100' },
-  { rank: 'Rank 3', amount: '₹ 4,100' },
-  { rank: 'Rank 4', amount: '₹ 3,100' },
-  { rank: 'Rank 5', amount: '₹ 2,100' },
-  { rank: 'Rank 6', amount: '₹ 1,500' },
-  { rank: 'Rank 7', amount: '₹ 1,100' },
-  { rank: 'Rank 8', amount: '₹ 500' },
-  { rank: 'Rank 9', amount: 'Certificate + Prize' },
+  { rank: 'Rank 1', amount: 'Laptop + Trophy + Certificate' },
+  { rank: 'Rank 2', amount: 'Android Tablet + Trophy + Certificate' },
+  { rank: 'Rank 3', amount: 'Bicycle + Trophy + Certificate' },
+  { rank: 'Rank 4', amount: 'Study Table & Chair + Trophy + Certificate' },
+  { rank: 'Rank 5', amount: 'Smartwatch + Medal + Certificate' },
+  { rank: 'Rank 6', amount: 'Premium School Bag + Study Kit + Certificate' },
+  { rank: 'Rank 7', amount: 'Wireless Headphone + Certificate' },
+  { rank: 'Rank 8', amount: 'Educational Book Set + Certificate' },
+  { rank: 'Rank 9', amount: 'Stationary Gift Hamper + Certificate' },
   { rank: 'Rank 10', amount: 'Certificate + Prize' },
 ];
 
@@ -61,7 +61,7 @@ export const GrowIndiaScholarshipAdvertisementCard: React.FC<GrowIndiaScholarshi
             </span>
           </div>
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-0.5 text-[11px] font-black text-[#0B2545]">
-            <Trophy className="h-3.5 w-3.5" /> 1st Prize: ₹11,000 (Each Level)
+            <Trophy className="h-3.5 w-3.5" /> 1st Prize: Laptop + Trophy (Each Level)
           </span>
         </div>
 
@@ -87,8 +87,8 @@ export const GrowIndiaScholarshipAdvertisementCard: React.FC<GrowIndiaScholarshi
           <p className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
             <Calendar className="h-3.5 w-3.5 text-[#087A35]" /> Important Dates
           </p>
-          <p className="mt-1 text-sm font-black text-[#0B2545]">5 Dec – 31 Dec 2026</p>
-          <p className="text-[11px] font-bold text-rose-700">Exam Date: 7th Feb 2027</p>
+          <p className="mt-1 text-sm font-black text-[#0B2545]">15 Dec 2026 – 15 Jan 2027</p>
+          <p className="text-[11px] font-bold text-rose-700">Last Date 11 PM · Exam: 7th Feb 2027</p>
         </div>
 
         <div className="rounded-2xl border border-amber-200 bg-white p-3">
@@ -275,7 +275,7 @@ export const GrowIndiaScholarshipAdvertisementCard: React.FC<GrowIndiaScholarshi
             <ul className="grid gap-1.5 sm:grid-cols-2">
               <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087A35]" /> <span><strong>Duration &amp; Mode:</strong> 120 Minutes, Paper-Pencil on OMR Answer Sheets (Centre as per Admit Card).</span></li>
               <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087A35]" /> <span><strong>Medium &amp; Marking:</strong> Bilingual (Hindi &amp; English), 1 mark per correct answer, <strong>No Negative Marking</strong>.</span></li>
-              <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087A35]" /> <span><strong>Dates:</strong> Notification 30 Nov 2026 · Start 5 Dec 2026 · Last Date 31 Dec 2026 · Exam 7 Feb 2027.</span></li>
+              <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087A35]" /> <span><strong>Dates:</strong> Notification 30 Nov 2026 · Start 15 Dec 2026 · Last Date 15 Jan 2027 (11:00 PM) · Exam 7 Feb 2027.</span></li>
               <li className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087A35]" /> <span><strong>Official Portal &amp; Support:</strong> www.growindiango.org · growindia.ngo@gmail.com · WhatsApp: 9424487905</span></li>
             </ul>
           </div>

@@ -911,7 +911,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white text-sm">
               {[
                 ['Application Start Date', '15-12-2026 (15 Dec 2026)'],
-                ['Application End Date (Final Last Date)', '25-01-2027 (25 Jan 2027)'],
+                ['Application End Date (Final Last Date)', '15-01-2027 (15 Jan 2027 · till 11:00 PM)'],
                 ['Admit Card Download Date', '30/01/2027 (30 Jan 2027)'],
                 ['Scholarship Examination Date', '07/02/2027 (07 Feb 2027)'],
                 ['Result Declaration Date', '15/02/2027 (15 Feb 2027)'],
