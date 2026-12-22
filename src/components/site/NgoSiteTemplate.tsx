@@ -363,6 +363,17 @@ export const NgoSiteTemplate: React.FC<{
       if (openExamCode) {
         const matched = data.examinations.find((e) => e.code.toUpperCase() === openExamCode);
         if (matched) {
+          const isRecruitmentExam =
+            matched.section === 'recruitment' ||
+            /job|recruit|bharti|coordinator|vacanc/i.test(`${matched.title} ${matched.category}`);
+          if (isRecruitmentExam) {
+            return {
+              kind: 'program',
+              programType: 'job',
+              title: matched.title,
+              deadline: matched.applicationCloses ? dateText(matched.applicationCloses) : undefined,
+            };
+          }
           return {
             kind: 'exam',
             examCode: matched.code,
@@ -546,16 +557,12 @@ export const NgoSiteTemplate: React.FC<{
 
   // Direct Student Login & Volunteer Portal destinations
   const openScholarship = data.examinations.find((e) => e.section === 'scholarships' && e.status === 'registration_open');
-  const openRecruitment = data.examinations.find((e) => e.section === 'recruitment' && e.status === 'registration_open');
   const applyScholarshipHref = candidateUrl(candidatePortal, {
     ...(openScholarship ? { exam: openScholarship.code } : { service: 'scholarship' }),
     site: siteSlug,
   });
   const applyFreeEducationHref = candidateUrl(candidatePortal, { service: 'free-education', site: siteSlug });
-  const applyJobHref = candidateUrl(candidatePortal, {
-    ...(openRecruitment ? { exam: openRecruitment.code } : { service: 'job' }),
-    site: siteSlug,
-  });
+  const applyJobHref = candidateUrl(candidatePortal, { service: 'job', site: siteSlug });
   const becomeMemberHref = candidateUrl(candidatePortal, { service: 'member', site: siteSlug });
   const studentLoginHref = candidateUrl(candidatePortal, { site: siteSlug });
   const admitCardHref = candidateUrl(candidatePortal, { service: 'admit-card', site: siteSlug });
@@ -882,41 +889,62 @@ export const NgoSiteTemplate: React.FC<{
     directTarget?: DirectApplyTarget;
     page?: NgoPageId;
   };
-  const liveExamRows: NgoTableRow[] = data.examinations.map((exam) => ({
-    id: `exam-${exam.id}`,
-    name: exam.title,
-    category: `${exam.code} · ${exam.category}`,
-    deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : (exam.examDate ? dateText(exam.examDate) : 'Open'),
-    url: candidateUrl(candidatePortal, { exam: exam.code, site: siteSlug }),
-    actionLabel: exam.status === 'closed' ? 'Closed' : 'Apply Now',
-    directTarget: exam.status === 'closed' ? undefined : {
-      kind: 'exam',
-      examCode: exam.code,
-      title: exam.title,
-      category: exam.category,
-      mode: exam.mode,
-      deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
-      feeRupees: exam.feeRupees,
-      feePaise: exam.feeRupees * 100,
-      upiId: paymentGateway.upiId,
-      upiPayeeName: paymentGateway.upiPayeeName,
-    },
-  }));
-  const liveListingRows: NgoTableRow[] = data.listings.map((l) => ({
-    id: `listing-${l.id}`,
-    name: l.title,
-    category: l.type.replace(/_/g, ' '),
-    deadline: l.deadline ? dateText(l.deadline) : 'Open',
-    url: l.applyUrl || candidateUrl(candidatePortal, { site: siteSlug }),
-    actionLabel: 'Apply Now',
-    directTarget: l.applyUrl ? undefined : {
-      kind: 'program',
-      programType: l.type === 'teacher_recruitment' ? 'job' : 'scholarship',
-      title: l.title,
-      formId: l.id,
-      deadline: l.deadline ? dateText(l.deadline) : undefined,
-    },
-  }));
+  const liveExamRows: NgoTableRow[] = data.examinations.map((exam) => {
+    const isRecruitmentExam =
+      exam.section === 'recruitment' ||
+      /job|recruit|bharti|coordinator|vacanc/i.test(`${exam.title} ${exam.category}`);
+    return {
+      id: `exam-${exam.id}`,
+      name: exam.title,
+      category: `${exam.code} · ${exam.category}`,
+      deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : (exam.examDate ? dateText(exam.examDate) : 'Open'),
+      url: isRecruitmentExam
+        ? candidateUrl(candidatePortal, { service: 'job', site: siteSlug })
+        : candidateUrl(candidatePortal, { exam: exam.code, site: siteSlug }),
+      actionLabel: exam.status === 'closed' ? 'Closed' : 'Apply Now',
+      directTarget: exam.status === 'closed' ? undefined : (
+        isRecruitmentExam
+          ? {
+              kind: 'program',
+              programType: 'job',
+              title: exam.title,
+              deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
+            }
+          : {
+              kind: 'exam',
+              examCode: exam.code,
+              title: exam.title,
+              category: exam.category,
+              mode: exam.mode,
+              deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
+              feeRupees: exam.feeRupees,
+              feePaise: exam.feeRupees * 100,
+              upiId: paymentGateway.upiId,
+              upiPayeeName: paymentGateway.upiPayeeName,
+            }
+      ),
+    };
+  });
+  const liveListingRows: NgoTableRow[] = data.listings.map((l) => {
+    const isJobListing =
+      l.type === 'teacher_recruitment' ||
+      /job|recruit|bharti|coordinator|vacanc/i.test(`${l.title} ${l.type}`);
+    return {
+      id: `listing-${l.id}`,
+      name: l.title,
+      category: l.type.replace(/_/g, ' '),
+      deadline: l.deadline ? dateText(l.deadline) : 'Open',
+      url: l.applyUrl || candidateUrl(candidatePortal, { site: siteSlug }),
+      actionLabel: 'Apply Now',
+      directTarget: l.applyUrl ? undefined : {
+        kind: 'program',
+        programType: isJobListing ? 'job' : 'scholarship',
+        title: l.title,
+        formId: l.id,
+        deadline: l.deadline ? dateText(l.deadline) : undefined,
+      },
+    };
+  });
   const customTable1Rows: NgoTableRow[] = (cms?.formTables?.table1Rows ?? []).map((r) => ({
     id: r.id,
     name: r.name,
@@ -926,7 +954,7 @@ export const NgoSiteTemplate: React.FC<{
     actionLabel: 'Apply Now',
     directTarget: r.url ? undefined : {
       kind: 'program',
-      programType: /job|recruit/i.test(`${r.name} ${r.category}`) ? 'job' : /free\s*edu/i.test(`${r.name} ${r.category}`) ? 'free_education' : 'scholarship',
+      programType: /job|recruit|bharti|coordinator|vacanc/i.test(`${r.name} ${r.category}`) ? 'job' : /free\s*edu/i.test(`${r.name} ${r.category}`) ? 'free_education' : 'scholarship',
       title: r.name,
       deadline: r.deadline || undefined,
     },
@@ -1033,8 +1061,8 @@ export const NgoSiteTemplate: React.FC<{
         title: r.name,
         subtitle: r.category,
         kind: 'form',
-        badgeText: /recruit|job/i.test(`${r.name} ${r.category}`) ? 'JOB FORM' : 'NEW FORM',
-        badgeTone: /recruit|job/i.test(`${r.name} ${r.category}`) ? 'sky' : 'emerald',
+        badgeText: /recruit|job|bharti|coordinator|vacanc/i.test(`${r.name} ${r.category}`) ? 'JOB FORM' : 'NEW FORM',
+        badgeTone: /recruit|job|bharti|coordinator|vacanc/i.test(`${r.name} ${r.category}`) ? 'sky' : 'emerald',
         dateLabel: r.deadline !== 'Open' ? `Last Date: ${r.deadline}` : 'Online Form Open',
         publishedDate: todayIso,
         actionLabel: r.actionLabel,

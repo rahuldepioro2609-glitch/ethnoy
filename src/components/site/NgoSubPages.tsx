@@ -5796,9 +5796,11 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       const closesMs = new Date(e.applicationCloses).getTime();
       return Number.isNaN(closesMs) || closesMs >= nowMs;
     });
-    const activeRecruitmentListings = data.listings.filter((l) => l.type === 'teacher_recruitment');
+    const activeRecruitmentListings = data.listings.filter(
+      (l) => l.type === 'teacher_recruitment' || /job|recruit|bharti|coordinator|vacanc|career|staff|teacher/i.test(`${l.title} ${l.type}`),
+    );
     const customJobRows = (data.site.builderContent?.formTables?.table1Rows ?? []).filter((r) =>
-      /job|recruit|vacanc|career|staff|teacher/i.test(`${r.name} ${r.category || ''}`),
+      /job|recruit|bharti|coordinator|vacanc|career|staff|teacher/i.test(`${r.name} ${r.category || ''}`),
     );
     const totalActiveVacancies = activeRecruitmentExams.length + activeRecruitmentListings.length + customJobRows.length;
     const hasActiveJobForm = totalActiveVacancies > 0;
@@ -5811,12 +5813,10 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       if (primaryExam) {
         if (onOpenDirectApply) {
           onOpenDirectApply({
-            kind: 'exam',
-            examCode: primaryExam.code,
+            kind: 'program',
+            programType: 'job',
             title: primaryExam.title,
-            category: primaryExam.category,
-            mode: primaryExam.mode,
-            feeRupees: primaryExam.feeRupees,
+            deadline: primaryExam.applicationCloses ? dateText(primaryExam.applicationCloses) : (jobLimit.deadline ?? undefined),
           });
           return;
         }
@@ -5962,7 +5962,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   {onOpenDirectApply ? (
                     <button
                       type="button"
-                      onClick={() => onOpenDirectApply({ kind: 'exam', examCode: e.code, title: e.title, category: e.category, mode: e.mode, feeRupees: e.feeRupees })}
+                      onClick={() => onOpenDirectApply({ kind: 'program', programType: 'job', title: e.title, deadline: e.applicationCloses ? dateText(e.applicationCloses) : undefined })}
                       className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105"
                     >
                       Apply Now <ArrowRight className="h-3.5 w-3.5" />
