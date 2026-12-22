@@ -353,11 +353,12 @@ BEGIN
     ('live_meet_schedules',                  'SELECT, INSERT',         ARRAY['title', 'meeting_date', 'meeting_time', 'status', 'updated_at']),
     -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
     ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
-    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 18 tables).
-    ('mcq_studio_teachers',                  'SELECT, INSERT',         ARRAY['full_name', 'phone', 'channel_name', 'subject', 'bio', 'aadhaar_last4', 'aadhaar_hash', 'aadhaar_name', 'kyc_consent_at', 'status', 'admin_note', 'approved_at', 'updated_at']),
+    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 19 tables).
+    ('mcq_studio_teachers',                  'SELECT, INSERT',         ARRAY['first_name', 'last_name', 'full_name', 'phone', 'channel_name', 'address', 'logo_url', 'subject', 'bio', 'aadhaar_last4', 'aadhaar_hash', 'aadhaar_name', 'kyc_consent_at', 'status', 'admin_note', 'approved_at', 'updated_at']),
     ('mcq_studio_teacher_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
     ('mcq_studio_teacher_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
-    ('mcq_studio_students',                  'SELECT, INSERT',         ARRAY['full_name', 'free_tests_remaining', 'pass_expires_at', 'updated_at']),
+    ('mcq_studio_students',                  'SELECT, INSERT',         ARRAY['full_name', 'password_hash', 'email_verified', 'email_verified_at', 'free_tests_remaining', 'pass_expires_at', 'updated_at']),
+    ('mcq_studio_student_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
     ('mcq_studio_student_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
     ('mcq_studio_student_pass_orders',       'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_student_test_ledger',       'SELECT, INSERT',         NULL),
@@ -369,7 +370,7 @@ BEGIN
     ('mcq_studio_recharge_orders',           'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_storage_orders',            'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_recordings',                'SELECT, INSERT',         ARRAY['title', 'subject', 'is_public', 'status', 'updated_at']),
-    ('mcq_studio_channels',                  'SELECT, INSERT',         ARRAY['handle', 'channel_name', 'tagline', 'bio', 'youtube_channel_url', 'youtube_live_url', 'youtube_live_video_id', 'banner_tagline', 'accent_color', 'is_public', 'updated_at']),
+    ('mcq_studio_channels',                  'SELECT, INSERT',         ARRAY['handle', 'channel_name', 'logo_url', 'tagline', 'bio', 'youtube_channel_url', 'youtube_live_url', 'youtube_live_video_id', 'banner_tagline', 'accent_color', 'is_public', 'updated_at']),
     ('mcq_studio_channel_followers',         'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_payout_requests',           'SELECT, INSERT',         ARRAY['status', 'admin_note', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
