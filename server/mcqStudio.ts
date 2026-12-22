@@ -921,7 +921,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   router.get('/public/mcq-studio/sessions', publicLimiter, asyncRoute(async (_request, response) => {
-    const [sessionsRes, tsRes] = await Promise.all([
+    const [sessionsRes, tsRes, bankTsRes] = await Promise.all([
       database.query(
         `${SESSION_SELECT_SQL}
          WHERE s.status IN ('live', 'ended', 'draft')
@@ -931,10 +931,43 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       database.query(
         `SELECT * FROM mcq_studio_test_series WHERE is_published = true ORDER BY created_at DESC LIMIT 60`,
       ),
+      database.query(
+        `SELECT f.*, COALESCE(ch.channel_name, t.full_name, 'Educator') AS teacher_name,
+                COALESCE(cnt.q_count, 0)::int AS question_count
+           FROM mcq_studio_question_folders f
+           LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+           LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+           LEFT JOIN (
+             SELECT folder_id, COUNT(*)::int AS q_count
+               FROM mcq_studio_bank_questions
+              GROUP BY folder_id
+           ) cnt ON cnt.folder_id = f.id
+          WHERE f.is_published = true
+            AND f.visibility = 'public'
+            AND COALESCE(f.distribution_mode, 'b2c') <> 'b2b'
+            AND COALESCE(cnt.q_count, 0) > 0
+          ORDER BY f.updated_at DESC, f.created_at DESC
+          LIMIT 60`,
+      ),
     ]);
+    const mappedBankSeries = bankTsRes.rows.map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.id),
+      teacherName: String(r.teacher_name ?? 'Educator'),
+      title: String(r.name),
+      subject: String(r.subject ?? 'General'),
+      description: String(r.description ?? ''),
+      questionCount: Number(r.question_count ?? 0),
+      pricePaise: r.is_free === false ? Number(r.price_paise ?? 0) : 0,
+      durationMinutes: Number(r.duration_minutes ?? 30),
+      marksPerQuestion: 1,
+      negativeMarks: 0,
+      platformCommissionPercent: 10,
+      createdAt: iso(r.created_at) ?? '',
+    }));
     response.set('Cache-Control', 'no-store').json({
       sessions: sessionsRes.rows.map(mapSessionRow),
-      testSeries: tsRes.rows.map(mapTestSeriesRow),
+      testSeries: [...mappedBankSeries, ...tsRes.rows.map(mapTestSeriesRow)],
     });
   }));
 
@@ -2741,23 +2774,86 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
     const mcqStudent = (request as McqAuthRequest).mcqStudent;
-
-    const { rows: tsRows } = await database.query('SELECT * FROM mcq_studio_test_series WHERE id = $1 LIMIT 1', [id]);
-    if (!tsRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
-    const ts = mapTestSeriesRow(tsRows[0]);
     const requiresPass = Boolean(mcqStudent && !mcqStudent.hasActivePass && mcqStudent.freeTestsRemaining <= 0);
 
+    const { rows: tsRows } = await database.query('SELECT * FROM mcq_studio_test_series WHERE id = $1 LIMIT 1', [id]);
+    if (tsRows[0]) {
+      const ts = mapTestSeriesRow(tsRows[0]);
+      const [qRes, upiRes, lb] = await Promise.all([
+        requiresPass
+          ? Promise.resolve({ rows: [] as Row[] })
+          : database.query(
+              'SELECT id, order_index, question_text, options_json FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
+              [ts.sessionId],
+            ),
+        database
+          .query(`SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`)
+          .catch(() => ({ rows: [] as Row[] })),
+        fetchTestLeaderboard(id, mcqStudent?.id).catch(() => ({
+          rank: null,
+          totalParticipants: 0,
+          percentile: null,
+          leaderboard: [],
+        })),
+      ]);
+      const upiRow = upiRes.rows[0];
+      response.set('Cache-Control', 'no-store').json({
+        testSeries: ts,
+        requiresPass,
+        canAttempt: !requiresPass,
+        upiId: String(upiRow?.upi_id || process.env.ELTNOY_UPI_ID || '8816876007@jio'),
+        upiPayeeName: String(upiRow?.upi_payee_name || process.env.ELTNOY_UPI_PAYEE_NAME || 'ELTNOY Technology'),
+        monthlyPassInr: MCQ_STUDENT_MONTHLY_PASS_INR,
+        leaderboard: lb.leaderboard,
+        totalParticipants: lb.totalParticipants,
+        questions: qRes.rows.map((r, idx) => ({
+          id: String(r.id),
+          orderIndex: Number(r.order_index ?? idx),
+          questionText: String(r.question_text),
+          options: Array.isArray(r.options_json) ? r.options_json.map(String) : [],
+        })),
+      });
+      return;
+    }
+
+    // Fallback to Question Bank folder tests (mcqf-...) so Mobile App & HomeFeed open them seamlessly
+    const { rows: folderRows } = await database.query(
+      `SELECT f.*, COALESCE(ch.channel_name, t.full_name, 'Educator') AS teacher_name
+         FROM mcq_studio_question_folders f
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+        WHERE (f.id = $1 OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
+        LIMIT 1`,
+      [id],
+    );
+    const folder = folderRows[0];
+    if (!folder) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+    if (folder.launch_at) {
+      const launchMs = new Date(String(folder.launch_at)).getTime();
+      if (Number.isFinite(launchMs) && launchMs > Date.now()) {
+        const formatted = new Date(launchMs).toLocaleString('en-IN', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: 'Asia/Kolkata',
+        });
+        throw new HttpError(
+          403,
+          `This test is scheduled to launch on ${formatted} IST. You cannot start before the scheduled launch time.`,
+          'TEST_NOT_LAUNCHED_YET',
+        );
+      }
+    }
     const [qRes, upiRes, lb] = await Promise.all([
       requiresPass
         ? Promise.resolve({ rows: [] as Row[] })
         : database.query(
-            'SELECT id, order_index, question_text, options_json FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
-            [ts.sessionId],
+            'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200',
+            [String(folder.id)],
           ),
       database
         .query(`SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`)
         .catch(() => ({ rows: [] as Row[] })),
-      fetchTestLeaderboard(id, mcqStudent?.id).catch(() => ({
+      fetchTestLeaderboard(String(folder.id), mcqStudent?.id).catch(() => ({
         rank: null,
         totalParticipants: 0,
         percentile: null,
@@ -2765,9 +2861,51 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       })),
     ]);
     const upiRow = upiRes.rows[0];
-
+    let bankQuestions = qRes.rows.map((q, idx) => ({
+      id: String(q.id),
+      orderIndex: idx,
+      questionText: String(q.question_text),
+      questionImageUrl: String(q.question_image_url ?? ''),
+      options: Array.isArray(q.options_json) ? q.options_json.map(String) : [],
+      optionImages: Array.isArray(q.option_images_json) ? q.option_images_json.map(String) : [],
+      points: Number(q.points ?? 1),
+      negativeMarks: Number(q.negative_marks ?? 0),
+      sectionName: String(q.section_name ?? 'Section A'),
+    }));
+    if (folder.shuffle_questions !== false && bankQuestions.length > 1) {
+      const sectionGroups = new Map<string, typeof bankQuestions>();
+      for (const q of bankQuestions) {
+        const sec = q.sectionName || 'Section A';
+        const list = sectionGroups.get(sec) ?? [];
+        list.push(q);
+        sectionGroups.set(sec, list);
+      }
+      const shuffledGrouped: typeof bankQuestions = [];
+      for (const group of sectionGroups.values()) {
+        for (let i = group.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [group[i], group[j]] = [group[j], group[i]];
+        }
+        shuffledGrouped.push(...group);
+      }
+      bankQuestions = shuffledGrouped.map((q, idx) => ({ ...q, orderIndex: idx }));
+    }
     response.set('Cache-Control', 'no-store').json({
-      testSeries: ts,
+      testSeries: {
+        id: String(folder.id),
+        sessionId: String(folder.id),
+        teacherName: String(folder.teacher_name ?? 'Educator'),
+        title: String(folder.name),
+        subject: String(folder.subject ?? 'General'),
+        description: String(folder.description ?? ''),
+        questionCount: bankQuestions.length,
+        pricePaise: folder.is_free === false ? Number(folder.price_paise ?? 0) : 0,
+        durationMinutes: Number(folder.duration_minutes ?? 30),
+        marksPerQuestion: bankQuestions[0]?.points ?? 1,
+        negativeMarks: bankQuestions[0]?.negativeMarks ?? 0,
+        platformCommissionPercent: 10,
+        createdAt: iso(folder.created_at) ?? '',
+      },
       requiresPass,
       canAttempt: !requiresPass,
       upiId: String(upiRow?.upi_id || process.env.ELTNOY_UPI_ID || '8816876007@jio'),
@@ -2775,12 +2913,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       monthlyPassInr: MCQ_STUDENT_MONTHLY_PASS_INR,
       leaderboard: lb.leaderboard,
       totalParticipants: lb.totalParticipants,
-      questions: qRes.rows.map((r, idx) => ({
-        id: String(r.id),
-        orderIndex: Number(r.order_index ?? idx),
-        questionText: String(r.question_text),
-        options: Array.isArray(r.options_json) ? r.options_json.map(String) : [],
-      })),
+      questions: bankQuestions,
     });
   }));
 
@@ -2814,10 +2947,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       negativeMarks = Number(tsRows[0].negative_marks ?? 0);
     } else {
       const { rows: folderRows } = await database.query(
-        'SELECT id, teacher_id, name FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        'SELECT id, teacher_id, name, launch_at FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
         [id],
       );
       if (!folderRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
+      if (folderRows[0].launch_at) {
+        const launchMs = new Date(String(folderRows[0].launch_at)).getTime();
+        if (Number.isFinite(launchMs) && launchMs > Date.now()) {
+          throw new HttpError(403, 'This test has not launched yet.', 'TEST_NOT_LAUNCHED_YET');
+        }
+      }
       isBankFolderTest = true;
       tsTeacherId = String(folderRows[0].teacher_id ?? '');
     }

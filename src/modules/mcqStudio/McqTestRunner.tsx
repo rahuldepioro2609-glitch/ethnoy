@@ -246,7 +246,12 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
             : `Test submitted! Score: ${res.result.score}/${res.result.total} (${res.result.percentage}%).`,
         );
       } catch (err) {
-        const localResult = gradeLocallyForGuest(timeTakenSeconds);
+        const errMsg = err instanceof Error ? err.message : 'Could not submit test.';
+        // Never bypass Student Pass paywall or scheduled launch lock with guest local grading
+        const isHardBlock =
+          Boolean(studentAccount) &&
+          /pass|recharge|free tests are used|launch/i.test(errMsg);
+        const localResult = !isHardBlock ? gradeLocallyForGuest(timeTakenSeconds) : null;
         if (localResult) {
           setResult(localResult);
           notify(
@@ -256,13 +261,13 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
               : `Scorecard ready — ${localResult.marksObtained}/${localResult.maxMarks} Marks (${localResult.percentage}%). Sign in to save rank.`,
           );
         } else {
-          notify('err', err instanceof Error ? err.message : 'Could not submit test.');
+          notify('err', errMsg);
         }
       } finally {
         setSubmitting(false);
       }
     },
-    [submitting, result, isLocked, totalDurationSeconds, timeLeft, testSeries.id, answers, onStudentUpdated, notify, gradeLocallyForGuest],
+    [submitting, result, isLocked, totalDurationSeconds, timeLeft, testSeries.id, answers, studentAccount, onStudentUpdated, notify, gradeLocallyForGuest],
   );
 
   // Countdown timer
