@@ -561,8 +561,12 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
           <button
             type="button"
             onClick={() => {
-              setMcqMartMenuOpen((prev) => !prev);
-              setActiveNav('mcq-mart');
+              if (activeNav === 'mcq-mart') {
+                setMcqMartMenuOpen((prev) => !prev);
+              } else {
+                setMcqMartMenuOpen(true);
+                setActiveNav('mcq-mart');
+              }
             }}
             className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition cursor-pointer ${
               activeNav === 'mcq-mart'

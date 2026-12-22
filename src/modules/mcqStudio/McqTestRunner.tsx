@@ -149,6 +149,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
     setResult(null);
     setShowConfirmModal(false);
     setSolutionFilter('all');
+    setReportingQuestion(null);
+    setReportDetails('');
+    setReportReason('Wrong Answer Key');
+    setReportedQuestionIds(new Set());
     autoSubmittedRef.current = false;
   }, [testSeries.id, totalDurationSeconds]);
 

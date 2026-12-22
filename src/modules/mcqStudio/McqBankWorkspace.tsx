@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -320,6 +320,21 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     }
   };
 
+  // Clear active question edit mode if user switches to a different test or deletes that question
+  useEffect(() => {
+    if (!editingQuestionId) return;
+    const stillInActiveFolder = folderQuestions.some((q) => q.id === editingQuestionId);
+    if (!stillInActiveFolder) {
+      setEditingQuestionId(null);
+      setQText('');
+      setQImageUrl('');
+      setQOptions(['', '', '', '']);
+      setQOptionImages(['', '', '', '']);
+      setQCorrectIndex(0);
+      setQExplanation('');
+    }
+  }, [activeFolder?.id, editingQuestionId, folderQuestions]);
+
   const startEditQuestion = (q: McqBankQuestionItem) => {
     if (q.folderId && q.folderId !== selectedFolderId) {
       onSelectFolder(q.folderId);
@@ -361,19 +376,24 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       notify('err', 'Enter question text or attach an image.');
       return;
     }
-    const cleanOptions = qOptions.map(
-      (o, idx) => o.trim() || (qOptionImages[idx] ? `Option ${LETTERS[idx]} (Image)` : ''),
-    );
-    if (cleanOptions.filter(Boolean).length < 2) {
+    const rawEntries = qOptions
+      .map((o, idx) => ({
+        text: o.trim() || (qOptionImages[idx] ? `Option ${LETTERS[idx]} (Image)` : ''),
+        img: qOptionImages[idx] || '',
+        origIdx: idx,
+      }))
+      .filter((entry) => Boolean(entry.text));
+    if (rawEntries.length < 2) {
       notify('err', 'Fill at least 2 options (text or image).');
       return;
     }
+    const mappedCorrect = rawEntries.findIndex((e) => e.origIdx === qCorrectIndex);
     const payload: ParsedBankQuestion = {
       questionText: qText.trim() || 'Image Question',
       questionImageUrl: qImageUrl,
-      options: cleanOptions,
-      optionImages: qOptionImages,
-      correctIndex: qCorrectIndex,
+      options: rawEntries.map((e) => e.text),
+      optionImages: rawEntries.map((e) => e.img),
+      correctIndex: mappedCorrect >= 0 ? mappedCorrect : 0,
       explanation: qExplanation.trim(),
       difficulty: qDifficulty,
       points: Math.max(1, Number(qMarks) || 1),
@@ -780,7 +800,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   return;
                 }
                 const targetCount = Math.max(1, Math.min(500, Number(newFolderQuestionCount) || 25));
-                const durationMin = Math.max(1, Math.min(360, Number(newFolderDuration) || 30));
+                const durationMin = Math.max(1, Math.min(360, Number(newFolderDuration) || targetCount));
                 const priceInr = Math.max(0, Number(newFolderPriceInr) || 0);
                 await onCreateFolder({
                   name: newFolderName.trim(),
@@ -1675,9 +1695,14 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               ) : (
                 <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
                   {testReports.map((rep) => {
+                    const matchedIdx = folderQs.findIndex((q) => q.id === rep.questionId);
                     const matchedQ =
-                      folderQs.find((q) => q.id === rep.questionId) ??
-                      (rep.questionNumber >= 1 ? folderQs[rep.questionNumber - 1] : undefined);
+                      matchedIdx >= 0
+                        ? folderQs[matchedIdx]
+                        : rep.questionNumber >= 1
+                          ? folderQs[rep.questionNumber - 1]
+                          : undefined;
+                    const canonicalQNum = matchedIdx >= 0 ? matchedIdx + 1 : rep.questionNumber;
                     return (
                       <div
                         key={rep.id}
@@ -1690,8 +1715,13 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="rounded-lg bg-rose-600 px-2 py-0.5 text-[11px] font-black text-white">
-                              Q.{rep.questionNumber}
+                              Q.{canonicalQNum}
                             </span>
+                            {matchedIdx >= 0 && rep.questionNumber !== canonicalQNum && (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                Student saw #{rep.questionNumber}
+                              </span>
+                            )}
                             <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-rose-800 border border-rose-200">
                               {rep.reason}
                             </span>
@@ -1729,7 +1759,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                               }}
                               className="inline-flex items-center gap-1 rounded-xl bg-[#1D5CE5] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
                             >
-                              <Edit3 className="h-3 w-3" /> Edit Q.{rep.questionNumber}
+                              <Edit3 className="h-3 w-3" /> Edit Q.{canonicalQNum}
                             </button>
                           )}
                           {rep.status === 'open' && onResolveReport && (
