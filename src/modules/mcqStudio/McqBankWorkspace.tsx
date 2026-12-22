@@ -1468,19 +1468,19 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* ================= 5. SIDE-BY-SIDE: BLUE PREVIEW BOX + LIGHT-GREEN TEST LIST BOX ================= */}
+      {/* ================= 5. SIDE-BY-SIDE: LIGHT-PURPLE PREVIEW BOX + LIGHT-GREEN TEST LIST BOX ================= */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* LEFT HALF (6 cols): Blue-tinted Test Preview Box */}
-        <div className="rounded-2xl border border-[#BFD5FA] bg-[#F4F8FF]/70 shadow-[0_2px_8px_rgba(15,35,95,0.04)] overflow-hidden lg:col-span-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BFD5FA]/80 bg-[#EAF2FF] px-4 py-3">
+        {/* LEFT HALF (6 cols): Light-Purple Test Preview Box */}
+        <div className="rounded-2xl border border-[#D8C7FF] bg-[#F5F0FF]/75 shadow-[0_2px_8px_rgba(124,58,237,0.05)] overflow-hidden lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8C7FF]/80 bg-[#EDE6FF] px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Eye className="h-4 w-4 text-[#1D5CE5]" />
-              <h3 className="text-sm font-black text-[#0B1942]">
+              <Eye className="h-4 w-4 text-[#7C3AED]" />
+              <h3 className="text-sm font-black text-[#2E1065]">
                 {activeFolder ? `Test Preview: ${activeFolder.name}` : 'Test Preview'}
               </h3>
               {activeFolder && (
                 <>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#1D5CE5] border border-[#BFD5FA]">
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#7C3AED] border border-[#D8C7FF]">
                     {activeFolder.examLevel} · {activeFolder.subject}
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-emerald-800 border border-emerald-200">
@@ -1495,7 +1495,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setShowTestPreviewTab((v) => !v)}
-              className="rounded-lg border border-[#BFD5FA] bg-white px-2.5 py-1 text-[11px] font-bold text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+              className="rounded-lg border border-[#D8C7FF] bg-white px-2.5 py-1 text-[11px] font-bold text-[#7C3AED] hover:bg-[#F5F0FF] cursor-pointer"
             >
               {showTestPreviewTab ? 'Hide' : 'Show'}
             </button>

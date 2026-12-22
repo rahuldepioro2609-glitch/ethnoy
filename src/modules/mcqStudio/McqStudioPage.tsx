@@ -8,6 +8,8 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   CircleDot,
   BadgeCheck,
   Clock,
@@ -538,6 +540,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [qbFolders, setQbFolders] = useState<McqQuestionBankFolder[]>([]);
   const [qbQuestions, setQbQuestions] = useState<McqBankQuestionItem[]>([]);
   const [qbQuestionReports, setQbQuestionReports] = useState<McqQuestionReportItem[]>([]);
+  const [sidebarMcqMartOpen, setSidebarMcqMartOpen] = useState(true);
   const [selectedQbFolderId, setSelectedQbFolderId] = useState<string>('');
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('General Science');
@@ -2699,18 +2702,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
       {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
       <div className="flex flex-1 flex-col bg-[#F4F7FC]">
-        {/* Top Daily Current Affairs & Latest Updates Ticker Bar */}
+        {/* Top Daily Current Affairs & Latest Updates Ticker Bar (Light Purple Theme) */}
         {isSignedIn && (
-          <div className="border-b border-[#DCE6F5] bg-gradient-to-r from-[#EEF5FF] via-white to-[#ECFDF5] shadow-[0_1px_4px_rgba(15,35,95,0.04)]">
+          <div className="border-b border-[#DFD1FF] bg-gradient-to-r from-[#F5F0FF] via-white to-[#FAF5FF] shadow-[0_1px_4px_rgba(124,58,237,0.06)]">
             <style>{`@keyframes mcqAffairsScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } } .mcq-affairs-track { display: flex; width: max-content; animation: mcqAffairsScroll 38s linear infinite; } .mcq-affairs-track:hover { animation-play-state: paused; }`}</style>
             <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-2">
               <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1D5CE5] px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-white shadow-2xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#00E5B4] animate-pulse" />
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#8B5CF6] px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-white shadow-2xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-purple-200 animate-pulse" />
                   Daily Current Affairs
                 </span>
                 <div className="relative min-w-0 flex-1 overflow-hidden">
-                  <div className="mcq-affairs-track items-center gap-8 text-xs font-bold text-[#0B1942]">
+                  <div className="mcq-affairs-track items-center gap-8 text-xs font-bold text-[#2E1065]">
                     {[
                       'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
                       'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
@@ -2722,7 +2725,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
                     ].map((headline, i) => (
                       <span key={i} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]" />
                         {headline}
                       </span>
                     ))}
@@ -2733,7 +2736,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('recharge')}
-                className="hidden shrink-0 items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#174BC2] xl:inline-flex cursor-pointer"
+                className="hidden shrink-0 items-center gap-1.5 rounded-xl bg-[#8B5CF6] px-3.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#7C3AED] xl:inline-flex cursor-pointer"
               >
                 <Wallet className="h-3.5 w-3.5" />
                 <span>₹199 = 30 Hrs</span>
@@ -2742,20 +2745,91 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </div>
         )}
 
-        {/* Body Shell: Left Dark Royal-Navy Sidebar (with bottom blue wave) + Workspace */}
+        {/* Body Shell: Left Light-Purple Sidebar (with MCQ Mart Sub-Menu) + Workspace */}
         <div className="flex flex-1 flex-col lg:flex-row">
           {isSignedIn && (
-            <aside className="relative flex shrink-0 flex-col justify-between overflow-hidden bg-gradient-to-b from-[#071A4B] via-[#07153E] to-[#050E2B] text-slate-200 lg:w-56">
+            <aside className="relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-[#D8C7FF] bg-gradient-to-b from-[#F5F0FF] via-[#EDE6FF] to-[#E4D9FF] text-[#2E1065] lg:w-56">
               <div className="relative z-10 p-3">
                 <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+                  {/* 1. Dashboard */}
+                  <button
+                    type="button"
+                    onClick={() => setTab('dashboard')}
+                    className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                      tab === 'dashboard'
+                        ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
+                        : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
+                    }`}
+                  >
+                    <LayoutDashboard className="h-4 w-4" />
+                    <span>Dashboard</span>
+                  </button>
+
+                  {/* 2. MCQ Mart (Expandable Sub-Menu: Create Test/MCQ, Test List, Live MCQ Mart, Mock Tests, Previous Papers) */}
+                  <div className="shrink-0 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const isInMartGroup = ['question-bank', 'test-list', 'mcq-mart', 'mock-tests', 'pyq'].includes(tab);
+                        if (isInMartGroup) {
+                          setSidebarMcqMartOpen((prev) => !prev);
+                        } else {
+                          setSidebarMcqMartOpen(true);
+                          setTab('mcq-mart');
+                        }
+                      }}
+                      className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                        ['question-bank', 'test-list', 'mcq-mart', 'mock-tests', 'pyq'].includes(tab)
+                          ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
+                          : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <BookOpen className="h-4 w-4 text-[#7C3AED]" />
+                        <span>MCQ Mart</span>
+                      </span>
+                      {sidebarMcqMartOpen ? (
+                        <ChevronDown className="h-3.5 w-3.5 text-[#6D28D9]" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5 text-[#6D28D9]" />
+                      )}
+                    </button>
+
+                    {sidebarMcqMartOpen && (
+                      <div className="flex gap-1 lg:ml-3 lg:flex-col lg:border-l-2 lg:border-[#C4B5FD] lg:pl-2">
+                        {(
+                          [
+                            { id: 'question-bank' as StudioTab, label: 'Create Test / MCQ', icon: <Folder className="h-3.5 w-3.5" /> },
+                            { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
+                            { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
+                            { id: 'mock-tests' as StudioTab, label: 'Mock Tests', icon: <FileText className="h-3.5 w-3.5" /> },
+                            { id: 'pyq' as StudioTab, label: 'Previous Papers', icon: <BookOpen className="h-3.5 w-3.5" /> },
+                          ] as const
+                        ).map((subItem) => {
+                          const isSubActive = tab === subItem.id;
+                          return (
+                            <button
+                              key={subItem.id}
+                              type="button"
+                              onClick={() => setTab(subItem.id)}
+                              className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-[11.5px] font-bold transition cursor-pointer ${
+                                isSubActive
+                                  ? 'bg-[#8B5CF6] text-white shadow-[0_3px_10px_rgba(139,92,246,0.35)]'
+                                  : 'text-[#3B0764] hover:bg-[#DDD0FF]/70'
+                              }`}
+                            >
+                              {subItem.icon}
+                              <span>{subItem.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Remaining Sidebar Tabs */}
                   {(
                     [
-                      { id: 'dashboard' as StudioTab, label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
-                      { id: 'question-bank' as StudioTab, label: 'Create Test / MCQ', icon: <Folder className="h-4 w-4" /> },
-                      { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-4 w-4" /> },
-                      { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-4 w-4" /> },
-                      { id: 'mock-tests' as StudioTab, label: 'Mock Tests', icon: <FileText className="h-4 w-4" /> },
-                      { id: 'pyq' as StudioTab, label: 'Previous Papers', icon: <BookOpen className="h-4 w-4" /> },
                       { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
                       { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
                       { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
@@ -2776,8 +2850,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         onClick={() => setTab(item.id)}
                         className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
                           isActive
-                            ? 'bg-[#1D5CE5] text-white shadow-[0_4px_12px_rgba(29,92,229,0.45)]'
-                            : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                            ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
+                            : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
                         }`}
                       >
                         {item.icon}
@@ -2788,13 +2862,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 </nav>
               </div>
 
-              {/* Signature Bright Blue Wave at Bottom of Left Sidebar (Exact Match to Reference Image) */}
+              {/* Soft Light-Purple Wave at Bottom of Left Sidebar */}
               <div className="pointer-events-none relative z-0 hidden h-28 overflow-hidden lg:block">
                 <svg viewBox="0 0 220 120" preserveAspectRatio="none" className="absolute bottom-0 left-0 h-full w-full">
-                  <path d="M0,75 C70,40 140,105 220,30 L220,120 L0,120 Z" fill="#1D5CE5" opacity="0.85" />
-                  <path d="M0,95 C80,65 150,115 220,55 L220,120 L0,120 Z" fill="#2563EB" />
+                  <path d="M0,75 C70,40 140,105 220,30 L220,120 L0,120 Z" fill="#C4B5FD" opacity="0.8" />
+                  <path d="M0,95 C80,65 150,115 220,55 L220,120 L0,120 Z" fill="#A78BFA" opacity="0.9" />
                 </svg>
-                <p className="relative z-10 px-4 pt-16 text-center text-[10px] font-bold text-white/90">
+                <p className="relative z-10 px-4 pt-16 text-center text-[10px] font-extrabold text-[#3B0764]">
                   by ELTNOY Technology
                 </p>
               </div>
