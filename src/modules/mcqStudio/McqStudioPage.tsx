@@ -1928,9 +1928,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             <div className="p-3">
               <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
                 {navItems.map((item) => {
+                  const isViewingOwnChannel =
+                    tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
                   const isActive =
                     tab === item.id ||
-                    (item.id === 'explore' && (tab === 'viewer' || tab === 'channel-view' || tab === 'test'));
+                    (item.id === 'my-channel' && isViewingOwnChannel) ||
+                    (item.id === 'explore' && (tab === 'viewer' || tab === 'test' || (tab === 'channel-view' && !isViewingOwnChannel)));
                   return (
                     <button
                       key={item.id}
@@ -3293,7 +3296,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {/* ================= 2. FACEBOOK-STYLE CHANNEL PAGE ================= */}
             {tab === 'channel-view' && (
               <div className="space-y-5">
-                <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {teacherAccount && viewedChannel && teacherAccount.id === viewedChannel.userId && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('my-channel')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#5B21B6] cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" /> Back to My Channel
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setTab('explore')}
@@ -4339,42 +4351,143 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </div>
             )}
 
-            {/* ================= 5. MY CHANNEL EDITOR ================= */}
+            {/* ================= 5. MY CHANNEL & LIVE HUB ================= */}
             {tab === 'my-channel' && (
-              <div className="mx-auto max-w-3xl space-y-5">
+              <div className="mx-auto max-w-4xl space-y-5">
                 <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h1 className="text-lg font-black text-[#0B1942]">My Teacher Channel Page</h1>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-600">
+                        <Radio className="h-3 w-3" /> Channel &amp; Live Hub
+                      </span>
+                      <h1 className="mt-1 text-lg font-black text-[#0B1942]">
+                        {myChannel?.channelName || teacherAccount?.channelName || 'My Teacher Channel'}
+                      </h1>
                       <p className="text-xs text-slate-500">
-                        Facebook-page style public hub where students subscribe, watch your YouTube Live player, and access classes, tests &amp; PDFs.
+                        Manage your channel profile, YouTube Live player, and live MCQ classes together from one place.
                       </p>
                     </div>
-                    {myChannel && (
-                      <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTab('studio')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-rose-700 cursor-pointer"
+                      >
+                        <Radio className="h-3.5 w-3.5" /> Go Live Studio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('converter')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-[#0B1942] hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> New MCQ Class
+                      </button>
+                      {myChannel && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void openChannelPage(myChannel.handle)}
+                            className="rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
+                          >
+                            View Public Page
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void shareLink(
+                                'My Channel',
+                                `/mcq-studio/channel/${encodeURIComponent(myChannel.handle)}`,
+                                `Subscribe to my channel ${myChannel.channelName} on MCQCast (Powered by ELTNOY Technology):`,
+                                true,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> Share
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-5 border-t border-slate-100 pt-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                        Your Live &amp; Channel Classes ({mySessions.length})
+                      </h2>
+                    </div>
+                    {mySessions.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center">
+                        <p className="text-xs font-semibold text-slate-600">
+                          No live MCQ classes created yet. Create your first MCQ deck and broadcast directly on your channel.
+                        </p>
                         <button
                           type="button"
-                          onClick={() => void openChannelPage(myChannel.handle)}
-                          className="rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer"
+                          onClick={() => setTab('converter')}
+                          className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
                         >
-                          View Public Page
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void shareLink(
-                              'My Channel',
-                              `/mcq-studio/channel/${encodeURIComponent(myChannel.handle)}`,
-                              `Subscribe to my channel ${myChannel.channelName} on MCQCast (Powered by ELTNOY Technology):`,
-                              true,
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer"
-                        >
-                          <Share2 className="h-3.5 w-3.5" /> Share
+                          <Plus className="h-3.5 w-3.5" /> Create First Live Class
                         </button>
                       </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {mySessions.slice(0, 6).map((s) => (
+                          <div
+                            key={s.id}
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                                    s.status === 'live'
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-purple-100 text-[#5B21B6]'
+                                  }`}
+                                >
+                                  {s.status}
+                                </span>
+                                <span className="truncate text-[11px] font-semibold text-slate-500">{s.subject}</span>
+                              </div>
+                              <p className="mt-1 truncate text-xs font-extrabold text-[#0B1942]">{s.title}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void openTeacherSession(s.id)}
+                              className="shrink-0 rounded-xl bg-[#0B1942] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                            >
+                              {s.status === 'live' ? 'Control Live' : 'Go Live'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     )}
+                  </div>
+
+                  {myChannel?.youtubeLiveVideoId && (
+                    <div className="mt-5 border-t border-slate-100 pt-4">
+                      <h2 className="mb-2.5 flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-500">
+                        <Youtube className="h-4 w-4 text-rose-600" /> Embedded Channel YouTube Live Preview
+                      </h2>
+                      <div className="aspect-video w-full overflow-hidden rounded-2xl bg-black">
+                        <iframe
+                          title={`${myChannel.channelName} YouTube Live`}
+                          src={buildYouTubeEmbedSrc(myChannel.youtubeLiveVideoId, false)}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="h-full w-full"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
+                  <div>
+                    <h2 className="text-base font-black text-[#0B1942]">Channel Profile &amp; YouTube Settings</h2>
+                    <p className="text-xs text-slate-500">
+                      Update your public handle, bio, YouTube Live stream link, and brand theme.
+                    </p>
                   </div>
 
                   <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
