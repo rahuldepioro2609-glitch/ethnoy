@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Copy,
   HardDrive,
   IndianRupee,
   Mail,
+  QrCode,
   RefreshCw,
   UserCheck,
   Video,
@@ -13,6 +15,8 @@ import {
   Radio,
 } from 'lucide-react';
 import type { McqTeacherAccount } from '../../modules/mcqStudio/types';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { buildUpiUri } from '../../utils/subscription';
 
 interface AdminRechargeOrder {
   id: string;
@@ -103,9 +107,10 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [subTab, setSubTab] = useState<'teachers' | 'recharges' | 'storage' | 'payouts' | 'student-passes'>('teachers');
+  const [subTab, setSubTab] = useState<'teachers' | 'recharges' | 'storage' | 'payouts' | 'student-passes'>('recharges');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [teacherNotes, setTeacherNotes] = useState<Record<string, string>>({});
+  const [qrPayoutId, setQrPayoutId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -677,12 +682,56 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-[11px] text-slate-700">
-                      {p.payoutMethod === 'upi' ? (
-                        <span className="font-mono">UPI: {p.upiId}</span>
-                      ) : (
-                        <span>
-                          {p.bankAccountHolder} · {p.bankAccountNumber} ({p.bankIfsc})
-                        </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {p.payoutMethod === 'upi' ? (
+                          <span className="font-mono font-bold text-slate-900">UPI: {p.upiId}</span>
+                        ) : (
+                          <span>
+                            {p.bankAccountHolder} · {p.bankAccountNumber} ({p.bankIfsc})
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const txt = p.payoutMethod === 'upi' ? (p.upiId ?? '') : `${p.bankAccountHolder} | ${p.bankAccountNumber} | ${p.bankIfsc}`;
+                            void navigator.clipboard?.writeText(txt);
+                            setNotice(`Copied payout details for ${p.teacherName}`);
+                          }}
+                          className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Copy className="h-3 w-3" /> Copy
+                        </button>
+                        {p.payoutMethod === 'upi' && p.upiId && (p.status === 'pending' || p.status === 'approved') && (
+                          <button
+                            type="button"
+                            onClick={() => setQrPayoutId((cur) => (cur === p.id ? null : p.id))}
+                            className="inline-flex items-center gap-1 rounded bg-purple-100 px-2 py-0.5 text-[10px] font-black text-purple-800 hover:bg-purple-200 cursor-pointer"
+                          >
+                            <QrCode className="h-3 w-3" /> {qrPayoutId === p.id ? 'Hide QR' : 'Scan & Pay QR'}
+                          </button>
+                        )}
+                      </div>
+                      {qrPayoutId === p.id && p.payoutMethod === 'upi' && p.upiId && (
+                        <div className="mt-2.5 flex items-center gap-3 rounded-xl border border-purple-200 bg-purple-50/70 p-3">
+                          <div
+                            className="h-28 w-28 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 [&_svg]:h-full [&_svg]:w-full"
+                            dangerouslySetInnerHTML={{
+                              __html: generateQrSvgMarkup(
+                                buildUpiUri({
+                                  upiId: p.upiId,
+                                  payeeName: p.teacherName || 'MCQCast Teacher',
+                                  amountPaise: p.amountPaise,
+                                  note: `MCQCast Payout ${p.id.slice(0, 8)}`,
+                                }),
+                              ),
+                            }}
+                          />
+                          <div className="space-y-1 text-[11px]">
+                            <p className="font-black text-slate-900">Pay ₹{(p.amountPaise / 100).toLocaleString('en-IN')} to {p.teacherName}</p>
+                            <p className="font-mono text-purple-800">{p.upiId}</p>
+                            <p className="text-slate-600">Scan from PhonePe / GPay / Paytm, then click <strong>Mark Paid</strong>.</p>
+                          </div>
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -708,7 +757,7 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
                               type="button"
                               disabled={busyId === p.id}
                               onClick={() => void decidePayout(p.id, 'approved')}
-                              className="rounded-lg bg-sky-600 px-2.5 py-1.5 font-bold text-white hover:bg-sky-700 disabled:opacity-50"
+                              className="rounded-lg bg-sky-600 px-2.5 py-1.5 font-bold text-white hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
                             >
                               Approve
                             </button>
@@ -717,7 +766,7 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
                             type="button"
                             disabled={busyId === p.id}
                             onClick={() => void decidePayout(p.id, 'paid')}
-                            className="rounded-lg bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            className="rounded-lg bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                           >
                             Mark Paid
                           </button>
@@ -725,7 +774,7 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
                             type="button"
                             disabled={busyId === p.id}
                             onClick={() => void decidePayout(p.id, 'rejected')}
-                            className="rounded-lg bg-rose-600 px-2.5 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                            className="rounded-lg bg-rose-600 px-2.5 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
                           >
                             Reject
                           </button>

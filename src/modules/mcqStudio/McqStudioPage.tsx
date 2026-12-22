@@ -85,6 +85,8 @@ import {
   type McqThemeKey,
   type McqWallet,
 } from './types';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { buildUpiUri } from '../../utils/subscription';
 import { McqCastHomeFeed } from './McqCastHomeFeed';
 import { McqTestRunner } from './McqTestRunner';
 
@@ -3291,42 +3293,70 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     {/* Cover & Profile Header */}
                     <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
                       <div
-                        className="relative flex h-36 flex-col justify-end p-5 text-white sm:h-44"
+                        className="relative flex h-32 flex-col justify-end p-5 text-white sm:h-40"
                         style={{ background: `linear-gradient(125deg, ${viewedChannel.accentColor || '#0B1942'} 0%, #0A5A46 100%)` }}
                       >
                         <span className="absolute right-4 top-4 rounded-full bg-black/35 px-3 py-1 text-[10px] font-bold text-emerald-200">
                           Powered by ELTNOY Technology
                         </span>
-                        {viewedChannel.bannerTagline && (
-                          <p className="text-xs font-bold text-amber-300">{viewedChannel.bannerTagline}</p>
-                        )}
+                        {viewedChannel.bannerTagline &&
+                          viewedChannel.bannerTagline.trim().toLowerCase() !== 'powered by eltnoy technology' && (
+                            <p className="text-xs font-bold text-amber-300">{viewedChannel.bannerTagline}</p>
+                          )}
                       </div>
-                      <div className="px-5 pb-5">
-                        <div className="-mt-10 flex flex-wrap items-end justify-between gap-4">
-                          <div className="flex items-end gap-3.5">
-                            <div className="grid h-20 w-20 place-items-center rounded-2xl border-4 border-white bg-[#0B1942] text-2xl font-black text-emerald-300 shadow-md">
-                              {viewedChannel.channelName.slice(0, 2).toUpperCase()}
+                      <div className="px-5 pb-5 pt-3">
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="flex items-start gap-4">
+                            <div className="relative z-10 -mt-12 grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border-4 border-white bg-[#0B1942] text-2xl font-black text-emerald-300 shadow-md">
+                              {viewedChannel.logoUrl ? (
+                                <img
+                                  src={viewedChannel.logoUrl}
+                                  alt={viewedChannel.channelName}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                viewedChannel.channelName.slice(0, 2).toUpperCase()
+                              )}
                             </div>
-                            <div className="pb-1">
-                              <h1 className="text-xl font-black text-[#0B1942]">{viewedChannel.channelName}</h1>
-                              <p className="text-xs font-semibold text-slate-500">
+                            <div className="min-w-0 pt-0.5">
+                              <h1 className="text-xl font-black leading-tight text-[#0B1942]">{viewedChannel.channelName}</h1>
+                              <p className="mt-0.5 text-xs font-semibold text-slate-500">
                                 @{viewedChannel.handle} · <strong>{viewedChannel.followerCount}</strong> Subscribers · {viewedChannelSessions.length} Classes
                               </p>
                             </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleFollow(viewedChannel)}
-                              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer ${
-                                followingIds.has(viewedChannel.userId)
-                                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-800'
-                                  : 'bg-[#6D28D9] text-white hover:bg-[#5B21B6]'
-                              }`}
-                            >
-                              {followingIds.has(viewedChannel.userId) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                              {followingIds.has(viewedChannel.userId) ? 'Subscribed' : 'Subscribe / Follow'}
-                            </button>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {teacherAccount && teacherAccount.id === viewedChannel.userId ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setTab('my-channel')}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
+                                >
+                                  Edit Channel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setTab('studio')}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Open Studio
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleFollow(viewedChannel)}
+                                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer ${
+                                  followingIds.has(viewedChannel.userId)
+                                    ? 'border border-emerald-300 bg-emerald-50 text-emerald-800'
+                                    : 'bg-[#6D28D9] text-white hover:bg-[#5B21B6]'
+                                }`}
+                              >
+                                {followingIds.has(viewedChannel.userId) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                                {followingIds.has(viewedChannel.userId) ? 'Subscribed' : 'Subscribe / Follow'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -5072,22 +5102,70 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 </div>
 
                 <div className="rounded-3xl border border-slate-200 bg-white p-6">
-                  <h2 className="text-sm font-black text-[#0B1942]">Submit UPI Payment UTR</h2>
-                  <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-                    <input
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value)}
-                      placeholder="Enter 12-digit UPI UTR / Transaction ID"
-                      className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleRecharge()}
-                      className="rounded-xl bg-[#6D28D9] px-6 py-2.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
-                    >
-                      Submit Recharge Request
-                    </button>
-                  </div>
+                  {(() => {
+                    const activePack = MCQ_RECHARGE_PACKS.find((p) => p.code === selectedPack) ?? MCQ_RECHARGE_PACKS[0];
+                    const upiId = testUpiId || '8816876007@jio';
+                    const upiPayee = testUpiPayeeName || 'ELTNOY Technology';
+                    const upiUri = buildUpiUri({
+                      upiId,
+                      payeeName: upiPayee,
+                      amountPaise: activePack.amountInr * 100,
+                      note: `MCQCast ${activePack.label} ${teacherAccount?.email || ''}`.trim(),
+                    });
+                    const qrSvg = generateQrSvgMarkup(upiUri);
+                    return (
+                      <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
+                        <div className="flex flex-col items-center justify-center rounded-2xl border border-purple-100 bg-purple-50/50 p-4 text-center md:col-span-5">
+                          <p className="text-xs font-black text-[#0B1942]">Scan &amp; Pay ₹{activePack.amountInr} via UPI</p>
+                          <div
+                            className="mt-3 h-40 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-xs [&_svg]:h-full [&_svg]:w-full"
+                            dangerouslySetInnerHTML={{ __html: qrSvg }}
+                          />
+                          <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800">
+                            <span className="font-mono">{upiId}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(upiId);
+                                notify('ok', `UPI ID copied: ${upiId}`);
+                              }}
+                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-black text-[#6D28D9] hover:bg-purple-100 cursor-pointer"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                          <a
+                            href={upiUri}
+                            className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-emerald-700"
+                          >
+                            Pay ₹{activePack.amountInr} in UPI App
+                          </a>
+                        </div>
+                        <div className="flex flex-col justify-center md:col-span-7">
+                          <h2 className="text-sm font-black text-[#0B1942]">Step 2: Submit UPI Payment UTR</h2>
+                          <p className="mt-1 text-xs text-slate-600">
+                            Pay <strong>₹{activePack.amountInr}</strong> to <strong>{upiPayee}</strong> ({upiId}) for{' '}
+                            <strong>{activePack.hours} Hours ({activePack.seconds.toLocaleString('en-IN')} sec)</strong>, then enter your 12-digit UTR below. Super Admin verifies &amp; credits your balance.
+                          </p>
+                          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+                            <input
+                              value={utrInput}
+                              onChange={(e) => setUtrInput(e.target.value)}
+                              placeholder="Enter 12-digit UPI UTR / Transaction ID"
+                              className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleRecharge()}
+                              className="rounded-xl bg-[#6D28D9] px-6 py-2.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
+                            >
+                              Submit Recharge Request
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {rechargeOrders.length > 0 && (
                     <div className="mt-5 space-y-2">
                       <h3 className="text-xs font-black text-slate-600">Recent Recharge History</h3>

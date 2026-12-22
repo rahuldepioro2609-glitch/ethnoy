@@ -2112,7 +2112,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       { id: 'marketing-enquiries', label: 'Enquiry Register', icon: ClipboardList },
       { id: 'demo-trials', label: 'Demo Trials & CRM', icon: Video },
       { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
-      { id: 'mcqcast-ops', label: 'MCQCast Ops', icon: Video },
+      { id: 'mcqcast-ops', label: 'MCQCast Payments & Ops', icon: Video },
       { id: 'revenue-ads', label: 'Revenue & 1:1 Ads', icon: Megaphone },
     { id: 'launch-approvals', label: 'Launch Approvals', icon: GraduationCap },
       { id: 'institutes', label: 'Organisation approvals', icon: Building2 },
@@ -3869,7 +3869,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                       {[
                         { label: 'Organisations 360° Hub', tab: 'institute-hub', icon: Building2 },
                         { label: 'ELTNOY Wallet', tab: 'eltnoy-wallet', icon: Wallet },
-                        { label: 'MCQCast Ops', tab: 'mcqcast-ops', icon: Video },
+                        { label: 'MCQCast Payments & Ops', tab: 'mcqcast-ops', icon: Video },
                         { label: 'Revenue & 1:1 Ads', tab: 'revenue-ads', icon: Megaphone },
                 { label: 'Launch Approvals', tab: 'launch-approvals', icon: GraduationCap },
                         { label: 'Review Organisation Approvals', tab: 'institutes', icon: ShieldCheck },

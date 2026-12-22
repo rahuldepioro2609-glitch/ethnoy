@@ -105,6 +105,7 @@ interface ShowcaseTeacher {
   key: string;
   name: string;
   initials: string;
+  logoUrl?: string;
   handle: string | null;
   userId: string | null;
   live: boolean;
@@ -334,6 +335,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         key: ch.userId,
         name: ch.channelName,
         initials: getInitials(ch.channelName),
+        logoUrl: ch.logoUrl || '',
         handle: ch.handle,
         userId: ch.userId,
         live: Boolean(ch.liveSessionId),
@@ -1098,8 +1100,12 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                       className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition hover:border-blue-300 hover:shadow-md"
                     >
                       <div className="flex items-center gap-3">
-                        <div className={`flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${t.gradient} text-sm font-black text-white shadow-sm`}>
-                          {t.initials}
+                        <div className={`flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br ${t.gradient} text-sm font-black text-white shadow-sm`}>
+                          {t.logoUrl ? (
+                            <img src={t.logoUrl} alt={t.name} className="h-full w-full object-cover" />
+                          ) : (
+                            t.initials
+                          )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
@@ -1126,7 +1132,15 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                         >
                           {t.liveSessionId ? 'Watch Live' : 'View Channel'}
                         </button>
-                        {t.handle && (
+                        {teacherAccount && t.userId === teacherAccount.id ? (
+                          <button
+                            type="button"
+                            onClick={onOpenMyChannel}
+                            className="rounded-xl bg-[#6D28D9] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
+                          >
+                            Edit Channel
+                          </button>
+                        ) : t.handle ? (
                           <button
                             type="button"
                             onClick={() => onFollowChannel(t.handle!)}
@@ -1138,7 +1152,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                           >
                             {isFollowed ? 'Following' : 'Follow'}
                           </button>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -1296,8 +1310,12 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                       >
                         <div className="relative">
                           <div className={`rounded-full bg-gradient-to-tr ${t.ring} p-[3px] shadow-md transition group-hover:scale-105`}>
-                            <div className={`flex h-[68px] w-[68px] items-center justify-center rounded-full border-2 border-white bg-gradient-to-br ${t.gradient} text-lg font-black text-white sm:h-[74px] sm:w-[74px]`}>
-                              {t.initials}
+                            <div className={`flex h-[68px] w-[68px] items-center justify-center overflow-hidden rounded-full border-2 border-white bg-gradient-to-br ${t.gradient} text-lg font-black text-white sm:h-[74px] sm:w-[74px]`}>
+                              {t.logoUrl ? (
+                                <img src={t.logoUrl} alt={t.name} className="h-full w-full object-cover" />
+                              ) : (
+                                t.initials
+                              )}
                             </div>
                           </div>
                           {t.live && (
