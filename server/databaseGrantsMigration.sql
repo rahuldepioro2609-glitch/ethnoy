@@ -373,6 +373,9 @@ BEGIN
     ('mcq_studio_channels',                  'SELECT, INSERT',         ARRAY['handle', 'channel_name', 'logo_url', 'tagline', 'bio', 'youtube_channel_url', 'youtube_live_url', 'youtube_live_video_id', 'banner_tagline', 'accent_color', 'is_public', 'updated_at']),
     ('mcq_studio_channel_followers',         'SELECT, INSERT',         ARRAY['status', 'updated_at']),
     ('mcq_studio_payout_requests',           'SELECT, INSERT',         ARRAY['status', 'admin_note', 'updated_at']),
+    ('mcq_studio_question_folders',          'SELECT, INSERT, DELETE', ARRAY['name', 'subject', 'description', 'updated_at']),
+    ('mcq_studio_bank_questions',            'SELECT, INSERT, DELETE', ARRAY['folder_id', 'question_text', 'options_json', 'correct_index', 'explanation']),
+    ('mcq_studio_pdf_mart',                  'SELECT, INSERT, DELETE', ARRAY['title', 'subject', 'description', 'file_url', 'default_price_paise', 'is_active', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

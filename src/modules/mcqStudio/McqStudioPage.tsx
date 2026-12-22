@@ -17,11 +17,15 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  CheckSquare,
   FileText,
   FileUp,
   Film,
+  Folder,
+  FolderPlus,
   Globe,
   HardDrive,
+  ShoppingBag,
   IndianRupee,
   KeyRound,
   LayoutDashboard,
@@ -68,10 +72,13 @@ import {
   MCQ_STUDENT_FREE_TESTS,
   MCQ_STUDENT_MONTHLY_PASS_INR,
   MCQ_THEMES,
+  type McqBankQuestionItem,
   type McqChannelProfile,
   type McqLeaderboardEntry,
   type McqNoteItem,
   type McqPayoutRequest,
+  type McqPdfMartItem,
+  type McqQuestionBankFolder,
   type McqQuestionInput,
   type McqQuestionView,
   type McqRecordingItem,
@@ -104,6 +111,8 @@ type StudioTab =
   | 'explore'
   | 'studio'
   | 'converter'
+  | 'question-bank'
+  | 'pdf-mart'
   | 'recordings'
   | 'my-channel'
   | 'channel-view'
@@ -486,6 +495,29 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [notePriceInr, setNotePriceInr] = useState('49');
   const [endSeriesPriceInr, setEndSeriesPriceInr] = useState('0');
   const [liveTickerEdit, setLiveTickerEdit] = useState('');
+
+  // Question Bank (Folders + Reusable Saved Questions + Checkbox Import)
+  const [qbFolders, setQbFolders] = useState<McqQuestionBankFolder[]>([]);
+  const [qbQuestions, setQbQuestions] = useState<McqBankQuestionItem[]>([]);
+  const [selectedQbFolderId, setSelectedQbFolderId] = useState<string>('');
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderSubject, setNewFolderSubject] = useState('General Science');
+  const [qbBulkText, setQbBulkText] = useState('');
+  const [qbBusy, setQbBusy] = useState(false);
+  const [showQbImportModal, setShowQbImportModal] = useState(false);
+  const [importFolderId, setImportFolderId] = useState<string>('');
+  const [selectedImportIds, setSelectedImportIds] = useState<Set<string>>(new Set());
+  const [saveToBankFolderId, setSaveToBankFolderId] = useState<string>('');
+
+  // PDF Mart (Reusable Paid/Free PDF Library + 90/10 Revenue Split)
+  const [pdfMartItems, setPdfMartItems] = useState<McqPdfMartItem[]>([]);
+  const [martTitle, setMartTitle] = useState('');
+  const [martSubject, setMartSubject] = useState('General Science');
+  const [martDesc, setMartDesc] = useState('');
+  const [martUrl, setMartUrl] = useState('');
+  const [martPriceInr, setMartPriceInr] = useState('49');
+  const [martBusy, setMartBusy] = useState(false);
+  const [selectedMartIdForSession, setSelectedMartIdForSession] = useState('');
 
   // Recharge state
   const [selectedPack, setSelectedPack] = useState<string>('PACK_199_30H');
@@ -1003,13 +1035,15 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const loadAuthenticatedData = useCallback(async () => {
     if (!isSignedIn) return;
     try {
-      const [wRes, mRes, chRes, fRes, pRes, rRes] = await Promise.all([
+      const [wRes, mRes, chRes, fRes, pRes, rRes, qbRes, martRes] = await Promise.all([
         apiRequest<{ wallet: McqWallet; orders: RechargeOrderItem[]; storageOrders?: McqStorageOrder[] }>('/api/mcq-studio/wallet'),
         apiRequest<{ sessions: McqSessionSummary[] }>('/api/mcq-studio/my-sessions'),
         apiRequest<{ channel: McqChannelProfile | null }>('/api/mcq-studio/channel'),
         apiRequest<{ channelUserIds: string[] }>('/api/mcq-studio/following'),
         apiRequest<PayoutSummary>('/api/mcq-studio/payouts'),
         apiRequest<{ recordings: McqRecordingItem[] }>('/api/mcq-studio/recordings').catch(() => ({ recordings: [] })),
+        apiRequest<{ folders: McqQuestionBankFolder[]; questions: McqBankQuestionItem[] }>('/api/mcq-studio/question-bank').catch(() => ({ folders: [], questions: [] })),
+        apiRequest<{ items: McqPdfMartItem[] }>('/api/mcq-studio/pdf-mart').catch(() => ({ items: [] })),
       ]);
       setWallet(wRes.wallet);
       setRechargeOrders(wRes.orders ?? []);
@@ -1018,6 +1052,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setFollowingIds(new Set(fRes.channelUserIds ?? []));
       setPayoutSummary(pRes);
       setMyRecordings(rRes.recordings ?? []);
+      setQbFolders(qbRes.folders ?? []);
+      setQbQuestions(qbRes.questions ?? []);
+      setPdfMartItems(martRes.items ?? []);
+      if ((qbRes.folders ?? []).length > 0) {
+        setSelectedQbFolderId((prev) => prev || qbRes.folders[0].id);
+        setImportFolderId((prev) => prev || qbRes.folders[0].id);
+        setSaveToBankFolderId((prev) => prev || qbRes.folders[0].id);
+      }
       if (chRes.channel) {
         setMyChannel(chRes.channel);
         setChHandle(chRes.channel.handle);
@@ -1542,10 +1584,245 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setActiveSession((prev) => (prev ? { ...prev, notes: [res.note, ...prev.notes] } : prev));
       setNoteTitle('');
       setNoteUrl('');
+      setSelectedMartIdForSession('');
       notify('ok', `PDF attached! You keep ${100 - MCQ_PLATFORM_COMMISSION_PERCENT}% (${MCQ_PLATFORM_COMMISSION_PERCENT}% ELTNOY commission).`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not attach PDF.');
     }
+  };
+
+  // ================= QUESTION BANK & PDF MART HANDLERS =================
+  const handleCreateQbFolder = async () => {
+    if (!isSignedIn) {
+      openTeacherAuth('login');
+      return;
+    }
+    if (!newFolderName.trim()) {
+      notify('err', 'Enter a folder name (e.g., Physics Ch-1).');
+      return;
+    }
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ folder: McqQuestionBankFolder }>('/api/mcq-studio/question-bank/folders', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newFolderName.trim(),
+          subject: newFolderSubject.trim() || 'General',
+          description: '',
+        }),
+      });
+      setQbFolders((prev) => [res.folder, ...prev]);
+      setSelectedQbFolderId(res.folder.id);
+      setImportFolderId((prev) => prev || res.folder.id);
+      setSaveToBankFolderId((prev) => prev || res.folder.id);
+      setNewFolderName('');
+      notify('ok', `Folder "${res.folder.name}" created!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not create folder.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleDeleteQbFolder = async (folderId: string, folderName: string) => {
+    if (!window.confirm(`Delete folder "${folderName}" and all its saved questions?`)) return;
+    setQbBusy(true);
+    try {
+      await apiRequest(`/api/mcq-studio/question-bank/folders/${encodeURIComponent(folderId)}`, {
+        method: 'DELETE',
+      });
+      setQbFolders((prev) => {
+        const next = prev.filter((f) => f.id !== folderId);
+        if (selectedQbFolderId === folderId) setSelectedQbFolderId(next[0]?.id ?? '');
+        if (importFolderId === folderId) setImportFolderId(next[0]?.id ?? '');
+        if (saveToBankFolderId === folderId) setSaveToBankFolderId(next[0]?.id ?? '');
+        return next;
+      });
+      setQbQuestions((prev) => prev.filter((q) => q.folderId !== folderId));
+      notify('ok', `Folder "${folderName}" deleted.`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not delete folder.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleAddQuestionsToBank = async () => {
+    if (!selectedQbFolderId) {
+      notify('err', 'Select or create a folder first.');
+      return;
+    }
+    const parsed = parseSmartMcqs(qbBulkText);
+    if (parsed.length === 0) {
+      notify('err', 'Use Pipe format (Question | A | B | C | D | 2 | Explanation) or Q/A/B/C/D/Ans blocks.');
+      return;
+    }
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ savedCount: number; questions: McqBankQuestionItem[] }>(
+        `/api/mcq-studio/question-bank/folders/${encodeURIComponent(selectedQbFolderId)}/questions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ questions: parsed }),
+        },
+      );
+      setQbQuestions((prev) => [...prev, ...res.questions]);
+      setQbFolders((prev) =>
+        prev.map((f) =>
+          f.id === selectedQbFolderId ? { ...f, questionCount: f.questionCount + res.questions.length } : f,
+        ),
+      );
+      setQbBulkText('');
+      notify('ok', `Saved ${res.savedCount} MCQs into folder!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save questions to folder.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleDeleteBankQuestion = async (questionId: string) => {
+    setQbBusy(true);
+    try {
+      const target = qbQuestions.find((q) => q.id === questionId);
+      await apiRequest(`/api/mcq-studio/question-bank/questions/${encodeURIComponent(questionId)}`, {
+        method: 'DELETE',
+      });
+      setQbQuestions((prev) => prev.filter((q) => q.id !== questionId));
+      if (target) {
+        setQbFolders((prev) =>
+          prev.map((f) =>
+            f.id === target.folderId ? { ...f, questionCount: Math.max(0, f.questionCount - 1) } : f,
+          ),
+        );
+      }
+      setSelectedImportIds((prev) => {
+        if (!prev.has(questionId)) return prev;
+        const next = new Set(prev);
+        next.delete(questionId);
+        return next;
+      });
+      notify('ok', 'Question removed from folder.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not delete question.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleSaveDraftsToBank = async () => {
+    const targetFolderId = saveToBankFolderId || qbFolders[0]?.id || '';
+    if (!targetFolderId) {
+      notify('err', 'Create a folder in Question Bank first.');
+      return;
+    }
+    const validDrafts = draftQuestions.filter(
+      (q) => q.questionText.trim().length > 0 && q.options.filter((o) => o.trim().length > 0).length >= 2,
+    );
+    if (validDrafts.length === 0) {
+      notify('err', 'Add at least 1 valid MCQ before saving to Question Bank.');
+      return;
+    }
+    setQbBusy(true);
+    try {
+      const res = await apiRequest<{ savedCount: number; questions: McqBankQuestionItem[] }>(
+        `/api/mcq-studio/question-bank/folders/${encodeURIComponent(targetFolderId)}/questions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ questions: validDrafts }),
+        },
+      );
+      setQbQuestions((prev) => [...prev, ...res.questions]);
+      setQbFolders((prev) =>
+        prev.map((f) =>
+          f.id === targetFolderId ? { ...f, questionCount: f.questionCount + res.questions.length } : f,
+        ),
+      );
+      notify('ok', `Saved ${res.savedCount} draft MCQs to Question Bank!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save drafts to Question Bank.');
+    } finally {
+      setQbBusy(false);
+    }
+  };
+
+  const handleImportSelectedFromBank = () => {
+    const chosen = qbQuestions.filter((q) => selectedImportIds.has(q.id));
+    if (chosen.length === 0) {
+      notify('err', 'Select at least one question to import.');
+      return;
+    }
+    const mapped = chosen.map((q) => ({
+      questionText: q.questionText,
+      options: q.options.length >= 4 ? q.options.slice(0, 4) : [...q.options, '', '', '', ''].slice(0, 4),
+      correctIndex: q.correctIndex,
+      explanation: q.explanation,
+    }));
+    setDraftQuestions((prev) => {
+      const cleanPrev = prev.filter((q) => q.questionText.trim().length > 0);
+      return [...cleanPrev, ...mapped];
+    });
+    setSelectedImportIds(new Set());
+    setShowQbImportModal(false);
+    notify('ok', `Imported ${mapped.length} MCQs from Question Bank into your test!`);
+  };
+
+  const handleCreatePdfMartItem = async () => {
+    if (!isSignedIn) {
+      openTeacherAuth('login');
+      return;
+    }
+    if (!martTitle.trim() || !martUrl.trim()) {
+      notify('err', 'Enter PDF title and PDF / Google Drive link.');
+      return;
+    }
+    setMartBusy(true);
+    try {
+      const res = await apiRequest<{ item: McqPdfMartItem }>('/api/mcq-studio/pdf-mart', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: martTitle.trim(),
+          subject: martSubject.trim() || 'General',
+          description: martDesc.trim(),
+          fileUrl: martUrl.trim(),
+          priceInr: Math.max(0, Number(martPriceInr) || 0),
+        }),
+      });
+      setPdfMartItems((prev) => [res.item, ...prev]);
+      setMartTitle('');
+      setMartDesc('');
+      setMartUrl('');
+      notify('ok', `"${res.item.title}" saved to PDF Mart! You earn ${100 - MCQ_PLATFORM_COMMISSION_PERCENT}% per sale.`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save PDF to PDF Mart.');
+    } finally {
+      setMartBusy(false);
+    }
+  };
+
+  const handleDeletePdfMartItem = async (itemId: string) => {
+    setMartBusy(true);
+    try {
+      await apiRequest(`/api/mcq-studio/pdf-mart/${encodeURIComponent(itemId)}`, {
+        method: 'DELETE',
+      });
+      setPdfMartItems((prev) => prev.filter((it) => it.id !== itemId));
+      if (selectedMartIdForSession === itemId) setSelectedMartIdForSession('');
+      notify('ok', 'PDF removed from PDF Mart.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not remove PDF.');
+    } finally {
+      setMartBusy(false);
+    }
+  };
+
+  const handleSelectMartForSession = (itemId: string) => {
+    setSelectedMartIdForSession(itemId);
+    const picked = pdfMartItems.find((it) => it.id === itemId);
+    if (!picked) return;
+    setNoteTitle(picked.title);
+    setNoteUrl(picked.fileUrl);
+    setNotePriceInr(String(Math.round(picked.defaultPricePaise) / 100));
   };
 
   const handleSaveChannel = async () => {
@@ -1666,6 +1943,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     { id: 'explore', label: 'Channels & Live', icon: <Radio className="h-4 w-4" /> },
     { id: 'studio', label: 'Teaching Studio', icon: <Tv className="h-4 w-4" />, authRequired: true },
     { id: 'converter', label: 'MCQ Converter', icon: <FileUp className="h-4 w-4" />, authRequired: true },
+    { id: 'question-bank', label: 'Question Bank', icon: <Folder className="h-4 w-4" />, authRequired: true },
+    { id: 'pdf-mart', label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" />, authRequired: true },
     { id: 'recordings', label: 'Recordings & Cloud', icon: <HardDrive className="h-4 w-4" /> },
     { id: 'my-channel', label: 'My Channel', icon: <Youtube className="h-4 w-4" />, authRequired: true },
     { id: 'earnings', label: 'Earnings & Payouts', icon: <IndianRupee className="h-4 w-4" />, authRequired: true },
@@ -3765,11 +4044,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                                         </span>
                                         <span className="flex-1">{opt}</span>
                                         {isSelected && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-                                        {!isSelected && isCorrect && (
-                                          <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-200">
-                                            Key
-                                          </span>
-                                        )}
                                       </button>
                                     );
                                   })}
@@ -4004,6 +4278,40 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         </div>
                       </div>
 
+                      {/* Private Teacher Answer & Explanation (Off-Broadcast Helper) */}
+                      {currentQ && (
+                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="flex items-center gap-1.5 text-xs font-black text-emerald-950">
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                              Teacher Answer Key
+                            </h3>
+                            <span className="rounded-full bg-emerald-200/70 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-900">
+                              Private · Off-Screen
+                            </span>
+                          </div>
+                          <div className="mt-2 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs">
+                            <p className="font-black text-emerald-800">
+                              Correct Answer:{' '}
+                              {typeof currentQ.correctIndex === 'number'
+                                ? OPTION_LETTERS[currentQ.correctIndex] ?? '—'
+                                : '—'}
+                            </p>
+                            <p className="mt-0.5 font-semibold text-slate-800">
+                              {typeof currentQ.correctIndex === 'number'
+                                ? currentQ.options[currentQ.correctIndex] ?? '—'
+                                : '—'}
+                            </p>
+                          </div>
+                          <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-950">
+                            <span className="font-black">Explanation: </span>
+                            {currentQ.explanation?.trim()
+                              ? currentQ.explanation
+                              : 'No explanation saved for this question.'}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Question Queue (matches mockup) */}
                       <div className="rounded-2xl border border-slate-200 bg-white p-4">
                         <h3 className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
@@ -4035,11 +4343,40 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         </div>
                       </div>
 
-                      {/* Attach PDF Notes (10% Commission) */}
+                      {/* PDF Mart Notes (Import from PDF Mart + 90% Teacher / 10% ELTNOY Split) */}
                       <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
-                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
-                          <FileText className="h-4 w-4 text-[#6D28D9]" /> Sell PDF Notes ({MCQ_PLATFORM_COMMISSION_PERCENT}% ELTNOY Fee)
-                        </h3>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
+                            <ShoppingBag className="h-4 w-4 text-[#6D28D9]" /> PDF Mart Notes
+                          </h3>
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700">
+                            {100 - MCQ_PLATFORM_COMMISSION_PERCENT}% Yours · {MCQ_PLATFORM_COMMISSION_PERCENT}% Fee
+                          </span>
+                        </div>
+
+                        {pdfMartItems.length > 0 ? (
+                          <select
+                            value={selectedMartIdForSession}
+                            onChange={(e) => handleSelectMartForSession(e.target.value)}
+                            className="w-full rounded-xl border border-purple-200 bg-purple-50/60 px-2.5 py-2 text-xs font-bold text-[#231059]"
+                          >
+                            <option value="">Import from PDF Mart ({pdfMartItems.length} saved)...</option>
+                            {pdfMartItems.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.title} ({item.subject} · ₹{Math.round(item.defaultPricePaise) / 100})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setTab('pdf-mart')}
+                            className="w-full rounded-xl border border-dashed border-purple-200 bg-purple-50/40 px-3 py-1.5 text-[11px] font-bold text-[#6D28D9] hover:bg-purple-50 cursor-pointer"
+                          >
+                            + Add reusable PDFs in PDF Mart tab
+                          </button>
+                        )}
+
                         <input
                           value={noteTitle}
                           onChange={(e) => setNoteTitle(e.target.value)}
@@ -4059,16 +4396,29 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             value={notePriceInr}
                             onChange={(e) => setNotePriceInr(e.target.value)}
                             placeholder="Price ₹"
-                            className="w-24 rounded-xl border border-slate-200 px-2.5 py-2 text-xs"
+                            className="w-24 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
                           />
                           <button
                             type="button"
                             onClick={() => void handleAttachNote()}
-                            className="flex-1 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white cursor-pointer"
+                            className="flex-1 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
                           >
-                            Attach PDF
+                            Attach to Video
                           </button>
                         </div>
+                        {Number(notePriceInr) > 0 && (
+                          <p className="text-[10px] font-semibold text-slate-500">
+                            Per sale: You earn{' '}
+                            <strong className="text-emerald-700">
+                              ₹{Math.round(Number(notePriceInr) * ((100 - MCQ_PLATFORM_COMMISSION_PERCENT) / 100) * 100) / 100}
+                            </strong>{' '}
+                            ({100 - MCQ_PLATFORM_COMMISSION_PERCENT}%) · ELTNOY:{' '}
+                            <strong>
+                              ₹{Math.round(Number(notePriceInr) * (MCQ_PLATFORM_COMMISSION_PERCENT / 100) * 100) / 100}
+                            </strong>{' '}
+                            ({MCQ_PLATFORM_COMMISSION_PERCENT}%)
+                          </p>
+                        )}
                       </div>
 
                       {/* End Session & Auto-Generate Test Series */}
@@ -4208,17 +4558,180 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     ))}
                   </div>
 
-                  {/* Smart Bulk Converter */}
+                  {/* Smart Bulk Converter + Import from Question Bank */}
                   <div className="rounded-2xl border-2 border-dashed border-purple-300 bg-purple-50/40 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-extrabold text-[#231059]">
-                        Paste Bulk MCQs or Upload Text / CSV File
+                        Paste Bulk MCQs, Upload File, or Import from Question Bank
                       </p>
-                      <label className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-[#6D28D9] shadow-xs border border-purple-200 cursor-pointer hover:bg-purple-50">
-                        <FileUp className="h-3.5 w-3.5" /> Upload .txt / .csv
-                        <input type="file" accept=".txt,.csv,text/plain" onChange={handleFileUpload} className="hidden" />
-                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!importFolderId && qbFolders.length > 0) {
+                              setImportFolderId(qbFolders[0].id);
+                            }
+                            setShowQbImportModal((prev) => !prev);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Folder className="h-3.5 w-3.5 text-emerald-400" />
+                          Import from Question Bank ({qbQuestions.length})
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-[#6D28D9] shadow-xs border border-purple-200 cursor-pointer hover:bg-purple-50">
+                          <FileUp className="h-3.5 w-3.5" /> Upload .txt / .csv
+                          <input type="file" accept=".txt,.csv,text/plain" onChange={handleFileUpload} className="hidden" />
+                        </label>
+                      </div>
                     </div>
+
+                    {showQbImportModal && (
+                      <div className="mt-3 space-y-3 rounded-2xl border border-indigo-200 bg-white p-3.5 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                          <p className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
+                            <CheckSquare className="h-4 w-4 text-[#6D28D9]" /> Pick Folder &amp; Select Questions
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setShowQbImportModal(false)}
+                            className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                          >
+                            Close
+                          </button>
+                        </div>
+
+                        {qbFolders.length === 0 ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
+                            <p className="text-xs text-slate-600">
+                              No Question Bank folders yet. Create folders and save MCQs once in the Question Bank tab.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowQbImportModal(false);
+                                setTab('question-bank');
+                              }}
+                              className="rounded-lg bg-[#6D28D9] px-3 py-1.5 text-[11px] font-extrabold text-white cursor-pointer"
+                            >
+                              Open Question Bank
+                            </button>
+                          </div>
+                        ) : (
+                          (() => {
+                            const activePickFolderId = importFolderId || qbFolders[0]?.id || '';
+                            const pickableQuestions = qbQuestions.filter((q) => q.folderId === activePickFolderId);
+                            const allInFolderSelected =
+                              pickableQuestions.length > 0 &&
+                              pickableQuestions.every((q) => selectedImportIds.has(q.id));
+                            return (
+                              <>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <select
+                                    value={activePickFolderId}
+                                    onChange={(e) => setImportFolderId(e.target.value)}
+                                    className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#0B1942]"
+                                  >
+                                    {qbFolders.map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.name} ({f.subject} · {f.questionCount} MCQs)
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedImportIds((prev) => {
+                                        const next = new Set(prev);
+                                        if (allInFolderSelected) {
+                                          pickableQuestions.forEach((q) => next.delete(q.id));
+                                        } else {
+                                          pickableQuestions.forEach((q) => next.add(q.id));
+                                        }
+                                        return next;
+                                      });
+                                    }}
+                                    className="rounded-xl border border-purple-200 bg-purple-50 px-3 py-1.5 text-[11px] font-extrabold text-[#231059] cursor-pointer"
+                                  >
+                                    {allInFolderSelected ? 'Clear Folder' : 'Select All'}
+                                  </button>
+                                </div>
+
+                                {pickableQuestions.length === 0 ? (
+                                  <p className="py-3 text-center text-xs text-slate-500">
+                                    No saved questions in this folder yet.
+                                  </p>
+                                ) : (
+                                  <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                                    {pickableQuestions.map((q, idx) => {
+                                      const checked = selectedImportIds.has(q.id);
+                                      return (
+                                        <label
+                                          key={q.id}
+                                          className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-xs cursor-pointer transition ${
+                                            checked
+                                              ? 'border-[#6D28D9] bg-purple-50/70'
+                                              : 'border-slate-200 bg-slate-50/50 hover:border-purple-200'
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => {
+                                              setSelectedImportIds((prev) => {
+                                                const next = new Set(prev);
+                                                if (next.has(q.id)) next.delete(q.id);
+                                                else next.add(q.id);
+                                                return next;
+                                              });
+                                            }}
+                                            className="mt-0.5 h-4 w-4 rounded accent-[#6D28D9]"
+                                          />
+                                          <div className="min-w-0 flex-1">
+                                            <p className="font-bold text-[#0B1942]">
+                                              <span className="mr-1 text-[#6D28D9]">Q{idx + 1}.</span>
+                                              {q.questionText}
+                                            </p>
+                                            <p className="mt-0.5 text-[11px] text-emerald-700 font-semibold">
+                                              Ans: {OPTION_LETTERS[q.correctIndex]}. {q.options[q.correctIndex] ?? ''}
+                                            </p>
+                                          </div>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                                  <span className="text-[11px] font-bold text-slate-600">
+                                    {selectedImportIds.size} question(s) selected
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    {selectedImportIds.size > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedImportIds(new Set())}
+                                        className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-600 cursor-pointer"
+                                      >
+                                        Clear All
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={selectedImportIds.size === 0}
+                                      onClick={handleImportSelectedFromBank}
+                                      className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                    >
+                                      Import Selected ({selectedImportIds.size})
+                                    </button>
+                                  </div>
+                                </div>
+                              </>
+                            );
+                          })()
+                        )}
+                      </div>
+                    )}
+
                     <textarea
                       rows={4}
                       value={bulkText}
@@ -4319,6 +4832,29 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     >
                       Save &amp; Open in Teaching Studio ({draftQuestions.length})
                     </button>
+                    {qbFolders.length > 0 && (
+                      <div className="flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/60 px-2 py-1">
+                        <select
+                          value={saveToBankFolderId || qbFolders[0]?.id || ''}
+                          onChange={(e) => setSaveToBankFolderId(e.target.value)}
+                          className="rounded-lg border border-purple-200 bg-white px-2 py-1 text-[11px] font-bold text-[#0B1942]"
+                        >
+                          {qbFolders.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={qbBusy}
+                          onClick={() => void handleSaveDraftsToBank()}
+                          className="rounded-lg bg-[#6D28D9] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
+                        >
+                          Save to Bank
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -4345,6 +4881,383 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           </p>
                         </button>
                       ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ================= 4B. QUESTION BANK (FOLDERS) ================= */}
+            {tab === 'question-bank' && (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                {/* Left Column: Create & List Folders */}
+                <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
+                        <Folder className="h-4 w-4 text-[#6D28D9]" /> Question Bank Folders ({qbFolders.length})
+                      </h2>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        Save MCQs once by chapter/subject and import into any class or test.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 rounded-2xl border border-purple-200 bg-purple-50/50 p-3.5">
+                    <p className="flex items-center gap-1 text-[11px] font-black text-[#231059]">
+                      <FolderPlus className="h-3.5 w-3.5" /> New Folder
+                    </p>
+                    <input
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder="Folder Name (e.g., Physics Ch-1 Motion)"
+                      className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs"
+                    />
+                    <input
+                      value={newFolderSubject}
+                      onChange={(e) => setNewFolderSubject(e.target.value)}
+                      placeholder="Subject (e.g., Science, Maths, GK)"
+                      className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={qbBusy}
+                      onClick={() => void handleCreateQbFolder()}
+                      className="w-full rounded-xl bg-[#6D28D9] py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
+                    >
+                      {qbBusy ? 'Saving...' : 'Create Folder'}
+                    </button>
+                  </div>
+
+                  {qbFolders.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                      No folders yet. Create your first Question Bank folder above.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {qbFolders.map((folder) => {
+                        const isSelected = folder.id === selectedQbFolderId;
+                        return (
+                          <div
+                            key={folder.id}
+                            className={`flex items-center justify-between gap-2 rounded-2xl border p-3 transition ${
+                              isSelected
+                                ? 'border-[#6D28D9] bg-purple-50/80 shadow-xs'
+                                : 'border-slate-200 bg-slate-50/60 hover:border-purple-200'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedQbFolderId(folder.id)}
+                              className="min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                {folder.subject} · {folder.questionCount} MCQs
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={qbBusy}
+                              onClick={() => void handleDeleteQbFolder(folder.id, folder.name)}
+                              title="Delete folder"
+                              className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Column: Questions in Selected Folder */}
+                <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 lg:col-span-2">
+                  {(() => {
+                    const activeFolder = qbFolders.find((f) => f.id === selectedQbFolderId) ?? null;
+                    const folderQuestions = activeFolder
+                      ? qbQuestions.filter((q) => q.folderId === activeFolder.id)
+                      : [];
+                    if (!activeFolder) {
+                      return (
+                        <div className="grid min-h-[260px] place-items-center text-center">
+                          <div className="space-y-2">
+                            <Folder className="mx-auto h-8 w-8 text-slate-300" />
+                            <p className="text-sm font-black text-[#0B1942]">Select or Create a Folder</p>
+                            <p className="text-xs text-slate-500">
+                              Organize your saved MCQs by chapter or exam, then pick them with checkboxes inside MCQ Converter.
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                          <div>
+                            <h3 className="text-base font-black text-[#0B1942]">{activeFolder.name}</h3>
+                            <p className="text-xs text-slate-500">
+                              {activeFolder.subject} · {folderQuestions.length} saved questions
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setImportFolderId(activeFolder.id);
+                              setSelectedImportIds(new Set());
+                              setShowQbImportModal(true);
+                              setTab('converter');
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            <CheckSquare className="h-3.5 w-3.5" /> Import into Test / Class
+                          </button>
+                        </div>
+
+                        {/* Add Questions to Folder */}
+                        <div className="rounded-2xl border-2 border-dashed border-purple-200 bg-purple-50/40 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-extrabold text-[#231059]">
+                              Add MCQs to &ldquo;{activeFolder.name}&rdquo;
+                            </p>
+                            <label className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs font-extrabold text-[#6D28D9] cursor-pointer hover:bg-purple-50">
+                              <FileUp className="h-3.5 w-3.5" /> Upload .txt / .csv
+                              <input
+                                type="file"
+                                accept=".txt,.csv,text/plain"
+                                onChange={(ev) => {
+                                  const file = ev.target.files?.[0];
+                                  if (!file) return;
+                                  const reader = new FileReader();
+                                  reader.onload = () => setQbBulkText(String(reader.result ?? ''));
+                                  reader.readAsText(file);
+                                  ev.target.value = '';
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                          <textarea
+                            rows={4}
+                            value={qbBulkText}
+                            onChange={(e) => setQbBulkText(e.target.value)}
+                            placeholder={`Paste Pipe format:\nQuestion? | Opt A | Opt B | Opt C | Opt D | 2 | Optional explanation\n\nOr Q/A/B/C/D/Ans blocks!`}
+                            className="mt-2.5 w-full rounded-xl border border-purple-200 bg-white p-2.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={qbBusy}
+                            onClick={() => void handleAddQuestionsToBank()}
+                            className="mt-2 rounded-xl bg-[#0B1942] px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                          >
+                            {qbBusy ? 'Saving...' : 'Save Questions to Folder'}
+                          </button>
+                        </div>
+
+                        {/* Saved Questions List */}
+                        {folderQuestions.length === 0 ? (
+                          <p className="py-6 text-center text-xs text-slate-500">
+                            No MCQs saved in this folder yet. Paste questions above to save them permanently.
+                          </p>
+                        ) : (
+                          <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-1">
+                            {folderQuestions.map((q, idx) => (
+                              <div key={q.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-xs font-black text-[#0B1942]">
+                                    <span className="mr-1.5 text-[#6D28D9]">Q{idx + 1}.</span>
+                                    {q.questionText}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    disabled={qbBusy}
+                                    onClick={() => void handleDeleteBankQuestion(q.id)}
+                                    className="shrink-0 rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                    title="Delete question"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                  {q.options.map((opt, oIdx) => (
+                                    <div
+                                      key={oIdx}
+                                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                                        oIdx === q.correctIndex
+                                          ? 'border border-emerald-300 bg-emerald-50 text-emerald-900'
+                                          : 'border border-slate-200 bg-white text-slate-700'
+                                      }`}
+                                    >
+                                      <strong className="mr-1">{OPTION_LETTERS[oIdx]}.</strong> {opt}
+                                    </div>
+                                  ))}
+                                </div>
+                                {q.explanation && (
+                                  <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                                    <strong>Explanation:</strong> {q.explanation}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {/* ================= 4C. PDF MART (REUSABLE STUDY MATERIAL + 90/10 SPLIT) ================= */}
+            {tab === 'pdf-mart' && (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                {/* Add PDF to PDF Mart */}
+                <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5">
+                  <div>
+                    <h2 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
+                      <ShoppingBag className="h-4 w-4 text-[#6D28D9]" /> Add Material to PDF Mart
+                    </h2>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Upload all your PDF notes &amp; sheets once. Import any PDF into your live videos and set your own price.
+                    </p>
+                  </div>
+
+                  <input
+                    value={martTitle}
+                    onChange={(e) => setMartTitle(e.target.value)}
+                    placeholder="PDF Title (e.g., Complete Physics Formula Sheet)"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                  <input
+                    value={martSubject}
+                    onChange={(e) => setMartSubject(e.target.value)}
+                    placeholder="Subject / Category (e.g., Science, SSC, NEET)"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                  <input
+                    value={martUrl}
+                    onChange={(e) => setMartUrl(e.target.value)}
+                    placeholder="PDF / Google Drive Share Link"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={martDesc}
+                    onChange={(e) => setMartDesc(e.target.value)}
+                    placeholder="Short description for students (optional)"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Default Price (₹, 0 for Free)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={martPriceInr}
+                      onChange={(e) => setMartPriceInr(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+
+                  {(() => {
+                    const price = Math.max(0, Number(martPriceInr) || 0);
+                    const fee = Math.round(price * (MCQ_PLATFORM_COMMISSION_PERCENT / 100) * 100) / 100;
+                    const teacherShare = Math.round((price - fee) * 100) / 100;
+                    return (
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px]">
+                        <p className="font-black text-emerald-950">Revenue Split Preview (90% / 10%)</p>
+                        <div className="mt-1 flex items-center justify-between text-emerald-900">
+                          <span>Your Earning ({100 - MCQ_PLATFORM_COMMISSION_PERCENT}%):</span>
+                          <span className="font-black">₹{teacherShare}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>ELTNOY Platform Fee ({MCQ_PLATFORM_COMMISSION_PERCENT}%):</span>
+                          <span className="font-bold">₹{fee}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    disabled={martBusy}
+                    onClick={() => void handleCreatePdfMartItem()}
+                    className="w-full rounded-xl bg-[#6D28D9] py-2.5 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
+                  >
+                    {martBusy ? 'Saving...' : 'Save to PDF Mart'}
+                  </button>
+                </div>
+
+                {/* PDF Mart Library */}
+                <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 lg:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-black text-[#0B1942]">My PDF Mart ({pdfMartItems.length})</h2>
+                      <p className="text-xs text-slate-500">
+                        You keep {100 - MCQ_PLATFORM_COMMISSION_PERCENT}% of every sale; {MCQ_PLATFORM_COMMISSION_PERCENT}% goes to ELTNOY automatically.
+                      </p>
+                    </div>
+                  </div>
+
+                  {pdfMartItems.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center">
+                      <ShoppingBag className="mx-auto h-8 w-8 text-slate-300" />
+                      <p className="mt-2 text-sm font-black text-[#0B1942]">Your PDF Mart is Empty</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Add your study notes, chapter PDFs, or question sheets on the left to reuse them across all live videos.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {pdfMartItems.map((item) => {
+                        const priceInr = Math.round(item.defaultPricePaise) / 100;
+                        const commissionPct = item.platformCommissionPercent || MCQ_PLATFORM_COMMISSION_PERCENT;
+                        const teacherShare = Math.round(priceInr * ((100 - commissionPct) / 100) * 100) / 100;
+                        return (
+                          <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-[#231059]">
+                                  {item.subject}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={martBusy}
+                                  onClick={() => void handleDeletePdfMartItem(item.id)}
+                                  className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                  title="Delete PDF"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              <h3 className="mt-2 text-sm font-black text-[#0B1942]">{item.title}</h3>
+                              {item.description && (
+                                <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{item.description}</p>
+                              )}
+                            </div>
+                            <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-2.5">
+                              <div>
+                                <p className="text-xs font-black text-emerald-700">
+                                  {priceInr > 0 ? `₹${priceInr}` : 'FREE'}
+                                </p>
+                                {priceInr > 0 && (
+                                  <p className="text-[10px] font-semibold text-slate-500">
+                                    You get ₹{teacherShare} ({100 - commissionPct}%)
+                                  </p>
+                                )}
+                              </div>
+                              <a
+                                href={item.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#0B1942] hover:border-purple-300"
+                              >
+                                Open PDF
+                              </a>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

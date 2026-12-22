@@ -355,3 +355,39 @@ export interface McqStudentAttemptSummary {
   bestPercentage: number;
   totalQuestionsSolved: number;
 }
+
+export interface McqQuestionBankFolder {
+  id: string;
+  teacherId: string;
+  name: string;
+  subject: string;
+  description: string;
+  questionCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McqBankQuestionItem {
+  id: string;
+  folderId: string;
+  teacherId: string;
+  questionText: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  createdAt: string;
+}
+
+export interface McqPdfMartItem {
+  id: string;
+  teacherId: string;
+  title: string;
+  subject: string;
+  description: string;
+  fileUrl: string;
+  defaultPricePaise: number;
+  platformCommissionPercent: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

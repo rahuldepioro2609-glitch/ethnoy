@@ -3154,5 +3154,301 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id, status: decision });
   }));
 
+  // ================= QUESTION BANK (FOLDERS & REUSABLE QUESTIONS) =================
+  const questionFolderSchema = z.object({
+    name: z.string().trim().min(2, 'Enter a folder name').max(120),
+    subject: z.string().trim().min(1).max(80).optional().default('General'),
+    description: z.string().trim().max(400).optional().default(''),
+  }).strict();
+
+  const bankQuestionsBulkSchema = z.object({
+    questions: z.array(questionSchema).min(1, 'Add at least 1 question').max(200),
+  }).strict();
+
+  const pdfMartCreateSchema = z.object({
+    title: z.string().trim().min(2, 'Enter a PDF title').max(160),
+    subject: z.string().trim().min(1).max(80).optional().default('General'),
+    description: z.string().trim().max(600).optional().default(''),
+    fileUrl: z.string().trim().min(4, 'Enter a valid PDF or Drive URL').max(1200),
+    priceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
+  }).strict();
+
+  const pdfMartUpdateSchema = z.object({
+    title: z.string().trim().min(2).max(160).optional(),
+    subject: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(600).optional(),
+    fileUrl: z.string().trim().min(4).max(1200).optional(),
+    priceInr: z.coerce.number().min(0).max(50_000).optional(),
+    isActive: z.boolean().optional(),
+  }).strict();
+
+  router.get('/mcq-studio/question-bank', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const folderId = typeof request.query.folderId === 'string' ? request.query.folderId.trim() : '';
+
+    const [foldersRes, questionsRes] = await Promise.all([
+      database.query(
+        `SELECT f.*, COALESCE(cnt.q_count, 0)::int AS question_count
+           FROM mcq_studio_question_folders f
+           LEFT JOIN (
+             SELECT folder_id, COUNT(*)::int AS q_count
+               FROM mcq_studio_bank_questions
+              WHERE teacher_id = $1
+              GROUP BY folder_id
+           ) cnt ON cnt.folder_id = f.id
+          WHERE f.teacher_id = $1
+          ORDER BY f.updated_at DESC, f.created_at DESC
+          LIMIT 100`,
+        [user.id],
+      ),
+      folderId && UUID_OR_ID.test(folderId)
+        ? database.query(
+            `SELECT * FROM mcq_studio_bank_questions
+              WHERE teacher_id = $1 AND folder_id = $2
+              ORDER BY created_at DESC LIMIT 500`,
+            [user.id, folderId],
+          )
+        : database.query(
+            `SELECT * FROM mcq_studio_bank_questions
+              WHERE teacher_id = $1
+              ORDER BY created_at DESC LIMIT 500`,
+            [user.id],
+          ),
+    ]);
+
+    response.set('Cache-Control', 'no-store').json({
+      folders: foldersRes.rows.map((r) => ({
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        name: String(r.name),
+        subject: String(r.subject ?? 'General'),
+        description: String(r.description ?? ''),
+        questionCount: Number(r.question_count ?? 0),
+        createdAt: iso(r.created_at),
+        updatedAt: iso(r.updated_at),
+      })),
+      questions: questionsRes.rows.map((r) => ({
+        id: String(r.id),
+        folderId: String(r.folder_id),
+        teacherId: String(r.teacher_id),
+        questionText: String(r.question_text),
+        options: Array.isArray(r.options_json) ? r.options_json.map(String) : [],
+        correctIndex: Number(r.correct_index ?? 0),
+        explanation: String(r.explanation ?? ''),
+        createdAt: iso(r.created_at),
+      })),
+    });
+  }));
+
+  router.post('/mcq-studio/question-bank/folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(questionFolderSchema, request);
+    const id = `mcqf-${randomUUID().slice(0, 12)}`;
+    const { rows } = await database.query(
+      `INSERT INTO mcq_studio_question_folders (id, teacher_id, name, subject, description)
+       VALUES ($1,$2,$3,$4,$5)
+       RETURNING *`,
+      [id, user.id, data.name, data.subject, data.description],
+    );
+    const r = rows[0];
+    response.status(201).json({
+      folder: {
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        name: String(r.name),
+        subject: String(r.subject ?? 'General'),
+        description: String(r.description ?? ''),
+        questionCount: 0,
+        createdAt: iso(r.created_at),
+        updatedAt: iso(r.updated_at),
+      },
+    });
+  }));
+
+  router.delete('/mcq-studio/question-bank/folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
+    const del = await database.query(
+      'DELETE FROM mcq_studio_question_folders WHERE id = $1 AND teacher_id = $2 RETURNING id',
+      [id, user.id],
+    );
+    if (!del.rows[0]) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
+    response.json({ ok: true, id });
+  }));
+
+  router.post('/mcq-studio/question-bank/folders/:id/questions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const folderId = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(folderId)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
+    const folderCheck = await database.query(
+      'SELECT id FROM mcq_studio_question_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      [folderId, user.id],
+    );
+    if (!folderCheck.rows[0]) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
+
+    const data = parseBody(bankQuestionsBulkSchema, request);
+    const inserted: Array<Record<string, unknown>> = [];
+    for (const q of data.questions) {
+      const qId = `mcqb-${randomUUID().slice(0, 12)}`;
+      const safeCorrect = Math.min(Math.max(0, q.correctIndex), Math.max(0, q.options.length - 1));
+      const { rows } = await database.query(
+        `INSERT INTO mcq_studio_bank_questions (id, folder_id, teacher_id, question_text, options_json, correct_index, explanation)
+         VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)
+         RETURNING *`,
+        [qId, folderId, user.id, q.questionText, JSON.stringify(q.options), safeCorrect, q.explanation],
+      );
+      if (rows[0]) inserted.push(rows[0]);
+    }
+    await database.query('UPDATE mcq_studio_question_folders SET updated_at = NOW() WHERE id = $1', [folderId]);
+
+    response.status(201).json({
+      savedCount: inserted.length,
+      questions: inserted.map((r) => ({
+        id: String(r.id),
+        folderId: String(r.folder_id),
+        teacherId: String(r.teacher_id),
+        questionText: String(r.question_text),
+        options: Array.isArray(r.options_json) ? r.options_json.map(String) : [],
+        correctIndex: Number(r.correct_index ?? 0),
+        explanation: String(r.explanation ?? ''),
+        createdAt: iso(r.created_at),
+      })),
+    });
+  }));
+
+  router.delete('/mcq-studio/question-bank/questions/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
+    const del = await database.query(
+      'DELETE FROM mcq_studio_bank_questions WHERE id = $1 AND teacher_id = $2 RETURNING id',
+      [id, user.id],
+    );
+    if (!del.rows[0]) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
+    response.json({ ok: true, id });
+  }));
+
+  // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY, 90/10 SPLIT) =================
+  router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const { rows } = await database.query(
+      `SELECT * FROM mcq_studio_pdf_mart
+        WHERE teacher_id = $1
+        ORDER BY updated_at DESC, created_at DESC
+        LIMIT 200`,
+      [user.id],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      items: rows.map((r) => ({
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        title: String(r.title),
+        subject: String(r.subject ?? 'General'),
+        description: String(r.description ?? ''),
+        fileUrl: String(r.file_url),
+        defaultPricePaise: Number(r.default_price_paise ?? 0),
+        platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
+        isActive: Boolean(r.is_active),
+        createdAt: iso(r.created_at),
+        updatedAt: iso(r.updated_at),
+      })),
+    });
+  }));
+
+  router.post('/mcq-studio/pdf-mart', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(pdfMartCreateSchema, request);
+    const id = `mcqp-${randomUUID().slice(0, 12)}`;
+    const pricePaise = Math.round(data.priceInr * 100);
+    const { rows } = await database.query(
+      `INSERT INTO mcq_studio_pdf_mart (
+         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING *`,
+      [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT],
+    );
+    const r = rows[0];
+    response.status(201).json({
+      item: {
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        title: String(r.title),
+        subject: String(r.subject ?? 'General'),
+        description: String(r.description ?? ''),
+        fileUrl: String(r.file_url),
+        defaultPricePaise: Number(r.default_price_paise ?? 0),
+        platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
+        isActive: Boolean(r.is_active),
+        createdAt: iso(r.created_at),
+        updatedAt: iso(r.updated_at),
+      },
+    });
+  }));
+
+  router.patch('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    const data = parseBody(pdfMartUpdateSchema, request);
+    const existing = await database.query(
+      'SELECT * FROM mcq_studio_pdf_mart WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      [id, user.id],
+    );
+    const cur = existing.rows[0];
+    if (!cur) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+
+    const { rows } = await database.query(
+      `UPDATE mcq_studio_pdf_mart
+          SET title = $2,
+              subject = $3,
+              description = $4,
+              file_url = $5,
+              default_price_paise = $6,
+              is_active = $7,
+              updated_at = NOW()
+        WHERE id = $1 AND teacher_id = $8
+        RETURNING *`,
+      [
+        id,
+        data.title ?? String(cur.title),
+        data.subject ?? String(cur.subject ?? 'General'),
+        data.description ?? String(cur.description ?? ''),
+        data.fileUrl ?? String(cur.file_url),
+        typeof data.priceInr === 'number' ? Math.round(data.priceInr * 100) : Number(cur.default_price_paise ?? 0),
+        typeof data.isActive === 'boolean' ? data.isActive : Boolean(cur.is_active),
+        user.id,
+      ],
+    );
+    const r = rows[0];
+    response.json({
+      item: {
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        title: String(r.title),
+        subject: String(r.subject ?? 'General'),
+        description: String(r.description ?? ''),
+        fileUrl: String(r.file_url),
+        defaultPricePaise: Number(r.default_price_paise ?? 0),
+        platformCommissionPercent: Number(r.platform_commission_percent ?? DEFAULT_COMMISSION_PERCENT),
+        isActive: Boolean(r.is_active),
+        createdAt: iso(r.created_at),
+        updatedAt: iso(r.updated_at),
+      },
+    });
+  }));
+
+  router.delete('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    const del = await database.query(
+      'DELETE FROM mcq_studio_pdf_mart WHERE id = $1 AND teacher_id = $2 RETURNING id',
+      [id, user.id],
+    );
+    if (!del.rows[0]) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    response.json({ ok: true, id });
+  }));
+
   return router;
 }

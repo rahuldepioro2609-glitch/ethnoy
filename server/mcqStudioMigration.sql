@@ -421,3 +421,51 @@ ALTER TABLE mcq_studio_student_test_ledger
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_test_ledger_student_history
   ON mcq_studio_student_test_ledger (student_id, created_at DESC);
+
+-- Phase 3: Teacher Question Bank (Folders + Reusable Saved Questions) & PDF Mart
+CREATE TABLE IF NOT EXISTS mcq_studio_question_folders (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  name text NOT NULL,
+  subject text NOT NULL DEFAULT 'General',
+  description text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_folders_teacher
+  ON mcq_studio_question_folders (teacher_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_bank_questions (
+  id text PRIMARY KEY,
+  folder_id text NOT NULL REFERENCES mcq_studio_question_folders(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  question_text text NOT NULL,
+  options_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+  correct_index integer NOT NULL DEFAULT 0 CHECK (correct_index >= 0 AND correct_index <= 5),
+  explanation text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_bank_questions_folder
+  ON mcq_studio_bank_questions (folder_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_bank_questions_teacher
+  ON mcq_studio_bank_questions (teacher_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_mart (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  title text NOT NULL,
+  subject text NOT NULL DEFAULT 'General',
+  description text NOT NULL DEFAULT '',
+  file_url text NOT NULL,
+  default_price_paise integer NOT NULL DEFAULT 0 CHECK (default_price_paise >= 0),
+  platform_commission_percent integer NOT NULL DEFAULT 10 CHECK (platform_commission_percent BETWEEN 0 AND 100),
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_mart_teacher
+  ON mcq_studio_pdf_mart (teacher_id, created_at DESC);
