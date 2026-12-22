@@ -465,6 +465,8 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         (wallet.creditsSeconds === 0 && wallet.freeTrialsRemaining === 0)),
   );
 
+  const isStudentOnly = Boolean(studentAccount) && !isSignedIn;
+
   const navItems: Array<{ id: FeedNavId; label: string; Icon: React.ElementType; badge?: number }> = [
     { id: 'home', label: 'Home', Icon: Home },
     { id: 'discover', label: 'Discover', Icon: Compass },
@@ -472,7 +474,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
     { id: 'videos', label: 'Teacher Videos', Icon: Play },
     { id: 'following', label: 'Following', Icon: Users, badge: followingIds.size > 0 ? followingIds.size : undefined },
     { id: 'saved', label: 'Saved', Icon: Bookmark, badge: savedIds.size > 0 ? savedIds.size : undefined },
-    { id: 'my-channel', label: 'My Channel', Icon: Youtube },
+    ...(!isStudentOnly ? [{ id: 'my-channel' as FeedNavId, label: 'My Channel', Icon: Youtube }] : []),
   ];
 
   const handleSidebarSelect = (id: FeedNavId) => {
@@ -561,16 +563,18 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         })}
       </nav>
 
-      {/* Bottom Pinned Teacher Studio CTA */}
+      {/* Bottom Pinned CTA (hidden for Student-only accounts) */}
       <div className="p-3.5">
-        <button
-          type="button"
-          onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3 py-2.5 text-[13px] font-bold text-white shadow-inner backdrop-blur-xs transition hover:border-[#00E5B4]/60 hover:bg-white/10 cursor-pointer"
-        >
-          <BarChart3 className="h-4 w-4 text-[#00E5B4]" />
-          <span>Teacher Studio</span>
-        </button>
+        {!isStudentOnly && (
+          <button
+            type="button"
+            onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-3 py-2.5 text-[13px] font-bold text-white shadow-inner backdrop-blur-xs transition hover:border-[#00E5B4]/60 hover:bg-white/10 cursor-pointer"
+          >
+            <BarChart3 className="h-4 w-4 text-[#00E5B4]" />
+            <span>Teacher Studio</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onHomePlatform}
@@ -837,15 +841,17 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
               </div>
             </div>
 
-            {/* Right Controls: + Create, Bell, Teacher Login, Student Login */}
+            {/* Right Controls: + Create (Teachers/Guests only), Bell, Account */}
             <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] px-3.5 text-xs font-extrabold text-white shadow-sm hover:opacity-95 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" /> Create
-              </button>
+              {!isStudentOnly && (
+                <button
+                  type="button"
+                  onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
+                  className="inline-flex h-9 items-center gap-1 rounded-xl bg-gradient-to-r from-[#1E6BFF] to-[#0A53E8] px-3.5 text-xs font-extrabold text-white shadow-sm hover:opacity-95 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Create
+                </button>
+              )}
 
               {/* Interactive Notification Bell Dropdown */}
               <div className="relative" ref={notifRef}>
@@ -1621,29 +1627,54 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
                 </div>
               </div>
 
-              {/* Compact Info Strip */}
-              <div className="flex items-center justify-between rounded-2xl border border-blue-100 bg-gradient-to-r from-[#0B1942] to-[#0E3B6E] px-4 py-3 text-white shadow-xs">
-                <div className="flex items-center gap-2.5">
-                  <Video className="h-4.5 w-4.5 text-[#00E5B4]" />
-                  <div>
-                    <p className="text-xs font-black">
-                      {isSignedIn ? 'Your Teacher Studio' : 'Teach Live on MCQCast'}
-                    </p>
-                    <p className="text-[10.5px] text-cyan-100/90">
-                      {isSignedIn
-                        ? `${wallet?.freeTrialsRemaining ?? 3} Free Classes Left · ₹199 = 30 hrs`
-                        : '3 Free Demo Classes · ₹199 = 30 hrs'}
-                    </p>
+              {/* Compact Info Strip — Student Pass for Students, Teacher Studio for Teachers/Guests */}
+              {isStudentOnly ? (
+                <div className="flex items-center justify-between rounded-2xl border border-purple-200 bg-gradient-to-r from-[#1E1044] to-[#4C1D95] px-4 py-3 text-white shadow-xs">
+                  <div className="flex items-center gap-2.5">
+                    <GraduationCap className="h-4.5 w-4.5 text-[#00E5B4]" />
+                    <div>
+                      <p className="text-xs font-black">
+                        {studentAccount?.hasActivePass ? 'Unlimited Test Pass Active' : `${studentAccount?.freeTestsRemaining ?? 0} Free Tests Left`}
+                      </p>
+                      <p className="text-[10.5px] text-purple-200">
+                        {studentAccount?.hasActivePass
+                          ? 'Attempt any CBT Test Series with Rank & Leaderboard'
+                          : '₹200/month for unlimited CBT Test Series'}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('discover')}
+                    className="rounded-lg bg-[#00E5B4] px-3 py-1.5 text-[11px] font-black text-[#04152D] hover:bg-[#00cfa3] cursor-pointer"
+                  >
+                    Explore
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
-                  className="rounded-lg bg-[#00E5B4] px-3 py-1.5 text-[11px] font-black text-[#04152D] hover:bg-[#00cfa3] cursor-pointer"
-                >
-                  {isSignedIn ? 'Open Studio' : 'Start Free'}
-                </button>
-              </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-2xl border border-blue-100 bg-gradient-to-r from-[#0B1942] to-[#0E3B6E] px-4 py-3 text-white shadow-xs">
+                  <div className="flex items-center gap-2.5">
+                    <Video className="h-4.5 w-4.5 text-[#00E5B4]" />
+                    <div>
+                      <p className="text-xs font-black">
+                        {isSignedIn ? 'Your Teacher Studio' : 'Teach Live on MCQCast'}
+                      </p>
+                      <p className="text-[10.5px] text-cyan-100/90">
+                        {isSignedIn
+                          ? `${wallet?.freeTrialsRemaining ?? 3} Free Classes Left · ₹199 = 30 hrs`
+                          : '3 Free Demo Classes · ₹199 = 30 hrs'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={isSignedIn ? onOpenTeacherStudio : onOpenTeacherLogin}
+                    className="rounded-lg bg-[#00E5B4] px-3 py-1.5 text-[11px] font-black text-[#04152D] hover:bg-[#00cfa3] cursor-pointer"
+                  >
+                    {isSignedIn ? 'Open Studio' : 'Start Free'}
+                  </button>
+                </div>
+              )}
             </aside>
           </main>
         )}
