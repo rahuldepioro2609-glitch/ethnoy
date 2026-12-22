@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   BookOpen,
   Building2,
@@ -33,6 +34,7 @@ import type {
   McqChannelProfile,
   McqMartFolderItem,
   McqQuestionBankFolder,
+  McqQuestionReportItem,
 } from './types';
 import { readImageFileAsDataUrl } from './mcqFormats';
 
@@ -78,6 +80,7 @@ export const renderFolderVisual = (
 // ============================================================================
 export interface TestListViewProps {
   tests: McqQuestionBankFolder[];
+  questionReports?: McqQuestionReportItem[];
   academyName?: string;
   academyHandle?: string;
   busy: boolean;
@@ -110,6 +113,7 @@ const buildCleanTestShareUrl = (test: McqQuestionBankFolder, academyHandle?: str
 
 export const TestListView: React.FC<TestListViewProps> = ({
   tests,
+  questionReports = [],
   academyName,
   academyHandle,
   busy,
@@ -332,14 +336,33 @@ export const TestListView: React.FC<TestListViewProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          {(() => {
+                            const openReps = questionReports.filter((r) => r.testId === test.id && r.status === 'open').length;
+                            const totalReps = questionReports.filter((r) => r.testId === test.id).length;
+                            if (totalReps === 0) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => onOpenTestEditor(test.id)}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer ${
+                                  openReps > 0
+                                    ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                                }`}
+                                title="View & edit student reported questions"
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5" /> Report ({openReps > 0 ? openReps : totalReps})
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => {
                               void navigator.clipboard.writeText(link);
                               if (notify) notify('ok', `Share link copied: ${link}`);
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-blue-100 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-[11px] font-extrabold text-[#7C3AED] hover:bg-purple-100 cursor-pointer"
                             title={link}
                           >
                             <Share2 className="h-3.5 w-3.5" /> Link
@@ -347,18 +370,14 @@ export const TestListView: React.FC<TestListViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenTestEditor(test.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#1D5CE5] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#8B5CF6] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#7C3AED] cursor-pointer"
                           >
                             <Edit3 className="h-3.5 w-3.5" /> Manage Qs
                           </button>
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => {
-                              if (window.confirm(`Delete test "${test.name}" and its questions?`)) {
-                                void onDeleteTest(test.id);
-                              }
-                            }}
+                            onClick={() => void onDeleteTest(test.id)}
                             className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
                             title="Delete Test"
                           >

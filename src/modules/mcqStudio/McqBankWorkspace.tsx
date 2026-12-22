@@ -465,6 +465,11 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       notify('err', 'Create a test first before final submit.');
       return;
     }
+    if (folderQuestions.length === 0) {
+      notify('err', 'Add at least 1 question before Final Submit & Publishing.');
+      questionEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     setSubmitTestMode(activeFolder.testMode === 'group' ? 'group' : 'single');
     setSubmitVisibility(activeFolder.visibility || 'private');
     setSubmitPriceInr(String(Math.round((activeFolder.pricePaise || 0) / 100)));

@@ -1277,26 +1277,40 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup]);
 
-  // Handle initial deep links (/<academy>/<t-code>, /mcq-studio/channel/:handle, ?bank=, ?session=, ?test=)
+  // Handle initial deep links ONCE per route target (never yank user back when auth state settles)
+  const handledDeepLinkKeyRef = useRef<string>('');
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const sharedBankSlug = initialBankSlug?.trim() || params.get('bank')?.trim();
+    const sharedBankSlug = initialBankSlug?.trim() || params.get('bank')?.trim() || '';
+    const sharedSessionId = params.get('session')?.trim() || '';
+    const sharedTestId = params.get('test')?.trim() || '';
+    const sharedChannel = (initialChannelHandle || params.get('channel') || '').trim().toLowerCase();
+
     if (sharedBankSlug) {
+      const key = `bank:${sharedBankSlug}`;
+      if (handledDeepLinkKeyRef.current === key) return;
+      handledDeepLinkKeyRef.current = key;
       void openMcqMartBankTest(sharedBankSlug);
       return;
     }
-    if (initialChannelHandle) {
-      void openChannelPage(initialChannelHandle, false);
+    if (sharedChannel) {
+      const key = `channel:${sharedChannel}`;
+      if (handledDeepLinkKeyRef.current === key) return;
+      handledDeepLinkKeyRef.current = key;
+      void openChannelPage(sharedChannel, false);
       return;
     }
-    const sharedSessionId = params.get('session')?.trim();
-    const sharedTestId = params.get('test')?.trim();
-    const sharedChannel = params.get('channel')?.trim().toLowerCase();
-    if (sharedChannel) {
-      void openChannelPage(sharedChannel, false);
-    } else if (sharedSessionId) {
+    if (sharedSessionId) {
+      const key = `session:${sharedSessionId}`;
+      if (handledDeepLinkKeyRef.current === key) return;
+      handledDeepLinkKeyRef.current = key;
       void openStudentViewer(sharedSessionId);
-    } else if (sharedTestId && isAnySignedIn) {
+      return;
+    }
+    if (sharedTestId && isAnySignedIn) {
+      const key = `test:${sharedTestId}`;
+      if (handledDeepLinkKeyRef.current === key) return;
+      handledDeepLinkKeyRef.current = key;
       void openTestSeries(sharedTestId);
     }
   }, [initialBankSlug, initialChannelHandle, isAnySignedIn, openChannelPage, openMcqMartBankTest, openStudentViewer, openTestSeries]);
@@ -1737,7 +1751,15 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         return next;
       });
       setQbQuestions((prev) => prev.filter((q) => q.folderId !== folderId));
-      notify('ok', `Folder "${folderName}" deleted.`);
+      setQbQuestionReports((prev) => prev.filter((r) => r.testId !== folderId));
+      setMartFolders((prev) =>
+        prev.map((mf) => ({
+          ...mf,
+          testIds: mf.testIds.filter((id) => id !== folderId),
+          tests: mf.tests ? mf.tests.filter((t) => t.id !== folderId) : mf.tests,
+        })),
+      );
+      notify('ok', `Test "${folderName}" deleted.`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not delete folder.');
     } finally {
@@ -2754,7 +2776,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {/* 1. Dashboard */}
                   <button
                     type="button"
-                    onClick={() => setTab('dashboard')}
+                    onClick={() => {
+                      setTab('dashboard');
+                      if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
+                    }}
                     className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
                       tab === 'dashboard'
                         ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
@@ -2776,6 +2801,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         } else {
                           setSidebarMcqMartOpen(true);
                           setTab('mcq-mart');
+                          if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
@@ -2811,7 +2837,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             <button
                               key={subItem.id}
                               type="button"
-                              onClick={() => setTab(subItem.id)}
+                              onClick={() => {
+                                setTab(subItem.id);
+                                if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
+                              }}
                               className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-[11.5px] font-bold transition cursor-pointer ${
                                 isSubActive
                                   ? 'bg-[#8B5CF6] text-white shadow-[0_3px_10px_rgba(139,92,246,0.35)]'
@@ -2847,7 +2876,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setTab(item.id)}
+                        onClick={() => {
+                          setTab(item.id);
+                          if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
+                        }}
                         className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
                           isActive
                             ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
@@ -5920,6 +5952,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'test-list' && (
               <TestListView
                 tests={qbFolders}
+                questionReports={qbQuestionReports}
                 academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
                 academyHandle={myChannel?.handle || ''}
                 busy={qbBusy}
