@@ -1209,11 +1209,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     const { rows } = await database.query(
-      `SELECT id, title, storage_key FROM mcq_studio_pdf_mart WHERE id = $1 AND is_active = true LIMIT 1`,
+      `SELECT id, teacher_id, title, storage_key, is_active FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
       [id],
     );
     const row = rows[0];
     if (!row || !row.storage_key) throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
+    if (!row.is_active) {
+      const teacher = await loadTeacherFromCookie(request).catch(() => null);
+      if (!teacher || teacher.id !== String(row.teacher_id)) {
+        throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
+      }
+    }
     const storageKey = path.basename(String(row.storage_key));
     const filePath = path.join(pdfMartDir(), storageKey);
     let stat;
@@ -1226,8 +1232,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('Content-Length', String(stat.size));
     response.setHeader('Content-Disposition', `inline; filename="${safeName}.pdf"`);
-    response.setHeader('Cache-Control', 'public, max-age=3600');
-    createReadStream(filePath).pipe(response);
+    response.setHeader('Cache-Control', row.is_active ? 'public, max-age=3600' : 'private, no-store');
+    const stream = createReadStream(filePath);
+    stream.on('error', () => {
+      if (!response.headersSent) response.status(404).end();
+      else response.end();
+    });
+    stream.pipe(response);
   }));
 
   router.get('/public/mcq-studio/recordings', publicLimiter, asyncRoute(async (request, response) => {
@@ -1287,7 +1298,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'Content-Type': mimeType,
         'Cache-Control': 'private, max-age=300',
       });
-      createReadStream(filePath, { start, end }).pipe(response);
+      const rangeStream = createReadStream(filePath, { start, end });
+      rangeStream.on('error', () => {
+        if (!response.headersSent) response.status(404).end();
+        else response.end();
+      });
+      rangeStream.pipe(response);
       return;
     }
     response.writeHead(200, {
@@ -1296,7 +1312,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       'Content-Type': mimeType,
       'Cache-Control': 'private, max-age=300',
     });
-    createReadStream(filePath).pipe(response);
+    const fullStream = createReadStream(filePath);
+    fullStream.on('error', () => {
+      if (!response.headersSent) response.status(404).end();
+      else response.end();
+    });
+    fullStream.pipe(response);
   }));
 
   // Real-time Server-Sent Events stream for student live view

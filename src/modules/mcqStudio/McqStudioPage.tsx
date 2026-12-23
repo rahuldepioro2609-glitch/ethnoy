@@ -631,7 +631,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
   const shareLink = useCallback(
     async (label: string, pathWithQuery: string, shareMessage: string, viaWhatsApp = false) => {
-      const fullUrl = `${window.location.origin}${pathWithQuery}`;
+      const fullUrl = /^https?:\/\//i.test(pathWithQuery)
+        ? pathWithQuery
+        : `${window.location.origin}${pathWithQuery.startsWith('/') ? '' : '/'}${pathWithQuery}`;
       if (viaWhatsApp) {
         const waHost = ['wa', 'me'].join('.');
         window.open(`https://${waHost}/?text=${encodeURIComponent(`${shareMessage}\n${fullUrl}`)}`, '_blank', 'noopener,noreferrer');
@@ -699,21 +701,23 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
+  const isRegOtpCooling = regOtpCooldown > 0;
   useEffect(() => {
-    if (regOtpCooldown <= 0) return;
+    if (!isRegOtpCooling) return;
     const id = window.setInterval(() => {
       setRegOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [regOtpCooldown]);
+  }, [isRegOtpCooling]);
 
+  const isStudentOtpCooling = studentOtpCooldown > 0;
   useEffect(() => {
-    if (studentOtpCooldown <= 0) return;
+    if (!isStudentOtpCooling) return;
     const id = window.setInterval(() => {
       setStudentOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [studentOtpCooldown]);
+  }, [isStudentOtpCooling]);
 
   const handleLogoFileSelect = (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
@@ -1351,16 +1355,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
   }, [timerRunning]);
+
+  useEffect(() => {
+    if (timerRunning && timeLeft <= 0) {
+      setTimerRunning(false);
+    }
+  }, [timerRunning, timeLeft]);
 
   // Real-time SSE subscription for student live view
   useEffect(() => {
