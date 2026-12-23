@@ -82,7 +82,7 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<string> {
+async function renderPromoCard(opts: PromoCardOptions, skipImages: boolean): Promise<string> {
   const size = 1080;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -119,10 +119,12 @@ export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<
   ctx.strokeStyle = 'rgba(196, 181, 253, 0.35)';
   ctx.stroke();
 
-  const [logoImg, teacherImg] = await Promise.all([
-    loadImageSafe(opts.academyLogoUrl || ''),
-    loadImageSafe(opts.teacherPhotoUrl || ''),
-  ]);
+  const [logoImg, teacherImg] = skipImages
+    ? [null, null]
+    : await Promise.all([
+        loadImageSafe(opts.academyLogoUrl || ''),
+        loadImageSafe(opts.teacherPhotoUrl || ''),
+      ]);
 
   // 2. Top Header: Academy Logo + Academy Name + Field/Subject Pill
   const headerY = 92;
@@ -136,7 +138,10 @@ export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<
   ctx.closePath();
   ctx.clip();
   if (logoImg) {
-    ctx.drawImage(logoImg, logoCx - logoR, logoCy - logoR, logoR * 2, logoR * 2);
+    const lScale = Math.max((logoR * 2) / logoImg.width, (logoR * 2) / logoImg.height);
+    const lDrawW = logoImg.width * lScale;
+    const lDrawH = logoImg.height * lScale;
+    ctx.drawImage(logoImg, logoCx - lDrawW / 2, logoCy - lDrawH / 2, lDrawW, lDrawH);
   } else {
     const logoGrad = ctx.createLinearGradient(logoCx - logoR, logoCy - logoR, logoCx + logoR, logoCy + logoR);
     logoGrad.addColorStop(0, '#8B5CF6');
@@ -184,7 +189,7 @@ export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<
   ctx.fillStyle = '#04152D';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(badgeLabel, badgeX + badgeW / 2, headerY + 44);
+  ctx.fillText(badgeLabel, badgeX + badgeW / 2, headerY + 44, badgeW - 24);
 
   // Divider
   ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
@@ -213,7 +218,7 @@ export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<
   ctx.fillStyle = '#6D28D9';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(eyebrow, textX + 18, cardY + 65);
+  ctx.fillText(eyebrow, textX + 18, cardY + 65, eyeW - 36);
 
   // Main Title
   ctx.fillStyle = '#0B1942';
@@ -306,7 +311,18 @@ export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<
   ctx.font = '600 18px Inter, system-ui, -apple-system, sans-serif';
   ctx.fillText('Create. Teach. Broadcast.  |  eltnoy.com', size / 2, 994);
 
-  return canvas.toDataURL('image/png');
+  try {
+    return canvas.toDataURL('image/png');
+  } catch {
+    if (!skipImages) {
+      return renderPromoCard(opts, true);
+    }
+    return '';
+  }
+}
+
+export async function generatePromoCardDataUrl(opts: PromoCardOptions): Promise<string> {
+  return renderPromoCard(opts, false);
 }
 
 export function downloadPromoCardPng(dataUrl: string, filename: string) {

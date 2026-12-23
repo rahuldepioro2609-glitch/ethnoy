@@ -1038,6 +1038,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             AND f.is_published = true
             AND f.visibility = 'public'
             AND COALESCE(f.distribution_mode, 'b2c') <> 'b2b'
+            AND COALESCE(cnt.q_count, 0) > 0
           ORDER BY f.updated_at DESC, f.created_at DESC
           LIMIT 80`,
         [channel.userId],
@@ -1071,6 +1072,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         isPublished: true,
         allowPyqPurchase: Boolean(r.allow_pyq_purchase),
         distributionMode: String(r.distribution_mode ?? (r.is_free !== false ? 'free' : 'b2c')),
+        b2bSharePercent: Number(r.b2b_share_percent ?? 40),
         description: String(r.description ?? ''),
         questionCount: Number(r.question_count ?? 0),
         academyName: channel.channelName,
@@ -2948,6 +2950,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [id],
     );
     let isBankFolderTest = false;
+    let resolvedTestId = id;
     let tsTeacherId = '';
     let marksPerQuestion = 1;
     let negativeMarks = 0;
@@ -2959,7 +2962,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       negativeMarks = Number(tsRows[0].negative_marks ?? 0);
     } else {
       const { rows: folderRows } = await database.query(
-        'SELECT id, teacher_id, name, launch_at FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        `SELECT id, teacher_id, name, launch_at
+           FROM mcq_studio_question_folders
+          WHERE (id = $1 OR share_slug = $1 OR share_slug = regexp_replace($1, '^t-', ''))
+          LIMIT 1`,
         [id],
       );
       if (!folderRows[0]) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
@@ -2970,6 +2976,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         }
       }
       isBankFolderTest = true;
+      resolvedTestId = String(folderRows[0].id);
       tsTeacherId = String(folderRows[0].teacher_id ?? '');
     }
 
@@ -3010,7 +3017,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (isBankFolderTest) {
       const bankRes = await database.query(
         'SELECT id, correct_index, explanation, points, negative_marks FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200',
-        [id],
+        [resolvedTestId],
       );
       qRows = bankRes.rows;
       if (qRows[0]) {
@@ -3073,7 +3080,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             WHERE student_id = $1 AND test_series_id = $2 AND academy_share_paise > 0
               AND created_at > NOW() - INTERVAL '30 days'
             LIMIT 1`,
-          [mcqStudent.id, id],
+          [mcqStudent.id, resolvedTestId],
         );
         if (!priorCredit.rows[0]) {
           academyShareCreditedPaise = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
@@ -3098,7 +3105,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           `mcql-${randomUUID().slice(0, 12)}`,
           mcqStudent.id,
           mcqStudent.fullName || 'Student',
-          id,
+          resolvedTestId,
           tsTeacherId,
           !isPaidAttempt,
           academyShareCreditedPaise,
@@ -3115,7 +3122,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       );
     }
 
-    const lb = await fetchTestLeaderboard(id, mcqStudent?.id).catch(() => ({
+    const lb = await fetchTestLeaderboard(resolvedTestId, mcqStudent?.id).catch(() => ({
       rank: null,
       totalParticipants: 0,
       percentile: null,
@@ -3797,13 +3804,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
+  const parseOptionalLaunchAt = (raw: string | null | undefined): string | null => {
+    if (!raw || !raw.trim()) return null;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) {
+      throw new HttpError(400, 'Invalid launchAt date/time.', 'INVALID_LAUNCH_AT');
+    }
+    return d.toISOString();
+  };
+
   router.post('/mcq-studio/question-bank/folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(questionFolderSchema, request);
     const id = `mcqf-${randomUUID().slice(0, 12)}`;
     const shareSlug = `t-${randomUUID().slice(0, 6)}`;
     const pricePaise = data.isFree ? 0 : Math.round(data.priceInr * 100);
-    const launchAtIso = data.launchAt && data.launchAt.trim() ? new Date(data.launchAt).toISOString() : null;
+    const launchAtIso = parseOptionalLaunchAt(data.launchAt);
     const { rows } = await database.query(
       `INSERT INTO mcq_studio_question_folders (
          id, teacher_id, name, subject, chapter_name, exam_level, language,
@@ -3865,9 +3881,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const nextLaunchAt =
       data.launchAt === undefined
         ? cur.launch_at ?? null
-        : data.launchAt && data.launchAt.trim()
-          ? new Date(data.launchAt).toISOString()
-          : null;
+        : parseOptionalLaunchAt(data.launchAt);
 
     const { rows } = await database.query(
       `UPDATE mcq_studio_question_folders
@@ -4004,7 +4018,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
-    const parsed = bankQuestionItemSchema.parse(request.body ?? {});
+    const parsed = parseBody(bankQuestionItemSchema, request);
     const safeOptions = parsed.options.map((o) => String(o ?? '').trim());
     const safeOptionImages = Array.isArray(parsed.optionImages)
       ? parsed.optionImages.slice(0, safeOptions.length).map((u) => String(u ?? '').trim())
@@ -4071,7 +4085,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   });
 
   router.post('/public/mcq-studio/question-reports', writeLimiter, asyncRoute(async (request, response) => {
-    const parsed = questionReportSchema.parse(request.body ?? {});
+    const parsed = parseBody(questionReportSchema, request);
     const student = await loadStudentFromCookie(request);
     let teacherId = '';
     const folderLookup = await database.query(
@@ -4355,7 +4369,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   router.get('/mcq-studio/mcq-mart', asyncRoute(async (request, response) => {
     const teacherIdFilter = typeof request.query.teacherId === 'string' ? request.query.teacherId.trim() : '';
     const categoryFilter = typeof request.query.category === 'string' ? request.query.category.trim() : '';
-    const conditions: string[] = ['f.is_published = true'];
+    const conditions: string[] = ['f.is_published = true', "f.visibility = 'public'", 'COALESCE(cnt.q_count, 0) > 0'];
     const params: unknown[] = [];
 
     if (teacherIdFilter) {
@@ -4406,6 +4420,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         shuffleOptions: r.shuffle_options !== false,
         isPublished: Boolean(r.is_published),
         allowPyqPurchase: Boolean(r.allow_pyq_purchase),
+        distributionMode: String(r.distribution_mode ?? (r.is_free !== false ? 'free' : 'b2c')),
+        b2bSharePercent: Number(r.b2b_share_percent ?? 40),
         description: String(r.description ?? ''),
         questionCount: Number(r.question_count ?? 0),
         academyName: String(r.academy_name ?? 'Academy'),
@@ -4490,45 +4506,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       if (qRows[0]) copiedQuestions.push(qRows[0]);
     }
 
-    const r = fRows[0];
     response.status(201).json({
       importedCount: copiedQuestions.length,
-      folder: {
-        id: String(r.id),
-        teacherId: String(r.teacher_id),
-        name: String(r.name),
-        subject: String(r.subject ?? 'General'),
-        chapterName: String(r.chapter_name ?? ''),
-        examLevel: String(r.exam_level ?? 'Competitive Exam'),
-        language: String(r.language ?? 'English'),
-        visibility: r.visibility === 'public' ? 'public' : 'private',
-        isFree: r.is_free !== false,
-        pricePaise: Number(r.price_paise ?? 0),
-        category: 'pyq',
-        shareSlug: String(r.share_slug ?? ''),
-        shuffleQuestions: r.shuffle_questions !== false,
-        shuffleOptions: r.shuffle_options !== false,
-        isPublished: Boolean(r.is_published),
-        allowPyqPurchase: Boolean(r.allow_pyq_purchase),
-        description: String(r.description ?? ''),
-        questionCount: copiedQuestions.length,
-        createdAt: iso(r.created_at),
-        updatedAt: iso(r.updated_at),
-      },
-      questions: copiedQuestions.map((q) => ({
-        id: String(q.id),
-        folderId: String(q.folder_id),
-        teacherId: String(q.teacher_id),
-        questionText: String(q.question_text),
-        questionImageUrl: String(q.question_image_url ?? ''),
-        options: Array.isArray(q.options_json) ? q.options_json.map(String) : [],
-        optionImages: Array.isArray(q.option_images_json) ? q.option_images_json.map(String) : [],
-        correctIndex: Number(q.correct_index ?? 0),
-        explanation: String(q.explanation ?? ''),
-        difficulty: String(q.difficulty ?? 'Medium'),
-        points: Number(q.points ?? 1),
-        createdAt: iso(q.created_at),
-      })),
+      folder: mapBankFolder({ ...fRows[0], question_count: copiedQuestions.length }),
+      questions: copiedQuestions.map((q) => mapBankQuestion(q)),
     });
   }));
 

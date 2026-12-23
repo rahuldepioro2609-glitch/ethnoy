@@ -275,6 +275,11 @@ export const TestListView: React.FC<TestListViewProps> = ({
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
                             {test.pricePaise > 0 ? `₹${Math.round(test.pricePaise / 100)}` : 'Free'}
                           </span>
+                          {(test.distributionMode === 'b2b' || test.distributionMode === 'both') && (
+                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
+                              B2B: {test.b2bSharePercent ?? 40}%
+                            </span>
+                          )}
                           {test.launchAt && (
                             <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
                               Launch: {new Date(test.launchAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
@@ -1166,7 +1171,7 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
             <div className="mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
               {filteredImportTests.length === 0 ? (
                 <p className="py-10 text-center text-xs text-slate-500">
-                  No tests available. Create a test first in Create Test / MCQ.
+                  No tests available. Create a test first in MCQ Question Bank.
                 </p>
               ) : (
                 filteredImportTests.map((t) => {

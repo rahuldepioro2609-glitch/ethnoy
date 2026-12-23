@@ -270,24 +270,25 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
     [submitting, result, isLocked, totalDurationSeconds, timeLeft, testSeries.id, answers, studentAccount, onStudentUpdated, notify, gradeLocallyForGuest],
   );
 
-  // Countdown timer
+  const handleSubmitRef = useRef(handleSubmit);
+  handleSubmitRef.current = handleSubmit;
+
+  // Countdown timer (stable interval without per-second recreation)
   useEffect(() => {
     if (isLocked || result || questions.length === 0) return;
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          if (!autoSubmittedRef.current) {
-            autoSubmittedRef.current = true;
-            void handleSubmit(true);
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isLocked, result, questions.length, handleSubmit]);
+  }, [isLocked, result, questions.length]);
+
+  // Auto-submit once when timer hits 0
+  useEffect(() => {
+    if (timeLeft === 0 && !isLocked && !result && questions.length > 0 && !autoSubmittedRef.current) {
+      autoSubmittedRef.current = true;
+      void handleSubmitRef.current(true);
+    }
+  }, [timeLeft, isLocked, result, questions.length]);
 
   const handleRetake = () => {
     if (studentAccount && !studentAccount.hasActivePass && studentAccount.freeTestsRemaining <= 0) {

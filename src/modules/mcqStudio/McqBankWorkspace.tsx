@@ -793,7 +793,8 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     const isPrivateMode = submitDistribution === 'private';
     const isB2bOnly = submitDistribution === 'b2b';
     const priceInr = isFreeMode || isB2bOnly ? 0 : Math.max(0, Number(submitPriceInr) || 0);
-    const sharePct = Math.max(0, Math.min(100, Math.round(Number(submitB2bSharePercent) || 40)));
+    const rawShare = submitB2bSharePercent.trim() === '' ? 40 : Number(submitB2bSharePercent);
+    const sharePct = Number.isFinite(rawShare) ? Math.max(0, Math.min(100, Math.round(rawShare))) : 40;
     await onUpdateFolder(target.id, {
       testMode: submitTestMode,
       visibility: isPrivateMode ? 'private' : 'public',
@@ -1332,6 +1333,8 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 const targetCount = Math.max(1, Math.min(500, Number(newFolderQuestionCount) || 25));
                 const durationMin = Math.max(1, Math.min(360, Number(newFolderDuration) || targetCount));
                 const priceInr = Math.max(0, Number(newFolderPriceInr) || 0);
+                const parsedLaunch = newFolderLaunchAt ? new Date(newFolderLaunchAt) : null;
+                const safeLaunchIso = parsedLaunch && !Number.isNaN(parsedLaunch.getTime()) ? parsedLaunch.toISOString() : null;
                 await onCreateFolder({
                   name: newFolderName.trim(),
                   subject: resolvedSubject,
@@ -1348,7 +1351,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   description: includeInstructions ? newFolderInstructions.trim() : '',
                   targetQuestionCount: targetCount,
                   durationMinutes: durationMin,
-                  launchAt: newFolderLaunchAt ? new Date(newFolderLaunchAt).toISOString() : null,
+                  launchAt: safeLaunchIso,
                   testMode: 'single',
                   distributionMode: 'private',
                 });
