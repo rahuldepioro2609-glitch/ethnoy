@@ -114,6 +114,7 @@ import {
 } from './promoCardGenerator';
 import { ExamAnalyticsView } from './McqMartAndAnalytics';
 import { PdfMartStudentStorefront, PdfMartTeacherWorkspace } from './PdfMartWorkspace';
+import { RecordingsWorkspace } from './RecordingsWorkspace';
 import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
@@ -1574,6 +1575,24 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       await Promise.all([loadAuthenticatedData(), loadCatalog()]);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not archive recording.');
+    }
+  };
+
+  const handleUpdateRecording = async (
+    recId: string,
+    payload: { title?: string; subject?: string; isPublic?: boolean },
+  ): Promise<boolean> => {
+    try {
+      await apiRequest(`/api/mcq-studio/recordings/${encodeURIComponent(recId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      notify('ok', 'Recording details updated.');
+      await Promise.all([loadAuthenticatedData(), loadCatalog()]);
+      return true;
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not update recording.');
+      return false;
     }
   };
 
@@ -6699,315 +6718,34 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
             {/* ================= 8B. RECORDINGS & CLOUD VIDEO STORAGE ================= */}
             {tab === 'recordings' && (
-              <div className="mx-auto max-w-5xl space-y-5">
-                {/* Inline Replay Video Player */}
-                {activeReplayVideo && (
-                  <div className="overflow-hidden rounded-3xl border border-slate-200 bg-slate-950 text-white shadow-lg">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-3">
-                      <div>
-                        <p className="text-[11px] font-bold text-emerald-300">
-                          {activeReplayVideo.subject} · {activeReplayVideo.teacherName} · {activeReplayVideo.compressionPreset}
-                        </p>
-                        <h2 className="text-sm font-black">{activeReplayVideo.title}</h2>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveReplayVideo(null)}
-                        className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
-                      >
-                        Close Player
-                      </button>
-                    </div>
-                    <div className="aspect-video w-full bg-black">
-                      <video
-                        key={activeReplayVideo.id}
-                        src={activeReplayVideo.streamUrl}
-                        controls
-                        autoPlay
-                        playsInline
-                        className="h-full w-full"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Cloud Storage Quota & Auto-Compressor Banner */}
-                <div className="rounded-3xl bg-gradient-to-r from-[#0B1942] via-[#26125E] to-[#0A5A46] p-6 text-white">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="max-w-2xl">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-emerald-200">
-                        <Cloud className="h-3.5 w-3.5" /> Auto-Compressed Cloud Video Storage (VP9/VP8 · 450 kbps)
-                      </span>
-                      <h1 className="mt-2 text-2xl font-black">Recordings &amp; Cloud Replay Vault</h1>
-                      <p className="mt-1 text-xs text-slate-200">
-                        Local recordings save free to your computer. Purchase optional Cloud Storage so students can replay your auto-compressed classes anytime on your Channel Page.
-                      </p>
-                    </div>
-                    {isSignedIn && (
-                      <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#00C896] px-4 py-2.5 text-xs font-black text-[#0B1942] hover:bg-emerald-300 cursor-pointer">
-                        <Upload className="h-4 w-4" />
-                        {uploadingRecording ? 'Uploading…' : 'Upload .webm / .mp4 to Cloud'}
-                        <input
-                          type="file"
-                          accept="video/webm,video/mp4"
-                          disabled={uploadingRecording}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            void handleUploadRecordingToCloud({
-                              blob: file,
-                              durationSec: 0,
-                              preset: 'uploaded-compressed',
-                              mimeType: file.type || 'video/webm',
-                              title: file.name.replace(/\.[^.]+$/, ''),
-                              subject: 'General',
-                              sessionId: null,
-                            });
-                            e.target.value = '';
-                          }}
-                          className="hidden"
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  {isSignedIn && wallet && (
-                    <div className="mt-4 rounded-2xl bg-white/10 p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
-                        <span>
-                          Cloud Quota Used: {formatStorageBytes(wallet.storageUsedBytes)} / {formatStorageBytes(wallet.storageQuotaBytes)}
-                        </span>
-                        <span className="text-emerald-200">
-                          {wallet.storageQuotaBytes > 0
-                            ? `${Math.min(100, Math.round((wallet.storageUsedBytes / wallet.storageQuotaBytes) * 100))}% used`
-                            : 'No Cloud Pack Active (Free Local Recording Only)'}
-                        </span>
-                      </div>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/20">
-                        <div
-                          className="h-full rounded-full bg-[#00C896] transition-all"
-                          style={{
-                            width: `${wallet.storageQuotaBytes > 0 ? Math.min(100, Math.round((wallet.storageUsedBytes / wallet.storageQuotaBytes) * 100)) : 0}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {lastRecordedBlob && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300/40 bg-emerald-500/20 px-4 py-3 text-xs">
-                      <span>
-                        Latest auto-compressed recording ready: <strong>{lastRecordedBlob.title}</strong> ({formatStorageBytes(lastRecordedBlob.blob.size)})
-                      </span>
-                      <button
-                        type="button"
-                        disabled={uploadingRecording}
-                        onClick={() => void handleUploadRecordingToCloud()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-1.5 text-xs font-black text-[#0B1942] hover:bg-emerald-50 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        {uploadingRecording ? 'Uploading…' : 'Upload to Cloud Now'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Cloud Storage Packs (10GB / 50GB / 200GB) */}
-                <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6">
-                  <div>
-                    <h2 className="text-base font-black text-[#0B1942]">Buy Cloud Video Storage Pack</h2>
-                    <p className="text-xs text-slate-500">
-                      Auto-compression keeps a 1-hour MCQ class under ~200 MB — so 10 GB holds ~50 full recorded classes!
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {MCQ_STORAGE_PACKS.map((p) => {
-                      const selected = selectedStoragePack === p.code;
-                      return (
-                        <button
-                          key={p.code}
-                          type="button"
-                          onClick={() => setSelectedStoragePack(p.code)}
-                          className={`rounded-2xl border-2 p-4 text-left transition cursor-pointer ${
-                            selected ? 'border-[#6D28D9] bg-purple-50 shadow-xs' : 'border-slate-200 bg-white hover:border-purple-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-black text-[#6D28D9]">{p.label}</span>
-                            {p.highlight && (
-                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
-                                Best Value
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-2 text-2xl font-black text-[#0B1942]">₹{p.amountInr}</p>
-                          <p className="mt-1 text-xs font-extrabold text-emerald-700">{p.gb} GB Auto-Compressed Storage</p>
-                          <p className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                            <Check className="h-3.5 w-3.5 text-emerald-600" /> Instant student replay on Channel Page
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {(() => {
-                    const activeStorage = MCQ_STORAGE_PACKS.find((p) => p.code === selectedStoragePack) ?? MCQ_STORAGE_PACKS[0];
-                    const upiId = testUpiId || '8816876007@jio';
-                    const upiPayee = testUpiPayeeName || 'ELTNOY Technology';
-                    const upiUri = buildUpiUri({
-                      upiId,
-                      payeeName: upiPayee,
-                      amountPaise: activeStorage.amountInr * 100,
-                      note: `MCQCast Storage ${activeStorage.gb}GB ${teacherAccount?.email || ''}`.trim(),
-                    });
-                    const qrSvg = generateQrSvgMarkup(upiUri);
-                    return (
-                      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-purple-100 bg-purple-50/40 p-4 md:grid-cols-12">
-                        <div className="flex flex-col items-center justify-center text-center md:col-span-4">
-                          <p className="text-[11px] font-black text-[#0B1942]">Scan &amp; Pay ₹{activeStorage.amountInr} ({activeStorage.gb} GB)</p>
-                          <div
-                            className="mt-2 h-32 w-32 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs [&_svg]:h-full [&_svg]:w-full"
-                            dangerouslySetInnerHTML={{ __html: qrSvg }}
-                          />
-                          <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-800">
-                            <span className="font-mono">{upiId}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(upiId);
-                                notify('ok', `UPI ID copied: ${upiId}`);
-                              }}
-                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-black text-[#6D28D9] cursor-pointer"
-                            >
-                              Copy
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex flex-col justify-center gap-2.5 md:col-span-8">
-                          <p className="text-xs text-slate-600">
-                            Pay <strong>₹{activeStorage.amountInr}</strong> to <strong>{upiPayee}</strong> ({upiId}) for{' '}
-                            <strong>+{activeStorage.gb} GB Cloud Video Storage</strong>, then submit your 12-digit UTR below.
-                          </p>
-                          <div className="flex flex-col gap-3 sm:flex-row">
-                            <input
-                              value={storageUtrInput}
-                              onChange={(e) => setStorageUtrInput(e.target.value)}
-                              placeholder="Enter 12-digit UPI UTR / Transaction ID for Cloud Storage"
-                              className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleOrderStoragePack()}
-                              className="rounded-xl bg-[#6D28D9] px-6 py-2.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
-                            >
-                              Order Cloud Storage
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                  {storageOrders.length > 0 && (
-                    <div className="space-y-1.5 pt-2">
-                      <p className="text-xs font-black text-slate-600">Recent Storage Orders</p>
-                      {storageOrders.map((o) => (
-                        <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
-                          <span>
-                            <strong>{o.gb} GB</strong> ({formatInrFromPaise(o.amountPaise)}) · UTR: {o.utrNumber}
-                          </span>
-                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-900">
-                            {o.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                {/* Teacher's My Cloud Recordings */}
-                {isSignedIn && (
-                  <section className="rounded-3xl border border-slate-200 bg-white p-6">
-                    <h2 className="text-base font-black text-[#0B1942]">My Cloud Recordings ({myRecordings.length})</h2>
-                    {myRecordings.length === 0 ? (
-                      <p className="mt-2 text-xs text-slate-500">
-                        No cloud recordings uploaded yet. Record a class in Teaching Studio or upload a `.webm`/`.mp4` above.
-                      </p>
-                    ) : (
-                      <div className="mt-3 space-y-2.5">
-                        {myRecordings.map((rec) => (
-                          <div key={rec.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3.5">
-                            <div>
-                              <p className="text-xs font-extrabold text-[#0B1942]">{rec.title}</p>
-                              <p className="text-[11px] text-slate-500">
-                                {rec.subject} · {formatStorageBytes(rec.sizeBytes)} · {rec.durationSeconds > 0 ? formatTimerMMSS(rec.durationSeconds) : 'Video'} · {rec.compressionPreset}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setActiveReplayVideo(rec)}
-                                className="inline-flex items-center gap-1 rounded-xl bg-[#6D28D9] px-3 py-1.5 text-xs font-extrabold text-white cursor-pointer"
-                              >
-                                <Play className="h-3 w-3" /> Play
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleRecordingVisibility(rec)}
-                                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                                  rec.isPublic
-                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                    : 'border-slate-200 bg-white text-slate-700'
-                                }`}
-                              >
-                                {rec.isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                                {rec.isPublic ? 'Public' : 'Private'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleArchiveRecording(rec)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                                title="Archive & Free Storage"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {/* Public Recorded Classes Grid (For Students) */}
-                <section className="rounded-3xl border border-slate-200 bg-white p-6">
-                  <h2 className="text-base font-black text-[#0B1942]">Public Recorded Classes ({publicRecordings.length})</h2>
-                  {publicRecordings.length === 0 ? (
-                    <p className="mt-2 text-xs text-slate-500">No public recorded classes available yet.</p>
-                  ) : (
-                    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                      {publicRecordings.map((rec) => (
-                        <div key={rec.id} className="flex flex-col justify-between rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                          <div>
-                            <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-[#5B21B6]">
-                              {rec.subject}
-                            </span>
-                            <h3 className="mt-2 line-clamp-2 text-xs font-extrabold text-[#0B1942]">{rec.title}</h3>
-                            <p className="mt-1 text-[11px] text-slate-500">
-                              By {rec.teacherName} · {formatStorageBytes(rec.sizeBytes)}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setActiveReplayVideo(rec)}
-                            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#182B64] cursor-pointer"
-                          >
-                            <Play className="h-3.5 w-3.5" /> Watch Replay
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
+              <RecordingsWorkspace
+                isSignedIn={isSignedIn}
+                teacherAccount={teacherAccount}
+                wallet={wallet}
+                myRecordings={myRecordings}
+                publicRecordings={publicRecordings}
+                storageOrders={storageOrders}
+                selectedStoragePack={selectedStoragePack}
+                setSelectedStoragePack={setSelectedStoragePack}
+                storageUtrInput={storageUtrInput}
+                setStorageUtrInput={setStorageUtrInput}
+                testUpiId={testUpiId}
+                testUpiPayeeName={testUpiPayeeName}
+                lastRecordedBlob={lastRecordedBlob}
+                setLastRecordedBlob={setLastRecordedBlob}
+                activeReplayVideo={activeReplayVideo}
+                setActiveReplayVideo={setActiveReplayVideo}
+                onOrderStoragePack={handleOrderStoragePack}
+                onUpdateRecording={handleUpdateRecording}
+                onToggleVisibility={handleToggleRecordingVisibility}
+                onArchiveRecording={handleArchiveRecording}
+                onRefreshAfterUpload={async () => {
+                  await Promise.all([loadAuthenticatedData(), loadCatalog()]);
+                }}
+                onRequireLogin={() => openTeacherAuth('login')}
+                onShare={(label, path, text) => void shareLink(label, path, text)}
+                onNotify={notify}
+              />
             )}
 
             {/* ================= 9. RECHARGE & FREE TRIAL ================= */}

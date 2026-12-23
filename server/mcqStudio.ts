@@ -1266,7 +1266,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const rec = rows[0];
     if (!rec) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
     if (!Boolean(rec.is_public)) {
-      throw new HttpError(403, 'This recording is private.', 'FORBIDDEN');
+      const teacher = await loadTeacherFromCookie(request).catch(() => null);
+      if (!teacher || teacher.id !== String(rec.teacher_id)) {
+        throw new HttpError(403, 'This recording is private.', 'FORBIDDEN');
+      }
     }
     const storageKey = path.basename(String(rec.storage_key));
     const filePath = path.join(recordingsDir(), storageKey);
