@@ -113,6 +113,7 @@ import {
   sharePromoOnWhatsApp,
 } from './promoCardGenerator';
 import { ExamAnalyticsView } from './McqMartAndAnalytics';
+import { PdfMartStudentStorefront, PdfMartTeacherWorkspace } from './PdfMartWorkspace';
 import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
@@ -1953,14 +1954,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     notify('ok', `Imported ${mapped.length} MCQs from Question Bank into your test!`);
   };
 
-  const handleCreatePdfMartItem = async () => {
+  const handleCreatePdfMartItem = async (): Promise<boolean> => {
     if (!isSignedIn) {
       openTeacherAuth('login');
-      return;
+      return false;
     }
     if (!martTitle.trim() || !martUrl.trim()) {
       notify('err', 'Enter PDF title and PDF / Google Drive link.');
-      return;
+      return false;
     }
     setMartBusy(true);
     try {
@@ -1979,29 +1980,31 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setMartDesc('');
       setMartUrl('');
       notify('ok', `"${res.item.title}" saved to PDF Mart! You earn ${100 - MCQ_PLATFORM_COMMISSION_PERCENT}% per sale.`);
+      return true;
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not save PDF to PDF Mart.');
+      return false;
     } finally {
       setMartBusy(false);
     }
   };
 
-  const handleUploadPdfToMart = async () => {
+  const handleUploadPdfToMart = async (): Promise<boolean> => {
     if (!isSignedIn) {
       openTeacherAuth('login');
-      return;
+      return false;
     }
     if (!martSelectedFile) {
       notify('err', 'Please select a PDF file to upload and auto-compress.');
-      return;
+      return false;
     }
     if (!martTitle.trim()) {
       notify('err', 'Enter a title for this PDF.');
-      return;
+      return false;
     }
     if (martSelectedFile.size > 150 * 1024 * 1024) {
       notify('err', 'PDF is larger than 150 MB limit.');
-      return;
+      return false;
     }
     setMartBusy(true);
     setMartUploadStatus(`Uploading ${formatStorageBytes(martSelectedFile.size)} & running server auto-compressor...`);
@@ -2045,11 +2048,44 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           ? `"${data.item.title}" auto-compressed from ${origSize} → ${compSize} (${savedPct}% space saved)!`
           : `"${data.item.title}" uploaded & optimized (${compSize}) to PDF Mart!`,
       );
+      return true;
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'PDF upload & compression failed.');
+      return false;
     } finally {
       setMartBusy(false);
       setMartUploadStatus('');
+    }
+  };
+
+  const handleUpdatePdfMartItem = async (
+    itemId: string,
+    payload: {
+      title?: string;
+      subject?: string;
+      description?: string;
+      fileUrl?: string;
+      priceInr?: number;
+      isActive?: boolean;
+    },
+  ): Promise<boolean> => {
+    setMartBusy(true);
+    try {
+      const res = await apiRequest<{ item: McqPdfMartItem }>(
+        `/api/mcq-studio/pdf-mart/${encodeURIComponent(itemId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        },
+      );
+      setPdfMartItems((prev) => prev.map((it) => (it.id === itemId ? res.item : it)));
+      notify('ok', `"${res.item.title}" updated in PDF Mart.`);
+      return true;
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not update PDF item.');
+      return false;
+    } finally {
+      setMartBusy(false);
     }
   };
 
@@ -4773,69 +4809,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
                     {/* STUDENT-FACING PDF MART & NOTES TAB ON TEACHER CHANNEL */}
                     {channelSubTab === 'pdf-mart' && (
-                      <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h2 className="flex items-center gap-2 text-base font-black text-[#0B1942]">
-                              <FileText className="h-5 w-5 text-emerald-600" />
-                              {viewedChannel.channelName} — PDF Mart &amp; Study Notes
-                            </h2>
-                            <p className="mt-0.5 text-xs text-slate-500">
-                              Compressed, fast-loading PDF notes &amp; study sheets published by this academy.
-                            </p>
-                          </div>
-                          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
-                            {viewedChannelPdfMart.length + viewedChannelNotes.length} PDFs Available
-                          </span>
-                        </div>
-
-                        {viewedChannelPdfMart.length === 0 && viewedChannelNotes.length === 0 ? (
-                          <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center">
-                            <FileText className="mx-auto h-9 w-9 text-slate-300" />
-                            <p className="mt-2 text-sm font-black text-[#0B1942]">No PDFs Published Yet</p>
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            {viewedChannelPdfMart.map((pdf) => {
-                              const priceInr = Math.round(pdf.defaultPricePaise) / 100;
-                              return (
-                                <div
-                                  key={`pdfmart-${pdf.id}`}
-                                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4"
-                                >
-                                  <div>
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-[#231059]">
-                                        {pdf.subject}
-                                      </span>
-                                      <span className="text-xs font-black text-emerald-700">
-                                        {priceInr > 0 ? `₹${priceInr}` : 'FREE'}
-                                      </span>
-                                    </div>
-                                    <h3 className="mt-2 text-sm font-black text-[#0B1942]">{pdf.title}</h3>
-                                    {pdf.description && (
-                                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{pdf.description}</p>
-                                    )}
-                                    {Boolean(pdf.compressedSizeBytes) && (
-                                      <p className="mt-1.5 text-[10px] font-bold text-emerald-700">
-                                        Optimized PDF · {formatStorageBytes(pdf.compressedSizeBytes || 0)}
-                                      </p>
-                                    )}
-                                  </div>
-                                  <a
-                                    href={pdf.fileUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#182B64]"
-                                  >
-                                    <ExternalLink className="h-3.5 w-3.5" /> Open / Download PDF
-                                  </a>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </section>
+                      <PdfMartStudentStorefront
+                        channelName={viewedChannel.channelName}
+                        pdfMartItems={viewedChannelPdfMart}
+                        sessionNotes={viewedChannelNotes}
+                        onShare={shareLink}
+                      />
                     )}
                   </>
                 )}
@@ -6015,237 +5994,30 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
             {/* ================= 4C. PDF MART (REUSABLE STUDY MATERIAL + 90/10 SPLIT) ================= */}
             {tab === 'pdf-mart' && (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Add PDF to PDF Mart (Auto-Compressed Upload or Link) */}
-                <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5">
-                  <div>
-                    <h2 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
-                      <ShoppingBag className="h-4 w-4 text-[#6D28D9]" /> Add Material to PDF Mart
-                    </h2>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Upload any PDF (5 MB – 150 MB). Our server auto-compresses large PDFs to save space and speed up student downloads.
-                    </p>
-                  </div>
-
-                  {/* Mode Switch: Direct PDF Auto-Compress vs External Link */}
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setMartMode('upload')}
-                      className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
-                        martMode === 'upload' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <FileUp className="h-3.5 w-3.5 text-[#6D28D9]" /> Upload PDF (Auto-Compress)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMartMode('link')}
-                      className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
-                        martMode === 'link' ? 'bg-white text-[#0B1942] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <ExternalLink className="h-3.5 w-3.5 text-slate-500" /> Drive / External Link
-                    </button>
-                  </div>
-
-                  <input
-                    value={martTitle}
-                    onChange={(e) => setMartTitle(e.target.value)}
-                    placeholder="PDF Title (e.g., Complete Physics Formula Sheet)"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
-                  <input
-                    value={martSubject}
-                    onChange={(e) => setMartSubject(e.target.value)}
-                    placeholder="Subject / Category (e.g., Science, SSC, NEET)"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
-
-                  {martMode === 'upload' ? (
-                    <div className="rounded-2xl border-2 border-dashed border-purple-200 bg-purple-50/40 p-3.5 text-center">
-                      <input
-                        id="pdf-mart-file-input"
-                        type="file"
-                        accept=".pdf,application/pdf"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0] ?? null;
-                          setMartSelectedFile(file);
-                          if (file && !martTitle.trim()) {
-                            setMartTitle(file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
-                          }
-                        }}
-                        className="hidden"
-                      />
-                      <label
-                        htmlFor="pdf-mart-file-input"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#231059] shadow-xs ring-1 ring-purple-200 hover:bg-purple-50 cursor-pointer"
-                      >
-                        <Upload className="h-3.5 w-3.5 text-[#6D28D9]" />
-                        {martSelectedFile ? 'Change PDF File' : 'Choose PDF File (up to 150 MB)'}
-                      </label>
-                      {martSelectedFile ? (
-                        <div className="mt-2 rounded-xl bg-white px-3 py-2 text-left text-[11px] ring-1 ring-purple-100">
-                          <p className="truncate font-extrabold text-[#0B1942]">{martSelectedFile.name}</p>
-                          <p className="mt-0.5 text-[10px] font-semibold text-purple-700">
-                            Original size: {formatStorageBytes(martSelectedFile.size)} · Will auto-compress on server
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-[10px] font-medium text-slate-500">
-                          Supports 5 MB, 10 MB, 50 MB, 100 MB+ PDFs. Automatically shrunk before saving on disk.
-                        </p>
-                      )}
-                      {martUploadStatus && (
-                        <p className="mt-2 text-[11px] font-bold text-[#6D28D9]">{martUploadStatus}</p>
-                      )}
-                    </div>
-                  ) : (
-                    <input
-                      value={martUrl}
-                      onChange={(e) => setMartUrl(e.target.value)}
-                      placeholder="PDF / Google Drive Share Link"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                    />
-                  )}
-
-                  <textarea
-                    rows={2}
-                    value={martDesc}
-                    onChange={(e) => setMartDesc(e.target.value)}
-                    placeholder="Short description for students (optional)"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600">Default Price (₹, 0 for Free)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={martPriceInr}
-                      onChange={(e) => setMartPriceInr(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                    />
-                  </div>
-
-                  {(() => {
-                    const price = Math.max(0, Number(martPriceInr) || 0);
-                    const fee = Math.round(price * (MCQ_PLATFORM_COMMISSION_PERCENT / 100) * 100) / 100;
-                    const teacherShare = Math.round((price - fee) * 100) / 100;
-                    return (
-                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px]">
-                        <p className="font-black text-emerald-950">Revenue Split Preview (90% / 10%)</p>
-                        <div className="mt-1 flex items-center justify-between text-emerald-900">
-                          <span>Your Earning ({100 - MCQ_PLATFORM_COMMISSION_PERCENT}%):</span>
-                          <span className="font-black">₹{teacherShare}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-slate-600">
-                          <span>ELTNOY Platform Fee ({MCQ_PLATFORM_COMMISSION_PERCENT}%):</span>
-                          <span className="font-bold">₹{fee}</span>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  <button
-                    type="button"
-                    disabled={martBusy}
-                    onClick={() => void (martMode === 'upload' ? handleUploadPdfToMart() : handleCreatePdfMartItem())}
-                    className="w-full rounded-xl bg-[#6D28D9] py-2.5 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
-                  >
-                    {martBusy
-                      ? martMode === 'upload'
-                        ? 'Uploading & Compressing PDF...'
-                        : 'Saving...'
-                      : martMode === 'upload'
-                        ? 'Upload & Auto-Compress PDF'
-                        : 'Save Link to PDF Mart'}
-                  </button>
-                </div>
-
-                {/* PDF Mart Library */}
-                <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 lg:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-black text-[#0B1942]">My PDF Mart ({pdfMartItems.length})</h2>
-                      <p className="text-xs text-slate-500">
-                        You keep {100 - MCQ_PLATFORM_COMMISSION_PERCENT}% of every sale; {MCQ_PLATFORM_COMMISSION_PERCENT}% goes to ELTNOY automatically.
-                      </p>
-                    </div>
-                  </div>
-
-                  {pdfMartItems.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center">
-                      <ShoppingBag className="mx-auto h-8 w-8 text-slate-300" />
-                      <p className="mt-2 text-sm font-black text-[#0B1942]">Your PDF Mart is Empty</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Upload your study notes, chapter PDFs, or question sheets on the left — large files are auto-compressed before saving.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {pdfMartItems.map((item) => {
-                        const priceInr = Math.round(item.defaultPricePaise) / 100;
-                        const commissionPct = item.platformCommissionPercent || MCQ_PLATFORM_COMMISSION_PERCENT;
-                        const teacherShare = Math.round(priceInr * ((100 - commissionPct) / 100) * 100) / 100;
-                        const hasCompressedMeta = Boolean(item.originalSizeBytes && item.compressedSizeBytes);
-                        return (
-                          <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                            <div>
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-[#231059]">
-                                  {item.subject}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={martBusy}
-                                  onClick={() => void handleDeletePdfMartItem(item.id)}
-                                  className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                  title="Delete PDF"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                              <h3 className="mt-2 text-sm font-black text-[#0B1942]">{item.title}</h3>
-                              {item.description && (
-                                <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{item.description}</p>
-                              )}
-                              {hasCompressedMeta && (
-                                <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">
-                                  <HardDrive className="h-3 w-3 shrink-0" />
-                                  <span>
-                                    {formatStorageBytes(item.originalSizeBytes || 0)} → {formatStorageBytes(item.compressedSizeBytes || 0)}
-                                    {(item.compressionRatioPercent || 0) > 0 ? ` (${item.compressionRatioPercent}% saved)` : ''}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                            <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-2.5">
-                              <div>
-                                <p className="text-xs font-black text-emerald-700">
-                                  {priceInr > 0 ? `₹${priceInr}` : 'FREE'}
-                                </p>
-                                {priceInr > 0 && (
-                                  <p className="text-[10px] font-semibold text-slate-500">
-                                    You get ₹{teacherShare} ({100 - commissionPct}%)
-                                  </p>
-                                )}
-                              </div>
-                              <a
-                                href={item.fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#0B1942] hover:border-purple-300"
-                              >
-                                Open PDF
-                              </a>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <PdfMartTeacherWorkspace
+                items={pdfMartItems}
+                martBusy={martBusy}
+                martMode={martMode}
+                setMartMode={setMartMode}
+                martTitle={martTitle}
+                setMartTitle={setMartTitle}
+                martSubject={martSubject}
+                setMartSubject={setMartSubject}
+                martDesc={martDesc}
+                setMartDesc={setMartDesc}
+                martUrl={martUrl}
+                setMartUrl={setMartUrl}
+                martPriceInr={martPriceInr}
+                setMartPriceInr={setMartPriceInr}
+                martSelectedFile={martSelectedFile}
+                setMartSelectedFile={setMartSelectedFile}
+                martUploadStatus={martUploadStatus}
+                onUploadPdf={handleUploadPdfToMart}
+                onCreateLink={handleCreatePdfMartItem}
+                onUpdateItem={handleUpdatePdfMartItem}
+                onDeleteItem={handleDeletePdfMartItem}
+                onNotify={notify}
+              />
             )}
 
             {/* ================= 5. MY CHANNEL & LIVE HUB ================= */}
