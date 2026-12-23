@@ -986,8 +986,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
                 c.updated_at DESC
        LIMIT 60`,
     );
+    // Deduplicate channels by userId and normalized channelName (keeps live / most recently updated)
+    const seenUsers = new Set<string>();
+    const seenNames = new Set<string>();
+    const uniqueChannels = rows.map(mapChannelRow).filter((ch) => {
+      const uidKey = ch.userId.trim().toLowerCase();
+      const nameKey = ch.channelName.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (seenUsers.has(uidKey)) return false;
+      if (nameKey && seenNames.has(nameKey)) return false;
+      seenUsers.add(uidKey);
+      if (nameKey) seenNames.add(nameKey);
+      return true;
+    });
     response.set('Cache-Control', 'no-store').json({
-      channels: rows.map(mapChannelRow),
+      channels: uniqueChannels,
     });
   }));
 
@@ -3631,6 +3643,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     launchAt: z.string().trim().max(64).nullable().optional().default(null),
     testMode: z.enum(['single', 'group']).optional().default('single'),
     distributionMode: z.enum(['private', 'b2b', 'b2c', 'both', 'free']).optional().default('private'),
+    b2bSharePercent: z.coerce.number().int().min(0).max(100).optional().default(40),
   }).strict();
 
   const questionFolderUpdateSchema = z.object({
@@ -3653,6 +3666,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     launchAt: z.string().trim().max(64).nullable().optional(),
     testMode: z.enum(['single', 'group']).optional(),
     distributionMode: z.enum(['private', 'b2b', 'b2c', 'both', 'free']).optional(),
+    b2bSharePercent: z.coerce.number().int().min(0).max(100).optional(),
   }).strict();
 
   const bankQuestionItemSchema = z.object({
@@ -3704,6 +3718,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             ? 'both'
             : 'b2c'
         : 'private') as 'private' | 'b2b' | 'b2c' | 'both' | 'free',
+    b2bSharePercent: Number(r.b2b_share_percent ?? 40),
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   });
@@ -3794,8 +3809,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          id, teacher_id, name, subject, chapter_name, exam_level, language,
          visibility, is_free, price_paise, category, share_slug,
          shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
-         target_question_count, duration_minutes, launch_at, test_mode, distribution_mode
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+         target_question_count, duration_minutes, launch_at, test_mode, distribution_mode, b2b_share_percent
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
        RETURNING *`,
       [
         id,
@@ -3820,6 +3835,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         launchAtIso,
         data.testMode,
         data.distributionMode,
+        data.b2bSharePercent,
       ],
     );
     response.status(201).json({
@@ -3874,8 +3890,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               launch_at = $17,
               test_mode = $18,
               distribution_mode = $19,
+              b2b_share_percent = $20,
               updated_at = NOW()
-        WHERE id = $20 AND teacher_id = $21
+        WHERE id = $21 AND teacher_id = $22
         RETURNING *`,
       [
         data.name ?? cur.name,
@@ -3897,6 +3914,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         nextLaunchAt,
         data.testMode ?? (cur.test_mode === 'group' ? 'group' : 'single'),
         data.distributionMode ?? cur.distribution_mode ?? 'private',
+        data.b2bSharePercent !== undefined ? data.b2bSharePercent : Number(cur.b2b_share_percent ?? 40),
         id,
         user.id,
       ],

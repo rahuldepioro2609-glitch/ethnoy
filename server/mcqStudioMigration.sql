@@ -601,7 +601,9 @@ CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_reports_teacher
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_question_reports_test
   ON mcq_studio_question_reports (test_id, created_at DESC);
 
--- Multi-section support on bank questions + distribution mode on folders (private / b2b / b2c / both / free)
+-- Multi-section support on bank questions + distribution mode & B2B share % on folders
 ALTER TABLE mcq_studio_bank_questions ADD COLUMN IF NOT EXISTS section_name text NOT NULL DEFAULT 'Section A';
 ALTER TABLE mcq_studio_question_folders ADD COLUMN IF NOT EXISTS distribution_mode text NOT NULL DEFAULT 'private';
+ALTER TABLE mcq_studio_question_folders ADD COLUMN IF NOT EXISTS b2b_share_percent integer NOT NULL DEFAULT 40;
+
 

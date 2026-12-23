@@ -332,7 +332,18 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         'from-slate-600 to-blue-900',
         'from-purple-600 to-indigo-800',
       ];
-      const real = channels.map((ch, i) => ({
+      const seenUsers = new Set<string>();
+      const seenNames = new Set<string>();
+      const dedupedChannels = channels.filter((ch) => {
+        const uid = (ch.userId || '').trim().toLowerCase();
+        const nm = (ch.channelName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (uid && seenUsers.has(uid)) return false;
+        if (nm && seenNames.has(nm)) return false;
+        if (uid) seenUsers.add(uid);
+        if (nm) seenNames.add(nm);
+        return true;
+      });
+      const real = dedupedChannels.map((ch, i) => ({
         key: ch.userId,
         name: ch.channelName,
         initials: getInitials(ch.channelName),

@@ -391,6 +391,7 @@ export interface McqQuestionBankFolder {
   launchAt?: string | null;
   testMode?: 'single' | 'group';
   distributionMode?: McqDistributionMode;
+  b2bSharePercent?: number;
   createdAt: string;
   updatedAt: string;
 }

@@ -104,6 +104,14 @@ import { buildUpiUri } from '../../utils/subscription';
 import { McqCastHomeFeed } from './McqCastHomeFeed';
 import { McqTestRunner } from './McqTestRunner';
 import { McqBankWorkspace } from './McqBankWorkspace';
+import {
+  buildPromoCaption,
+  downloadPromoCardPng,
+  generatePromoCardDataUrl,
+  sharePromoOnFacebook,
+  sharePromoOnInstagram,
+  sharePromoOnWhatsApp,
+} from './promoCardGenerator';
 import { ExamAnalyticsView } from './McqMartAndAnalytics';
 import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
@@ -496,6 +504,30 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [chBannerTagline, setChBannerTagline] = useState('New Batch Admissions Open | Powered by ELTNOY Technology');
   const [chAccentColor, setChAccentColor] = useState('#0F172A');
   const [savingChannel, setSavingChannel] = useState(false);
+  const [chPromoPhotoUrl, setChPromoPhotoUrl] = useState('');
+  const [chPromoCardDataUrl, setChPromoCardDataUrl] = useState('');
+
+  useEffect(() => {
+    if (tab !== 'my-channel' || !myChannel) return;
+    let cancelled = false;
+    const channelLink = `${window.location.origin}/mcq-studio/channel/${encodeURIComponent(myChannel.handle)}`;
+    void generatePromoCardDataUrl({
+      academyName: myChannel.channelName || teacherAccount?.channelName || 'My Coaching Academy',
+      teacherName: teacherAccount?.fullName || '',
+      subjectOrField: myChannel.tagline || teacherAccount?.subject || 'Online MCQ Tests & Live Classes',
+      title: `${myChannel.channelName} Official Portal`,
+      subtitle: 'JOIN LIVE CLASSES & MOCK TESTS',
+      badgeText: 'OFFICIAL CHANNEL',
+      linkUrl: channelLink,
+      academyLogoUrl: myChannel.logoUrl || teacherAccount?.logoUrl || '',
+      teacherPhotoUrl: chPromoPhotoUrl,
+    }).then((url) => {
+      if (!cancelled) setChPromoCardDataUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, myChannel, teacherAccount, chPromoPhotoUrl]);
 
   // Earnings & Payouts state
   const [payoutSummary, setPayoutSummary] = useState<PayoutSummary | null>(null);
@@ -1119,7 +1151,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setMartFolders(martFoldersRes.folders ?? []);
       setQbQuestionReports(reportsRes.reports ?? []);
       if ((qbRes.folders ?? []).length > 0) {
-        setSelectedQbFolderId((prev) => prev || qbRes.folders[0].id);
         setImportFolderId((prev) => prev || qbRes.folders[0].id);
         setSaveToBankFolderId((prev) => prev || qbRes.folders[0].id);
       }
@@ -2067,6 +2098,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     launchAt?: string | null;
     testMode?: 'single' | 'group';
     distributionMode?: 'private' | 'b2b' | 'b2c' | 'both' | 'free';
+    b2bSharePercent?: number;
   }) => {
     if (!isSignedIn) {
       openTeacherAuth('login');
@@ -2246,6 +2278,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       launchAt: string | null;
       testMode: 'single' | 'group';
       distributionMode: 'private' | 'b2b' | 'b2c' | 'both' | 'free';
+      b2bSharePercent: number;
     }>,
   ) => {
     setQbBusy(true);
@@ -2801,7 +2834,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <div className="flex gap-1 lg:ml-3 lg:flex-col lg:border-l-2 lg:border-[#C4B5FD] lg:pl-2">
                         {(
                           [
-                            { id: 'question-bank' as StudioTab, label: 'Create Test / MCQ', icon: <Folder className="h-3.5 w-3.5" /> },
+                            { id: 'question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5" /> },
                             { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
                             { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
                           ] as const
@@ -2837,7 +2870,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
                       { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
                       { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
-                      { id: 'explore' as StudioTab, label: 'Channels & Live', icon: <Tv className="h-4 w-4" /> },
                       { id: 'recordings' as StudioTab, label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
                       { id: 'earnings' as StudioTab, label: 'Earnings', icon: <IndianRupee className="h-4 w-4" /> },
                       { id: 'recharge' as StudioTab, label: 'Settings & Plan', icon: <Wallet className="h-4 w-4" /> },
@@ -5896,6 +5928,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 mode={tab === 'mock-tests' ? 'mock_test' : tab === 'pyq' ? 'pyq' : 'bank'}
                 academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
                 academyHandle={myChannel?.handle || ''}
+                teacherName={teacherAccount?.fullName || ''}
+                academyLogoUrl={myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
                 folders={qbFolders}
                 questions={qbQuestions}
                 pyqMarketplace={mcqMartBanks.filter(
@@ -6272,6 +6306,113 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* 1:1 Auto-Generated Channel Promo Card for Instagram / Facebook / WhatsApp */}
+                  {myChannel && (
+                    <div className="mt-5 rounded-2xl border border-[#D8C7FF] bg-gradient-to-br from-[#F5F0FF] to-white p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-black text-[#2E1065]">1:1 Channel Promo Card (Auto-Generated)</p>
+                          <p className="text-[11px] font-medium text-slate-600">
+                            Share your Academy Name, Logo, Subject &amp; Portal Link directly on Instagram, Facebook &amp; WhatsApp.
+                          </p>
+                        </div>
+                        <label className="inline-flex items-center gap-1 rounded-xl border border-[#C4B5FD] bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#6D28D9] hover:bg-[#EDE6FF] cursor-pointer">
+                          {chPromoPhotoUrl ? 'Change Teacher Photo' : '+ Upload Teacher Photo'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => setChPromoPhotoUrl(String(reader.result || ''));
+                              reader.readAsDataURL(file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+                        <div className="h-36 w-36 shrink-0 overflow-hidden rounded-2xl border border-[#D8C7FF] bg-[#1E1044] shadow-sm">
+                          {chPromoCardDataUrl ? (
+                            <img src={chPromoCardDataUrl} alt="Channel 1:1 Promo Card" className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="grid h-full w-full place-items-center text-[10px] font-bold text-purple-200">
+                              Generating 1:1...
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-1 flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!chPromoCardDataUrl}
+                            onClick={() => {
+                              downloadPromoCardPng(chPromoCardDataUrl, `${myChannel.handle}-channel-promo-1x1.png`);
+                              notify('ok', '1:1 Channel Promo PNG downloaded!');
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3 py-2 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                          >
+                            Download 1:1 PNG
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!chPromoCardDataUrl}
+                            onClick={() => {
+                              const linkUrl = `${window.location.origin}/mcq-studio/channel/${encodeURIComponent(myChannel.handle)}`;
+                              const caption = buildPromoCaption({
+                                title: `${myChannel.channelName} — Online MCQ Tests & Live Classes`,
+                                academyName: myChannel.channelName,
+                                teacherName: teacherAccount?.fullName,
+                                subjectOrField: myChannel.tagline || teacherAccount?.subject,
+                                linkUrl,
+                              });
+                              void sharePromoOnInstagram(chPromoCardDataUrl, `${myChannel.handle}-insta.png`, caption);
+                              notify('ok', '1:1 PNG downloaded & Instagram caption copied! Opening Instagram...');
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E1306C] via-[#C13584] to-[#833AB4] px-3 py-2 text-xs font-extrabold text-white shadow-xs hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> Instagram
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const linkUrl = `${window.location.origin}/mcq-studio/channel/${encodeURIComponent(myChannel.handle)}`;
+                              const caption = buildPromoCaption({
+                                title: `${myChannel.channelName} — Online MCQ Tests & Live Classes`,
+                                academyName: myChannel.channelName,
+                                teacherName: teacherAccount?.fullName,
+                                subjectOrField: myChannel.tagline || teacherAccount?.subject,
+                                linkUrl,
+                              });
+                              sharePromoOnFacebook(linkUrl, caption);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1877F2] px-3 py-2 text-xs font-extrabold text-white shadow-xs hover:opacity-95 cursor-pointer"
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> Facebook
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const linkUrl = `${window.location.origin}/mcq-studio/channel/${encodeURIComponent(myChannel.handle)}`;
+                              const caption = buildPromoCaption({
+                                title: `${myChannel.channelName} — Online MCQ Tests & Live Classes`,
+                                academyName: myChannel.channelName,
+                                teacherName: teacherAccount?.fullName,
+                                subjectOrField: myChannel.tagline || teacherAccount?.subject,
+                                linkUrl,
+                              });
+                              sharePromoOnWhatsApp(caption);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer"
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> WhatsApp
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-5 border-t border-slate-100 pt-4">
                     <div className="mb-3 flex items-center justify-between">
