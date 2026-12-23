@@ -669,7 +669,7 @@ export const McqCastHomeFeed: React.FC<McqCastHomeFeedProps> = ({
         <button
           type="button"
           onClick={onHomePlatform}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 py-1 text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
+          className="mt-2 flex w-full items-center justify-center gap-1.5 py-1 text-[11px] font-semibold text-[#5B21B6]/70 hover:text-[#2E1065] cursor-pointer"
         >
           <ArrowLeft className="h-3 w-3" /> Back to ELTNOY
         </button>

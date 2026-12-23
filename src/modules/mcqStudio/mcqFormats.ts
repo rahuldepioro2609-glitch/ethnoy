@@ -327,14 +327,14 @@ export function exportQuestionBankPdf(
       (q, idx) => `
       <div style="margin-bottom:16px;page-break-inside:avoid;border-bottom:1px solid #e2e8f0;padding-bottom:12px;">
         <div style="font-weight:700;font-size:14px;color:#0f172a;">Q${idx + 1}. ${escapeHtml(q.questionText)} <span style="font-size:11px;color:#64748b;">(+${q.points} Mark${q.points > 1 ? 's' : ''}${(q.negativeMarks ?? 0) > 0 ? `, -${q.negativeMarks} Neg` : ''})</span></div>
-        ${q.questionImageUrl ? `<img src="${q.questionImageUrl}" style="max-height:140px;margin:8px 0;border-radius:8px;border:1px solid #cbd5e1;" />` : ''}
+        ${q.questionImageUrl ? `<img src="${escapeHtml(q.questionImageUrl)}" style="max-height:140px;margin:8px 0;border-radius:8px;border:1px solid #cbd5e1;" />` : ''}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
           ${q.options
             .map(
               (opt, oIdx) => `
             <div style="font-size:13px;color:#334155;padding:4px 8px;border:1px solid #e2e8f0;border-radius:6px;">
               <strong>(${letters[oIdx]})</strong> ${escapeHtml(opt)}
-              ${q.optionImages?.[oIdx] ? `<br/><img src="${q.optionImages[oIdx]}" style="max-height:70px;margin-top:4px;border-radius:4px;" />` : ''}
+              ${q.optionImages?.[oIdx] ? `<br/><img src="${escapeHtml(q.optionImages[oIdx])}" style="max-height:70px;margin-top:4px;border-radius:4px;" />` : ''}
             </div>`,
             )
             .join('')}

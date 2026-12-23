@@ -158,11 +158,17 @@ export const McqMartView: React.FC<McqMartViewProps> = ({
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                 <span className="text-xs font-black text-emerald-700">
-                  {bank.visibility === 'public'
-                    ? 'Mart Pass / Free'
-                    : bank.isFree || bank.pricePaise === 0
-                      ? 'FREE'
-                      : `₹${Math.round(bank.pricePaise) / 100}`}
+                  {bank.distributionMode === 'free' || (bank.isFree && bank.pricePaise === 0)
+                    ? 'FREE'
+                    : bank.distributionMode === 'b2b'
+                      ? `B2B · ${bank.b2bSharePercent ?? 40}%`
+                      : bank.distributionMode === 'both'
+                        ? `₹${Math.round(bank.pricePaise / 100)} · B2B ${bank.b2bSharePercent ?? 40}%`
+                        : bank.pricePaise > 0
+                          ? `₹${Math.round(bank.pricePaise / 100)}`
+                          : bank.visibility === 'public'
+                            ? 'Mart Pass / Free'
+                            : 'FREE'}
                 </span>
                 {onOpenBankInEditor && (
                   <button
@@ -355,6 +361,9 @@ export const ExamAnalyticsView: React.FC<ExamAnalyticsViewProps> = ({
                           marksObtained: row.marksObtained,
                           maxMarks: row.maxMarks,
                           percentage: row.percentage,
+                          correctCount: row.correctCount,
+                          wrongCount: row.wrongCount,
+                          skippedCount: row.skippedCount,
                           dateLabel: new Date(row.createdAt).toLocaleDateString('en-IN', {
                             day: '2-digit',
                             month: 'short',
