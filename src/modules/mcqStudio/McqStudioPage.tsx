@@ -2383,57 +2383,65 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setQbBusy(true);
       try {
         const f = item.folder;
+        const safeName = (f.name || 'Restored Test').trim();
         const created = await apiRequest<{ folder: McqQuestionBankFolder }>(
           '/api/mcq-studio/question-bank/folders',
           {
             method: 'POST',
             body: JSON.stringify({
-              name: f.name,
-              subject: f.subject || 'General',
-              chapterName: f.chapterName || '',
-              examLevel: f.examLevel || '',
-              language: f.language || 'English',
-              visibility: f.visibility || 'private',
+              name: safeName.length >= 2 ? safeName.slice(0, 120) : `${safeName} Test`,
+              subject: (f.subject || 'Common / All Subjects').slice(0, 80),
+              chapterName: (f.chapterName || '').slice(0, 120),
+              examLevel: (f.examLevel || 'Competitive Exam').slice(0, 80),
+              language: (f.language || 'English').slice(0, 40),
+              visibility: f.visibility === 'public' ? 'public' : 'private',
               isFree: f.isFree !== false,
-              priceInr: Math.round(Number(f.pricePaise || 0) / 100),
-              category: f.category || 'bank',
+              priceInr: Math.min(50_000, Math.max(0, Math.round(Number(f.pricePaise || 0) / 100))),
+              category: f.category === 'mock_test' || f.category === 'pyq' ? f.category : 'bank',
               shuffleQuestions: Boolean(f.shuffleQuestions),
               shuffleOptions: Boolean(f.shuffleOptions),
+              isPublished: Boolean(f.isPublished),
               allowPyqPurchase: Boolean(f.allowPyqPurchase),
-              description: f.description || '',
-              targetQuestionCount: Number(f.targetQuestionCount || item.questions.length || 20),
-              durationMinutes: Number(f.durationMinutes || 30),
+              description: (f.description || '').slice(0, 2000),
+              targetQuestionCount: Math.min(500, Math.max(1, Math.round(Number(f.targetQuestionCount || item.questions.length || 20)))),
+              durationMinutes: Math.min(360, Math.max(1, Math.round(Number(f.durationMinutes || 30)))),
               launchAt: f.launchAt || null,
-              testMode: f.testMode || 'single',
+              testMode: f.testMode === 'group' ? 'group' : 'single',
               distributionMode: f.distributionMode || 'free',
-              b2bSharePercent: Number(f.b2bSharePercent ?? 40),
+              b2bSharePercent: Math.min(100, Math.max(0, Math.round(Number(f.b2bSharePercent ?? 40)))),
             }),
           },
         );
         const restoredFolder = created.folder;
         let restoredQuestions: McqBankQuestionItem[] = [];
-        if (item.questions.length > 0) {
+        const sanitizedQuestions = item.questions
+          .filter((q) => (q.questionText || '').trim().length > 0 && Array.isArray(q.options) && q.options.length >= 2)
+          .map((q) => {
+            const opts = q.options.slice(0, 6).map((o) => String(o ?? '').slice(0, 600));
+            return {
+              questionText: q.questionText.trim().slice(0, 2000),
+              questionImageUrl: q.questionImageUrl || '',
+              options: opts,
+              optionImages: (q.optionImages || []).slice(0, 6),
+              correctIndex: Math.min(Math.max(0, Number(q.correctIndex) || 0), opts.length - 1),
+              explanation: (q.explanation || '').slice(0, 2000),
+              difficulty: (q.difficulty || 'Medium').slice(0, 30),
+              points: Math.min(20, Math.max(1, Math.round(Number(q.points ?? 1)))),
+              negativeMarks: Math.min(20, Math.max(0, Number(q.negativeMarks ?? 0))),
+              sectionName: (q.sectionName || 'Section A').slice(0, 80),
+            };
+          });
+        // Chunk in batches of 200 so tests with >250 MCQs never hit the API bulk limit
+        for (let offset = 0; offset < sanitizedQuestions.length; offset += 200) {
+          const chunk = sanitizedQuestions.slice(offset, offset + 200);
           const qRes = await apiRequest<{ savedCount: number; questions: McqBankQuestionItem[] }>(
             `/api/mcq-studio/question-bank/folders/${encodeURIComponent(restoredFolder.id)}/questions`,
             {
               method: 'POST',
-              body: JSON.stringify({
-                questions: item.questions.map((q) => ({
-                  questionText: q.questionText,
-                  questionImageUrl: q.questionImageUrl || '',
-                  options: q.options,
-                  optionImages: q.optionImages || [],
-                  correctIndex: q.correctIndex,
-                  explanation: q.explanation || '',
-                  difficulty: q.difficulty || 'medium',
-                  points: q.points ?? 1,
-                  negativeMarks: q.negativeMarks ?? 0,
-                  sectionName: q.sectionName || '',
-                })),
-              }),
+              body: JSON.stringify({ questions: chunk }),
             },
           );
-          restoredQuestions = qRes.questions ?? [];
+          if (qRes.questions?.length) restoredQuestions = [...restoredQuestions, ...qRes.questions];
         }
         setQbFolders((prev) => [
           { ...restoredFolder, questionCount: restoredQuestions.length || restoredFolder.questionCount },
@@ -2490,7 +2498,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           parentId = oldToNewId.get(node.oldParentFolderId) ?? null;
         }
         const beforeIds = new Set(latestFolders.map((mf) => mf.id));
-        const createRes = await apiRequest<{ folder?: McqMartFolderItem; folders: McqMartFolderItem[] }>(
+        const createRes = await apiRequest<{ id?: string; folder?: McqMartFolderItem; folders: McqMartFolderItem[] }>(
           '/api/mcq-studio/mart-folders',
           {
             method: 'POST',
@@ -2511,6 +2519,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         latestFolders = createRes.folders ?? latestFolders;
         const createdNode =
           createRes.folder ??
+          (createRes.id ? latestFolders.find((mf) => mf.id === createRes.id) : undefined) ??
           latestFolders.find((mf) => !beforeIds.has(mf.id)) ??
           null;
         if (createdNode) {

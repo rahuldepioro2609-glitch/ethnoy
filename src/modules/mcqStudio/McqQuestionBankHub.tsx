@@ -960,7 +960,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         </aside>
 
         {/* ================= RIGHT FULL-WIDTH WHITE WORKSPACE (FIXED TOP + SCROLLABLE INNER AREA) ================= */}
-        <div className="flex flex-col lg:col-span-9 xl:col-span-10 h-[calc(100vh-175px)] overflow-hidden">
+        <div className="flex flex-col lg:col-span-9 xl:col-span-10 lg:h-[calc(100vh-175px)] lg:overflow-hidden">
           {/* FIXED UPPER SECTION: Banner + 1:1 Ad Slot + 4 KPI Cards */}
           <div className="shrink-0 space-y-4 pb-3">
             {/* Top Row: Wider Creator Custom Banner + 1:1 Square Reserved Ad Space */}
@@ -1176,7 +1176,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               </div>
 
               {/* SCROLLABLE ONLY: 3-Column Batch Cards Grid + Dashed "Create a New Batch" Card */}
-              <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
+              <div className="mt-4 min-h-0 flex-1 max-h-[72vh] lg:max-h-none overflow-y-auto pr-1 pb-6">
               {filteredRootFolders.length === 0 && (categoryFilter !== 'all' || statusFilter !== 'all' || batchSearch.trim()) && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs">
                   <p className="font-bold text-amber-900">
@@ -1446,7 +1446,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                           `Delete folder "${renameTargetInsideFolder.name}" (${st?.subFolders ?? 0} sub-folder(s), ${st?.tests ?? 0} linked test(s))? Deleted folders stay in MCQ Bin for 1 day.`,
                         )
                       ) {
-                        void onDeleteFolder(renameTargetInsideFolder.id);
+                        const targetId = renameTargetInsideFolder.id;
+                        const nextParentId = targetId === activeFolder.id ? (activeFolder.parentFolderId || null) : activeFolder.id;
+                        void onDeleteFolder(targetId).then(() => {
+                          if (targetId === activeFolder.id) setActiveFolderId(nextParentId);
+                        });
                       }
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
@@ -1458,7 +1462,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               </div>
 
               {/* SCROLLABLE ONLY: Sub-Folders & Tests inside this Folder */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5">
+              <div className="min-h-0 flex-1 max-h-[72vh] lg:max-h-none overflow-y-auto px-5 py-4 space-y-5">
               {/* Sub-Folders inside this Folder */}
               {childFolders.length > 0 && (
                 <div className="space-y-2.5">

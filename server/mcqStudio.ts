@@ -4734,7 +4734,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const user = userOf(request);
     const data = parseBody(taxonomyInputSchema, request);
     await database.query(
-      `DELETE FROM mcq_studio_teacher_taxonomy WHERE teacher_id = $1 AND kind = $2 AND LOWER(name) = LOWER($3)`,
+      `DELETE FROM mcq_studio_teacher_taxonomy WHERE teacher_id = $1 AND kind = $2 AND LOWER(name) = LOWER($3::text)`,
       [user.id, data.kind, data.name],
     );
     const updated = await loadTeacherTaxonomy(user.id);
