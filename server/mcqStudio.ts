@@ -1108,6 +1108,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows: folderRows } = await database.query(
       `SELECT f.*,
               COALESCE(ch.channel_name, t.full_name, 'Educator') AS teacher_name,
+              t.full_name AS teacher_full_name,
               ch.handle AS channel_handle,
               ch.channel_name AS channel_display_name,
               ch.logo_url AS channel_logo_url,
@@ -1215,7 +1216,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const firstPoints = questions[0]?.points ?? 1;
     const firstNegative = questions[0]?.negativeMarks ?? 0;
     const { rows: brandRows } = await database.query(
-      `SELECT icon_key, description
+      `SELECT icon_key, logo_url, description
          FROM mcq_studio_mart_folders
         WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__')`,
       [String(folder.teacher_id)],
@@ -1225,8 +1226,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const academyBranding = {
       academyName: String(folder.channel_display_name || folder.teacher_name || 'Academy'),
       academyHandle: String(folder.channel_handle || ''),
-      logoUrl: String(folder.channel_logo_url || folder.teacher_logo_url || logoFallbackRow?.description || ''),
-      bannerUrl: String(bannerRow?.description || ''),
+      directorName: String(folder.teacher_full_name || folder.teacher_name || 'Director'),
+      logoUrl: String(folder.channel_logo_url || folder.teacher_logo_url || logoFallbackRow?.logo_url || logoFallbackRow?.description || ''),
+      bannerUrl: String(bannerRow?.logo_url || bannerRow?.description || ''),
       tagline: String(folder.channel_tagline || ''),
       accentColor: String(folder.channel_accent_color || '#7C3AED'),
     };

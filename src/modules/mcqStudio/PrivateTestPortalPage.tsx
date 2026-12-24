@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   FileText,
   GraduationCap,
   Calendar,
@@ -22,6 +23,7 @@ import {
   User,
   XCircle,
 } from 'lucide-react';
+import { TestCompletionCertificate, type CertificateSectionRow } from './TestCompletionCertificate';
 
 interface PrivateTestPortalPageProps {
   academyHandle: string;
@@ -32,6 +34,7 @@ interface PrivateTestPortalPageProps {
 interface AcademyBranding {
   academyName: string;
   academyHandle: string;
+  directorName?: string;
   logoUrl: string;
   bannerUrl: string;
   tagline: string;
@@ -137,6 +140,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [showReview, setShowReview] = useState(false);
+  const [showCertificate, setShowCertificate] = useState(false);
 
   const loadTest = useCallback(async () => {
     setLoading(true);
@@ -352,6 +356,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     setCurrentIdx(0);
     setResult(null);
     setShowReview(false);
+    setShowCertificate(false);
     autoSubmitTriggeredRef.current = false;
     const totalSec = Math.max(60, (testSeries?.durationMinutes || 30) * 60);
     setRemainingSeconds(totalSec);
@@ -372,6 +377,60 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     }
     return map;
   }, [result]);
+
+  const certificateSections = useMemo<CertificateSectionRow[]>(() => {
+    if (!result || questions.length === 0) return [];
+    const buckets = new Map<string, {
+      questions: number;
+      correct: number;
+      incorrect: number;
+      unattempted: number;
+      marksObtained: number;
+      maxMarks: number;
+    }>();
+    for (const q of questions) {
+      const sec = (q.sectionName || testSeries?.subject || 'General').trim() || 'General';
+      const cur = buckets.get(sec) ?? {
+        questions: 0,
+        correct: 0,
+        incorrect: 0,
+        unattempted: 0,
+        marksObtained: 0,
+        maxMarks: 0,
+      };
+      const b = breakdownByQId.get(q.id);
+      const pts = Number.isFinite(q.points) && q.points > 0 ? q.points : (testSeries?.marksPerQuestion ?? 1);
+      const neg = Number.isFinite(q.negativeMarks) && q.negativeMarks >= 0 ? q.negativeMarks : (testSeries?.negativeMarks ?? 0);
+      cur.questions += 1;
+      cur.maxMarks += pts;
+      const sel = b?.selectedIndex ?? null;
+      if (sel === null) {
+        cur.unattempted += 1;
+      } else if (b?.isCorrect) {
+        cur.correct += 1;
+        cur.marksObtained += pts;
+      } else {
+        cur.incorrect += 1;
+        cur.marksObtained -= neg;
+      }
+      buckets.set(sec, cur);
+    }
+    return Array.from(buckets.entries()).map(([sectionName, st]) => {
+      const roundedMarks = Math.round(st.marksObtained * 100) / 100;
+      const roundedMax = Math.round(st.maxMarks * 100) / 100;
+      const pct = roundedMax > 0 ? Math.max(0, Math.round((roundedMarks / roundedMax) * 100)) : 0;
+      return {
+        sectionName,
+        questions: st.questions,
+        correct: st.correct,
+        incorrect: st.incorrect,
+        unattempted: st.unattempted,
+        marksObtained: roundedMarks,
+        maxMarks: roundedMax,
+        percentage: pct,
+      };
+    });
+  }, [result, questions, breakdownByQId, testSeries?.subject, testSeries?.marksPerQuestion, testSeries?.negativeMarks]);
 
   const priceRupees = testSeries ? Math.round((testSeries.pricePaise || 0) / 100) : 0;
   const isPaid = testSeries ? testSeries.isFree === false && priceRupees > 0 : false;
@@ -904,6 +963,14 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                       </span>
                       <button
                         type="button"
+                        onClick={() => setShowCertificate((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0D2254] to-[#1A3E86] px-4 py-2 text-xs font-extrabold text-white shadow-sm ring-1 ring-[#C4962E]/70 hover:brightness-110 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5 text-[#F6D365]" />
+                        {showCertificate ? 'Hide Certificate' : 'Download Certificate'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setShowReview((prev) => !prev)}
                         className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-2 text-xs font-extrabold text-violet-800 hover:bg-violet-100 cursor-pointer"
                       >
@@ -949,6 +1016,34 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {showCertificate && (
+                  <TestCompletionCertificate
+                    academyName={academyName}
+                    academyTagline={branding?.tagline}
+                    academyLogoUrl={branding?.logoUrl}
+                    directorName={branding?.directorName || testSeries.teacherName}
+                    studentName={studentName}
+                    studentEmail={studentEmail}
+                    studentRollOrPhone={studentRollOrPhone}
+                    testTitle={testSeries.title}
+                    testIdLabel={linkMeta?.serialNumber ? `MCQC-${linkMeta.serialNumber}` : testCode.toUpperCase()}
+                    durationMinutes={testSeries.durationMinutes}
+                    timeTakenSeconds={result.timeTakenSeconds}
+                    marksObtained={result.marksObtained}
+                    maxMarks={result.maxMarks}
+                    marksPerQuestion={testSeries.marksPerQuestion}
+                    negativeMarks={testSeries.negativeMarks}
+                    percentage={result.percentage}
+                    accuracy={result.accuracy}
+                    totalQuestions={result.total}
+                    correctCount={result.correctCount}
+                    wrongCount={result.wrongCount}
+                    skippedCount={result.skippedCount}
+                    sections={certificateSections}
+                    onClose={() => setShowCertificate(false)}
+                  />
+                )}
 
                 {showReview && (
                   <div className="space-y-3">

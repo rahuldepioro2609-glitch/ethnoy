@@ -2995,9 +2995,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F4F3FB] text-slate-900">
+    <div className={`flex flex-col bg-[#F4F3FB] text-slate-900 ${isSignedIn && tab !== 'auth' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'}`}>
       {/* ================= TOP HEADER ================= */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex items-center gap-3">
             <button
@@ -3165,10 +3165,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       )}
 
       {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
-      <div className={`flex flex-1 flex-col ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F4F7FC]'}`}>
+      <div className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F4F7FC]'}`}>
         {/* Top Daily Current Affairs & Latest Updates Ticker Bar (Light Purple Theme) */}
         {isSignedIn && (
-          <div className="border-b border-[#DFD1FF] bg-gradient-to-r from-[#F5F0FF] via-white to-[#FAF5FF] shadow-[0_1px_4px_rgba(124,58,237,0.06)]">
+          <div className="shrink-0 border-b border-[#DFD1FF] bg-gradient-to-r from-[#F5F0FF] via-white to-[#FAF5FF] shadow-[0_1px_4px_rgba(124,58,237,0.06)]">
             <style>{`@keyframes mcqAffairsScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } } .mcq-affairs-track { display: flex; width: max-content; animation: mcqAffairsScroll 38s linear infinite; } .mcq-affairs-track:hover { animation-play-state: paused; }`}</style>
             <div className="flex w-full items-center justify-between gap-3 px-4 sm:px-6 py-2">
               <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
@@ -3209,10 +3209,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </div>
         )}
 
-        {/* Body Shell: Left Light-Purple Sidebar (with MCQ Mart Sub-Menu) + Workspace */}
-        <div className="flex flex-1 flex-col lg:flex-row">
+        {/* Body Shell: Fixed Left Light-Purple Sidebar + Independently Scrollable Main Workspace */}
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
           {isSignedIn && (
-            <aside className="relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-[#D8C7FF] bg-gradient-to-b from-[#F5F0FF] via-[#EDE6FF] to-[#E4D9FF] text-[#2E1065] lg:w-56">
+            <aside className="relative flex shrink-0 flex-col justify-between border-r border-[#D8C7FF] bg-gradient-to-b from-[#F5F0FF] via-[#EDE6FF] to-[#E4D9FF] text-[#2E1065] lg:h-full lg:w-56 lg:overflow-y-auto">
               <div className="relative z-10 p-3">
                 <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
                   {/* 1. Dashboard */}
@@ -3351,11 +3351,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             </aside>
           )}
 
-        {/* Main Content Area */}
-        <div className="flex flex-1 flex-col min-w-0">
+        {/* Main Content Area (Only Inner Workspace Scrolls on Desktop) */}
+        <div className="flex min-h-0 flex-1 flex-col min-w-0 lg:h-full lg:overflow-hidden">
           {/* Website Ads Monetization Banner (Explicitly Excluded from Recording) */}
           {tab !== 'auth' && tab !== 'question-bank' && (
-            <div className="border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
+            <div className="shrink-0 border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
               <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 font-black text-[#1B0C47]">
@@ -3375,12 +3375,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           )}
 
           <main
-            className={`w-full flex-1 ${
+            className={`w-full min-h-0 flex-1 ${
               tab === 'auth'
                 ? 'mx-auto max-w-6xl flex items-center px-4 sm:px-6 py-8 sm:py-12'
                 : tab === 'mcq-question-bank'
-                  ? 'bg-white px-4 sm:px-6 lg:px-8 py-3 lg:overflow-hidden'
-                  : 'px-4 sm:px-6 lg:px-8 py-5'
+                  ? 'bg-white px-4 sm:px-6 lg:px-8 py-3 lg:overflow-y-auto'
+                  : 'px-4 sm:px-6 lg:px-8 py-5 lg:overflow-y-auto'
             }`}
           >
             {/* ================= 0A. INSTITUTE & STUDENT AUTH PORTAL ================= */}
