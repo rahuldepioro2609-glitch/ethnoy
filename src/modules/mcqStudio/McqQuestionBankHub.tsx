@@ -32,6 +32,7 @@ interface McqQuestionBankHubProps {
   academyHandle?: string;
   academyLogoUrl?: string;
   academyBannerUrl?: string;
+  brandingLoaded?: boolean;
   teacherId?: string;
   folders: McqMartFolderItem[];
   allTests: McqQuestionBankFolder[];
@@ -250,6 +251,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   academyHandle,
   academyLogoUrl,
   academyBannerUrl,
+  brandingLoaded = false,
   teacherId,
   folders,
   allTests,
@@ -314,17 +316,18 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
   // Sync persisted banner & logo from server (works across all Chrome profiles/devices) + localStorage fallback
   useEffect(() => {
-    if (academyBannerUrl !== undefined) {
-      if (academyBannerUrl) {
-        setBannerUrl(academyBannerUrl);
-        try { window.localStorage.setItem(bannerStorageKey, academyBannerUrl); } catch { /* ignore */ }
-      } else {
-        try {
-          setBannerUrl(window.localStorage.getItem(bannerStorageKey) || '');
-        } catch {
-          setBannerUrl('');
-        }
-      }
+    if (brandingLoaded) {
+      const next = academyBannerUrl || '';
+      setBannerUrl(next);
+      try {
+        if (next) window.localStorage.setItem(bannerStorageKey, next);
+        else window.localStorage.removeItem(bannerStorageKey);
+      } catch { /* ignore */ }
+      return;
+    }
+    if (academyBannerUrl) {
+      setBannerUrl(academyBannerUrl);
+      try { window.localStorage.setItem(bannerStorageKey, academyBannerUrl); } catch { /* ignore */ }
     } else {
       try {
         setBannerUrl(window.localStorage.getItem(bannerStorageKey) || '');
@@ -332,9 +335,18 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         setBannerUrl('');
       }
     }
-  }, [academyBannerUrl, bannerStorageKey]);
+  }, [academyBannerUrl, bannerStorageKey, brandingLoaded]);
 
   useEffect(() => {
+    if (brandingLoaded) {
+      const next = academyLogoUrl || '';
+      setCustomLogoUrl(next);
+      try {
+        if (next) window.localStorage.setItem(logoStorageKey, next);
+        else window.localStorage.removeItem(logoStorageKey);
+      } catch { /* ignore */ }
+      return;
+    }
     if (academyLogoUrl) {
       setCustomLogoUrl(academyLogoUrl);
       try { window.localStorage.setItem(logoStorageKey, academyLogoUrl); } catch { /* ignore */ }
@@ -345,7 +357,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         setCustomLogoUrl('');
       }
     }
-  }, [academyLogoUrl, logoStorageKey]);
+  }, [academyLogoUrl, logoStorageKey, brandingLoaded]);
 
   // If the currently opened folder or selected sub-folder was deleted, step back safely
   useEffect(() => {
@@ -881,11 +893,12 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     fullTest: McqQuestionBankFolder | null;
   }) => {
     const isFree = privateLinkMode === 'free';
-    const amountNum = isFree ? 0 : Math.max(1, Math.min(50_000, Math.round(Number(privateLinkAmount) || 0)));
-    if (!isFree && amountNum < 1) {
+    const rawAmount = Math.round(Number(privateLinkAmount));
+    if (!isFree && (!Number.isFinite(rawAmount) || rawAmount < 1)) {
       notify('err', 'Please enter a valid Paid amount (₹1 or more).');
       return;
     }
+    const amountNum = isFree ? 0 : Math.min(50_000, rawAmount);
     setPrivateLinkSaving(true);
     try {
       if (onUpdateTestPricing) {

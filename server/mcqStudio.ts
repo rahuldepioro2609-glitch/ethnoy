@@ -4778,7 +4778,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       database.query(
         `SELECT * FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') <> '__academy_banner__'
+            AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
           ORDER BY sort_order ASC, created_at ASC`,
         [teacherId],
       ),
@@ -4844,61 +4844,77 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     logoUrl: z.string().trim().max(450_000).optional(),
   }).strict();
 
-  router.get('/mcq-studio/academy-branding', requireMcqAuth, asyncRoute(async (request, response) => {
-    const user = userOf(request);
-    const [bannerRes, chRes, teacherRes] = await Promise.all([
+  const loadAcademyBranding = async (userId: string) => {
+    const [hiddenRes, chRes, teacherRes] = await Promise.all([
       database.query(
-        `SELECT logo_url FROM mcq_studio_mart_folders
-          WHERE teacher_id = $1 AND icon_key = '__academy_banner__'
-          LIMIT 1`,
-        [user.id],
+        `SELECT icon_key, logo_url FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__')`,
+        [userId],
       ),
       database.query(
         `SELECT logo_url FROM mcq_studio_channels WHERE user_id = $1 LIMIT 1`,
-        [user.id],
+        [userId],
       ),
       database.query(
         `SELECT logo_url FROM mcq_studio_teachers WHERE id = $1 LIMIT 1`,
-        [user.id],
+        [userId],
       ),
     ]);
-    const bannerUrl = String(bannerRes.rows[0]?.logo_url ?? '');
-    const logoUrl = String(chRes.rows[0]?.logo_url ?? teacherRes.rows[0]?.logo_url ?? '');
-    response.set('Cache-Control', 'no-store').json({ bannerUrl, logoUrl });
+    const bannerRow = hiddenRes.rows.find((r) => String(r.icon_key) === '__academy_banner__');
+    const logoRow = hiddenRes.rows.find((r) => String(r.icon_key) === '__academy_logo__');
+    const bannerUrl = String(bannerRow?.logo_url ?? '');
+    const logoUrl = String(
+      (logoRow ? logoRow.logo_url : '') ||
+      chRes.rows[0]?.logo_url ||
+      teacherRes.rows[0]?.logo_url ||
+      '',
+    );
+    return { bannerUrl, logoUrl };
+  };
+
+  router.get('/mcq-studio/academy-branding', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const branding = await loadAcademyBranding(user.id);
+    response.set('Cache-Control', 'no-store').json(branding);
   }));
 
   router.put('/mcq-studio/academy-branding', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(academyBrandingSchema, request);
 
-    if (data.bannerUrl !== undefined) {
-      const existingBanner = await database.query(
+    const upsertHiddenBrandingRow = async (key: '__academy_banner__' | '__academy_logo__', value: string) => {
+      const existing = await database.query(
         `SELECT id FROM mcq_studio_mart_folders
-          WHERE teacher_id = $1 AND icon_key = '__academy_banner__'
+          WHERE teacher_id = $1 AND icon_key = $2
           LIMIT 1`,
-        [user.id],
+        [user.id, key],
       );
-      if (existingBanner.rows[0]) {
+      if (existing.rows[0]) {
         await database.query(
           `UPDATE mcq_studio_mart_folders
               SET logo_url = $1, updated_at = NOW()
             WHERE id = $2 AND teacher_id = $3`,
-          [data.bannerUrl, String(existingBanner.rows[0].id), user.id],
+          [value, String(existing.rows[0].id), user.id],
         );
-      } else if (data.bannerUrl) {
-        const bannerRowId = `mcqmf-bnr-${randomUUID().slice(0, 10)}`;
+      } else if (value) {
+        const rowId = `mcqmf-${key === '__academy_banner__' ? 'bnr' : 'lgo'}-${randomUUID().slice(0, 10)}`;
         await database.query(
           `INSERT INTO mcq_studio_mart_folders (
              id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
              sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
-           ) VALUES ($1,$2,NULL,'__academy_banner__','','__academy_banner__',$3,false,0,false,0,false)`,
-          [bannerRowId, user.id, data.bannerUrl],
+           ) VALUES ($1,$2,NULL,$3,'',$3,$4,false,0,false,0,false)`,
+          [rowId, user.id, key, value],
         );
       }
+    };
+
+    if (data.bannerUrl !== undefined) {
+      await upsertHiddenBrandingRow('__academy_banner__', data.bannerUrl);
     }
 
     if (data.logoUrl !== undefined) {
       await Promise.all([
+        upsertHiddenBrandingRow('__academy_logo__', data.logoUrl),
         database.query(
           `UPDATE mcq_studio_channels SET logo_url = $1, updated_at = NOW() WHERE user_id = $2`,
           [data.logoUrl, user.id],
@@ -4910,27 +4926,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       ]);
     }
 
-    const [bannerRes, chRes, teacherRes] = await Promise.all([
-      database.query(
-        `SELECT logo_url FROM mcq_studio_mart_folders
-          WHERE teacher_id = $1 AND icon_key = '__academy_banner__'
-          LIMIT 1`,
-        [user.id],
-      ),
-      database.query(
-        `SELECT logo_url FROM mcq_studio_channels WHERE user_id = $1 LIMIT 1`,
-        [user.id],
-      ),
-      database.query(
-        `SELECT logo_url FROM mcq_studio_teachers WHERE id = $1 LIMIT 1`,
-        [user.id],
-      ),
-    ]);
-    response.json({
-      ok: true,
-      bannerUrl: String(bannerRes.rows[0]?.logo_url ?? ''),
-      logoUrl: String(chRes.rows[0]?.logo_url ?? teacherRes.rows[0]?.logo_url ?? ''),
-    });
+    const branding = await loadAcademyBranding(user.id);
+    response.json({ ok: true, ...branding });
   }));
 
   router.get('/mcq-studio/mart-folders', requireMcqAuth, asyncRoute(async (request, response) => {
@@ -5052,7 +5049,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') <> '__academy_banner__'
+            AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
             AND (
               id = $2
               OR (
@@ -5244,7 +5241,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') <> '__academy_banner__'
+            AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
             AND (
               id = $2
               OR (
@@ -5784,20 +5781,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     // Attach imported tests to the chosen Course Folder AND auto-sync across same-name/category folders
     if (targetFolderId && importedTestIds.length > 0) {
       const targetFolderRes = await database.query(
-        'SELECT id, name, description FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
         [targetFolderId, user.id],
       );
       const tf = targetFolderRes.rows[0];
       let syncFolderIds: string[] = [targetFolderId];
-      if (tf) {
+      if (tf && String(tf.icon_key ?? '') === 'folder:sync') {
         const matchingRes = await database.query(
           `SELECT id
              FROM mcq_studio_mart_folders
             WHERE teacher_id = $1
+              AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
               AND (
                 id = $2
                 OR (
-                  LOWER(TRIM(name)) = LOWER(TRIM($3::text))
+                  icon_key = 'folder:sync'
+                  AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
                   AND (
                     COALESCE(TRIM(description), '') = ''
                     OR COALESCE(TRIM($4::text), '') = ''

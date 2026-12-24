@@ -540,19 +540,23 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   // Academy persistent branding (synced across Chrome profiles/devices)
   const [academyBannerUrl, setAcademyBannerUrl] = useState('');
   const [academyCustomLogoUrl, setAcademyCustomLogoUrl] = useState('');
+  const [brandingLoaded, setBrandingLoaded] = useState(false);
 
   useEffect(() => {
     if (!isSignedIn) {
       setAcademyBannerUrl('');
       setAcademyCustomLogoUrl('');
+      setBrandingLoaded(false);
       return;
     }
     let cancelled = false;
+    setBrandingLoaded(false);
     void apiRequest<{ bannerUrl?: string; logoUrl?: string }>('/api/mcq-studio/academy-branding')
       .then((res) => {
         if (cancelled) return;
         setAcademyBannerUrl(res.bannerUrl || '');
         setAcademyCustomLogoUrl(res.logoUrl || '');
+        setBrandingLoaded(true);
       })
       .catch(() => {
         // non-blocking
@@ -2375,6 +2379,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         notify('ok', 'Folder published! It is now live on your Channel MCQ Mart page.');
       } else if (payload.isPublished === false) {
         notify('ok', 'Folder unpublished (moved back to Draft).');
+      } else if (payload.iconKey === 'folder:sync') {
+        notify('ok', 'Interconnected Auto-Sync ON — test changes will sync across linked folders.');
+      } else if (payload.iconKey === 'folder') {
+        notify('ok', 'Interconnected Auto-Sync OFF — this folder is now independent.');
       } else {
         notify('ok', 'Folder settings & pricing saved!');
       }
@@ -6298,6 +6306,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 academyHandle={myChannel?.handle || ''}
                 academyLogoUrl={academyCustomLogoUrl || myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
                 academyBannerUrl={academyBannerUrl}
+                brandingLoaded={brandingLoaded}
                 teacherId={teacherAccount?.id}
                 folders={martFolders}
                 allTests={qbFolders}
