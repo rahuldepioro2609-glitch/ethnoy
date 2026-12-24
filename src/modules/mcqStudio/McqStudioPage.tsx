@@ -119,6 +119,14 @@ import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './L
 import { McqQuestionBankHub } from './McqQuestionBankHub';
 import { CreateMcqByAiWorkspace } from './CreateMcqByAiWorkspace';
 import { McqUniverseMelaWorkspace } from './McqUniverseMelaWorkspace';
+import {
+  McqBinWorkspace,
+  buildFolderBinSnapshot,
+  buildTestBinSnapshot,
+  loadMcqBinItems,
+  saveMcqBinItems,
+  type McqBinItem,
+} from './McqBinWorkspace';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
@@ -144,6 +152,7 @@ type StudioTab =
   | 'test-list'
   | 'mcq-mart'
   | 'mcq-universe-mela'
+  | 'mcq-bin'
   | 'pdf-mart'
   | 'exam-analytics'
   | 'mock-tests'
@@ -481,6 +490,33 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   ]);
   const [martFolders, setMartFolders] = useState<McqMartFolderItem[]>([]);
   const [martFolderBusy, setMartFolderBusy] = useState(false);
+  const [mcqBinItems, setMcqBinItems] = useState<McqBinItem[]>([]);
+
+  useEffect(() => {
+    setMcqBinItems(loadMcqBinItems(teacherAccount?.id));
+  }, [teacherAccount?.id]);
+
+  const pushToMcqBin = (item: McqBinItem) => {
+    setMcqBinItems((prev) => {
+      const next = [item, ...prev.filter((x) => x.id !== item.id && x.expiresAt > Date.now())];
+      saveMcqBinItems(teacherAccount?.id, next);
+      return next;
+    });
+  };
+
+  const removeFromMcqBin = (itemId: string) => {
+    setMcqBinItems((prev) => {
+      const next = prev.filter((x) => x.id !== itemId && x.expiresAt > Date.now());
+      saveMcqBinItems(teacherAccount?.id, next);
+      return next;
+    });
+  };
+
+  const handleEmptyMcqBin = () => {
+    setMcqBinItems([]);
+    saveMcqBinItems(teacherAccount?.id, []);
+    notify('ok', 'MCQ Bin emptied.');
+  };
 
   // Cloud Video Storage & Compressed Recordings state
   const [publicRecordings, setPublicRecordings] = useState<McqRecordingItem[]>([]);
@@ -1822,12 +1858,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleDeleteQbFolder = async (folderId: string, folderName: string, silent = false) => {
-    if (!silent && !window.confirm(`Delete test "${folderName}" and all its saved questions?`)) return;
+    if (!silent && !window.confirm(`Delete test "${folderName}" and all its saved questions? Deleted tests stay in MCQ Bin for 1 day.`)) return;
+    const deletedFolderObj = qbFolders.find((f) => f.id === folderId) ?? null;
+    const deletedQuestions = qbQuestions.filter((q) => q.folderId === folderId);
+    const binSnapshot = deletedFolderObj
+      ? buildTestBinSnapshot(deletedFolderObj, deletedQuestions, martFolders)
+      : null;
     setQbBusy(true);
     try {
       await apiRequest(`/api/mcq-studio/question-bank/folders/${encodeURIComponent(folderId)}`, {
         method: 'DELETE',
       });
+      if (binSnapshot) pushToMcqBin(binSnapshot);
       const remainingFolders = qbFolders.filter((f) => f.id !== folderId);
       setQbFolders(remainingFolders);
       if (selectedQbFolderId === folderId) setSelectedQbFolderId(remainingFolders[0]?.id ?? '');
@@ -1842,7 +1884,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           tests: mf.tests ? mf.tests.filter((t) => t.id !== folderId) : mf.tests,
         })),
       );
-      if (!silent) notify('ok', `Test "${folderName}" deleted.`);
+      if (!silent) notify('ok', `Test "${folderName}" moved to MCQ Bin (restorable for 24 hours).`);
     } catch (err) {
       if (!silent) notify('err', err instanceof Error ? err.message : 'Could not delete folder.');
     } finally {
@@ -2319,16 +2361,183 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleDeleteMartFolder = async (folderId: string) => {
+    const binSnapshot = buildFolderBinSnapshot(folderId, martFolders);
     setMartFolderBusy(true);
     try {
       const res = await apiRequest<{ folders: McqMartFolderItem[] }>(
         `/api/mcq-studio/mart-folders/${encodeURIComponent(folderId)}`,
         { method: 'DELETE' },
       );
+      if (binSnapshot) pushToMcqBin(binSnapshot);
       setMartFolders(res.folders ?? []);
-      notify('ok', 'Folder deleted from Live MCQ Mart.');
+      notify('ok', 'Folder moved to MCQ Bin (restorable for 24 hours).');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not delete Mart folder.');
+    } finally {
+      setMartFolderBusy(false);
+    }
+  };
+
+  const handleRestoreMcqBinItem = async (item: McqBinItem) => {
+    if (item.kind === 'test') {
+      setQbBusy(true);
+      try {
+        const f = item.folder;
+        const created = await apiRequest<{ folder: McqQuestionBankFolder }>(
+          '/api/mcq-studio/question-bank/folders',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              name: f.name,
+              subject: f.subject || 'General',
+              chapterName: f.chapterName || '',
+              examLevel: f.examLevel || '',
+              language: f.language || 'English',
+              visibility: f.visibility || 'private',
+              isFree: f.isFree !== false,
+              priceInr: Math.round(Number(f.pricePaise || 0) / 100),
+              category: f.category || 'bank',
+              shuffleQuestions: Boolean(f.shuffleQuestions),
+              shuffleOptions: Boolean(f.shuffleOptions),
+              allowPyqPurchase: Boolean(f.allowPyqPurchase),
+              description: f.description || '',
+              targetQuestionCount: Number(f.targetQuestionCount || item.questions.length || 20),
+              durationMinutes: Number(f.durationMinutes || 30),
+              launchAt: f.launchAt || null,
+              testMode: f.testMode || 'single',
+              distributionMode: f.distributionMode || 'free',
+              b2bSharePercent: Number(f.b2bSharePercent ?? 40),
+            }),
+          },
+        );
+        const restoredFolder = created.folder;
+        let restoredQuestions: McqBankQuestionItem[] = [];
+        if (item.questions.length > 0) {
+          const qRes = await apiRequest<{ savedCount: number; questions: McqBankQuestionItem[] }>(
+            `/api/mcq-studio/question-bank/folders/${encodeURIComponent(restoredFolder.id)}/questions`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                questions: item.questions.map((q) => ({
+                  questionText: q.questionText,
+                  questionImageUrl: q.questionImageUrl || '',
+                  options: q.options,
+                  optionImages: q.optionImages || [],
+                  correctIndex: q.correctIndex,
+                  explanation: q.explanation || '',
+                  difficulty: q.difficulty || 'medium',
+                  points: q.points ?? 1,
+                  negativeMarks: q.negativeMarks ?? 0,
+                  sectionName: q.sectionName || '',
+                })),
+              }),
+            },
+          );
+          restoredQuestions = qRes.questions ?? [];
+        }
+        setQbFolders((prev) => [
+          { ...restoredFolder, questionCount: restoredQuestions.length || restoredFolder.questionCount },
+          ...prev,
+        ]);
+        if (restoredQuestions.length > 0) {
+          setQbQuestions((prev) => [...restoredQuestions, ...prev]);
+        }
+        const existingMartIds = new Set(martFolders.map((mf) => mf.id));
+        let latestFolders = martFolders;
+        for (const mfId of item.linkedMartFolderIds) {
+          if (!existingMartIds.has(mfId)) continue;
+          try {
+            const linkRes = await apiRequest<{ folders: McqMartFolderItem[] }>(
+              `/api/mcq-studio/mart-folders/${encodeURIComponent(mfId)}/tests`,
+              {
+                method: 'POST',
+                body: JSON.stringify({ testIds: [restoredFolder.id] }),
+              },
+            );
+            if (linkRes.folders) latestFolders = linkRes.folders;
+          } catch {
+            // ignore individual link failures
+          }
+        }
+        setMartFolders(latestFolders);
+        removeFromMcqBin(item.id);
+        notify('ok', `Test "${f.name}" restored with ${restoredQuestions.length} MCQ(s)!`);
+      } catch (err) {
+        notify('err', err instanceof Error ? err.message : 'Could not restore test.');
+      } finally {
+        setQbBusy(false);
+      }
+      return;
+    }
+
+    // Restore folder tree (root + all sub-folders + valid linked testIds)
+    setMartFolderBusy(true);
+    try {
+      const existingFolderIds = new Set(martFolders.map((mf) => mf.id));
+      const existingTestIds = new Set(qbFolders.map((t) => t.id));
+      const oldToNewId = new Map<string, string>();
+      let latestFolders = martFolders;
+
+      for (let i = 0; i < item.nodes.length; i += 1) {
+        const node = item.nodes[i];
+        let parentId: string | null = null;
+        if (i === 0) {
+          parentId =
+            item.rootOldParentId && existingFolderIds.has(item.rootOldParentId)
+              ? item.rootOldParentId
+              : null;
+        } else if (node.oldParentFolderId) {
+          parentId = oldToNewId.get(node.oldParentFolderId) ?? null;
+        }
+        const beforeIds = new Set(latestFolders.map((mf) => mf.id));
+        const createRes = await apiRequest<{ folder?: McqMartFolderItem; folders: McqMartFolderItem[] }>(
+          '/api/mcq-studio/mart-folders',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              parentFolderId: parentId,
+              name: node.name,
+              description: node.description,
+              iconKey: node.iconKey || 'folder',
+              logoUrl: node.logoUrl || '',
+              sellB2c: node.sellB2c,
+              b2cPriceInr: node.b2cPriceInr,
+              sellB2b: node.sellB2b,
+              b2bPriceInr: node.b2bPriceInr,
+              isPublished: node.isPublished,
+            }),
+          },
+        );
+        latestFolders = createRes.folders ?? latestFolders;
+        const createdNode =
+          createRes.folder ??
+          latestFolders.find((mf) => !beforeIds.has(mf.id)) ??
+          null;
+        if (createdNode) {
+          oldToNewId.set(node.oldId, createdNode.id);
+          const validTestIds = node.testIds.filter((tid) => existingTestIds.has(tid));
+          if (validTestIds.length > 0) {
+            try {
+              const linkRes = await apiRequest<{ folders: McqMartFolderItem[] }>(
+                `/api/mcq-studio/mart-folders/${encodeURIComponent(createdNode.id)}/tests`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ testIds: validTestIds }),
+                },
+              );
+              if (linkRes.folders) latestFolders = linkRes.folders;
+            } catch {
+              // ignore individual link failures
+            }
+          }
+        }
+      }
+
+      setMartFolders(latestFolders);
+      removeFromMcqBin(item.id);
+      notify('ok', `Folder "${item.name}" restored!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not restore folder.');
     } finally {
       setMartFolderBusy(false);
     }
@@ -2956,7 +3165,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela'].includes(tab);
+                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'mcq-bin'].includes(tab);
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
@@ -2966,7 +3175,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                        ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela'].includes(tab)
+                        ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'mcq-bin'].includes(tab)
                           ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
                           : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
                       }`}
@@ -2992,6 +3201,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
                             { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
                             { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5" /> },
+                            { id: 'mcq-bin' as StudioTab, label: mcqBinItems.length > 0 ? `MCQ Bin (${mcqBinItems.length})` : 'MCQ Bin', icon: <Trash2 className="h-3.5 w-3.5" /> },
                           ] as const
                         ).map((subItem) => {
                           const isSubActive = tab === subItem.id;
@@ -3096,7 +3306,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               tab === 'auth'
                 ? 'mx-auto max-w-6xl flex items-center px-4 sm:px-6 py-8 sm:py-12'
                 : tab === 'mcq-question-bank'
-                  ? 'bg-white px-4 sm:px-6 lg:px-8 py-5'
+                  ? 'bg-white px-4 sm:px-6 lg:px-8 py-3 lg:overflow-hidden'
                   : 'px-4 sm:px-6 lg:px-8 py-5'
             }`}
           >
@@ -6244,6 +6454,20 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 }}
                 onOpenMyLibrary={() => setTab('mcq-question-bank')}
                 notify={notify}
+              />
+            )}
+
+            {/* ================= 4B-2. MCQ BIN (24-HOUR RESTORE FOR DELETED TESTS & FOLDERS) ================= */}
+            {tab === 'mcq-bin' && (
+              <McqBinWorkspace
+                items={mcqBinItems}
+                busy={qbBusy || martFolderBusy}
+                onRestoreItem={handleRestoreMcqBinItem}
+                onDeleteForever={(itemId) => {
+                  removeFromMcqBin(itemId);
+                  notify('ok', 'Item permanently deleted from MCQ Bin.');
+                }}
+                onEmptyBin={handleEmptyMcqBin}
               />
             )}
 

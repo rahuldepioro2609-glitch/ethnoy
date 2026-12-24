@@ -79,6 +79,39 @@ const LOGO_LIMITS = {
   outSize: 300,
 };
 
+const FOLDER_ICON_LIMITS = {
+  maxBytes: 50 * 1024, // 50 KB max, 1:2 vertical icon/image
+};
+
+const CATEGORY_PRESETS = [
+  'School Entrance',
+  'Competitive Exam',
+  'SSC / Banking',
+  'Railway',
+  'Board Exam',
+  'State PSC',
+  'Engineering / Diploma',
+  'Medical / NEET',
+] as const;
+
+async function readFolderIconDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please upload a JPG, PNG, or WebP image for the folder icon.');
+  }
+  if (file.size > FOLDER_ICON_LIMITS.maxBytes) {
+    const kb = Math.ceil(file.size / 1024);
+    throw new Error(
+      `Folder image/icon is ${kb} KB — maximum allowed size is 50 KB (1:2 ratio).`,
+    );
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 const BANNER_LIMITS = {
   maxBytes: 3 * 1024 * 1024,
   minW: 600,
@@ -244,10 +277,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [createParentId, setCreateParentId] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderDesc, setNewFolderDesc] = useState('');
+  const [newFolderLogoUrl, setNewFolderLogoUrl] = useState('');
 
-  // Rename Folder Modal
+  // Edit / Rename Folder Modal
   const [renamingFolder, setRenamingFolder] = useState<McqMartFolderItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameDesc, setRenameDesc] = useState('');
+  const [renameLogoUrl, setRenameLogoUrl] = useState('');
 
   // Import Test / Folder Modal
   const [showImportModal, setShowImportModal] = useState(false);
@@ -409,34 +445,45 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     return { totalBatches, activeBatches, draftBatches, totalMcqs, testsCreated };
   }, [rootFolders, allTests]);
 
-  const availableCategories = useMemo(() => {
-    const map = new Map<string, string>();
-    const addCat = (val: string | undefined | null) => {
+  const categoryEntries = useMemo(() => {
+    const labelByKey = new Map<string, string>();
+    const countByKey = new Map<string, number>();
+    const registerLabel = (val: string | undefined | null) => {
       const clean = (val || '').trim();
-      if (!clean) return;
+      if (!clean) return null;
       const key = clean.toLowerCase();
-      if (!map.has(key)) map.set(key, clean);
+      if (!labelByKey.has(key)) labelByKey.set(key, clean);
+      return key;
     };
     for (const rf of rootFolders) {
       const st = folderStats.get(rf.id);
-      addCat(rf.description);
-      addCat(st?.category);
-      for (const c of st?.categories ?? []) addCat(c);
+      const seenForFolder = new Set<string>();
+      const rawCats = [
+        rf.description,
+        st?.category || 'Course Batch',
+        ...(st?.categories ?? []),
+      ];
+      for (const c of rawCats) {
+        const key = registerLabel(c);
+        if (key && !seenForFolder.has(key)) {
+          seenForFolder.add(key);
+          countByKey.set(key, (countByKey.get(key) ?? 0) + 1);
+        }
+      }
     }
-    for (const t of allTests) {
-      addCat(t.examLevel);
-    }
-    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
-  }, [rootFolders, folderStats, allTests]);
+    return Array.from(labelByKey.entries())
+      .map(([key, label]) => ({ key, label, count: countByKey.get(key) ?? 0 }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [rootFolders, folderStats]);
 
   useEffect(() => {
     if (
       categoryFilter !== 'all' &&
-      !availableCategories.some((c) => c.toLowerCase() === categoryFilter.toLowerCase())
+      !categoryEntries.some((c) => c.key === categoryFilter.toLowerCase())
     ) {
       setCategoryFilter('all');
     }
-  }, [categoryFilter, availableCategories]);
+  }, [categoryFilter, categoryEntries]);
 
   const filteredRootFolders = useMemo(() => {
     const q = batchSearch.trim().toLowerCase();
@@ -627,7 +674,32 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     setCreateParentId(parentId);
     setNewFolderName('');
     setNewFolderDesc('');
+    setNewFolderLogoUrl('');
     setShowCreateModal(true);
+  };
+
+  const handleCreateFolderIconUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await readFolderIconDataUrl(file);
+      setNewFolderLogoUrl(dataUrl);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not load folder icon.');
+    }
+  };
+
+  const handleEditFolderIconUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await readFolderIconDataUrl(file);
+      setRenameLogoUrl(dataUrl);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not load folder icon.');
+    }
   };
 
   const submitCreateFolder = async (ev: React.FormEvent) => {
@@ -642,7 +714,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       name: trimmed,
       description: newFolderDesc.trim(),
       iconKey: 'folder',
-      logoUrl: '',
+      logoUrl: newFolderLogoUrl,
       sellB2c: false,
       b2cPriceInr: 0,
       sellB2b: false,
@@ -652,12 +724,15 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     setShowCreateModal(false);
     setNewFolderName('');
     setNewFolderDesc('');
+    setNewFolderLogoUrl('');
   };
 
   const openRenameForTarget = (target: McqMartFolderItem | null) => {
     if (!target) return;
     setRenamingFolder(target);
     setRenameValue(target.name);
+    setRenameDesc(target.description || '');
+    setRenameLogoUrl(target.logoUrl || '');
   };
 
   const submitRename = async (ev: React.FormEvent) => {
@@ -668,9 +743,15 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       notify('err', 'Folder name cannot be empty.');
       return;
     }
-    await onUpdateFolder(renamingFolder.id, { name: trimmed });
+    await onUpdateFolder(renamingFolder.id, {
+      name: trimmed,
+      description: renameDesc.trim(),
+      logoUrl: renameLogoUrl,
+    });
     setRenamingFolder(null);
     setRenameValue('');
+    setRenameDesc('');
+    setRenameLogoUrl('');
   };
 
   const openImportModal = () => {
@@ -743,9 +824,9 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
   return (
     <div className="w-full bg-white">
-      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
         {/* ================= LEFT SIDEBAR: 1:1 LOGO + ACADEMY NAME + COURSE LIST ================= */}
-        <aside className="space-y-4 lg:col-span-3 xl:col-span-2 lg:max-h-[calc(100vh-145px)] lg:overflow-y-auto lg:pr-1">
+        <aside className="space-y-4 lg:col-span-3 xl:col-span-2 lg:h-[calc(100vh-175px)] lg:overflow-y-auto lg:pr-1">
           {/* Creator 1:1 Logo & Academy Name Card */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-xs">
             <input
@@ -854,7 +935,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       }`}
                     >
                       <span className="inline-flex min-w-0 items-center gap-2">
-                        {isActive ? (
+                        {folder.logoUrl ? (
+                          <img
+                            src={folder.logoUrl}
+                            alt={folder.name}
+                            className="h-8 w-4 shrink-0 rounded-[4px] border border-slate-200 object-cover"
+                          />
+                        ) : isActive ? (
                           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#3B5BFF]" />
                         ) : (
                           <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
@@ -872,8 +959,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
           </div>
         </aside>
 
-        {/* ================= RIGHT FULL-WIDTH WHITE WORKSPACE (FIXED TOP + SCROLLABLE BATCH CARDS) ================= */}
-        <div className="flex flex-col lg:col-span-9 xl:col-span-10 lg:h-[calc(100vh-145px)] lg:overflow-hidden">
+        {/* ================= RIGHT FULL-WIDTH WHITE WORKSPACE (FIXED TOP + SCROLLABLE INNER AREA) ================= */}
+        <div className="flex flex-col lg:col-span-9 xl:col-span-10 h-[calc(100vh-175px)] overflow-hidden">
           {/* FIXED UPPER SECTION: Banner + 1:1 Ad Slot + 4 KPI Cards */}
           <div className="shrink-0 space-y-4 pb-3">
             {/* Top Row: Wider Creator Custom Banner + 1:1 Square Reserved Ad Space */}
@@ -1036,14 +1123,15 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                     />
                   </div>
                   <select
+                    aria-label="Filter batches by category"
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#3B5BFF] focus:outline-none"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#3B5BFF] focus:outline-none cursor-pointer"
                   >
-                    <option value="all">All Categories</option>
-                    {availableCategories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
+                    <option value="all">All Categories ({rootFolders.length})</option>
+                    {categoryEntries.map((cat) => (
+                      <option key={cat.key} value={cat.label}>
+                        {cat.label} ({cat.count})
                       </option>
                     ))}
                   </select>
@@ -1089,6 +1177,24 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
               {/* SCROLLABLE ONLY: 3-Column Batch Cards Grid + Dashed "Create a New Batch" Card */}
               <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
+              {filteredRootFolders.length === 0 && (categoryFilter !== 'all' || statusFilter !== 'all' || batchSearch.trim()) && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs">
+                  <p className="font-bold text-amber-900">
+                    No batches match your current filter{categoryFilter !== 'all' ? ` (Category: "${categoryFilter}")` : ''}.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter('all');
+                      setStatusFilter('all');
+                      setBatchSearch('');
+                    }}
+                    className="rounded-lg bg-white px-3 py-1 font-extrabold text-[#3B5BFF] border border-blue-200 hover:bg-blue-50 cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              )}
               <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {filteredRootFolders.map((folder, idx) => {
                   const st = folderStats.get(folder.id) ?? {
@@ -1105,21 +1211,30 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:border-slate-300 hover:shadow-md"
                     >
                       <div>
-                        {/* Colored Gradient Top Banner with Concentric Arcs */}
+                        {/* Colored Gradient Top Banner with Concentric Arcs + Optional 1:2 Icon */}
                         <div
                           onClick={() => setActiveFolderId(folder.id)}
                           className={`relative overflow-hidden bg-gradient-to-r ${headerGrad} px-5 py-4 text-white cursor-pointer`}
                         >
                           <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full border border-white/15" />
                           <div className="pointer-events-none absolute -right-2 -top-2 h-24 w-24 rounded-full border border-white/10" />
-                          <div className="relative flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h3 className="truncate text-xl font-black tracking-tight">
-                                {folder.name}
-                              </h3>
-                              <p className="mt-0.5 truncate text-xs font-medium text-white/85">
-                                {st.category}
-                              </p>
+                          <div className="relative flex items-start justify-between gap-2.5">
+                            <div className="flex min-w-0 items-center gap-3">
+                              {folder.logoUrl && (
+                                <img
+                                  src={folder.logoUrl}
+                                  alt={folder.name}
+                                  className="h-16 w-8 shrink-0 rounded-lg border border-white/35 bg-white/15 object-cover shadow-xs"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <h3 className="truncate text-xl font-black tracking-tight">
+                                  {folder.name}
+                                </h3>
+                                <p className="mt-0.5 truncate text-xs font-medium text-white/85">
+                                  {st.category}
+                                </p>
+                              </div>
                             </div>
                             <span
                               className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold shadow-xs ${
@@ -1248,40 +1363,48 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               </div>
             </div>
           ) : (
-            /* ================= INSIDE OPENED FOLDER VIEW (SCROLLABLE) ================= */
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
-              {/* Breadcrumb + Action Buttons (Create Folder, Rename Folder, Import Test, Delete Folder) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
-                    <button
-                      type="button"
-                      onClick={() => setActiveFolderId(null)}
-                      className="inline-flex items-center gap-1 text-[#3B5BFF] hover:underline cursor-pointer"
-                    >
-                      <ArrowLeft className="h-3 w-3" /> All Batches
-                    </button>
-                    {breadcrumbs.map((crumb, idx) => (
-                      <React.Fragment key={crumb.id}>
-                        <ChevronRight className="h-3 w-3 text-slate-400" />
-                        <button
-                          type="button"
-                          onClick={() => setActiveFolderId(crumb.id)}
-                          className={`truncate max-w-[160px] cursor-pointer ${
-                            idx === breadcrumbs.length - 1
-                              ? 'font-black text-[#0B1942]'
-                              : 'hover:text-[#3B5BFF]'
-                          }`}
-                        >
-                          {crumb.name}
-                        </button>
-                      </React.Fragment>
-                    ))}
+            /* ================= INSIDE OPENED FOLDER VIEW (FIXED HEADER + SCROLLABLE SUB-FOLDERS & TESTS) ================= */
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              {/* FIXED Breadcrumb + Action Buttons */}
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  {activeFolder.logoUrl && (
+                    <img
+                      src={activeFolder.logoUrl}
+                      alt={activeFolder.name}
+                      className="h-12 w-6 shrink-0 rounded-md border border-slate-200 object-cover"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
+                      <button
+                        type="button"
+                        onClick={() => setActiveFolderId(null)}
+                        className="inline-flex items-center gap-1 text-[#3B5BFF] hover:underline cursor-pointer"
+                      >
+                        <ArrowLeft className="h-3 w-3" /> All Batches
+                      </button>
+                      {breadcrumbs.map((crumb, idx) => (
+                        <React.Fragment key={crumb.id}>
+                          <ChevronRight className="h-3 w-3 text-slate-400" />
+                          <button
+                            type="button"
+                            onClick={() => setActiveFolderId(crumb.id)}
+                            className={`truncate max-w-[160px] cursor-pointer ${
+                              idx === breadcrumbs.length - 1
+                                ? 'font-black text-[#0B1942]'
+                                : 'hover:text-[#3B5BFF]'
+                            }`}
+                          >
+                            {crumb.name}
+                          </button>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                    <h2 className="mt-1 truncate text-lg font-black text-[#0B1942]">
+                      {activeFolder.name}
+                    </h2>
                   </div>
-                  <h2 className="mt-1 truncate text-lg font-black text-[#0B1942]">
-                    {activeFolder.name}
-                  </h2>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1301,8 +1424,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     {selectedSubFolderId && renameTargetInsideFolder
-                      ? `Rename "${renameTargetInsideFolder.name}"`
-                      : 'Rename Folder'}
+                      ? `Edit "${renameTargetInsideFolder.name}"`
+                      : 'Edit Folder'}
                   </button>
                   <button
                     type="button"
@@ -1320,7 +1443,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       const st = folderStats.get(renameTargetInsideFolder.id);
                       if (
                         window.confirm(
-                          `Delete folder "${renameTargetInsideFolder.name}" (${st?.subFolders ?? 0} sub-folder(s), ${st?.tests ?? 0} linked test(s))? Original tests in Test List remain safe.`,
+                          `Delete folder "${renameTargetInsideFolder.name}" (${st?.subFolders ?? 0} sub-folder(s), ${st?.tests ?? 0} linked test(s))? Deleted folders stay in MCQ Bin for 1 day.`,
                         )
                       ) {
                         void onDeleteFolder(renameTargetInsideFolder.id);
@@ -1334,6 +1457,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 </div>
               </div>
 
+              {/* SCROLLABLE ONLY: Sub-Folders & Tests inside this Folder */}
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5">
               {/* Sub-Folders inside this Folder */}
               {childFolders.length > 0 && (
                 <div className="space-y-2.5">
@@ -1358,9 +1483,17 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                              <Folder className="h-4 w-4" />
-                            </div>
+                            {sub.logoUrl ? (
+                              <img
+                                src={sub.logoUrl}
+                                alt={sub.name}
+                                className="h-10 w-5 shrink-0 rounded-md border border-slate-200 object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                                <Folder className="h-4 w-4" />
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <p className="truncate text-xs font-black text-[#0B1942]">
                                 {sub.name}
@@ -1535,7 +1668,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
                 />
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {['School Entrance', 'Competitive Exam', 'SSC / Banking', 'Railway', 'Board Exam', 'State PSC', 'Engineering / Diploma', 'Medical / NEET'].map((preset) => (
+                  {CATEGORY_PRESETS.map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -1549,6 +1682,50 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       {preset}
                     </button>
                   ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1942]">
+                  Folder Image / Icon (Optional · 1:2 Ratio · Max 50 KB)
+                </label>
+                <div className="mt-1.5 flex items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3">
+                  <div className="flex h-16 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    {newFolderLogoUrl ? (
+                      <img
+                        src={newFolderLogoUrl}
+                        alt="Folder icon preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-[11px] font-semibold text-slate-600">
+                      Upload 1:2 vertical icon/image (JPG, PNG, WebP · max 50 KB)
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1 rounded-lg bg-[#3B5BFF] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#2E4CE0] cursor-pointer">
+                        <ImagePlus className="h-3 w-3" />
+                        {newFolderLogoUrl ? 'Change Image' : 'Upload Image'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleCreateFolderIconUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {newFolderLogoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setNewFolderLogoUrl('')}
+                          className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1572,7 +1749,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         </div>
       )}
 
-      {/* ================= RENAME FOLDER MODAL ================= */}
+      {/* ================= EDIT BATCH / FOLDER MODAL (NAME + CATEGORY + 1:2 ICON) ================= */}
       {renamingFolder && (
         <div
           onClick={(e) => { if (e.target === e.currentTarget && !busy) setRenamingFolder(null); }}
@@ -1583,7 +1760,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
             className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-[#0B1942]">Rename Folder</h3>
+              <h3 className="text-base font-black text-[#0B1942]">Edit Batch / Folder</h3>
               <button
                 type="button"
                 onClick={() => setRenamingFolder(null)}
@@ -1592,16 +1769,90 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div>
-              <label className="block text-xs font-extrabold text-[#0B1942]">New Folder Name *</label>
-              <input
-                type="text"
-                autoFocus
-                required
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
-              />
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1942]">Folder / Batch Name *</label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1942]">
+                  Category / Exam Type (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={renameDesc}
+                  onChange={(e) => setRenameDesc(e.target.value)}
+                  placeholder="e.g. School Entrance, Competitive Exam, SSC / Banking"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
+                />
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {CATEGORY_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRenameDesc(preset)}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                        renameDesc.trim().toLowerCase() === preset.toLowerCase()
+                          ? 'border-[#3B5BFF] bg-blue-50 text-[#3B5BFF]'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1942]">
+                  Folder Image / Icon (1:2 Ratio · Max 50 KB)
+                </label>
+                <div className="mt-1.5 flex items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3">
+                  <div className="flex h-16 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    {renameLogoUrl ? (
+                      <img
+                        src={renameLogoUrl}
+                        alt="Folder icon preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-[11px] font-semibold text-slate-600">
+                      Upload 1:2 vertical icon/image (JPG, PNG, WebP · max 50 KB)
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1 rounded-lg bg-[#3B5BFF] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#2E4CE0] cursor-pointer">
+                        <ImagePlus className="h-3 w-3" />
+                        {renameLogoUrl ? 'Change Image' : 'Upload Image'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleEditFolderIconUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {renameLogoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setRenameLogoUrl('')}
+                          className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -1616,7 +1867,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 disabled={busy}
                 className="rounded-xl bg-[#3B5BFF] px-4 py-2 text-xs font-black text-white hover:bg-[#2E4CE0] disabled:opacity-60 cursor-pointer"
               >
-                {busy ? 'Saving...' : 'Save Name'}
+                {busy ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>
