@@ -583,7 +583,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     (selectedSubFolderId ? folderById.get(selectedSubFolderId) ?? null : null) || activeFolder;
 
   return (
-    <div className="w-full rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-xs">
+    <div className="w-full bg-white">
       <div className="grid gap-6 lg:grid-cols-12">
         {/* ================= LEFT SIDEBAR: 1:1 LOGO + ACADEMY NAME + COURSE LIST ================= */}
         <aside className="space-y-4 lg:col-span-3 xl:col-span-2">

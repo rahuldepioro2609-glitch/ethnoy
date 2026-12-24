@@ -2849,12 +2849,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       )}
 
       {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
-      <div className="flex flex-1 flex-col bg-[#F4F7FC]">
+      <div className={`flex flex-1 flex-col ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F4F7FC]'}`}>
         {/* Top Daily Current Affairs & Latest Updates Ticker Bar (Light Purple Theme) */}
         {isSignedIn && (
           <div className="border-b border-[#DFD1FF] bg-gradient-to-r from-[#F5F0FF] via-white to-[#FAF5FF] shadow-[0_1px_4px_rgba(124,58,237,0.06)]">
             <style>{`@keyframes mcqAffairsScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } } .mcq-affairs-track { display: flex; width: max-content; animation: mcqAffairsScroll 38s linear infinite; } .mcq-affairs-track:hover { animation-play-state: paused; }`}</style>
-            <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-2">
+            <div className="flex w-full items-center justify-between gap-3 px-4 sm:px-6 py-2">
               <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#8B5CF6] px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-white shadow-2xs">
                   <span className="h-1.5 w-1.5 rounded-full bg-purple-200 animate-pulse" />
@@ -3038,7 +3038,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           {/* Website Ads Monetization Banner (Explicitly Excluded from Recording) */}
           {tab !== 'auth' && tab !== 'question-bank' && (
             <div className="border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
-              <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 font-black text-[#1B0C47]">
                     <Sparkles className="h-3.5 w-3.5 text-[#6D28D9]" />
@@ -3057,12 +3057,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           )}
 
           <main
-            className={`mx-auto w-full flex-1 px-4 sm:px-6 ${
-              tab === 'question-bank'
-                ? 'max-w-[1440px] py-5'
-                : tab === 'auth'
-                  ? 'max-w-6xl flex items-center py-8 sm:py-12'
-                  : 'max-w-6xl py-5'
+            className={`w-full flex-1 ${
+              tab === 'auth'
+                ? 'mx-auto max-w-6xl flex items-center px-4 sm:px-6 py-8 sm:py-12'
+                : tab === 'mcq-question-bank'
+                  ? 'bg-white px-4 sm:px-6 lg:px-8 py-5'
+                  : 'px-4 sm:px-6 lg:px-8 py-5'
             }`}
           >
             {/* ================= 0A. INSTITUTE & STUDENT AUTH PORTAL ================= */}
