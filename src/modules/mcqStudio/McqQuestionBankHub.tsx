@@ -333,22 +333,25 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     [folders, activeFolder],
   );
 
-  // Rich per-folder stats (subFolders, tests, mcqs, subjects, category)
+  // Rich per-folder stats (subFolders, tests, mcqs, subjects, primary category & all categories)
   const folderStats = useMemo(() => {
     const compute = (
       fid: string,
       visited = new Set<string>(),
-    ): { subFolders: number; tests: number; mcqs: number; subjects: string[]; category: string } => {
-      if (visited.has(fid)) return { subFolders: 0, tests: 0, mcqs: 0, subjects: [], category: '' };
+    ): { subFolders: number; tests: number; mcqs: number; subjects: string[]; category: string; categories: string[] } => {
+      if (visited.has(fid)) return { subFolders: 0, tests: 0, mcqs: 0, subjects: [], category: '', categories: [] };
       visited.add(fid);
       const node = folderById.get(fid);
-      if (!node) return { subFolders: 0, tests: 0, mcqs: 0, subjects: [], category: '' };
+      if (!node) return { subFolders: 0, tests: 0, mcqs: 0, subjects: [], category: '', categories: [] };
       const children = folders.filter((f) => f.parentFolderId === fid);
       let subFolders = children.length;
       const seenTests = new Set<string>();
       const subjectSet = new Set<string>();
+      const categorySet = new Set<string>();
       let mcqs = 0;
-      let category = '';
+      const ownDesc = (node.description || '').trim();
+      if (ownDesc) categorySet.add(ownDesc);
+      let primaryCategory = ownDesc;
 
       for (const tid of node.testIds) {
         if (seenTests.has(tid)) continue;
@@ -358,8 +361,10 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         mcqs += full?.questionCount ?? summary?.questionCount ?? 0;
         const subj = (full?.subject || summary?.subject || '').trim();
         if (subj) subjectSet.add(subj);
-        if (!category && (full?.examLevel || summary?.examLevel)) {
-          category = String(full?.examLevel || summary?.examLevel).trim();
+        const examCat = String(full?.examLevel || summary?.examLevel || '').trim();
+        if (examCat) {
+          categorySet.add(examCat);
+          if (!primaryCategory) primaryCategory = examCat;
         }
       }
 
@@ -370,19 +375,25 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         tests += sub.tests;
         mcqs += sub.mcqs;
         for (const s of sub.subjects) subjectSet.add(s);
-        if (!category && sub.category) category = sub.category;
+        for (const cat of sub.categories) categorySet.add(cat);
+        if (!primaryCategory && sub.category && sub.category !== 'Course Batch') {
+          primaryCategory = sub.category;
+        }
       }
+      const finalCategory = primaryCategory || 'Course Batch';
+      categorySet.add(finalCategory);
       return {
         subFolders,
         tests,
         mcqs,
         subjects: Array.from(subjectSet),
-        category: category || 'Course Batch',
+        category: finalCategory,
+        categories: Array.from(categorySet),
       };
     };
     const out = new Map<
       string,
-      { subFolders: number; tests: number; mcqs: number; subjects: string[]; category: string }
+      { subFolders: number; tests: number; mcqs: number; subjects: string[]; category: string; categories: string[] }
     >();
     for (const f of folders) out.set(f.id, compute(f.id));
     return out;
@@ -399,28 +410,59 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   }, [rootFolders, allTests]);
 
   const availableCategories = useMemo(() => {
-    const set = new Set<string>();
+    const map = new Map<string, string>();
+    const addCat = (val: string | undefined | null) => {
+      const clean = (val || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
     for (const rf of rootFolders) {
-      const cat = folderStats.get(rf.id)?.category;
-      if (cat) set.add(cat);
+      const st = folderStats.get(rf.id);
+      addCat(rf.description);
+      addCat(st?.category);
+      for (const c of st?.categories ?? []) addCat(c);
     }
-    return Array.from(set).sort();
-  }, [rootFolders, folderStats]);
+    for (const t of allTests) {
+      addCat(t.examLevel);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [rootFolders, folderStats, allTests]);
+
+  useEffect(() => {
+    if (
+      categoryFilter !== 'all' &&
+      !availableCategories.some((c) => c.toLowerCase() === categoryFilter.toLowerCase())
+    ) {
+      setCategoryFilter('all');
+    }
+  }, [categoryFilter, availableCategories]);
 
   const filteredRootFolders = useMemo(() => {
     const q = batchSearch.trim().toLowerCase();
+    const catLc = categoryFilter.trim().toLowerCase();
     return rootFolders.filter((f) => {
       if (statusFilter === 'active' && !f.isPublished) return false;
       if (statusFilter === 'draft' && f.isPublished) return false;
       const st = folderStats.get(f.id);
-      if (categoryFilter !== 'all' && (st?.category || 'Course Batch') !== categoryFilter) {
-        return false;
+      if (categoryFilter !== 'all') {
+        const folderCats = [
+          (f.description || '').trim(),
+          st?.category || 'Course Batch',
+          ...(st?.categories ?? []),
+        ]
+          .filter(Boolean)
+          .map((c) => c.toLowerCase());
+        if (!folderCats.includes(catLc)) {
+          return false;
+        }
       }
       if (!q) return true;
       return (
         f.name.toLowerCase().includes(q) ||
         (f.description || '').toLowerCase().includes(q) ||
         (st?.category || '').toLowerCase().includes(q) ||
+        (st?.categories || []).some((c) => c.toLowerCase().includes(q)) ||
         (st?.subjects || []).some((s) => s.toLowerCase().includes(q))
       );
     });
@@ -1483,15 +1525,31 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-extrabold text-[#0B1942]">
-                  Subtitle / Short Description (Optional)
+                  Category / Exam Type (Optional)
                 </label>
                 <input
                   type="text"
                   value={newFolderDesc}
                   onChange={(e) => setNewFolderDesc(e.target.value)}
-                  placeholder="e.g. RMS Entrance — Class 6"
+                  placeholder="e.g. School Entrance, Competitive Exam, SSC / Banking"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
                 />
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {['School Entrance', 'Competitive Exam', 'SSC / Banking', 'Railway', 'Board Exam', 'State PSC', 'Engineering / Diploma', 'Medical / NEET'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setNewFolderDesc(preset)}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                        newFolderDesc.trim().toLowerCase() === preset.toLowerCase()
+                          ? 'border-[#3B5BFF] bg-blue-50 text-[#3B5BFF]'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-1">

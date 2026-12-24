@@ -4958,11 +4958,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           AND (
             id = $2
             OR (
-              LOWER(TRIM(name)) = LOWER(TRIM($3))
+              LOWER(TRIM(name)) = LOWER(TRIM($3::text))
               AND (
                 COALESCE(TRIM(description), '') = ''
-                OR COALESCE(TRIM($4), '') = ''
-                OR LOWER(TRIM(description)) = LOWER(TRIM($4))
+                OR COALESCE(TRIM($4::text), '') = ''
+                OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
               )
             )
           )`,
@@ -5049,9 +5049,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       // Deduplication guard: if target parent already has a child with the same normalized name, merge into it
       const existingSibling = await database.query(
         `SELECT id FROM mcq_studio_mart_folders
-          WHERE teacher_id = $1 AND parent_folder_id = $2 AND LOWER(TRIM(name)) = LOWER(TRIM($3))
+          WHERE teacher_id = $1 AND parent_folder_id = $2 AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
           LIMIT 1`,
-        [user.id, newParentId, src.name],
+        [user.id, newParentId, String(src.name ?? '')],
       );
 
       let newId: string;
@@ -5132,11 +5132,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             AND (
               id = $2
               OR (
-                LOWER(TRIM(name)) = LOWER(TRIM($3))
+                LOWER(TRIM(name)) = LOWER(TRIM($3::text))
                 AND (
                   COALESCE(TRIM(description), '') = ''
-                  OR COALESCE(TRIM($4), '') = ''
-                  OR LOWER(TRIM(description)) = LOWER(TRIM($4))
+                  OR COALESCE(TRIM($4::text), '') = ''
+                  OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
                 )
               )
             )`,
@@ -5680,11 +5680,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               AND (
                 id = $2
                 OR (
-                  LOWER(TRIM(name)) = LOWER(TRIM($3))
+                  LOWER(TRIM(name)) = LOWER(TRIM($3::text))
                   AND (
                     COALESCE(TRIM(description), '') = ''
-                    OR COALESCE(TRIM($4), '') = ''
-                    OR LOWER(TRIM(description)) = LOWER(TRIM($4))
+                    OR COALESCE(TRIM($4::text), '') = ''
+                    OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
                   )
                 )
               )`,
