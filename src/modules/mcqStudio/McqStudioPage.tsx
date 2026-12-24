@@ -6319,13 +6319,21 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onImportFolders={handleImportFoldersToMartFolder}
                 onRemoveTestFromFolder={handleRemoveTestFromMartFolder}
                 onUpdateTestPricing={async (testId, payload) => {
-                  await handleUpdateBankFolder(testId, {
-                    isFree: payload.isFree,
-                    priceInr: payload.isFree ? 0 : Math.max(0, payload.priceInr),
-                    visibility: 'private',
-                    distributionMode: 'private',
-                    isPublished: true,
-                  });
+                  const res = await apiRequest<{ folder: McqQuestionBankFolder }>(
+                    `/api/mcq-studio/question-bank/folders/${encodeURIComponent(testId)}`,
+                    {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        isFree: payload.isFree,
+                        priceInr: payload.isFree ? 0 : Math.max(0, payload.priceInr),
+                        visibility: 'private',
+                        distributionMode: 'private',
+                        isPublished: true,
+                      }),
+                    },
+                  );
+                  setQbFolders((prev) => prev.map((f) => (f.id === testId ? res.folder : f)));
+                  return res.folder;
                 }}
                 onOpenTestEditor={(testId) => {
                   setSelectedQbFolderId(testId);

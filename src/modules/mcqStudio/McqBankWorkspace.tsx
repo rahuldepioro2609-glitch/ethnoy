@@ -245,6 +245,23 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [cascadeRootFolderId, setCascadeRootFolderId] = useState('');
   const [cascadeSubFolderId, setCascadeSubFolderId] = useState('');
   const [cascadeChapterFolderId, setCascadeChapterFolderId] = useState('');
+
+  useEffect(() => {
+    const ids = new Set(martFolders.map((mf) => mf.id));
+    if (cascadeRootFolderId && !ids.has(cascadeRootFolderId)) {
+      setCascadeRootFolderId('');
+      setCascadeSubFolderId('');
+      setCascadeChapterFolderId('');
+      setNewTestTargetMartFolderId('');
+    } else if (cascadeSubFolderId && !ids.has(cascadeSubFolderId)) {
+      setCascadeSubFolderId('');
+      setCascadeChapterFolderId('');
+      setNewTestTargetMartFolderId(cascadeRootFolderId);
+    } else if (cascadeChapterFolderId && !ids.has(cascadeChapterFolderId)) {
+      setCascadeChapterFolderId('');
+      setNewTestTargetMartFolderId(cascadeSubFolderId || cascadeRootFolderId);
+    }
+  }, [martFolders, cascadeRootFolderId, cascadeSubFolderId, cascadeChapterFolderId]);
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
   const [newFolderChapter, setNewFolderChapter] = useState('');
   const [addingChapter, setAddingChapter] = useState(false);

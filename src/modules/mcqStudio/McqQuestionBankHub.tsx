@@ -67,7 +67,7 @@ interface McqQuestionBankHubProps {
   onImportTests: (folderId: string, testIds: string[]) => Promise<void>;
   onImportFolders?: (targetFolderId: string, sourceFolderIds: string[], interconnected: boolean) => Promise<void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
-  onUpdateTestPricing?: (testId: string, payload: { isFree: boolean; priceInr: number }) => Promise<void>;
+  onUpdateTestPricing?: (testId: string, payload: { isFree: boolean; priceInr: number }) => Promise<McqQuestionBankFolder | void>;
   onSaveBranding?: (patch: { bannerUrl?: string; logoUrl?: string }) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
   onPreviewTest: (testId: string) => void;
@@ -371,6 +371,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
   useEffect(() => {
     setSelectedSubFolderId(null);
+    setPrivateLinkTestId(null);
+    setPrivateLinkGeneratedUrl('');
   }, [activeFolderId]);
 
   // Close open modals cleanly on Escape key (unless a save/import is in-flight)
@@ -901,11 +903,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     const amountNum = isFree ? 0 : Math.min(50_000, rawAmount);
     setPrivateLinkSaving(true);
     try {
+      let latestTest = test.fullTest;
       if (onUpdateTestPricing) {
-        await onUpdateTestPricing(test.id, { isFree, priceInr: amountNum });
+        const updated = await onUpdateTestPricing(test.id, { isFree, priceInr: amountNum });
+        if (updated) latestTest = updated;
       }
-      const link = test.fullTest
-        ? buildCleanTestShareUrl(test.fullTest, academyHandle || '', academyName)
+      const link = latestTest
+        ? buildCleanTestShareUrl(latestTest, academyHandle || '', academyName)
         : `${window.location.origin}/mcq-studio?test=${encodeURIComponent(test.id)}`;
       setPrivateLinkGeneratedUrl(link);
       setPrivateLinkCopied(false);

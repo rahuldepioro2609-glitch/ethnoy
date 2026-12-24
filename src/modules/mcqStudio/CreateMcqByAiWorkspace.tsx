@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Folder,
@@ -57,6 +57,23 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   const [cascadeRootFolderId, setCascadeRootFolderId] = useState('');
   const [cascadeSubFolderId, setCascadeSubFolderId] = useState('');
   const [cascadeChapterFolderId, setCascadeChapterFolderId] = useState('');
+
+  useEffect(() => {
+    const ids = new Set(martFolders.map((mf) => mf.id));
+    if (cascadeRootFolderId && !ids.has(cascadeRootFolderId)) {
+      setCascadeRootFolderId('');
+      setCascadeSubFolderId('');
+      setCascadeChapterFolderId('');
+      setTargetMartFolderId('');
+    } else if (cascadeSubFolderId && !ids.has(cascadeSubFolderId)) {
+      setCascadeSubFolderId('');
+      setCascadeChapterFolderId('');
+      setTargetMartFolderId(cascadeRootFolderId);
+    } else if (cascadeChapterFolderId && !ids.has(cascadeChapterFolderId)) {
+      setCascadeChapterFolderId('');
+      setTargetMartFolderId(cascadeSubFolderId || cascadeRootFolderId);
+    }
+  }, [martFolders, cascadeRootFolderId, cascadeSubFolderId, cascadeChapterFolderId]);
 
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);

@@ -5163,12 +5163,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       let newId: string;
       if (existingSibling.rows[0]) {
         newId = String(existingSibling.rows[0].id);
-        if (interconnected) {
-          await database.query(
-            `UPDATE mcq_studio_mart_folders SET icon_key = 'folder:sync', updated_at = NOW() WHERE id = $1 AND teacher_id = $2`,
-            [newId, user.id],
-          );
-        }
+        await database.query(
+          `UPDATE mcq_studio_mart_folders SET icon_key = $1, updated_at = NOW() WHERE id = $2 AND teacher_id = $3`,
+          [targetIconKey, newId, user.id],
+        );
       } else {
         newId = `mcqmf-${randomUUID().slice(0, 12)}`;
         await database.query(
@@ -5196,13 +5194,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
       for (const testId of src.testIds) {
         const linkId = `mcqmft-${randomUUID().slice(0, 12)}`;
-        await database.query(
+        const ins = await database.query(
           `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
            VALUES ($1, $2, $3, $4)
            ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
           [linkId, newId, testId, user.id],
         );
-        importedTestCount += 1;
+        if ((ins.rowCount ?? 0) > 0) importedTestCount += 1;
       }
 
       const kids = childrenByParent.get(srcId) ?? [];
