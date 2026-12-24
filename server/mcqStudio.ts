@@ -1106,14 +1106,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '').trim();
     if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
     const { rows: folderRows } = await database.query(
-      `SELECT f.*, COALESCE(ch.channel_name, t.full_name, 'Educator') AS teacher_name
+      `SELECT f.*,
+              COALESCE(ch.channel_name, t.full_name, 'Educator') AS teacher_name,
+              ch.handle AS channel_handle,
+              ch.channel_name AS channel_display_name,
+              ch.logo_url AS channel_logo_url,
+              ch.tagline AS channel_tagline,
+              ch.accent_color AS channel_accent_color,
+              t.logo_url AS teacher_logo_url
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
          LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
-        WHERE (f.id = $1 OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
+        WHERE (f.id = $1 OR f.id = regexp_replace($1, '^t-', '') OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
           AND (
             f.is_published = true
             OR f.visibility = 'private'
+            OR f.distribution_mode = 'private'
             OR EXISTS (
               SELECT 1 FROM mcq_studio_mart_folder_tests l WHERE l.test_folder_id = f.id
             )
@@ -1180,6 +1188,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
     const firstPoints = questions[0]?.points ?? 1;
     const firstNegative = questions[0]?.negativeMarks ?? 0;
+    const { rows: brandRows } = await database.query(
+      `SELECT icon_key, description
+         FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__')`,
+      [String(folder.teacher_id)],
+    );
+    const bannerRow = brandRows.find((r) => String(r.icon_key) === '__academy_banner__');
+    const logoFallbackRow = brandRows.find((r) => String(r.icon_key) === '__academy_logo__');
+    const academyBranding = {
+      academyName: String(folder.channel_display_name || folder.teacher_name || 'Academy'),
+      academyHandle: String(folder.channel_handle || ''),
+      logoUrl: String(folder.channel_logo_url || folder.teacher_logo_url || logoFallbackRow?.description || ''),
+      bannerUrl: String(bannerRow?.description || ''),
+      tagline: String(folder.channel_tagline || ''),
+      accentColor: String(folder.channel_accent_color || '#7C3AED'),
+    };
     response.set('Cache-Control', 'no-store').json({
       testSeries: {
         id: String(folder.id),
@@ -1188,8 +1212,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         teacherName: String(folder.teacher_name ?? 'Educator'),
         title: String(folder.name),
         subject: String(folder.subject ?? 'General'),
+        examLevel: String(folder.exam_level ?? ''),
         description: String(folder.description ?? ''),
+        isFree: folder.is_free !== false,
         pricePaise: folder.is_free === false ? Number(folder.price_paise ?? 0) : 0,
+        shareSlug: String(folder.share_slug ?? ''),
+        visibility: String(folder.visibility ?? 'public'),
+        distributionMode: String(folder.distribution_mode ?? 'mart'),
         durationMinutes: Number(folder.duration_minutes ?? 30),
         marksPerQuestion: firstPoints,
         negativeMarks: firstNegative,
@@ -1198,6 +1227,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         attemptCount: 0,
         createdAt: iso(folder.created_at) ?? '',
       },
+      academyBranding,
       questions,
       requiresPass: false,
       leaderboard: [],
@@ -2873,7 +2903,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
          LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
-        WHERE (f.id = $1 OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
+        WHERE (f.id = $1 OR f.id = regexp_replace($1, '^t-', '') OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
         LIMIT 1`,
       [id],
     );
@@ -3001,7 +3031,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const { rows: folderRows } = await database.query(
         `SELECT id, teacher_id, name, launch_at
            FROM mcq_studio_question_folders
-          WHERE (id = $1 OR share_slug = $1 OR share_slug = regexp_replace($1, '^t-', ''))
+          WHERE (id = $1 OR id = regexp_replace($1, '^t-', '') OR share_slug = $1 OR share_slug = regexp_replace($1, '^t-', ''))
           LIMIT 1`,
         [id],
       );
@@ -5827,6 +5857,311 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       importedQuestions,
       folders,
       wallet,
+    });
+  }));
+
+  // Public Private-Share-Link Attempt Submission (guest or signed-in student)
+  const privateAttemptSchema = z.object({
+    studentName: z.string().trim().min(1, 'Student name is required.').max(120),
+    studentRollOrPhone: z.string().trim().max(60).optional().default(''),
+    answers: z.record(z.string(), z.number().int().min(0).max(10)).default({}),
+    timeTakenSeconds: z.number().int().min(0).max(86400).optional().default(0),
+  });
+
+  router.post('/public/mcq-studio/mcq-mart/:id/private-attempt', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    const data = parseBody(privateAttemptSchema, request);
+
+    const { rows: folderRows } = await database.query(
+      `SELECT id, teacher_id, name, is_free, price_paise, launch_at
+         FROM mcq_studio_question_folders
+        WHERE (id = $1 OR id = regexp_replace($1, '^t-', '') OR share_slug = $1 OR share_slug = regexp_replace($1, '^t-', ''))
+        LIMIT 1`,
+      [id],
+    );
+    const folder = folderRows[0];
+    if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    if (folder.launch_at) {
+      const launchMs = new Date(String(folder.launch_at)).getTime();
+      if (Number.isFinite(launchMs) && launchMs > Date.now()) {
+        throw new HttpError(403, 'This test has not launched yet.', 'TEST_NOT_LAUNCHED_YET');
+      }
+    }
+
+    const resolvedTestId = String(folder.id);
+    const teacherId = String(folder.teacher_id ?? '');
+    const { rows: qRows } = await database.query(
+      `SELECT id, correct_index, explanation, points, negative_marks
+         FROM mcq_studio_bank_questions
+        WHERE folder_id = $1
+        ORDER BY created_at ASC
+        LIMIT 500`,
+      [resolvedTestId],
+    );
+
+    let correctCount = 0;
+    let wrongCount = 0;
+    let skippedCount = 0;
+    let rawMarksObtained = 0;
+    let rawMaxMarks = 0;
+    const breakdown = qRows.map((r) => {
+      const qId = String(r.id);
+      const correctIndex = Number(r.correct_index ?? 0);
+      const qMarks = Number(r.points ?? 1);
+      const qNeg = Number(r.negative_marks ?? 0);
+      rawMaxMarks += qMarks;
+      const selectedIndex = data.answers[qId] !== undefined ? Number(data.answers[qId]) : null;
+      const isCorrect = selectedIndex !== null && selectedIndex === correctIndex;
+      if (selectedIndex === null) {
+        skippedCount += 1;
+      } else if (isCorrect) {
+        correctCount += 1;
+        rawMarksObtained += qMarks;
+      } else {
+        wrongCount += 1;
+        rawMarksObtained -= qNeg;
+      }
+      return {
+        questionId: qId,
+        selectedIndex,
+        correctIndex,
+        isCorrect,
+        explanation: String(r.explanation ?? ''),
+      };
+    });
+
+    const score = correctCount;
+    const total = qRows.length;
+    const marksObtained = Math.round(rawMarksObtained * 100) / 100;
+    const maxMarks = Math.round(rawMaxMarks * 100) / 100;
+    const percentage = maxMarks > 0 ? Math.max(0, Math.round((marksObtained / maxMarks) * 100)) : 0;
+    const attemptedCount = correctCount + wrongCount;
+    const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
+    const timeTakenSeconds = Number(data.timeTakenSeconds ?? 0);
+    const displayStudentName = data.studentRollOrPhone
+      ? `${data.studentName} (${data.studentRollOrPhone})`
+      : data.studentName;
+    const isFreeTest = folder.is_free !== false;
+    const revenuePaise = isFreeTest ? 0 : Math.max(0, Number(folder.price_paise ?? 0));
+    const attemptId = `mcql-${randomUUID().slice(0, 12)}`;
+    const guestStudentId = `guest-${randomUUID().slice(0, 12)}`;
+
+    await database.query(
+      `INSERT INTO mcq_studio_student_test_ledger (
+         id, student_id, student_name, test_series_id, teacher_id,
+         is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
+         marks_obtained, max_marks, correct_count, wrong_count, skipped_count
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [
+        attemptId,
+        guestStudentId,
+        displayStudentName,
+        resolvedTestId,
+        teacherId,
+        isFreeTest,
+        revenuePaise,
+        score,
+        total,
+        percentage,
+        timeTakenSeconds,
+        marksObtained,
+        maxMarks,
+        correctCount,
+        wrongCount,
+        skippedCount,
+      ],
+    );
+
+    response.set('Cache-Control', 'no-store').json({
+      attemptId,
+      result: {
+        score,
+        total,
+        marksObtained,
+        maxMarks,
+        percentage,
+        correctCount,
+        wrongCount,
+        skippedCount,
+        accuracy,
+        timeTakenSeconds,
+        breakdown,
+      },
+    });
+  }));
+
+  // Teacher Private Test History, Free vs Paid Breakdown, Day/Month Revenue & Student Report Cards
+  router.get('/mcq-studio/private-test-history', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const { rows: folderRows } = await database.query(
+      `SELECT f.id, f.name, f.subject, f.exam_level, f.share_slug, f.is_free, f.price_paise,
+              f.duration_minutes, f.visibility, f.distribution_mode, f.created_at, f.updated_at,
+              COALESCE(qc.cnt, 0)::int AS question_count
+         FROM mcq_studio_question_folders f
+         LEFT JOIN (
+           SELECT folder_id, COUNT(*)::int AS cnt
+             FROM mcq_studio_bank_questions
+            GROUP BY folder_id
+         ) qc ON qc.folder_id = f.id
+        WHERE f.teacher_id = $1
+          AND (f.visibility = 'private' OR f.distribution_mode = 'private')
+        ORDER BY COALESCE(f.updated_at, f.created_at) DESC`,
+      [user.id],
+    );
+
+    const testIds = folderRows.map((r) => String(r.id));
+    let ledgerRows: Array<Record<string, unknown>> = [];
+    if (testIds.length > 0) {
+      const ledgerRes = await database.query(
+        `SELECT id, student_id, student_name, test_series_id, is_free_trial, academy_share_paise,
+                score, total_questions, percentage, time_taken_seconds,
+                marks_obtained, max_marks, correct_count, wrong_count, skipped_count, created_at
+           FROM mcq_studio_student_test_ledger
+          WHERE teacher_id = $1 AND test_series_id = ANY($2::text[])
+          ORDER BY created_at DESC`,
+        [user.id, testIds],
+      );
+      ledgerRows = ledgerRes.rows;
+    }
+
+    const attemptsByTest = new Map<string, Array<Record<string, unknown>>>();
+    for (const row of ledgerRows) {
+      const tid = String(row.test_series_id ?? '');
+      const arr = attemptsByTest.get(tid) ?? [];
+      arr.push(row);
+      attemptsByTest.set(tid, arr);
+    }
+
+    const istDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const istDayLabelFormatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
+    const istMonthLabelFormatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', year: '2-digit' });
+
+    // Initialize last 14 days & last 6 months buckets
+    const now = new Date();
+    const dailyMap = new Map<string, { date: string; label: string; attempts: number; paidAttempts: number; revenuePaise: number }>();
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date(now.getTime() - i * 86400000);
+      const key = istDateFormatter.format(d);
+      dailyMap.set(key, { date: key, label: istDayLabelFormatter.format(d), attempts: 0, paidAttempts: 0, revenuePaise: 0 });
+    }
+    const monthlyMap = new Map<string, { month: string; label: string; attempts: number; paidAttempts: number; revenuePaise: number }>();
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 15));
+      const fullDate = istDateFormatter.format(d);
+      const monthKey = fullDate.slice(0, 7);
+      monthlyMap.set(monthKey, { month: monthKey, label: istMonthLabelFormatter.format(d), attempts: 0, paidAttempts: 0, revenuePaise: 0 });
+    }
+
+    let freeTestsCount = 0;
+    let paidTestsCount = 0;
+    let totalAttempts = 0;
+    let totalPaidAttempts = 0;
+    let totalRevenuePaise = 0;
+    let totalPctSum = 0;
+
+    const tests = folderRows.map((f) => {
+      const tid = String(f.id);
+      const isFree = f.is_free !== false;
+      const pricePaise = isFree ? 0 : Math.max(0, Number(f.price_paise ?? 0));
+      if (isFree) freeTestsCount += 1;
+      else paidTestsCount += 1;
+
+      const rawAttempts = attemptsByTest.get(tid) ?? [];
+      let testPctSum = 0;
+      let testHighest = 0;
+      let testTimeSum = 0;
+      let testRevenuePaise = 0;
+
+      const attempts = rawAttempts.map((a) => {
+        const pct = Number(a.percentage ?? 0);
+        const timeSec = Number(a.time_taken_seconds ?? 0);
+        const rev = !isFree ? (Number(a.academy_share_paise ?? 0) > 0 ? Number(a.academy_share_paise) : pricePaise) : 0;
+        testPctSum += pct;
+        if (pct > testHighest) testHighest = pct;
+        testTimeSum += timeSec;
+        testRevenuePaise += rev;
+
+        totalAttempts += 1;
+        totalPctSum += pct;
+        if (!isFree) {
+          totalPaidAttempts += 1;
+          totalRevenuePaise += rev;
+        }
+
+        const createdAtDate = a.created_at ? new Date(String(a.created_at)) : null;
+        if (createdAtDate && !Number.isNaN(createdAtDate.getTime())) {
+          const dayKey = istDateFormatter.format(createdAtDate);
+          const dayBucket = dailyMap.get(dayKey);
+          if (dayBucket) {
+            dayBucket.attempts += 1;
+            if (!isFree) {
+              dayBucket.paidAttempts += 1;
+              dayBucket.revenuePaise += rev;
+            }
+          }
+          const monthKey = dayKey.slice(0, 7);
+          const monthBucket = monthlyMap.get(monthKey);
+          if (monthBucket) {
+            monthBucket.attempts += 1;
+            if (!isFree) {
+              monthBucket.paidAttempts += 1;
+              monthBucket.revenuePaise += rev;
+            }
+          }
+        }
+
+        return {
+          id: String(a.id),
+          studentName: String(a.student_name || 'Student'),
+          score: Number(a.score ?? 0),
+          totalQuestions: Number(a.total_questions ?? 0),
+          marksObtained: Number(a.marks_obtained ?? a.score ?? 0),
+          maxMarks: Number(a.max_marks ?? a.total_questions ?? 0),
+          percentage: pct,
+          correctCount: Number(a.correct_count ?? a.score ?? 0),
+          wrongCount: Number(a.wrong_count ?? 0),
+          skippedCount: Number(a.skipped_count ?? 0),
+          timeTakenSeconds: timeSec,
+          revenuePaise: rev,
+          createdAt: iso(a.created_at) ?? '',
+        };
+      });
+
+      const attemptCount = attempts.length;
+      return {
+        id: tid,
+        name: String(f.name || 'Untitled Test'),
+        subject: String(f.subject || 'General'),
+        examLevel: String(f.exam_level || ''),
+        shareSlug: String(f.share_slug || ''),
+        isFree,
+        pricePaise,
+        durationMinutes: Number(f.duration_minutes ?? 30),
+        questionCount: Number(f.question_count ?? 0),
+        sharedAt: iso(f.updated_at || f.created_at) ?? '',
+        attemptCount,
+        avgPercentage: attemptCount > 0 ? Math.round(testPctSum / attemptCount) : 0,
+        highestPercentage: testHighest,
+        avgTimeSeconds: attemptCount > 0 ? Math.round(testTimeSum / attemptCount) : 0,
+        revenuePaise: testRevenuePaise,
+        attempts,
+      };
+    });
+
+    response.set('Cache-Control', 'no-store').json({
+      overview: {
+        totalPrivateTests: folderRows.length,
+        freeTestsCount,
+        paidTestsCount,
+        totalAttempts,
+        totalPaidAttempts,
+        totalRevenuePaise,
+        avgScorePercent: totalAttempts > 0 ? Math.round(totalPctSum / totalAttempts) : 0,
+      },
+      dailyRevenue: Array.from(dailyMap.values()),
+      monthlyRevenue: Array.from(monthlyMap.values()),
+      tests,
     });
   }));
 

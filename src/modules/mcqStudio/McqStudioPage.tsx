@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { PrivateTestHistoryWorkspace } from './PrivateTestHistoryWorkspace';
 import {
   AlertCircle,
   ArrowLeft,
@@ -27,6 +28,7 @@ import {
   FolderPlus,
   Globe,
   HardDrive,
+  History,
   ShoppingBag,
   IndianRupee,
   KeyRound,
@@ -152,6 +154,7 @@ type StudioTab =
   | 'test-list'
   | 'mcq-mart'
   | 'mcq-universe-mela'
+  | 'private-test-history'
   | 'mcq-bin'
   | 'pdf-mart'
   | 'exam-analytics'
@@ -3234,7 +3237,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'mcq-bin'].includes(tab);
+                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab);
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
@@ -3244,7 +3247,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                        ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'mcq-bin'].includes(tab)
+                        ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab)
                           ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
                           : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
                       }`}
@@ -3270,6 +3273,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
                             { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
                             { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5" /> },
+                            { id: 'private-test-history' as StudioTab, label: 'Private Test History', icon: <History className="h-3.5 w-3.5" /> },
                             { id: 'mcq-bin' as StudioTab, label: mcqBinItems.length > 0 ? `MCQ Bin (${mcqBinItems.length})` : 'MCQ Bin', icon: <Trash2 className="h-3.5 w-3.5" /> },
                           ] as const
                         ).map((subItem) => {
@@ -6543,6 +6547,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 }}
                 onOpenMyLibrary={() => setTab('mcq-question-bank')}
                 notify={notify}
+              />
+            )}
+
+            {/* ================= 4B-1B. PRIVATE TEST HISTORY, REVENUE CALCULATOR & REPORT CARDS ================= */}
+            {tab === 'private-test-history' && (
+              <PrivateTestHistoryWorkspace
+                channelHandle={myChannel?.handle || ''}
+                onNotify={notify}
               />
             )}
 

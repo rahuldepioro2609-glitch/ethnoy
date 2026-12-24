@@ -887,6 +887,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/mcq-studio/question-bank/import-pyq/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/mcq-studio/mcq-mart', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/public/mcq-studio/mcq-mart/:id/questions', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/public/mcq-studio/mcq-mart/:id/private-attempt', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/mcq-studio/private-test-history', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/mcq-studio/taxonomy', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/taxonomy', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('DELETE', '/api/mcq-studio/taxonomy', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
@@ -1590,6 +1592,8 @@ export function decideRequest(surface: unknown, method: unknown, target: unknown
     SPA_SHELL_PATHS[surface].some((allowed) => allowed.toLowerCase() === shellPath.toLowerCase())
     || (surface === 'marketing' && /^\/i\/[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/i.test(shellPath))
     || (surface !== 'admin' && /^\/mcq-studio\/channel\/[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/i.test(shellPath))
+    || (surface !== 'admin' && /^\/mcq-studio\/[a-z0-9-]+\/(?:t-[a-z0-9-]+|[a-z0-9-]+-[a-f0-9]{6})$/i.test(shellPath))
+    || (surface !== 'admin' && /^\/(?!(?:i|ngo|products|login|dashboard|sign-out|api)\/)[a-z0-9-]+\/t-[a-z0-9-]+$/i.test(shellPath))
   ) {
     return { outcome: 'allow', status: 200, category: 'spa_shell', auth: 'anonymous' };
   }

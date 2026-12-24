@@ -28,6 +28,7 @@ const StaffVerifyPage = lazy(() => import('./components/StaffVerifyPage').then((
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const McqStudioPage = lazy(() => import('./modules/mcqStudio/McqStudioPage').then((m) => ({ default: m.McqStudioPage })));
+const PrivateTestPortalPage = lazy(() => import('./modules/mcqStudio/PrivateTestPortalPage').then((m) => ({ default: m.PrivateTestPortalPage })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
 const RoleDashboard = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleDashboard })));
 const RoleLoginPage = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleLoginPage })));
@@ -791,13 +792,10 @@ export default function App() {
   ) {
     return (
       <Suspense fallback={RouteLoadingFallback}>
-        <McqStudioPage
-          initialChannelHandle={decodeURIComponent(mcqTestLinkMatch[1]).toLowerCase()}
-          initialBankSlug={decodeURIComponent(mcqTestLinkMatch[2])}
+        <PrivateTestPortalPage
+          academyHandle={decodeURIComponent(mcqTestLinkMatch[1]).toLowerCase()}
+          testCode={decodeURIComponent(mcqTestLinkMatch[2])}
           onHome={() => navigate('/', { replace: true })}
-          onLogin={() => navigate('/login/candidate')}
-          onNavigate={navigate}
-          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
         />
       </Suspense>
     );
