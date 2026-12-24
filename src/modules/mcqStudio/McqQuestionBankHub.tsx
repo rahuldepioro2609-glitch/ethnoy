@@ -57,28 +57,106 @@ interface McqQuestionBankHubProps {
 }
 
 const BANNER_STORAGE_PREFIX = 'mcqcast_qb_banner_v1_';
+const LOGO_STORAGE_PREFIX = 'mcqcast_qb_logo_v1_';
 
-function compressImageToDataUrl(file: File, maxW = 1200, maxH = 380): Promise<string> {
+const LOGO_LIMITS = {
+  maxBytes: 2 * 1024 * 1024,
+  minW: 150,
+  minH: 150,
+  maxW: 2000,
+  maxH: 2000,
+  outSize: 400,
+};
+
+const BANNER_LIMITS = {
+  maxBytes: 3 * 1024 * 1024,
+  minW: 600,
+  minH: 180,
+  maxW: 3000,
+  maxH: 1200,
+  outW: 1200,
+  outH: 360,
+};
+
+function validateAndCompressImage(
+  file: File,
+  kind: 'logo' | 'banner',
+): Promise<string> {
   return new Promise((resolve, reject) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      reject(new Error('Only JPG, PNG, or WebP images are allowed.'));
+      return;
+    }
+    const maxBytes = kind === 'logo' ? LOGO_LIMITS.maxBytes : BANNER_LIMITS.maxBytes;
+    if (file.size > maxBytes) {
+      reject(
+        new Error(
+          `${kind === 'logo' ? 'Logo' : 'Banner'} size must be under ${Math.round(maxBytes / (1024 * 1024))} MB (selected: ${(file.size / (1024 * 1024)).toFixed(2)} MB).`,
+        ),
+      );
+      return;
+    }
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read banner image.'));
+    reader.onerror = () => reject(new Error('Could not read image file.'));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image file.'));
       img.onload = () => {
-        const scale = Math.min(1, maxW / img.width, maxH / img.height);
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result || ''));
-          return;
+        if (kind === 'logo') {
+          if (img.width < LOGO_LIMITS.minW || img.height < LOGO_LIMITS.minH) {
+            reject(new Error(`Logo must be at least ${LOGO_LIMITS.minW}×${LOGO_LIMITS.minH}px (got ${img.width}×${img.height}px).`));
+            return;
+          }
+          if (img.width > LOGO_LIMITS.maxW || img.height > LOGO_LIMITS.maxH) {
+            reject(new Error(`Logo must be at most ${LOGO_LIMITS.maxW}×${LOGO_LIMITS.maxH}px (got ${img.width}×${img.height}px).`));
+            return;
+          }
+          const ratio = img.width / img.height;
+          if (ratio < 0.75 || ratio > 1.35) {
+            reject(new Error(`Logo must be 1:1 square (got ${img.width}×${img.height}px).`));
+            return;
+          }
+          const side = Math.min(img.width, img.height);
+          const sx = Math.floor((img.width - side) / 2);
+          const sy = Math.floor((img.height - side) / 2);
+          const canvas = document.createElement('canvas');
+          canvas.width = LOGO_LIMITS.outSize;
+          canvas.height = LOGO_LIMITS.outSize;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(String(reader.result || ''));
+            return;
+          }
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, LOGO_LIMITS.outSize, LOGO_LIMITS.outSize);
+          resolve(canvas.toDataURL('image/jpeg', 0.86));
+        } else {
+          if (img.width < BANNER_LIMITS.minW || img.height < BANNER_LIMITS.minH) {
+            reject(new Error(`Banner must be at least ${BANNER_LIMITS.minW}×${BANNER_LIMITS.minH}px (got ${img.width}×${img.height}px).`));
+            return;
+          }
+          if (img.width > BANNER_LIMITS.maxW || img.height > BANNER_LIMITS.maxH) {
+            reject(new Error(`Banner must be at most ${BANNER_LIMITS.maxW}×${BANNER_LIMITS.maxH}px (got ${img.width}×${img.height}px).`));
+            return;
+          }
+          if (img.width <= img.height) {
+            reject(new Error('Banner must be landscape (width > height, recommended 1200×360px).'));
+            return;
+          }
+          const scale = Math.min(1, BANNER_LIMITS.outW / img.width, BANNER_LIMITS.outH / img.height);
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(String(reader.result || ''));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
         }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
       };
       img.src = String(reader.result || '');
     };
@@ -102,9 +180,12 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   notify,
 }) => {
   const bannerStorageKey = `${BANNER_STORAGE_PREFIX}${teacherId || academyName || 'default'}`;
+  const logoStorageKey = `${LOGO_STORAGE_PREFIX}${teacherId || academyName || 'default'}`;
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [bannerUrl, setBannerUrl] = useState<string>('');
+  const [customLogoUrl, setCustomLogoUrl] = useState<string>('');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [selectedSubFolderId, setSelectedSubFolderId] = useState<string | null>(null);
 
@@ -123,15 +204,16 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [importSearch, setImportSearch] = useState('');
   const [selectedImportTestIds, setSelectedImportTestIds] = useState<Set<string>>(() => new Set());
 
-  // Load persisted custom banner
+  // Load persisted custom banner & logo
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(bannerStorageKey) || '';
-      setBannerUrl(saved);
+      setBannerUrl(window.localStorage.getItem(bannerStorageKey) || '');
+      setCustomLogoUrl(window.localStorage.getItem(logoStorageKey) || '');
     } catch {
       setBannerUrl('');
+      setCustomLogoUrl('');
     }
-  }, [bannerStorageKey]);
+  }, [bannerStorageKey, logoStorageKey]);
 
   // If the currently opened folder was deleted, step back safely
   useEffect(() => {
@@ -233,16 +315,36 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     });
   }, [allTests, importSearch]);
 
+  const handleLogoUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await validateAndCompressImage(file, 'logo');
+      window.localStorage.setItem(logoStorageKey, dataUrl);
+      setCustomLogoUrl(dataUrl);
+      notify('ok', 'Creator 1:1 logo updated!');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save logo.');
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    try {
+      window.localStorage.removeItem(logoStorageKey);
+    } catch {
+      // ignore
+    }
+    setCustomLogoUrl('');
+    notify('ok', 'Custom logo removed.');
+  };
+
   const handleBannerUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
     ev.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      notify('err', 'Please choose an image file (JPG, PNG, or WebP) for your banner.');
-      return;
-    }
     try {
-      const dataUrl = await compressImageToDataUrl(file);
+      const dataUrl = await validateAndCompressImage(file, 'banner');
       window.localStorage.setItem(bannerStorageKey, dataUrl);
       setBannerUrl(dataUrl);
       notify('ok', 'Academy banner updated!');
@@ -351,10 +453,17 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         <aside className="space-y-4 lg:col-span-3">
           {/* Creator 1:1 Logo & Academy Name Card */}
           <div className="rounded-3xl border border-[#D8C7FF] bg-white p-4 text-center shadow-xs">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleLogoUpload}
+              className="hidden"
+            />
             <div className="mx-auto aspect-square w-36 max-w-full overflow-hidden rounded-2xl border-2 border-[#EDE6FF] bg-gradient-to-br from-[#F5F0FF] to-[#EDE6FF] shadow-inner flex items-center justify-center">
-              {academyLogoUrl ? (
+              {(customLogoUrl || academyLogoUrl) ? (
                 <img
-                  src={academyLogoUrl}
+                  src={customLogoUrl || academyLogoUrl}
                   alt={academyName}
                   className="h-full w-full object-cover"
                 />
@@ -364,7 +473,29 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 </span>
               )}
             </div>
-            <h2 className="mt-3 truncate text-sm font-black text-[#0B1942]" title={academyName}>
+            <div className="mt-2.5 flex items-center justify-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => logoInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D8C7FF] bg-[#FAF8FF] px-2.5 py-1 text-[10px] font-extrabold text-[#6D28D9] hover:bg-[#EDE6FF] cursor-pointer"
+              >
+                <ImagePlus className="h-3 w-3" /> {customLogoUrl || academyLogoUrl ? 'Change Logo' : 'Upload Logo'}
+              </button>
+              {customLogoUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemoveLogo}
+                  className="rounded-lg border border-rose-200 p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                  title="Remove Custom Logo"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-[9.5px] font-semibold text-slate-400">
+              1:1 Square · 150–2000px · Max 2MB
+            </p>
+            <h2 className="mt-2 truncate text-sm font-black text-[#0B1942]" title={academyName}>
               {academyName}
             </h2>
             <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
@@ -494,7 +625,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       {academyName}
                     </h2>
                     <p className="mt-0.5 text-xs font-medium text-purple-100/90">
-                      Upload your own coaching banner here to personalize your Question Bank library.
+                      Upload your own coaching banner (Landscape · 1200×360px recommended · 600×180–3000×1200px · Max 3MB).
                     </p>
                   </div>
                   <button
@@ -702,6 +833,26 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5" /> Import Test
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !renameTargetInsideFolder}
+                      onClick={() => {
+                        if (!renameTargetInsideFolder) return;
+                        const st = folderStats.get(renameTargetInsideFolder.id) ?? { subFolders: 0, tests: 0 };
+                        if (
+                          window.confirm(
+                            `Delete folder "${renameTargetInsideFolder.name}" (${st.subFolders} sub-folder(s), ${st.tests} linked test(s))? Original tests in Test List remain safe.`,
+                          )
+                        ) {
+                          void onDeleteFolder(renameTargetInsideFolder.id);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
+                      title="Delete Folder"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {selectedSubFolderId && renameTargetInsideFolder ? 'Delete Selected' : 'Delete Folder'}
                     </button>
                   </div>
                 </div>

@@ -26,6 +26,7 @@ import {
   Search,
   Share2,
   ShoppingBag,
+  Sparkles,
   Trash2,
   Users,
   X,
@@ -508,6 +509,7 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
   const [showImportModal, setShowImportModal] = useState(false);
   const [importSearch, setImportSearch] = useState('');
   const [selectedImportTestIds, setSelectedImportTestIds] = useState<Set<string>>(new Set());
+  const [previewStudentView, setPreviewStudentView] = useState(false);
 
   // Root folder pricing editor state (keyed by folderId)
   const [pricingDrafts, setPricingDrafts] = useState<
@@ -694,7 +696,19 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {currentFolder && (
+            <button
+              type="button"
+              onClick={() => setPreviewStudentView((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                previewStudentView
+                  ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-sm'
+                  : 'border-[#D8C7FF] bg-[#FAF8FF] text-[#6D28D9] hover:bg-[#EDE6FF]'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              {previewStudentView ? 'Exit Student Preview' : 'Preview Student Storefront'}
+            </button>
+            {!previewStudentView && currentFolder && (
               <button
                 type="button"
                 onClick={() => {
@@ -707,16 +721,35 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
                 <Import className="h-4 w-4" /> Import Test
               </button>
             )}
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#174BC2] cursor-pointer"
-            >
-              <FolderPlus className="h-4 w-4" />
-              {currentFolder ? 'New Sub-Folder' : 'New Folder'}
-            </button>
+            {!previewStudentView && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#174BC2] cursor-pointer"
+              >
+                <FolderPlus className="h-4 w-4" />
+                {currentFolder ? 'New Sub-Folder' : 'New Folder'}
+              </button>
+            )}
           </div>
         </div>
+
+        {previewStudentView && (
+          <div className="mt-5 border-t border-slate-100 pt-5">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-purple-800">
+                Live Student Storefront Preview — Exactly what your students see
+              </span>
+            </div>
+            <StudentChannelMartFolders
+              channelName={channel?.channelName || 'My Academy'}
+              channelHandle={channel?.handle || ''}
+              martFolders={martFolders}
+              onAttemptTest={(testId) => onOpenTestEditor(testId)}
+              onShareFolder={(name) => notify('ok', `Share preview for "${name}"`)}
+            />
+          </div>
+        )}
 
         {/* Breadcrumb Bar */}
         <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 text-xs font-bold">
@@ -1291,6 +1324,7 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
   onShareFolder,
 }) => {
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const [studentSearch, setStudentSearch] = useState('');
   const folderById = useMemo(() => new Map(martFolders.map((f) => [f.id, f])), [martFolders]);
   const openFolder = openFolderId ? folderById.get(openFolderId) ?? null : null;
 
@@ -1306,10 +1340,14 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
     return trail;
   }, [openFolder, folderById]);
 
-  const visibleFolders = useMemo(
-    () => martFolders.filter((f) => (f.parentFolderId || null) === openFolderId),
-    [martFolders, openFolderId],
-  );
+  const visibleFolders = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return martFolders.filter((f) => {
+      if ((f.parentFolderId || null) !== openFolderId) return false;
+      if (!q) return true;
+      return f.name.toLowerCase().includes(q) || (f.description || '').toLowerCase().includes(q);
+    });
+  }, [martFolders, openFolderId, studentSearch]);
 
   const countNested = (rootId: string) => {
     let subFolders = 0;
@@ -1321,7 +1359,7 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
       if (visited.has(id)) continue;
       visited.add(id);
       const f = folderById.get(id);
-      if (f) totalTests += (f.tests ?? []).length;
+      if (f) totalTests += (f.tests ?? []).length || f.testIds.length;
       for (const child of martFolders) {
         if (child.parentFolderId === id) {
           subFolders += 1;
@@ -1332,19 +1370,64 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
     return { subFolders, totalTests };
   };
 
+  const rootCount = useMemo(() => martFolders.filter((f) => !f.parentFolderId).length, [martFolders]);
+  const totalStoreTests = useMemo(
+    () => martFolders.reduce((sum, f) => sum + ((f.tests ?? []).length || f.testIds.length), 0),
+    [martFolders],
+  );
+
   if (martFolders.length === 0) return null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Attractive Student Storefront Hero */}
+      <div className="overflow-hidden rounded-3xl border border-[#C4B5FD]/60 bg-gradient-to-r from-[#0B1942] via-[#2E1065] to-[#1D5CE5] p-5 text-white shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0B1942]">
+              <Sparkles className="h-3 w-3" /> Official Test Series Store
+            </span>
+            <h2 className="mt-2 text-xl font-black tracking-tight sm:text-2xl">
+              {channelName} <span className="text-amber-300">Live MCQ Mart</span>
+            </h2>
+            <p className="mt-1 text-xs font-medium text-blue-100/90">
+              Real CBT Exam Interface · Instant Rank &amp; Percentile · Detailed Explanations
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2 text-center backdrop-blur-xs">
+              <p className="text-base font-black text-amber-300">{rootCount}</p>
+              <p className="text-[10px] font-bold uppercase text-blue-100">Courses</p>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2 text-center backdrop-blur-xs">
+              <p className="text-base font-black text-emerald-300">{totalStoreTests}</p>
+              <p className="text-[10px] font-bold uppercase text-blue-100">CBT Tests</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Search Bar inside Hero */}
+        <div className="relative mt-4 max-w-md">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-200" />
+          <input
+            type="text"
+            value={studentSearch}
+            onChange={(e) => setStudentSearch(e.target.value)}
+            placeholder="Search courses, batches, or test series..."
+            className="w-full rounded-2xl border border-white/20 bg-white/10 py-2.5 pl-10 pr-4 text-xs font-semibold text-white placeholder:text-purple-200/80 backdrop-blur-xs focus:border-amber-300 focus:bg-white/15 focus:outline-none"
+          />
+        </div>
+      </div>
+
       {/* Breadcrumb if student drilled inside a folder */}
       {openFolder && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-blue-100 bg-blue-50/50 px-3.5 py-2 text-xs font-bold">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#D8C7FF] bg-[#FAF8FF] px-4 py-2.5 text-xs font-bold">
           <button
             type="button"
             onClick={() => setOpenFolderId(null)}
-            className="inline-flex items-center gap-1 text-[#1D5CE5] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[#6D28D9] hover:underline cursor-pointer"
           >
-            <ShoppingBag className="h-3.5 w-3.5" /> {channelName} MCQ Mart Folders
+            <ShoppingBag className="h-3.5 w-3.5" /> All Courses
           </button>
           {breadcrumbs.map((crumb) => (
             <React.Fragment key={crumb.id}>
@@ -1361,67 +1444,92 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
         </div>
       )}
 
-      {/* Folder Cards */}
+      {/* Attractive Course / Batch Folder Cards */}
       {visibleFolders.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleFolders.map((folder) => {
+          {visibleFolders.map((folder, idx) => {
             const stats = countNested(folder.id);
             const isRoot = !folder.parentFolderId;
             const b2cPrice = Math.round(folder.b2cPricePaise) / 100;
             const b2bPrice = Math.round(folder.b2bPricePaise) / 100;
+            const accentGrad = [
+              'from-[#7C3AED] to-[#1D5CE5]',
+              'from-emerald-500 to-teal-600',
+              'from-amber-500 to-orange-600',
+              'from-rose-500 to-purple-600',
+            ][idx % 4];
             return (
               <div
                 key={folder.id}
-                className="flex flex-col justify-between rounded-2xl border border-blue-200/80 bg-gradient-to-br from-blue-50/40 via-white to-white p-4 shadow-xs transition hover:border-blue-400"
+                className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs transition duration-200 hover:-translate-y-1 hover:border-[#C4B5FD] hover:shadow-lg"
               >
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      {renderFolderVisual(folder.iconKey, folder.logoUrl, 'h-12 w-12', 'h-6 w-6')}
-                      <div className="min-w-0">
-                        <h3 className="truncate text-sm font-black text-[#0B1942]">{folder.name}</h3>
-                        <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-                          {stats.subFolders > 0 ? `${stats.subFolders} Folders · ` : ''}
-                          {stats.totalTests} Tests Included
-                        </p>
+                  <div className={`h-2 w-full bg-gradient-to-r ${accentGrad}`} />
+                  <div className="p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {renderFolderVisual(folder.iconKey, folder.logoUrl, 'h-14 w-14', 'h-7 w-7')}
+                        <div className="min-w-0">
+                          <span className="inline-flex items-center rounded-full bg-[#F5F0FF] px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-[#6D28D9]">
+                            {isRoot ? 'Course Pack' : 'Sub-Module'}
+                          </span>
+                          <h3 className="mt-1 truncate text-base font-black text-[#0B1942] group-hover:text-[#6D28D9]">
+                            {folder.name}
+                          </h3>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  {folder.description && (
-                    <p className="mt-2 line-clamp-2 text-[11px] text-slate-600">{folder.description}</p>
-                  )}
-                  {isRoot && (
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                      {folder.sellB2c && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
-                          <IndianRupee className="h-3 w-3" />
-                          {b2cPrice > 0 ? `₹${b2cPrice} Full Folder` : 'FREE Folder'}
+
+                    {folder.description && (
+                      <p className="mt-2.5 line-clamp-2 text-xs font-medium leading-relaxed text-slate-600">
+                        {folder.description}
+                      </p>
+                    )}
+
+                    <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] font-extrabold text-[#1D5CE5]">
+                        <FileText className="h-3 w-3" /> {stats.totalTests} Test{stats.totalTests === 1 ? '' : 's'}
+                      </span>
+                      {stats.subFolders > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-700">
+                          <FolderOpen className="h-3 w-3" /> {stats.subFolders} Modules
                         </span>
                       )}
-                      {folder.sellB2b && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-purple-800">
-                          <Building2 className="h-3 w-3" /> B2B Academy: ₹{b2bPrice}
+                      {isRoot && folder.sellB2c && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2.5 py-1 text-[10.5px] font-black text-emerald-800">
+                          {b2cPrice > 0 ? (
+                            <>
+                              <IndianRupee className="h-3 w-3" /> {b2cPrice} Full Pack
+                            </>
+                          ) : (
+                            'FREE Access'
+                          )}
+                        </span>
+                      )}
+                      {isRoot && folder.sellB2b && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-1 text-[10px] font-black text-purple-800">
+                          <Building2 className="h-3 w-3" /> B2B ₹{b2bPrice}
                         </span>
                       )}
                     </div>
-                  )}
+                  </div>
                 </div>
 
-                <div className="mt-4 flex items-center gap-2">
+                <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
                   <button
                     type="button"
                     onClick={() => setOpenFolderId(folder.id)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D5CE5] py-2 text-xs font-extrabold text-white hover:bg-[#174BC2] cursor-pointer"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#1D5CE5] py-2.5 text-xs font-black text-white shadow-xs hover:brightness-105 cursor-pointer"
                   >
-                    <FolderOpen className="h-3.5 w-3.5" /> Open Folder
+                    <FolderOpen className="h-3.5 w-3.5" /> Explore &amp; Attempt
                   </button>
                   <button
                     type="button"
                     onClick={() => onShareFolder(folder.name)}
-                    className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                    title="Share Folder on WhatsApp"
+                    className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-white p-2.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                    title="Share Course on WhatsApp"
                   >
-                    <Share2 className="h-3.5 w-3.5" />
+                    <Share2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
@@ -1433,33 +1541,37 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
       {/* Tests inside the Opened Folder */}
       {openFolder && (openFolder.tests ?? []).length > 0 && (
         <div className="space-y-3 pt-2">
-          <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
-            <FileText className="h-4 w-4 text-[#1D5CE5]" />
-            Tests in &ldquo;{openFolder.name}&rdquo; ({(openFolder.tests ?? []).length})
+          <h3 className="flex items-center gap-2 text-sm font-black text-[#0B1942]">
+            <FileText className="h-4 w-4 text-[#7C3AED]" />
+            Available CBT Tests in &ldquo;{openFolder.name}&rdquo; ({(openFolder.tests ?? []).length})
           </h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             {(openFolder.tests ?? []).map((t) => (
               <div
                 key={t.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4"
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-emerald-300 hover:shadow-md"
               >
                 <div>
-                  <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-black text-blue-900">
-                    {t.subject}
-                  </span>
-                  <h4 className="mt-2 text-sm font-black text-[#0B1942]">{t.name}</h4>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-[#F5F0FF] px-2.5 py-0.5 text-[10px] font-black text-[#6D28D9]">
+                      {t.subject}
+                    </span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                      {t.questionCount} MCQs
+                    </span>
+                  </div>
+                  <h4 className="mt-2.5 text-sm font-black text-[#0B1942]">{t.name}</h4>
                   <p className="mt-1 text-[11px] font-semibold text-slate-500">
-                    {t.examLevel ? `${t.examLevel} · ` : ''}
-                    {t.chapterName ? `${t.chapterName} · ` : ''}
-                    {t.questionCount} Questions
+                    {t.examLevel ? `${t.examLevel}` : 'Online CBT Mock'}
+                    {t.chapterName ? ` · ${t.chapterName}` : ''}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onAttemptTest(t.id)}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 cursor-pointer"
                 >
-                  <Play className="h-3.5 w-3.5" /> Attempt Test
+                  <Play className="h-3.5 w-3.5" /> Start CBT Test
                 </button>
               </div>
             ))}

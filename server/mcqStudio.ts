@@ -4993,5 +4993,534 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, folders });
   }));
 
+  // ================= CREATE MCQ BY AI (GEMINI + SMART NOTES-TO-MCQ FALLBACK) =================
+  router.post('/mcq-studio/ai/generate-mcqs', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const topic = String(body.topic ?? '').trim().slice(0, 300);
+    const subject = String(body.subject ?? 'General').trim().slice(0, 120);
+    const course = String(body.course ?? 'Competitive Exam').trim().slice(0, 120);
+    const language = String(body.language ?? 'English').trim().slice(0, 40);
+    const difficulty = ['Easy', 'Medium', 'Hard', 'Mixed'].includes(String(body.difficulty))
+      ? String(body.difficulty)
+      : 'Medium';
+    const notesText = String(body.notesText ?? '').trim().slice(0, 12000);
+    const count = Math.max(1, Math.min(30, Math.floor(Number(body.count) || 10)));
+
+    if (!topic && !notesText) {
+      throw new HttpError(400, 'Please enter a topic/syllabus prompt or paste study notes.', 'VALIDATION_ERROR');
+    }
+
+    type AiMcqItem = {
+      questionText: string;
+      options: [string, string, string, string];
+      correctIndex: number;
+      explanation: string;
+      difficulty: 'Easy' | 'Medium' | 'Hard';
+    };
+
+    const sanitizeItems = (raw: unknown): AiMcqItem[] => {
+      if (!Array.isArray(raw)) return [];
+      const out: AiMcqItem[] = [];
+      for (const entry of raw) {
+        if (!entry || typeof entry !== 'object') continue;
+        const r = entry as Record<string, unknown>;
+        const qText = String(r.questionText ?? r.question ?? '').trim();
+        const optsRaw = Array.isArray(r.options) ? r.options.map((o) => String(o ?? '').trim()).filter(Boolean) : [];
+        if (!qText || optsRaw.length < 4) continue;
+        const idx = Number(r.correctIndex);
+        const safeIdx = Number.isInteger(idx) && idx >= 0 && idx < 4 ? idx : 0;
+        const diffRaw = String(r.difficulty ?? 'Medium');
+        const safeDiff: 'Easy' | 'Medium' | 'Hard' =
+          diffRaw === 'Easy' || diffRaw === 'Hard' ? diffRaw : 'Medium';
+        out.push({
+          questionText: qText,
+          options: [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]],
+          correctIndex: safeIdx,
+          explanation: String(r.explanation ?? '').trim(),
+          difficulty: safeDiff,
+        });
+      }
+      return out.slice(0, count);
+    };
+
+    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (geminiKey) {
+      try {
+        const promptText = [
+          `Generate exactly ${count} high-quality exam-level Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
+          `Course/Exam: ${course}`,
+          `Subject: ${subject}`,
+          topic ? `Topic / Instructions: ${topic}` : '',
+          `Difficulty: ${difficulty}`,
+          `Language: ${language}`,
+          notesText ? `Reference Study Notes:\n${notesText}` : '',
+          `Return ONLY a valid JSON array (no markdown fences) where each element has:`,
+          `{"questionText":"...","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"...","difficulty":"Easy|Medium|Hard"}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const apiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: promptText }] }],
+              generationConfig: {
+                temperature: 0.4,
+                responseMimeType: 'application/json',
+              },
+            }),
+          },
+        );
+
+        if (apiRes.ok) {
+          const data = (await apiRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+          const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+          const parsed = JSON.parse(cleaned);
+          const items = sanitizeItems(parsed);
+          if (items.length > 0) {
+            response.json({ source: 'gemini', questions: items });
+            return;
+          }
+        }
+      } catch {
+        // Fall through cleanly to smart local generator
+      }
+    }
+
+    // Smart Notes-to-MCQ / Topic fallback (works even if GEMINI_API_KEY is not configured yet)
+    const sentences = notesText
+      .split(/(?<=[.!?।])\s+|\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 24 && s.length <= 260);
+
+    const fallback: AiMcqItem[] = [];
+    const safeDiff: 'Easy' | 'Medium' | 'Hard' =
+      difficulty === 'Easy' || difficulty === 'Hard' ? difficulty : 'Medium';
+
+    for (let i = 0; i < count; i += 1) {
+      if (sentences[i]) {
+        const fact = sentences[i];
+        const words = fact.split(/\s+/).filter((w) => w.length > 4);
+        const keyTerm = (words[Math.floor(words.length / 2)] || subject).replace(/[^a-zA-Z0-9\u0900-\u097F-]/g, '');
+        const blanked = keyTerm ? fact.replace(keyTerm, '______') : fact;
+        fallback.push({
+          questionText: `Based on ${subject}${topic ? ` (${topic})` : ''}, complete the statement: "${blanked}"`,
+          options: [
+            keyTerm || `${subject} Core Concept`,
+            `Alternative ${subject} Factor`,
+            `Secondary ${course} Rule`,
+            'None of the above',
+          ],
+          correctIndex: 0,
+          explanation: `Reference note: ${fact}`,
+          difficulty: safeDiff,
+        });
+      } else {
+        const label = topic || subject;
+        fallback.push({
+          questionText: `Q${i + 1}. [${course} · ${subject}] Which of the following statements best describes key concept #${i + 1} of "${label}"?`,
+          options: [
+            `Primary verified principle of ${label}`,
+            `Unrelated exception outside ${subject}`,
+            `Contradictory assumption about ${label}`,
+            'None of the above',
+          ],
+          correctIndex: 0,
+          explanation: `Review "${label}" under ${subject} (${course}) and refine options as needed.`,
+          difficulty: safeDiff,
+        });
+      }
+    }
+
+    response.json({
+      source: 'smart_local',
+      questions: fallback,
+    });
+  }));
+
+  // ================= MCQ UNIVERSE MELA (B2B CREATOR MARKETPLACE) =================
+  router.get('/mcq-studio/universe-mela', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+
+    // 1) Published B2B Course/Batch Folders
+    const { rows: folderRows } = await database.query(
+      `SELECT f.*,
+              COALESCE(ch.channel_name, t.full_name, 'Creator Academy') AS academy_name,
+              COALESCE(ch.logo_url, t.logo_url, '') AS academy_logo_url,
+              COALESCE(ch.handle, '') AS channel_handle,
+              COALESCE(t.full_name, 'Educator') AS teacher_name
+         FROM mcq_studio_mart_folders f
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+        WHERE f.is_published = true
+          AND f.sell_b2b = true
+          AND f.parent_folder_id IS NULL
+        ORDER BY f.updated_at DESC, f.created_at DESC
+        LIMIT 120`,
+    );
+
+    const folderIds = folderRows.map((r) => String(r.id));
+    const folderTestsMap = new Map<string, Array<{ id: string; name: string; subject: string; examLevel: string; questionCount: number }>>();
+    if (folderIds.length > 0) {
+      // Collect tests in root folders and their direct/nested sub-folders
+      const { rows: allSubRows } = await database.query(
+        'SELECT id, parent_folder_id FROM mcq_studio_mart_folders WHERE teacher_id = ANY($1::text[])',
+        [Array.from(new Set(folderRows.map((r) => String(r.teacher_id))))],
+      );
+      const childrenByParent = new Map<string, string[]>();
+      for (const s of allSubRows) {
+        if (s.parent_folder_id) {
+          const p = String(s.parent_folder_id);
+          const list = childrenByParent.get(p) ?? [];
+          list.push(String(s.id));
+          childrenByParent.set(p, list);
+        }
+      }
+      const descendantToRoot = new Map<string, string>();
+      const allRelevantIds: string[] = [];
+      for (const rootId of folderIds) {
+        const stack = [rootId];
+        const visited = new Set<string>();
+        while (stack.length > 0) {
+          const cur = stack.pop()!;
+          if (visited.has(cur)) continue;
+          visited.add(cur);
+          descendantToRoot.set(cur, rootId);
+          allRelevantIds.push(cur);
+          for (const ch of childrenByParent.get(cur) ?? []) stack.push(ch);
+        }
+      }
+      const { rows: linkRows } = await database.query(
+        `SELECT l.mart_folder_id, qf.id, qf.name, qf.subject, qf.exam_level,
+                COALESCE(cnt.q_count, 0)::int AS question_count
+           FROM mcq_studio_mart_folder_tests l
+           JOIN mcq_studio_question_folders qf ON qf.id = l.test_folder_id
+           LEFT JOIN (
+             SELECT folder_id, COUNT(*)::int AS q_count
+               FROM mcq_studio_bank_questions
+              GROUP BY folder_id
+           ) cnt ON cnt.folder_id = qf.id
+          WHERE l.mart_folder_id = ANY($1::text[])`,
+        [allRelevantIds],
+      );
+      for (const lr of linkRows) {
+        const rootId = descendantToRoot.get(String(lr.mart_folder_id));
+        if (!rootId) continue;
+        const list = folderTestsMap.get(rootId) ?? [];
+        if (!list.some((x) => x.id === String(lr.id))) {
+          list.push({
+            id: String(lr.id),
+            name: String(lr.name),
+            subject: String(lr.subject ?? 'General'),
+            examLevel: String(lr.exam_level ?? ''),
+            questionCount: Number(lr.question_count ?? 0),
+          });
+          folderTestsMap.set(rootId, list);
+        }
+      }
+    }
+
+    // 2) Published B2B Individual Tests / PYQs
+    const { rows: testRows } = await database.query(
+      `SELECT f.*,
+              COALESCE(cnt.q_count, 0)::int AS question_count,
+              COALESCE(ch.channel_name, t.full_name, 'Creator Academy') AS academy_name,
+              COALESCE(ch.logo_url, t.logo_url, '') AS academy_logo_url,
+              COALESCE(ch.handle, '') AS channel_handle,
+              COALESCE(t.full_name, 'Educator') AS teacher_name
+         FROM mcq_studio_question_folders f
+         LEFT JOIN (
+           SELECT folder_id, COUNT(*)::int AS q_count
+             FROM mcq_studio_bank_questions
+            GROUP BY folder_id
+         ) cnt ON cnt.folder_id = f.id
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+        WHERE f.is_published = true
+          AND COALESCE(cnt.q_count, 0) > 0
+          AND (f.distribution_mode = 'b2b' OR f.allow_pyq_purchase = true)
+        ORDER BY f.updated_at DESC, f.created_at DESC
+        LIMIT 120`,
+    );
+
+    const items = [
+      ...folderRows
+        .map((r) => {
+          const id = String(r.id);
+          const tests = folderTestsMap.get(id) ?? [];
+          const totalQuestions = tests.reduce((sum, t) => sum + t.questionCount, 0);
+          return {
+            sourceType: 'folder' as const,
+            id,
+            title: String(r.name),
+            description: String(r.description ?? ''),
+            subject: tests[0]?.subject || 'Multi-Subject Pack',
+            examLevel: tests[0]?.examLevel || 'Course Batch',
+            b2bPricePaise: Number(r.b2b_price_paise ?? 0),
+            testCount: tests.length,
+            questionCount: totalQuestions,
+            sampleTests: tests.slice(0, 5),
+            academyName: String(r.academy_name ?? 'Academy'),
+            academyLogoUrl: String(r.academy_logo_url ?? ''),
+            channelHandle: String(r.channel_handle ?? ''),
+            teacherName: String(r.teacher_name ?? 'Educator'),
+            isOwn: String(r.teacher_id) === user.id,
+            updatedAt: iso(r.updated_at),
+          };
+        })
+        .filter((it) => it.testCount > 0),
+      ...testRows.map((r) => ({
+        sourceType: 'test' as const,
+        id: String(r.id),
+        title: String(r.name),
+        description: String(r.description ?? ''),
+        subject: String(r.subject ?? 'General'),
+        examLevel: String(r.exam_level ?? 'Competitive Exam'),
+        b2bPricePaise: Number(r.price_paise ?? 0),
+        testCount: 1,
+        questionCount: Number(r.question_count ?? 0),
+        sampleTests: [
+          {
+            id: String(r.id),
+            name: String(r.name),
+            subject: String(r.subject ?? 'General'),
+            examLevel: String(r.exam_level ?? ''),
+            questionCount: Number(r.question_count ?? 0),
+          },
+        ],
+        academyName: String(r.academy_name ?? 'Academy'),
+        academyLogoUrl: String(r.academy_logo_url ?? ''),
+        channelHandle: String(r.channel_handle ?? ''),
+        teacherName: String(r.teacher_name ?? 'Educator'),
+        isOwn: String(r.teacher_id) === user.id,
+        updatedAt: iso(r.updated_at),
+      })),
+    ];
+
+    response.set('Cache-Control', 'no-store').json({ items });
+  }));
+
+  router.post('/mcq-studio/universe-mela/purchase-import', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const sourceType = body.sourceType === 'folder' ? 'folder' : body.sourceType === 'test' ? 'test' : null;
+    const sourceId = String(body.sourceId ?? '').trim();
+    const targetFolderId = typeof body.targetFolderId === 'string' && body.targetFolderId.trim()
+      ? body.targetFolderId.trim()
+      : null;
+
+    if (!sourceType || !UUID_OR_ID.test(sourceId)) {
+      throw new HttpError(400, 'Invalid B2B marketplace item.', 'VALIDATION_ERROR');
+    }
+
+    if (targetFolderId) {
+      const ownFolder = await database.query(
+        'SELECT id FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        [targetFolderId, user.id],
+      );
+      if (!ownFolder.rows[0]) {
+        throw new HttpError(404, 'Selected destination folder not found.', 'NOT_FOUND');
+      }
+    }
+
+    let sellerId = '';
+    let pricePaise = 0;
+    let sourceTestIds: string[] = [];
+
+    if (sourceType === 'folder') {
+      const { rows } = await database.query(
+        'SELECT * FROM mcq_studio_mart_folders WHERE id = $1 AND is_published = true AND sell_b2b = true LIMIT 1',
+        [sourceId],
+      );
+      const srcFolder = rows[0];
+      if (!srcFolder) throw new HttpError(404, 'B2B folder not available.', 'NOT_FOUND');
+      sellerId = String(srcFolder.teacher_id);
+      if (sellerId === user.id) throw new HttpError(400, 'You already own this folder.', 'VALIDATION_ERROR');
+      pricePaise = Math.max(0, Number(srcFolder.b2b_price_paise ?? 0));
+
+      // Collect all tests in folder + nested sub-folders
+      const { rows: allSellerFolders } = await database.query(
+        'SELECT id, parent_folder_id FROM mcq_studio_mart_folders WHERE teacher_id = $1',
+        [sellerId],
+      );
+      const childMap = new Map<string, string[]>();
+      for (const row of allSellerFolders) {
+        if (row.parent_folder_id) {
+          const p = String(row.parent_folder_id);
+          const arr = childMap.get(p) ?? [];
+          arr.push(String(row.id));
+          childMap.set(p, arr);
+        }
+      }
+      const treeIds: string[] = [];
+      const stack = [sourceId];
+      const seen = new Set<string>();
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        treeIds.push(cur);
+        for (const ch of childMap.get(cur) ?? []) stack.push(ch);
+      }
+      const { rows: linkRows } = await database.query(
+        'SELECT DISTINCT test_folder_id FROM mcq_studio_mart_folder_tests WHERE mart_folder_id = ANY($1::text[])',
+        [treeIds],
+      );
+      sourceTestIds = linkRows.map((r) => String(r.test_folder_id));
+    } else {
+      const { rows } = await database.query(
+        `SELECT * FROM mcq_studio_question_folders
+          WHERE id = $1 AND is_published = true AND (distribution_mode = 'b2b' OR allow_pyq_purchase = true)
+          LIMIT 1`,
+        [sourceId],
+      );
+      const srcTest = rows[0];
+      if (!srcTest) throw new HttpError(404, 'B2B test not available.', 'NOT_FOUND');
+      sellerId = String(srcTest.teacher_id);
+      if (sellerId === user.id) throw new HttpError(400, 'You already own this test.', 'VALIDATION_ERROR');
+      pricePaise = Math.max(0, Number(srcTest.price_paise ?? 0));
+      sourceTestIds = [sourceId];
+    }
+
+    if (sourceTestIds.length === 0) {
+      throw new HttpError(400, 'No tests found inside this B2B pack.', 'VALIDATION_ERROR');
+    }
+
+    // Wallet settlement for paid B2B packs (uses buyer's wallet2_test_paise earnings balance)
+    if (pricePaise > 0) {
+      await ensureWallet(user.id);
+      const { rows: debitRows } = await database.query(
+        `UPDATE mcq_studio_wallets
+            SET wallet2_test_paise = wallet2_test_paise - $2,
+                updated_at = NOW()
+          WHERE user_id = $1 AND wallet2_test_paise >= $2
+          RETURNING *`,
+        [user.id, pricePaise],
+      );
+      if (!debitRows[0]) {
+        throw new HttpError(
+          402,
+          `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Add balance or choose a Free B2B pack.`,
+          'INSUFFICIENT_BALANCE',
+        );
+      }
+      const sellerSharePaise = Math.round(pricePaise * 0.85);
+      await ensureWallet(sellerId);
+      await database.query(
+        `UPDATE mcq_studio_wallets
+            SET wallet2_test_paise = wallet2_test_paise + $2,
+                updated_at = NOW()
+          WHERE user_id = $1`,
+        [sellerId, sellerSharePaise],
+      );
+    }
+
+    // Clone all source tests + questions into buyer's Test List
+    const importedTests: Array<ReturnType<typeof mapBankFolder>> = [];
+    const importedQuestions: Array<ReturnType<typeof mapBankQuestion>> = [];
+    const importedTestIds: string[] = [];
+
+    for (const srcTid of sourceTestIds.slice(0, 30)) {
+      const { rows: tRows } = await database.query(
+        'SELECT * FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        [srcTid],
+      );
+      const src = tRows[0];
+      if (!src) continue;
+      const { rows: qRows } = await database.query(
+        'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 300',
+        [srcTid],
+      );
+      const newTid = `mcqf-${randomUUID().slice(0, 12)}`;
+      const newSlug = `${String(src.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${randomUUID().slice(0, 6)}`;
+      const { rows: insertedT } = await database.query(
+        `INSERT INTO mcq_studio_question_folders (
+           id, teacher_id, name, subject, chapter_name, exam_level, language,
+           visibility, is_free, price_paise, category, share_slug,
+           shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
+           target_question_count, duration_minutes, distribution_mode
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private')
+         RETURNING *`,
+        [
+          newTid,
+          user.id,
+          `${String(src.name)} (B2B)`,
+          String(src.subject ?? 'General'),
+          String(src.chapter_name ?? ''),
+          String(src.exam_level ?? 'Competitive Exam'),
+          String(src.language ?? 'English'),
+          src.category === 'mock_test' || src.category === 'pyq' ? String(src.category) : 'bank',
+          newSlug,
+          String(src.description ?? ''),
+          Number(src.target_question_count ?? Math.max(1, qRows.length)),
+          Number(src.duration_minutes ?? Math.max(1, qRows.length)),
+        ],
+      );
+      let qCount = 0;
+      for (const q of qRows) {
+        const qId = `mcqb-${randomUUID().slice(0, 12)}`;
+        const { rows: insQ } = await database.query(
+          `INSERT INTO mcq_studio_bank_questions (
+             id, folder_id, teacher_id, question_text, question_image_url,
+             options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
+           ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
+           RETURNING *`,
+          [
+            qId,
+            newTid,
+            user.id,
+            String(q.question_text),
+            String(q.question_image_url ?? ''),
+            JSON.stringify(Array.isArray(q.options_json) ? q.options_json : []),
+            JSON.stringify(Array.isArray(q.option_images_json) ? q.option_images_json : []),
+            Number(q.correct_index ?? 0),
+            String(q.explanation ?? ''),
+            String(q.difficulty ?? 'Medium'),
+            Number(q.points ?? 1),
+            Number(q.negative_marks ?? 0),
+            String(q.section_name ?? 'Section A'),
+          ],
+        );
+        if (insQ[0]) {
+          importedQuestions.push(mapBankQuestion(insQ[0]));
+          qCount += 1;
+        }
+      }
+      if (insertedT[0]) {
+        importedTests.push(mapBankFolder({ ...insertedT[0], question_count: qCount }));
+        importedTestIds.push(newTid);
+      }
+    }
+
+    // Attach imported tests directly to the creator's chosen Course Folder if specified
+    if (targetFolderId && importedTestIds.length > 0) {
+      for (const tid of importedTestIds) {
+        await database.query(
+          `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+          [`mcqmft-${randomUUID().slice(0, 12)}`, targetFolderId, tid, user.id],
+        );
+      }
+    }
+
+    const folders = await loadTeacherMartFolders(user.id);
+    const wallet = await ensureWallet(user.id);
+    response.status(201).json({
+      importedTestCount: importedTests.length,
+      importedQuestionCount: importedQuestions.length,
+      importedTests,
+      importedQuestions,
+      folders,
+      wallet,
+    });
+  }));
+
   return router;
 }

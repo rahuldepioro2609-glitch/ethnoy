@@ -117,6 +117,8 @@ import { PdfMartStudentStorefront, PdfMartTeacherWorkspace } from './PdfMartWork
 import { RecordingsWorkspace } from './RecordingsWorkspace';
 import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
 import { McqQuestionBankHub } from './McqQuestionBankHub';
+import { CreateMcqByAiWorkspace } from './CreateMcqByAiWorkspace';
+import { McqUniverseMelaWorkspace } from './McqUniverseMelaWorkspace';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
@@ -138,8 +140,10 @@ type StudioTab =
   | 'converter'
   | 'mcq-question-bank'
   | 'question-bank'
+  | 'create-mcq-ai'
   | 'test-list'
   | 'mcq-mart'
+  | 'mcq-universe-mela'
   | 'pdf-mart'
   | 'exam-analytics'
   | 'mock-tests'
@@ -2917,7 +2921,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'test-list', 'mcq-mart'].includes(tab);
+                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela'].includes(tab);
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
@@ -2927,7 +2931,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                        ['mcq-question-bank', 'question-bank', 'test-list', 'mcq-mart'].includes(tab)
+                        ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela'].includes(tab)
                           ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
                           : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
                       }`}
@@ -2949,8 +2953,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           [
                             { id: 'mcq-question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5" /> },
                             { id: 'question-bank' as StudioTab, label: 'Create MCQ', icon: <Plus className="h-3.5 w-3.5" /> },
+                            { id: 'create-mcq-ai' as StudioTab, label: 'Create MCQ by AI', icon: <Sparkles className="h-3.5 w-3.5" /> },
                             { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
                             { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
+                            { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5" /> },
                           ] as const
                         ).map((subItem) => {
                           const isSubActive = tab === subItem.id;
@@ -6090,6 +6096,111 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 summary={examAnalyticsSummary}
                 attempts={examAnalyticsAttempts}
                 onRefresh={refreshExamAnalytics}
+              />
+            )}
+
+            {/* ================= 4B3. CREATE MCQ BY AI ================= */}
+            {tab === 'create-mcq-ai' && (
+              <CreateMcqByAiWorkspace
+                courses={teacherCourses}
+                subjects={teacherSubjects}
+                martFolders={martFolders}
+                busy={qbBusy || martFolderBusy}
+                onCreateTestWithQuestions={async (payload) => {
+                  setQbBusy(true);
+                  try {
+                    const fRes = await apiRequest<{ folder: McqQuestionBankFolder }>('/api/mcq-studio/question-bank/folders', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: payload.name,
+                        subject: payload.subject,
+                        chapterName: '',
+                        examLevel: payload.course,
+                        language: payload.language,
+                        visibility: 'private',
+                        isFree: true,
+                        priceInr: 0,
+                        category: 'bank',
+                        shuffleQuestions: true,
+                        shuffleOptions: true,
+                        allowPyqPurchase: false,
+                        description: '',
+                        targetQuestionCount: payload.questions.length,
+                        durationMinutes: payload.durationMinutes,
+                        launchAt: null,
+                        testMode: 'single',
+                        distributionMode: 'private',
+                      }),
+                    });
+                    const createdFolder = fRes.folder;
+                    const qRes = await apiRequest<{ questions: McqBankQuestionItem[] }>(
+                      `/api/mcq-studio/question-bank/folders/${encodeURIComponent(createdFolder.id)}/questions`,
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          questions: payload.questions.map((q) => ({
+                            questionText: q.questionText,
+                            options: q.options,
+                            correctIndex: q.correctIndex,
+                            explanation: q.explanation,
+                            difficulty: q.difficulty,
+                            points: 1,
+                            negativeMarks: 0,
+                            sectionName: 'Section A',
+                          })),
+                        }),
+                      },
+                    );
+                    const savedCount = qRes.questions?.length ?? payload.questions.length;
+                    setQbFolders((prev) => [{ ...createdFolder, questionCount: savedCount }, ...prev]);
+                    if (qRes.questions?.length) {
+                      setQbQuestions((prev) => [...prev, ...qRes.questions]);
+                    }
+                    if (payload.targetMartFolderId) {
+                      try {
+                        const attachRes = await apiRequest<{ folders: McqMartFolderItem[] }>(
+                          `/api/mcq-studio/mart-folders/${encodeURIComponent(payload.targetMartFolderId)}/tests`,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({ testIds: [createdFolder.id] }),
+                          },
+                        );
+                        if (attachRes.folders) setMartFolders(attachRes.folders);
+                      } catch {
+                        // Test is still saved safely in Test List
+                      }
+                    }
+                    setSelectedQbFolderId(createdFolder.id);
+                    notify('ok', `AI Test "${createdFolder.name}" saved with ${savedCount} MCQs!`);
+                    return true;
+                  } catch (err) {
+                    notify('err', err instanceof Error ? err.message : 'Could not save AI test.');
+                    return false;
+                  } finally {
+                    setQbBusy(false);
+                  }
+                }}
+                notify={notify}
+              />
+            )}
+
+            {/* ================= 4B4. MCQ UNIVERSE MELA (B2B CREATOR MARKETPLACE) ================= */}
+            {tab === 'mcq-universe-mela' && (
+              <McqUniverseMelaWorkspace
+                myFolders={martFolders}
+                walletBalancePaise={wallet?.wallet2TestPaise ?? 0}
+                onImported={({ importedTests, importedQuestions, folders, wallet: nextWallet }) => {
+                  if (importedTests.length > 0) {
+                    setQbFolders((prev) => [...importedTests, ...prev]);
+                  }
+                  if (importedQuestions.length > 0) {
+                    setQbQuestions((prev) => [...prev, ...importedQuestions]);
+                  }
+                  setMartFolders(folders);
+                  if (nextWallet) setWallet(nextWallet);
+                }}
+                onOpenMyLibrary={() => setTab('mcq-question-bank')}
+                notify={notify}
               />
             )}
 
