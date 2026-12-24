@@ -6554,6 +6554,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'private-test-history' && (
               <PrivateTestHistoryWorkspace
                 channelHandle={myChannel?.handle || ''}
+                academyName={myChannel?.channelName || teacherAccount?.fullName || ''}
                 onNotify={notify}
               />
             )}

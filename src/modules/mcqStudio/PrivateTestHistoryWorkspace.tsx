@@ -22,6 +22,7 @@ import {
 
 interface PrivateTestHistoryWorkspaceProps {
   channelHandle: string;
+  academyName?: string;
   onNotify: (kind: 'ok' | 'err', message: string) => void;
 }
 
@@ -123,6 +124,7 @@ function formatRupees(paise: number): string {
 
 export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspaceProps> = ({
   channelHandle,
+  academyName,
   onNotify,
 }) => {
   const [loading, setLoading] = useState(true);
@@ -180,11 +182,13 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
   const buildShareUrl = useCallback(
     (test: PrivateTestItem) => {
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const handle = (channelHandle || 'academy').replace(/^@/, '').toLowerCase();
-      const rawCode = (test.shareSlug || test.id).replace(/^t-/, '');
-      return `${origin}/${handle}/t-${rawCode}`;
+      const rawBase = (channelHandle || academyName || 'academy').replace(/^@/, '').trim().toLowerCase();
+      const handle = rawBase.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'academy';
+      const rawCode = (test.shareSlug || test.id).trim();
+      const code = /^t-[a-z0-9-]+$/i.test(rawCode) ? rawCode : `t-${rawCode.replace(/^t-/i, '')}`;
+      return `${origin}/${handle}/${encodeURIComponent(code)}`;
     },
-    [channelHandle],
+    [academyName, channelHandle],
   );
 
   const handleCopyLink = async (test: PrivateTestItem) => {

@@ -196,24 +196,26 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     [answers, phase, questions.length, studentName, studentRollOrPhone, submitting, testCode],
   );
 
-  // Countdown timer during running phase
+  const autoSubmitTriggeredRef = useRef(false);
+  const handleSubmitRef = useRef(handleSubmit);
+  handleSubmitRef.current = handleSubmit;
+
+  // Stable 1-second countdown interval (never resets when selecting answers)
   useEffect(() => {
     if (phase !== 'running') return undefined;
-    if (remainingSeconds <= 0) {
-      void handleSubmit(true);
-      return undefined;
-    }
     const timer = window.setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
+      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [phase, remainingSeconds, handleSubmit]);
+  }, [phase]);
+
+  // Trigger auto-submit strictly once when countdown reaches 0
+  useEffect(() => {
+    if (phase === 'running' && remainingSeconds <= 0 && !autoSubmitTriggeredRef.current) {
+      autoSubmitTriggeredRef.current = true;
+      void handleSubmitRef.current(true);
+    }
+  }, [phase, remainingSeconds]);
 
   const handleStartTest = (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,6 +233,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     setCurrentIdx(0);
     setResult(null);
     setShowReview(false);
+    autoSubmitTriggeredRef.current = false;
     const totalSec = Math.max(60, (testSeries?.durationMinutes || 30) * 60);
     setRemainingSeconds(totalSec);
     startedAtRef.current = Date.now();

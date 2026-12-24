@@ -1117,7 +1117,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
          LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
-        WHERE (f.id = $1 OR f.id = regexp_replace($1, '^t-', '') OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
+        WHERE (LOWER(f.id) = LOWER($1) OR LOWER(f.id) = LOWER(regexp_replace($1, '^t-', '', 'i')) OR LOWER(f.share_slug) = LOWER($1) OR LOWER(f.share_slug) = LOWER(regexp_replace($1, '^t-', '', 'i')))
           AND (
             f.is_published = true
             OR f.visibility = 'private'
@@ -2903,7 +2903,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          FROM mcq_studio_question_folders f
          LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
          LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
-        WHERE (f.id = $1 OR f.id = regexp_replace($1, '^t-', '') OR f.share_slug = $1 OR f.share_slug = regexp_replace($1, '^t-', ''))
+        WHERE (LOWER(f.id) = LOWER($1) OR LOWER(f.id) = LOWER(regexp_replace($1, '^t-', '', 'i')) OR LOWER(f.share_slug) = LOWER($1) OR LOWER(f.share_slug) = LOWER(regexp_replace($1, '^t-', '', 'i')))
         LIMIT 1`,
       [id],
     );
@@ -3031,7 +3031,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const { rows: folderRows } = await database.query(
         `SELECT id, teacher_id, name, launch_at
            FROM mcq_studio_question_folders
-          WHERE (id = $1 OR id = regexp_replace($1, '^t-', '') OR share_slug = $1 OR share_slug = regexp_replace($1, '^t-', ''))
+          WHERE (LOWER(id) = LOWER($1) OR LOWER(id) = LOWER(regexp_replace($1, '^t-', '', 'i')) OR LOWER(share_slug) = LOWER($1) OR LOWER(share_slug) = LOWER(regexp_replace($1, '^t-', '', 'i')))
           LIMIT 1`,
         [id],
       );
@@ -5874,9 +5874,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const data = parseBody(privateAttemptSchema, request);
 
     const { rows: folderRows } = await database.query(
-      `SELECT id, teacher_id, name, is_free, price_paise, launch_at
-         FROM mcq_studio_question_folders
-        WHERE (id = $1 OR id = regexp_replace($1, '^t-', '') OR share_slug = $1 OR share_slug = regexp_replace($1, '^t-', ''))
+      `SELECT f.id, f.teacher_id, f.name, f.is_free, f.price_paise, f.launch_at
+         FROM mcq_studio_question_folders f
+        WHERE (LOWER(f.id) = LOWER($1) OR LOWER(f.id) = LOWER(regexp_replace($1, '^t-', '', 'i')) OR LOWER(f.share_slug) = LOWER($1) OR LOWER(f.share_slug) = LOWER(regexp_replace($1, '^t-', '', 'i')))
+          AND (
+            f.is_published = true
+            OR f.visibility = 'private'
+            OR f.distribution_mode = 'private'
+            OR EXISTS (
+              SELECT 1 FROM mcq_studio_mart_folder_tests l WHERE l.test_folder_id = f.id
+            )
+          )
         LIMIT 1`,
       [id],
     );
@@ -5899,6 +5907,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         LIMIT 500`,
       [resolvedTestId],
     );
+    if (qRows.length === 0) {
+      throw new HttpError(400, 'This test has no questions yet.', 'VALIDATION_ERROR');
+    }
 
     let correctCount = 0;
     let wrongCount = 0;
@@ -6006,6 +6017,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
          ) qc ON qc.folder_id = f.id
         WHERE f.teacher_id = $1
           AND (f.visibility = 'private' OR f.distribution_mode = 'private')
+          AND (COALESCE(f.is_published, false) = true OR COALESCE(qc.cnt, 0) > 0)
         ORDER BY COALESCE(f.updated_at, f.created_at) DESC`,
       [user.id],
     );
