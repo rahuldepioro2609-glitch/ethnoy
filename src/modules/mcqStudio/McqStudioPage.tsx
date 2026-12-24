@@ -135,6 +135,7 @@ type StudioTab =
   | 'explore'
   | 'studio'
   | 'converter'
+  | 'mcq-question-bank'
   | 'question-bank'
   | 'test-list'
   | 'mcq-mart'
@@ -2182,6 +2183,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     testMode?: 'single' | 'group';
     distributionMode?: 'private' | 'b2b' | 'b2c' | 'both' | 'free';
     b2bSharePercent?: number;
+    targetMartFolderId?: string | null;
   }) => {
     if (!isSignedIn) {
       openTeacherAuth('login');
@@ -2189,15 +2191,44 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
     setQbBusy(true);
     try {
+      const { targetMartFolderId, ...folderPayload } = payload;
       const res = await apiRequest<{ folder: McqQuestionBankFolder }>('/api/mcq-studio/question-bank/folders', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(folderPayload),
       });
-      setQbFolders((prev) => [res.folder, ...prev]);
-      setSelectedQbFolderId(res.folder.id);
-      setImportFolderId((prev) => prev || res.folder.id);
-      setSaveToBankFolderId((prev) => prev || res.folder.id);
-      notify('ok', `Test "${res.folder.name}" created & saved to Test List!`);
+      let createdFolder = res.folder;
+      let attachedFolderName = '';
+      if (targetMartFolderId) {
+        try {
+          const attachRes = await apiRequest<{ folders: McqMartFolderItem[]; erasedTestIds?: string[] }>(
+            `/api/mcq-studio/mart-folders/${encodeURIComponent(targetMartFolderId)}/tests`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ testIds: [createdFolder.id] }),
+            },
+          );
+          if (attachRes.folders) setMartFolders(attachRes.folders);
+          if (attachRes.erasedTestIds?.includes(createdFolder.id)) {
+            createdFolder = { ...createdFolder, isFree: true, pricePaise: 0 };
+          }
+          attachedFolderName =
+            attachRes.folders?.find((f) => f.id === targetMartFolderId)?.name ||
+            martFolders.find((f) => f.id === targetMartFolderId)?.name ||
+            'Selected Folder';
+        } catch {
+          notify('err', `Test "${createdFolder.name}" created, but could not auto-attach to folder.`);
+        }
+      }
+      setQbFolders((prev) => [createdFolder, ...prev]);
+      setSelectedQbFolderId(createdFolder.id);
+      setImportFolderId((prev) => prev || createdFolder.id);
+      setSaveToBankFolderId((prev) => prev || createdFolder.id);
+      notify(
+        'ok',
+        attachedFolderName
+          ? `Test "${createdFolder.name}" created & saved inside "${attachedFolderName}"!`
+          : `Test "${createdFolder.name}" created & saved to Test List!`,
+      );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not create test.');
     } finally {
@@ -2887,7 +2918,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const isInMartGroup = ['question-bank', 'test-list', 'mcq-mart'].includes(tab);
+                        const isInMartGroup = ['mcq-question-bank', 'question-bank', 'test-list', 'mcq-mart'].includes(tab);
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
@@ -2897,7 +2928,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
-                        ['question-bank', 'test-list', 'mcq-mart'].includes(tab)
+                        ['mcq-question-bank', 'question-bank', 'test-list', 'mcq-mart'].includes(tab)
                           ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
                           : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
                       }`}
@@ -2917,7 +2948,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <div className="flex gap-1 lg:ml-3 lg:flex-col lg:border-l-2 lg:border-[#C4B5FD] lg:pl-2">
                         {(
                           [
-                            { id: 'question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5" /> },
+                            { id: 'mcq-question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5" /> },
+                            { id: 'question-bank' as StudioTab, label: 'Create MCQ', icon: <Plus className="h-3.5 w-3.5" /> },
                             { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
                             { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
                           ] as const
@@ -5948,7 +5980,64 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </div>
             )}
 
-            {/* ================= 4B. QUESTION BANK / MOCK TESTS / PREVIOUS PAPERS (PYQ) ================= */}
+            {/* ================= 4A. MCQ QUESTION BANK (BATCHES & FOLDERS HUB) ================= */}
+            {tab === 'mcq-question-bank' && (
+              <div className="mx-auto max-w-6xl space-y-5">
+                <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xs">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">
+                      <span className="text-[#6D28D9]">Creator Studio</span>
+                      <span className="mx-1.5 text-slate-400">/</span>
+                      <span className="font-bold text-[#0B1942]">MCQ Question Bank</span>
+                    </p>
+                    <h1 className="mt-1 text-2xl font-black tracking-tight text-[#0B1942] sm:text-3xl">
+                      MCQ <span className="text-[#7C3AED]">Question Bank</span>
+                    </h1>
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      Organize your batches, folders, and question sets from one place.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab('question-bank')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" /> Create Test Own Self
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('question-bank')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" /> Create Question
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('mcq-mart')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 cursor-pointer"
+                    >
+                      <Folder className="h-4 w-4" /> Add Batch
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex min-h-[280px] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#D8C7FF] bg-[#FAF8FF] p-8 text-center">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDE6FF] text-[#6D28D9]">
+                    <Folder className="h-7 w-7" />
+                  </div>
+                  <h2 className="mt-3 text-base font-black text-[#0B1942]">
+                    Batches &amp; Folder Structure Workspace
+                  </h2>
+                  <p className="mt-1 max-w-md text-xs font-medium text-slate-500">
+                    Your Question Bank folders and batches will appear here. Use the buttons above to create a test, create MCQs, or add a new batch.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* ================= 4B. CREATE MCQ / MOCK TESTS / PREVIOUS PAPERS (PYQ) ================= */}
             {(tab === 'question-bank' || tab === 'mock-tests' || tab === 'pyq') && (
               <McqBankWorkspace
                 mode={tab === 'mock-tests' ? 'mock_test' : tab === 'pyq' ? 'pyq' : 'bank'}
@@ -5957,6 +6046,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 teacherName={teacherAccount?.fullName || ''}
                 academyLogoUrl={myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
                 folders={qbFolders}
+                martFolders={martFolders}
                 questions={qbQuestions}
                 pyqMarketplace={mcqMartBanks.filter(
                   (b) => (b.category === 'pyq' || b.allowPyqPurchase) && b.teacherId !== teacherAccount?.id,

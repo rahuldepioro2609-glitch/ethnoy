@@ -32,6 +32,7 @@ import type {
   McqBankQuestionItem,
   McqBankVisibility,
   McqDistributionMode,
+  McqMartFolderItem,
   McqMartBankItem,
   McqQuestionBankFolder,
   McqQuestionReportItem,
@@ -101,6 +102,7 @@ export interface McqBankWorkspaceProps {
   teacherName?: string;
   academyLogoUrl?: string;
   folders: McqQuestionBankFolder[];
+  martFolders?: McqMartFolderItem[];
   questions: McqBankQuestionItem[];
   pyqMarketplace: McqMartBankItem[];
   selectedFolderId: string;
@@ -126,6 +128,7 @@ export interface McqBankWorkspaceProps {
     testMode?: 'single' | 'group';
     distributionMode?: McqDistributionMode;
     b2bSharePercent?: number;
+    targetMartFolderId?: string | null;
   }) => Promise<void>;
   onUpdateFolder: (
     folderId: string,
@@ -196,6 +199,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   teacherName,
   academyLogoUrl,
   folders,
+  martFolders = [],
   questions,
   pyqMarketplace,
   selectedFolderId,
@@ -237,6 +241,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     return String(Math.min(2050, Math.max(2000, y)));
   });
   const [newFolderName, setNewFolderName] = useState('');
+  const [newTestTargetMartFolderId, setNewTestTargetMartFolderId] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('Mathematics');
   const [newFolderChapter, setNewFolderChapter] = useState('');
   const [addingChapter, setAddingChapter] = useState(false);
@@ -851,7 +856,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             <span className="text-[#1D5CE5]">Creator Studio</span>
             <span className="mx-1.5 text-slate-400">/</span>
             <span className="font-bold text-[#0B1942]">
-              {mode === 'mock_test' ? 'Mock Tests' : mode === 'pyq' ? 'Previous Papers' : 'MCQ Question Bank'}
+              {mode === 'mock_test' ? 'Mock Tests' : mode === 'pyq' ? 'Previous Papers' : 'Create MCQ'}
             </span>
           </p>
           <h1 className="mt-1 text-[26px] font-black leading-tight tracking-tight text-[#0B1942] sm:text-[30px]">
@@ -865,7 +870,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               </>
             ) : (
               <>
-                MCQ <span className="text-[#1D5CE5]">Question Bank</span>
+                Create <span className="text-[#1D5CE5]">MCQ</span>
               </>
             )}
           </h1>
@@ -877,7 +882,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
           onClick={() => setShowNewFolderForm((v) => !v)}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-5 py-2.5 text-xs font-extrabold text-white shadow-[0_4px_12px_rgba(29,92,229,0.28)] hover:bg-[#174BC2] cursor-pointer"
         >
-          <Plus className="h-4 w-4" /> Create New Test
+          <Plus className="h-4 w-4" /> Create Test Own Self
         </button>
       </div>
 
@@ -900,7 +905,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   onChange={() => setCreateKind('test')}
                   className="h-3.5 w-3.5 accent-white"
                 />
-                Create Test
+                Create Test Own Self
               </label>
               <label
                 className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-black transition cursor-pointer ${
@@ -1286,6 +1291,30 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
               />
             </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">
+                9. Save to Folder (Optional)
+              </label>
+              <select
+                value={newTestTargetMartFolderId}
+                onChange={(e) => setNewTestTargetMartFolderId(e.target.value)}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold text-[#0B1942]"
+              >
+                <option value="">No Folder (Save in Test List only)</option>
+                {martFolders.map((mf) => {
+                  const parent = mf.parentFolderId
+                    ? martFolders.find((p) => p.id === mf.parentFolderId)
+                    : null;
+                  const label = parent ? `${parent.name} / ${mf.name}` : mf.name;
+                  return (
+                    <option key={mf.id} value={mf.id}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
           </div>
 
           {includeInstructions && (
@@ -1354,8 +1383,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   launchAt: safeLaunchIso,
                   testMode: 'single',
                   distributionMode: 'private',
+                  targetMartFolderId: newTestTargetMartFolderId || null,
                 });
                 setNewFolderName('');
+                setNewTestTargetMartFolderId('');
                 setNewFolderChapter('');
                 setNewFolderPriceInr('0');
                 setNewFolderLaunchAt('');
