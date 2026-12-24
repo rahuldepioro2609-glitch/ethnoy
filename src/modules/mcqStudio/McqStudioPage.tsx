@@ -116,6 +116,7 @@ import { ExamAnalyticsView } from './McqMartAndAnalytics';
 import { PdfMartStudentStorefront, PdfMartTeacherWorkspace } from './PdfMartWorkspace';
 import { RecordingsWorkspace } from './RecordingsWorkspace';
 import { LiveMcqMartManager, StudentChannelMartFolders, TestListView } from './LiveMcqMartManager';
+import { McqQuestionBankHub } from './McqQuestionBankHub';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
@@ -5978,61 +5979,26 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </div>
             )}
 
-            {/* ================= 4A. MCQ QUESTION BANK (BATCHES & FOLDERS HUB) ================= */}
+            {/* ================= 4A. MCQ QUESTION BANK (COURSE & FOLDER LIBRARY HUB) ================= */}
             {tab === 'mcq-question-bank' && (
-              <div className="mx-auto max-w-6xl space-y-5">
-                <div className="flex flex-wrap items-end justify-between gap-3 rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xs">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">
-                      <span className="text-[#6D28D9]">Creator Studio</span>
-                      <span className="mx-1.5 text-slate-400">/</span>
-                      <span className="font-bold text-[#0B1942]">MCQ Question Bank</span>
-                    </p>
-                    <h1 className="mt-1 text-2xl font-black tracking-tight text-[#0B1942] sm:text-3xl">
-                      MCQ <span className="text-[#7C3AED]">Question Bank</span>
-                    </h1>
-                    <p className="mt-1 text-xs font-medium text-slate-500">
-                      Organize your batches, folders, and question sets from one place.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTab('question-bank')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] cursor-pointer"
-                    >
-                      <Plus className="h-4 w-4" /> Create Test Own Self
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab('question-bank')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
-                    >
-                      <Plus className="h-4 w-4" /> Create Question
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab('mcq-mart')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 cursor-pointer"
-                    >
-                      <Folder className="h-4 w-4" /> Add Batch
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex min-h-[280px] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#D8C7FF] bg-[#FAF8FF] p-8 text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDE6FF] text-[#6D28D9]">
-                    <Folder className="h-7 w-7" />
-                  </div>
-                  <h2 className="mt-3 text-base font-black text-[#0B1942]">
-                    Batches &amp; Folder Structure Workspace
-                  </h2>
-                  <p className="mt-1 max-w-md text-xs font-medium text-slate-500">
-                    Your Question Bank folders and batches will appear here. Use the buttons above to create a test, create MCQs, or add a new batch.
-                  </p>
-                </div>
-              </div>
+              <McqQuestionBankHub
+                academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
+                academyLogoUrl={myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
+                teacherId={teacherAccount?.id}
+                folders={martFolders}
+                allTests={qbFolders}
+                busy={martFolderBusy}
+                onCreateFolder={handleCreateMartFolder}
+                onUpdateFolder={handleUpdateMartFolder}
+                onDeleteFolder={handleDeleteMartFolder}
+                onImportTests={handleImportTestsToMartFolder}
+                onRemoveTestFromFolder={handleRemoveTestFromMartFolder}
+                onOpenTestEditor={(testId) => {
+                  setSelectedQbFolderId(testId);
+                  setTab('question-bank');
+                }}
+                notify={notify}
+              />
             )}
 
             {/* ================= 4B. CREATE MCQ / MOCK TESTS / PREVIOUS PAPERS (PYQ) ================= */}

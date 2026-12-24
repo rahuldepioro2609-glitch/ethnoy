@@ -1280,47 +1280,74 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">
-                8. Per-Test Cost (₹)
-                {newTestTargetMartFolderId && (
-                  <span className="ml-1 text-[10px] font-bold text-purple-700">(Folder package price applies)</span>
-                )}
-              </label>
-              <input
-                type="number"
-                min={0}
-                disabled={Boolean(newTestTargetMartFolderId)}
-                value={newTestTargetMartFolderId ? '0' : newFolderPriceInr}
-                onChange={(e) => setNewFolderPriceInr(e.target.value)}
-                placeholder="0 = Free"
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold disabled:bg-slate-100 disabled:text-slate-400"
-              />
-            </div>
+            {(() => {
+              const activeCourseName = (createKind === 'pyq' ? newFolderPyqCategory : newFolderExamLevel).trim().toLowerCase();
+              const autoMatchedFolder = !newTestTargetMartFolderId && activeCourseName
+                ? martFolders.find((mf) => mf.name.trim().toLowerCase() === activeCourseName) ?? null
+                : null;
+              const effectiveFolderId = newTestTargetMartFolderId || autoMatchedFolder?.id || '';
+              const getFolderPath = (mf: (typeof martFolders)[number]) => {
+                const parts = [mf.name];
+                let curParentId = mf.parentFolderId;
+                const seen = new Set<string>([mf.id]);
+                while (curParentId && !seen.has(curParentId)) {
+                  seen.add(curParentId);
+                  const parent = martFolders.find((p) => p.id === curParentId);
+                  if (!parent) break;
+                  parts.unshift(parent.name);
+                  curParentId = parent.parentFolderId;
+                }
+                return parts.join(' / ');
+              };
+              return (
+                <>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-extrabold text-[#0B1942]">
+                      8. Per-Test Cost (₹)
+                      {effectiveFolderId && (
+                        <span className="ml-1 text-[10px] font-bold text-purple-700">(Folder package price applies)</span>
+                      )}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={Boolean(effectiveFolderId)}
+                      value={effectiveFolderId ? '0' : newFolderPriceInr}
+                      onChange={(e) => setNewFolderPriceInr(e.target.value)}
+                      placeholder="0 = Free"
+                      className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </div>
 
-            <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">
-                9. Save to Folder (Optional)
-              </label>
-              <select
-                value={newTestTargetMartFolderId}
-                onChange={(e) => setNewTestTargetMartFolderId(e.target.value)}
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold text-[#0B1942]"
-              >
-                <option value="">No Folder (Save in Test List only)</option>
-                {martFolders.map((mf) => {
-                  const parent = mf.parentFolderId
-                    ? martFolders.find((p) => p.id === mf.parentFolderId)
-                    : null;
-                  const label = parent ? `${parent.name} / ${mf.name}` : mf.name;
-                  return (
-                    <option key={mf.id} value={mf.id}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-extrabold text-[#0B1942]">
+                      9. Select Folder (Course / Batch)
+                    </label>
+                    <select
+                      value={newTestTargetMartFolderId}
+                      onChange={(e) => setNewTestTargetMartFolderId(e.target.value)}
+                      className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold text-[#0B1942]"
+                    >
+                      <option value="">
+                        {autoMatchedFolder
+                          ? `Auto: ${autoMatchedFolder.name} (+ Test List)`
+                          : 'Auto-match Course Folder / Test List'}
+                      </option>
+                      {martFolders.map((mf) => (
+                        <option key={mf.id} value={mf.id}>
+                          {getFolderPath(mf)}
+                        </option>
+                      ))}
+                    </select>
+                    {autoMatchedFolder && !newTestTargetMartFolderId && (
+                      <p className="text-[10px] font-bold text-emerald-700">
+                        Auto-linked to folder &quot;{autoMatchedFolder.name}&quot; + Test List.
+                      </p>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {includeInstructions && (
@@ -1389,7 +1416,12 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   launchAt: safeLaunchIso,
                   testMode: 'single',
                   distributionMode: 'private',
-                  targetMartFolderId: newTestTargetMartFolderId || null,
+                  targetMartFolderId:
+                    newTestTargetMartFolderId ||
+                    martFolders.find(
+                      (mf) => mf.name.trim().toLowerCase() === resolvedExamLevel.trim().toLowerCase(),
+                    )?.id ||
+                    null,
                 });
                 setNewFolderName('');
                 setNewTestTargetMartFolderId('');
