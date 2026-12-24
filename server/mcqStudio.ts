@@ -5954,48 +5954,42 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       resolvedExpiresAt = new Date(parsedMs).toISOString();
     }
 
-    // Atomically allocate a globally unique, strictly increasing serial number (never reused)
-    let nextSerial = 1;
-    let newShareSlug = '';
-    await database.query('SELECT pg_advisory_lock(90421001)');
-    try {
-      const [seqRes, maxSlugRes] = await Promise.all([
-        database.query(
-          `SELECT description FROM mcq_studio_mart_folders WHERE id = 'sys-private-link-seq' AND icon_key = '__private_link_seq__' LIMIT 1`,
-        ),
-        database.query(
-          `SELECT COALESCE(MAX(CAST(substring(share_slug FROM '-([0-9]+)$') AS INTEGER)), 0)::int AS max_serial
-             FROM mcq_studio_question_folders
-            WHERE share_slug ~ '-[0-9]+$'`,
-        ),
-      ]);
-      const savedSeq = Math.max(0, Number.parseInt(String(seqRes.rows[0]?.description ?? '0'), 10) || 0);
-      const maxExisting = Math.max(0, Number(maxSlugRes.rows[0]?.max_serial ?? 0));
-      nextSerial = Math.max(savedSeq, maxExisting) + 1;
-      newShareSlug = `t-${randomUUID().slice(0, 6)}-${nextSerial}`;
+    // Atomically allocate a globally unique, strictly increasing serial number (pool-safe row lock, never reused)
+    const maxSlugRes = await database.query(
+      `SELECT COALESCE(MAX(CAST(substring(share_slug FROM '-([0-9]+)$') AS INTEGER)), 0)::int AS max_serial
+         FROM mcq_studio_question_folders
+        WHERE share_slug ~ '-[0-9]+$'`,
+    );
+    const maxExisting = Math.max(0, Number(maxSlugRes.rows[0]?.max_serial ?? 0));
+    const seqUpsertRes = await database.query(
+      `INSERT INTO mcq_studio_mart_folders (id, teacher_id, name, description, icon_key, is_published)
+       VALUES ('sys-private-link-seq', '__system__', 'Private Link Serial Counter', ($1::int + 1)::text, '__private_link_seq__', false)
+       ON CONFLICT (id) DO UPDATE
+          SET description = (
+                GREATEST(
+                  CASE WHEN mcq_studio_mart_folders.description ~ '^[0-9]+$' THEN mcq_studio_mart_folders.description::int ELSE 0 END,
+                  $1::int
+                ) + 1
+              )::text,
+              updated_at = NOW()
+       RETURNING description`,
+      [maxExisting],
+    );
+    const nextSerial = Math.max(1, Number.parseInt(String(seqUpsertRes.rows[0]?.description ?? '1'), 10) || (maxExisting + 1));
+    const newShareSlug = `t-${randomUUID().slice(0, 6)}-${nextSerial}`;
 
-      await database.query(
-        `INSERT INTO mcq_studio_mart_folders (id, teacher_id, name, description, icon_key, is_published)
-         VALUES ('sys-private-link-seq', '__system__', 'Private Link Serial Counter', $1, '__private_link_seq__', false)
-         ON CONFLICT (id) DO UPDATE SET description = EXCLUDED.description, updated_at = NOW()`,
-        [String(nextSerial)],
-      );
-
-      await database.query(
-        `UPDATE mcq_studio_question_folders
-            SET visibility = 'private',
-                distribution_mode = 'private',
-                is_published = true,
-                is_free = $1,
-                price_paise = $2,
-                share_slug = $3,
-                updated_at = NOW()
-          WHERE id = $4 AND teacher_id = $5`,
-        [nextIsFree, nextPricePaise, newShareSlug, id, user.id],
-      );
-    } finally {
-      await database.query('SELECT pg_advisory_unlock(90421001)').catch(() => undefined);
-    }
+    await database.query(
+      `UPDATE mcq_studio_question_folders
+          SET visibility = 'private',
+              distribution_mode = 'private',
+              is_published = true,
+              is_free = $1,
+              price_paise = $2,
+              share_slug = $3,
+              updated_at = NOW()
+        WHERE id = $4 AND teacher_id = $5`,
+      [nextIsFree, nextPricePaise, newShareSlug, id, user.id],
+    );
 
     const metaObj = {
       validityMode: data.validityMode,

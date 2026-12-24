@@ -218,6 +218,29 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         );
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.result) {
+          if (res.status === 410 || data?.code === 'LINK_EXPIRED') {
+            setIsExpiredLink(true);
+            setErrorMsg(data?.message || data?.error || 'This private test link has expired.');
+            setPhase('entry');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+          if (res.status === 409 || data?.code === 'ALREADY_ATTEMPTED') {
+            if (testSeries?.id && cleanEmail) {
+              try {
+                window.localStorage.setItem(
+                  `mcqcast_attempted_${testSeries.id}`,
+                  JSON.stringify({ email: cleanEmail, submittedAt: new Date().toISOString() }),
+                );
+              } catch {
+                // ignore storage errors
+              }
+            }
+            setLockedEmailInfo({ email: cleanEmail, submittedAt: new Date().toISOString() });
+            setPhase('entry');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
           throw new Error(data?.message || data?.error || 'Failed to submit test.');
         }
         if (testSeries?.id && cleanEmail) {

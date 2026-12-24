@@ -1763,7 +1763,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
                     {activeFolderTests.map((t) => {
                       const isLinkOpen = privateLinkTestId === t.id;
-                      const shareText = `${t.name} (${privateLinkMode === 'free' ? 'Free Test' : `₹${privateLinkAmount}`}) — Attempt here: ${privateLinkGeneratedUrl}`;
+                      const validityText =
+                        privateLinkValidity === 'lifetime'
+                          ? 'Valid Lifetime'
+                          : privateLinkValidity === 'month'
+                            ? 'Valid 1 Month'
+                            : `Valid till ${new Date(privateLinkExpiresAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`;
+                      const shareText = `${t.name} (${privateLinkMode === 'free' ? 'Free Test' : `₹${privateLinkAmount}`} · ${validityText}) — Attempt here: ${privateLinkGeneratedUrl}`;
                       return (
                       <div key={t.id} className="px-4 py-3.5 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-3">
