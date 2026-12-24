@@ -2,6 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpDown,
+  Bookmark,
+  BookmarkPlus,
+  Flag,
+  Keyboard,
+  Maximize2,
   Check,
   Clock,
   Cloud,
@@ -188,6 +193,62 @@ function toAbsoluteUrl(url: string): string {
   return url;
 }
 
+interface WatchProgressEntry {
+  time: number;
+  duration: number;
+  updatedAt: number;
+}
+
+interface RecordingBookmark {
+  id: string;
+  timeSec: number;
+  label: string;
+}
+
+const WATCH_PROGRESS_KEY = 'mcqcast_watch_progress_v1';
+const BOOKMARKS_KEY = 'mcqcast_rec_bookmarks_v1';
+
+function loadWatchProgressMap(): Record<string, WatchProgressEntry> {
+  try {
+    const raw = window.localStorage.getItem(WATCH_PROGRESS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, WatchProgressEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveWatchProgressMap(map: Record<string, WatchProgressEntry>): void {
+  try {
+    const entries = Object.entries(map)
+      .sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0))
+      .slice(0, 120);
+    window.localStorage.setItem(WATCH_PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage quota or private mode error
+  }
+}
+
+function loadBookmarksMap(): Record<string, RecordingBookmark[]> {
+  try {
+    const raw = window.localStorage.getItem(BOOKMARKS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, RecordingBookmark[]>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBookmarksMap(map: Record<string, RecordingBookmark[]>): void {
+  try {
+    window.localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota or private mode error
+  }
+}
+
 export interface RecordingsWorkspaceProps {
   isSignedIn: boolean;
   teacherAccount: McqTeacherAccount | null;
@@ -256,19 +317,35 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
   const playerRef = useRef<HTMLVideoElement | null>(null);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [watchProgressMap, setWatchProgressMap] = useState<Record<string, WatchProgressEntry>>(() => loadWatchProgressMap());
+  const [bookmarksMap, setBookmarksMap] = useState<Record<string, RecordingBookmark[]>>(() => loadBookmarksMap());
+  const [bookmarkNoteInput, setBookmarkNoteInput] = useState('');
+  const [resumedNoticeSec, setResumedNoticeSec] = useState<number | null>(null);
+  const [showShortcutsHint, setShowShortcutsHint] = useState(false);
+  const lastProgressSaveMsRef = useRef<number>(0);
 
   // Built-in Pro Recorder Engine State
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [qualityId, setQualityId] = useState<string>('hd-650k');
   const [includeMic, setIncludeMic] = useState<boolean>(true);
+  const [countdownEnabled, setCountdownEnabled] = useState<boolean>(true);
+  const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [recState, setRecState] = useState<'idle' | 'recording' | 'paused'>('idle');
   const [recElapsedSec, setRecElapsedSec] = useState(0);
   const [recBufferedBytes, setRecBufferedBytes] = useState(0);
+  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [liveMarkers, setLiveMarkers] = useState<RecordingBookmark[]>([]);
+  const [liveMarkerInput, setLiveMarkerInput] = useState('');
+  const [stagedMarkers, setStagedMarkers] = useState<RecordingBookmark[]>([]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const vuRafRef = useRef<number | null>(null);
+  const countdownCancelledRef = useRef<boolean>(false);
+  const liveMarkersRef = useRef<RecordingBookmark[]>([]);
   const chunksRef = useRef<Blob[]>([]);
   const activeStartMsRef = useRef<number>(0);
   const accumulatedMsRef = useRef<number>(0);
@@ -346,6 +423,12 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
   }, [recState, uploadProgress.active]);
 
   const cleanupHardwareStreams = useCallback(() => {
+    if (vuRafRef.current !== null) {
+      window.cancelAnimationFrame(vuRafRef.current);
+      vuRafRef.current = null;
+    }
+    analyserRef.current = null;
+    if (isMountedRef.current) setAudioLevel(0);
     if (displayStreamRef.current) {
       for (const t of displayStreamRef.current.getTracks()) t.stop();
       displayStreamRef.current = null;
@@ -359,6 +442,61 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       audioCtxRef.current = null;
     }
   }, []);
+
+  // Keyboard shortcuts for Pro Replay Player
+  useEffect(() => {
+    if (!activeReplayVideo) return;
+    setResumedNoticeSec(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const v = playerRef.current;
+      if (!v) return;
+      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (v.paused) void v.play().catch(() => undefined);
+        else v.pause();
+      } else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        v.currentTime = Math.max(0, v.currentTime - 10);
+      } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        v.currentTime = Math.min(v.duration || Number.MAX_SAFE_INTEGER, v.currentTime + 10);
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        v.muted = !v.muted;
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => undefined);
+        } else {
+          void v.requestFullscreen?.().catch(() => undefined);
+        }
+      } else if (e.key === '>') {
+        e.preventDefault();
+        setPlaybackRate((cur) => {
+          const idx = PLAYBACK_RATES.indexOf(cur as (typeof PLAYBACK_RATES)[number]);
+          return PLAYBACK_RATES[Math.min(PLAYBACK_RATES.length - 1, idx + 1)] ?? 1;
+        });
+      } else if (e.key === '<') {
+        e.preventDefault();
+        setPlaybackRate((cur) => {
+          const idx = PLAYBACK_RATES.indexOf(cur as (typeof PLAYBACK_RATES)[number]);
+          return PLAYBACK_RATES[Math.max(0, idx - 1)] ?? 1;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeReplayVideo?.id]);
 
   // Ensure hardware streams & XHR are cleaned up on unmount
   useEffect(() => {
@@ -410,8 +548,38 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       const displayAudioTracks = displayStream.getAudioTracks();
       const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
 
+      const startVuMeter = (ctx: AudioContext, streamForMeter: MediaStream) => {
+        try {
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          ctx.createMediaStreamSource(streamForMeter).connect(analyser);
+          analyserRef.current = analyser;
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          let lastEmit = 0;
+          const tick = (now: number) => {
+            if (!analyserRef.current) return;
+            if (now - lastEmit >= 75) {
+              lastEmit = now;
+              analyserRef.current.getByteTimeDomainData(data);
+              let sumSq = 0;
+              for (let i = 0; i < data.length; i++) {
+                const norm = (data[i] - 128) / 128;
+                sumSq += norm * norm;
+              }
+              const rms = Math.sqrt(sumSq / data.length);
+              const pct = Math.min(100, Math.round(rms * 280));
+              if (isMountedRef.current) setAudioLevel(pct);
+            }
+            vuRafRef.current = window.requestAnimationFrame(tick);
+          };
+          vuRafRef.current = window.requestAnimationFrame(tick);
+        } catch {
+          // VU meter is non-critical
+        }
+      };
+
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (displayAudioTracks.length > 0 && micAudioTracks.length > 0) {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
         if (ctx.state === 'suspended') {
           await ctx.resume().catch(() => undefined);
@@ -419,10 +587,20 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
         audioCtxRef.current = ctx;
         const dest = ctx.createMediaStreamDestination();
         ctx.createMediaStreamSource(new MediaStream(displayAudioTracks)).connect(dest);
-        ctx.createMediaStreamSource(new MediaStream(micAudioTracks)).connect(dest);
+        const micOnlyStream = new MediaStream(micAudioTracks);
+        ctx.createMediaStreamSource(micOnlyStream).connect(dest);
+        startVuMeter(ctx, micOnlyStream);
         for (const t of dest.stream.getAudioTracks()) composedTracks.push(t);
       } else if (micAudioTracks.length > 0) {
         for (const t of micAudioTracks) composedTracks.push(t);
+        try {
+          const ctx = new AudioCtx();
+          if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined);
+          audioCtxRef.current = ctx;
+          startVuMeter(ctx, new MediaStream(micAudioTracks));
+        } catch {
+          // ignore
+        }
       } else if (displayAudioTracks.length > 0) {
         for (const t of displayAudioTracks) composedTracks.push(t);
       }
@@ -438,9 +616,31 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       if (mimeType) recorderOptions.mimeType = mimeType;
       const recorder = new MediaRecorder(combinedStream, recorderOptions);
 
+      // Optional 3-2-1 pre-flight countdown so teacher can switch to slides
+      if (countdownEnabled) {
+        countdownCancelledRef.current = false;
+        for (const sec of [3, 2, 1]) {
+          if (countdownCancelledRef.current || !isMountedRef.current) {
+            setCountdownSec(null);
+            cleanupHardwareStreams();
+            return;
+          }
+          setCountdownSec(sec);
+          await new Promise<void>((res) => window.setTimeout(res, 900));
+        }
+        setCountdownSec(null);
+        if (countdownCancelledRef.current || !isMountedRef.current) {
+          cleanupHardwareStreams();
+          return;
+        }
+      }
+
       chunksRef.current = [];
       accumulatedMsRef.current = 0;
       wasPausedRef.current = false;
+      liveMarkersRef.current = [];
+      setLiveMarkers([]);
+      setLiveMarkerInput('');
       activeStartMsRef.current = Date.now();
       setRecElapsedSec(0);
       setRecBufferedBytes(0);
@@ -485,6 +685,9 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
         a.click();
         window.setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
 
+        if (isMountedRef.current) {
+          setStagedMarkers(liveMarkersRef.current);
+        }
         setLastRecordedBlob({
           blob,
           durationSec,
@@ -617,13 +820,22 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
 
     xhr.onload = () => {
       xhrRef.current = null;
-      let json: { error?: string; message?: string } = {};
+      let json: { error?: string; message?: string; recording?: McqRecordingItem } = {};
       try {
         json = JSON.parse(xhr.responseText || '{}');
       } catch {
         // ignore parse error
       }
       if (xhr.status >= 200 && xhr.status < 300) {
+        if (json.recording?.id && stagedMarkers.length > 0) {
+          const recId = json.recording.id;
+          setBookmarksMap((prev) => {
+            const next = { ...prev, [recId]: [...stagedMarkers] };
+            saveBookmarksMap(next);
+            return next;
+          });
+          setStagedMarkers([]);
+        }
         setUploadProgress({ active: false, percent: 100, loaded: 0, total: 0 });
         setLastRecordedBlob(null);
         onNotify('ok', json.message || 'Recording uploaded to Cloud Storage!');
@@ -718,6 +930,94 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
     } catch {
       onNotify('err', 'Picture-in-Picture is unavailable on this browser.');
     }
+  };
+
+  const handleAddLiveMarker = () => {
+    if (recState === 'idle') return;
+    const totalMs = wasPausedRef.current
+      ? accumulatedMsRef.current
+      : accumulatedMsRef.current + Math.max(0, Date.now() - activeStartMsRef.current);
+    const timeSec = Math.max(0, Math.floor(totalMs / 1000));
+    const label = liveMarkerInput.trim() || `Topic #${liveMarkersRef.current.length + 1}`;
+    const nextItem: RecordingBookmark = {
+      id: `mk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timeSec,
+      label,
+    };
+    const nextList = [...liveMarkersRef.current, nextItem];
+    liveMarkersRef.current = nextList;
+    setLiveMarkers(nextList);
+    setLiveMarkerInput('');
+    onNotify('ok', `Marked "${label}" at ${formatDuration(timeSec)}.`);
+  };
+
+  const handlePlayerLoadedMetadata = () => {
+    const v = playerRef.current;
+    if (!v || !activeReplayVideo) return;
+    v.playbackRate = playbackRate;
+    const saved = watchProgressMap[activeReplayVideo.id];
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : activeReplayVideo.durationSeconds;
+    if (saved && saved.time >= 5 && (!dur || saved.time < dur * 0.95)) {
+      v.currentTime = saved.time;
+      setResumedNoticeSec(Math.floor(saved.time));
+    }
+  };
+
+  const handlePlayerTimeUpdate = () => {
+    const v = playerRef.current;
+    if (!v || !activeReplayVideo) return;
+    const now = Date.now();
+    if (now - lastProgressSaveMsRef.current < 3000) return;
+    lastProgressSaveMsRef.current = now;
+    const cur = v.currentTime || 0;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : activeReplayVideo.durationSeconds;
+    setWatchProgressMap((prev) => {
+      const next = { ...prev };
+      if (dur > 0 && cur >= dur * 0.95) {
+        delete next[activeReplayVideo.id];
+      } else if (cur >= 3) {
+        next[activeReplayVideo.id] = { time: Math.floor(cur), duration: Math.floor(dur || 0), updatedAt: now };
+      }
+      saveWatchProgressMap(next);
+      return next;
+    });
+  };
+
+  const handleAddPlayerBookmark = () => {
+    const v = playerRef.current;
+    if (!v || !activeReplayVideo) return;
+    const timeSec = Math.max(0, Math.floor(v.currentTime || 0));
+    const existing = bookmarksMap[activeReplayVideo.id] ?? [];
+    const label = bookmarkNoteInput.trim() || `Bookmark @ ${formatDuration(timeSec)}`;
+    const nextItem: RecordingBookmark = {
+      id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timeSec,
+      label,
+    };
+    const nextList = [...existing, nextItem].sort((a, b) => a.timeSec - b.timeSec);
+    setBookmarksMap((prev) => {
+      const next = { ...prev, [activeReplayVideo.id]: nextList };
+      saveBookmarksMap(next);
+      return next;
+    });
+    setBookmarkNoteInput('');
+    onNotify('ok', `Saved bookmark at ${formatDuration(timeSec)}.`);
+  };
+
+  const handleRemovePlayerBookmark = (recId: string, bmId: string) => {
+    setBookmarksMap((prev) => {
+      const nextList = (prev[recId] ?? []).filter((b) => b.id !== bmId);
+      const next = { ...prev, [recId]: nextList };
+      saveBookmarksMap(next);
+      return next;
+    });
+  };
+
+  const jumpToBookmark = (timeSec: number) => {
+    const v = playerRef.current;
+    if (!v) return;
+    v.currentTime = timeSec;
+    void v.play().catch(() => undefined);
   };
 
   const activeList = subTab === 'my' ? myRecordings : publicRecordings;
@@ -829,16 +1129,15 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
               controls
               autoPlay
               playsInline
-              onLoadedMetadata={() => {
-                if (playerRef.current) playerRef.current.playbackRate = playbackRate;
-              }}
+              onLoadedMetadata={handlePlayerLoadedMetadata}
+              onTimeUpdate={handlePlayerTimeUpdate}
               className="h-full w-full"
             />
           </div>
 
-          {/* Pro Player Control Strip: -10s / +10s / Playback Speed / PiP */}
+          {/* Pro Player Control Strip: -10s / +10s / PiP / Fullscreen / Speed / Shortcuts */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-slate-900/90 px-5 py-2.5 text-xs">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => seekPlayer(-10)}
@@ -860,6 +1159,27 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
               >
                 <PictureInPicture2 className="h-3.5 w-3.5" /> PiP
               </button>
+              <button
+                type="button"
+                onClick={() => void playerRef.current?.requestFullscreen?.().catch(() => undefined)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold hover:bg-white/20 cursor-pointer"
+              >
+                <Maximize2 className="h-3.5 w-3.5" /> Full
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsHint((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                  showShortcutsHint ? 'bg-purple-500/30 text-purple-200' : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                }`}
+              >
+                <Keyboard className="h-3.5 w-3.5" /> Keys
+              </button>
+              {resumedNoticeSec !== null && (
+                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-300">
+                  Resumed @ {formatDuration(resumedNoticeSec)}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1">
@@ -879,6 +1199,72 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          {showShortcutsHint && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 bg-slate-950/90 px-5 py-2 text-[10.5px] text-slate-300">
+              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">Space/K</kbd> Play/Pause</span>
+              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">J/←</kbd> -10s</span>
+              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">L/→</kbd> +10s</span>
+              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">M</kbd> Mute</span>
+              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">F</kbd> Fullscreen</span>
+              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">&lt; / &gt;</kbd> Speed</span>
+            </div>
+          )}
+
+          {/* Timestamped Study Bookmarks Bar */}
+          <div className="border-t border-white/10 bg-slate-950 px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                <Bookmark className="h-3.5 w-3.5" /> Study Bookmarks
+              </span>
+              <input
+                type="text"
+                value={bookmarkNoteInput}
+                onChange={(e) => setBookmarkNoteInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddPlayerBookmark();
+                }}
+                placeholder="Optional note (e.g. Q12 Shortcut, Important Formula)..."
+                className="min-w-[200px] flex-1 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddPlayerBookmark}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#00C896] px-3 py-1.5 text-[11px] font-black text-[#0B1942] hover:bg-emerald-300 cursor-pointer"
+              >
+                <BookmarkPlus className="h-3.5 w-3.5" /> Bookmark Now
+              </button>
+            </div>
+            {(bookmarksMap[activeReplayVideo.id]?.length ?? 0) > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {(bookmarksMap[activeReplayVideo.id] ?? []).map((bm) => (
+                  <div
+                    key={bm.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 pl-2.5 pr-1.5 py-1 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => jumpToBookmark(bm.timeSec)}
+                      className="inline-flex items-center gap-1.5 font-bold text-white hover:text-emerald-300 cursor-pointer"
+                    >
+                      <span className="font-mono text-[10.5px] font-black text-emerald-300">
+                        {formatDuration(bm.timeSec)}
+                      </span>
+                      <span className="max-w-[200px] truncate">{bm.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePlayerBookmark(activeReplayVideo.id, bm.id)}
+                      className="rounded-full p-0.5 text-slate-400 hover:bg-white/15 hover:text-rose-300 cursor-pointer"
+                      aria-label="Delete bookmark"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -1062,8 +1448,60 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
                 </button>
               </div>
 
+              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2">
+                <span className="text-[11px] font-extrabold text-[#0B1942]">3-2-1 Pre-Flight Countdown</span>
+                <button
+                  type="button"
+                  disabled={recState !== 'idle' || countdownSec !== null}
+                  onClick={() => setCountdownEnabled((v) => !v)}
+                  className={`rounded-xl px-2.5 py-1 text-[10.5px] font-black transition cursor-pointer disabled:opacity-50 ${
+                    countdownEnabled ? 'bg-[#6D28D9] text-white' : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {countdownEnabled ? '3s ON' : 'OFF'}
+                </button>
+              </div>
+
+              {recState !== 'idle' && (
+                <div className="rounded-2xl border border-slate-200 bg-slate-950 px-3.5 py-2 text-white">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
+                    <span>LIVE MIC VU METER</span>
+                    <span className="font-mono text-emerald-300">{audioLevel}%</span>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-12 gap-1">
+                    {Array.from({ length: 12 }).map((_, i) => {
+                      const threshold = (i + 1) * 8;
+                      const lit = audioLevel >= threshold;
+                      const color = i >= 10 ? 'bg-rose-500' : i >= 7 ? 'bg-amber-400' : 'bg-emerald-400';
+                      return (
+                        <div
+                          key={i}
+                          className={`h-2 rounded-xs transition-opacity ${lit ? color : 'bg-white/15'}`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2">
-                {recState === 'idle' ? (
+                {countdownSec !== null ? (
+                  <div className="flex flex-1 items-center justify-between rounded-2xl border-2 border-purple-400 bg-purple-50 px-4 py-2">
+                    <span className="text-xs font-black text-[#5B21B6]">
+                      Starting in <span className="font-mono text-base text-rose-600">{countdownSec}</span>... Switch to slides!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        countdownCancelledRef.current = true;
+                        setCountdownSec(null);
+                      }}
+                      className="rounded-xl bg-white px-3 py-1 text-[11px] font-black text-rose-700 border border-rose-200 hover:bg-rose-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : recState === 'idle' ? (
                   <button
                     type="button"
                     onClick={() => void startProRecording()}
@@ -1100,6 +1538,47 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Live Topic / Chapter Markers Bar (auto-attaches as Study Bookmarks on upload) */}
+          {recState !== 'idle' && (
+            <div className="mt-4 rounded-2xl border border-purple-200 bg-purple-50/60 p-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-[#5B21B6]">
+                  <Flag className="h-3.5 w-3.5" /> Live Topic Markers
+                </span>
+                <input
+                  type="text"
+                  value={liveMarkerInput}
+                  onChange={(e) => setLiveMarkerInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddLiveMarker();
+                  }}
+                  placeholder="Optional label (e.g. Q10 Explanation)..."
+                  className="min-w-[180px] flex-1 rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#6D28D9] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddLiveMarker}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#6D28D9] px-3 py-1.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
+                >
+                  <Flag className="h-3.5 w-3.5" /> Mark @ {formatDuration(recElapsedSec)}
+                </button>
+              </div>
+              {liveMarkers.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {liveMarkers.map((mk) => (
+                    <span
+                      key={mk.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#0B1942] border border-purple-200"
+                    >
+                      <span className="font-mono text-[#6D28D9]">{formatDuration(mk.timeSec)}</span>
+                      <span>{mk.label}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -1633,6 +2112,17 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
                           </span>
                         </div>
                       </div>
+                      {(() => {
+                        const wp = watchProgressMap[rec.id];
+                        const dur = wp?.duration || rec.durationSeconds || 0;
+                        const pct = wp && dur > 0 ? Math.min(100, Math.round((wp.time / dur) * 100)) : 0;
+                        if (pct < 3) return null;
+                        return (
+                          <div className="absolute inset-x-0 bottom-0 h-1 bg-white/20">
+                            <div className="h-full bg-[#00C896]" style={{ width: `${pct}%` }} />
+                          </div>
+                        );
+                      })()}
                     </button>
 
                     {/* Body */}
