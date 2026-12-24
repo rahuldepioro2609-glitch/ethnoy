@@ -220,9 +220,12 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
     [questions, answers, testSeries.marksPerQuestion, testSeries.negativeMarks],
   );
 
+  const submittingRef = useRef(false);
+
   const handleSubmit = useCallback(
     async (isAuto = false) => {
-      if (submitting || result || isLocked) return;
+      if (submittingRef.current || submitting || result || isLocked) return;
+      submittingRef.current = true;
       setSubmitting(true);
       setShowConfirmModal(false);
       const timeTakenSeconds = Math.max(1, totalDurationSeconds - timeLeft);
@@ -247,10 +250,10 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
         );
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : 'Could not submit test.';
-        // Never bypass Student Pass paywall or scheduled launch lock with guest local grading
+        // Never bypass scheduled launch lock (even for guests) or Student Pass paywall with local grading
         const isHardBlock =
-          Boolean(studentAccount) &&
-          /pass|recharge|free tests are used|launch/i.test(errMsg);
+          /launch/i.test(errMsg) ||
+          (Boolean(studentAccount) && /pass|recharge|free tests are used/i.test(errMsg));
         const localResult = !isHardBlock ? gradeLocallyForGuest(timeTakenSeconds) : null;
         if (localResult) {
           setResult(localResult);
@@ -264,6 +267,7 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
           notify('err', errMsg);
         }
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
@@ -301,6 +305,8 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
     setTimeLeft(totalDurationSeconds);
     setResult(null);
     setSolutionFilter('all');
+    setShowConfirmModal(false);
+    submittingRef.current = false;
     autoSubmittedRef.current = false;
   };
 

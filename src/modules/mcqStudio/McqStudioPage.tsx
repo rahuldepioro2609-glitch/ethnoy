@@ -1823,13 +1823,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       await apiRequest(`/api/mcq-studio/question-bank/folders/${encodeURIComponent(folderId)}`, {
         method: 'DELETE',
       });
-      setQbFolders((prev) => {
-        const next = prev.filter((f) => f.id !== folderId);
-        if (selectedQbFolderId === folderId) setSelectedQbFolderId(next[0]?.id ?? '');
-        if (importFolderId === folderId) setImportFolderId(next[0]?.id ?? '');
-        if (saveToBankFolderId === folderId) setSaveToBankFolderId(next[0]?.id ?? '');
-        return next;
-      });
+      const remainingFolders = qbFolders.filter((f) => f.id !== folderId);
+      setQbFolders(remainingFolders);
+      if (selectedQbFolderId === folderId) setSelectedQbFolderId(remainingFolders[0]?.id ?? '');
+      if (importFolderId === folderId) setImportFolderId(remainingFolders[0]?.id ?? '');
+      if (saveToBankFolderId === folderId) setSaveToBankFolderId(remainingFolders[0]?.id ?? '');
       setQbQuestions((prev) => prev.filter((q) => q.folderId !== folderId));
       setQbQuestionReports((prev) => prev.filter((r) => r.testId !== folderId));
       setMartFolders((prev) =>

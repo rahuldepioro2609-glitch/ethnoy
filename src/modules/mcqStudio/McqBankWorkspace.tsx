@@ -1281,14 +1281,20 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">8. Per-Test Cost (₹)</label>
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">
+                8. Per-Test Cost (₹)
+                {newTestTargetMartFolderId && (
+                  <span className="ml-1 text-[10px] font-bold text-purple-700">(Folder package price applies)</span>
+                )}
+              </label>
               <input
                 type="number"
                 min={0}
-                value={newFolderPriceInr}
+                disabled={Boolean(newTestTargetMartFolderId)}
+                value={newTestTargetMartFolderId ? '0' : newFolderPriceInr}
                 onChange={(e) => setNewFolderPriceInr(e.target.value)}
                 placeholder="0 = Free"
-                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold disabled:bg-slate-100 disabled:text-slate-400"
               />
             </div>
 

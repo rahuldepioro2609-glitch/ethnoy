@@ -3017,6 +3017,28 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       tsTeacherId = String(folderRows[0].teacher_id ?? '');
     }
 
+    if (isBankFolderTest) {
+      const bankRes = await database.query(
+        'SELECT id, correct_index, explanation, points, negative_marks FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 500',
+        [resolvedTestId],
+      );
+      qRows = bankRes.rows;
+      if (qRows[0]) {
+        marksPerQuestion = Number(qRows[0].points ?? 1);
+        negativeMarks = Number(qRows[0].negative_marks ?? 0);
+      }
+    } else {
+      const sessionQRes = await database.query(
+        'SELECT id, correct_index, explanation FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
+        [String(tsRows[0].session_id)],
+      );
+      qRows = sessionQRes.rows;
+    }
+
+    if (qRows.length === 0) {
+      throw new HttpError(400, 'This test has no questions yet and cannot be submitted.', 'EMPTY_TEST');
+    }
+
     let updatedStudent: McqStudentAccount | null = null;
     let isPaidAttempt = false;
     let academyShareCreditedPaise = 0;
@@ -3049,24 +3071,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           'STUDENT_PASS_REQUIRED',
         );
       }
-    }
-
-    if (isBankFolderTest) {
-      const bankRes = await database.query(
-        'SELECT id, correct_index, explanation, points, negative_marks FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200',
-        [resolvedTestId],
-      );
-      qRows = bankRes.rows;
-      if (qRows[0]) {
-        marksPerQuestion = Number(qRows[0].points ?? 1);
-        negativeMarks = Number(qRows[0].negative_marks ?? 0);
-      }
-    } else {
-      const sessionQRes = await database.query(
-        'SELECT id, correct_index, explanation FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
-        [String(tsRows[0].session_id)],
-      );
-      qRows = sessionQRes.rows;
     }
 
     let correctCount = 0;
