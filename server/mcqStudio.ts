@@ -4837,7 +4837,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       database.query(
         `SELECT * FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') NOT LIKE '__%'
+            AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
           ORDER BY sort_order ASC, created_at ASC`,
         [teacherId],
       ),
@@ -5108,7 +5108,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') NOT LIKE '__%'
+            AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
             AND (
               id = $2
               OR (
@@ -5298,7 +5298,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') NOT LIKE '__%'
+            AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
             AND (
               id = $2
               OR (
@@ -5848,7 +5848,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           `SELECT id
              FROM mcq_studio_mart_folders
             WHERE teacher_id = $1
-              AND COALESCE(icon_key, '') NOT LIKE '__%'
+              AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
               AND (
                 id = $2
                 OR (
