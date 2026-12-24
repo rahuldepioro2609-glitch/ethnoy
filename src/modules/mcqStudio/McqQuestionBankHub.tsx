@@ -842,7 +842,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   </div>
                 </div>
 
-                <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0B1942] via-[#3B0764] to-[#3B5BFF] h-[175px] lg:h-[190px] shadow-xs">
+                <div
+                  className={`relative overflow-hidden rounded-2xl border border-slate-200 h-[175px] lg:h-[190px] shadow-xs ${
+                    bannerUrl
+                      ? 'bg-slate-50'
+                      : 'bg-gradient-to-r from-[#0B1942] via-[#3B0764] to-[#3B5BFF]'
+                  }`}
+                >
                   <input
                     ref={bannerInputRef}
                     type="file"
@@ -851,11 +857,20 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                     className="hidden"
                   />
                   {bannerUrl ? (
-                    <img
-                      src={bannerUrl}
-                      alt={`${academyName} Banner`}
-                      className="h-full w-full object-cover"
-                    />
+                    <>
+                      {/* Subtle blurred ambient fill so any banner aspect ratio auto-fits cleanly with zero cropping */}
+                      <img
+                        src={bannerUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-xl"
+                      />
+                      <img
+                        src={bannerUrl}
+                        alt={`${academyName} Banner`}
+                        className="relative z-10 h-full w-full object-contain object-center"
+                      />
+                    </>
                   ) : (
                     <div className="flex h-full flex-col items-start justify-between p-5 text-white">
                       <div>
