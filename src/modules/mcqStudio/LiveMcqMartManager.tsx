@@ -185,7 +185,7 @@ export const TestListView: React.FC<TestListViewProps> = ({
             onClick={onCreateNewTest}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#174BC2] cursor-pointer"
           >
-            <Plus className="h-4 w-4" /> Create New Test
+            <Plus className="h-4 w-4" /> Create Test Own Self
           </button>
         </div>
       </div>
@@ -385,9 +385,24 @@ export const TestListView: React.FC<TestListViewProps> = ({
                           {test.isPublished && (test.distributionMode || test.visibility) === 'private' && (
                             <button
                               type="button"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(link);
-                                if (notify) notify('ok', `Private share link copied: ${link}`);
+                              onClick={async () => {
+                                try {
+                                  if (navigator.clipboard?.writeText) {
+                                    await navigator.clipboard.writeText(link);
+                                  } else {
+                                    const ta = document.createElement('textarea');
+                                    ta.value = link;
+                                    ta.style.position = 'fixed';
+                                    ta.style.opacity = '0';
+                                    document.body.appendChild(ta);
+                                    ta.select();
+                                    document.execCommand('copy');
+                                    document.body.removeChild(ta);
+                                  }
+                                  if (notify) notify('ok', `Private share link copied: ${link}`);
+                                } catch {
+                                  if (notify) notify('err', `Could not copy automatically. Link: ${link}`);
+                                }
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-[11px] font-extrabold text-[#7C3AED] hover:bg-purple-100 cursor-pointer"
                               title={link}
@@ -800,7 +815,10 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
                           type="button"
                           disabled={busy}
                           onClick={() => {
-                            if (window.confirm(`Delete folder "${folder.name}" and its sub-folders? (Original tests in Test List remain safe)`)) {
+                            const detail = stats.subFolders > 0 || stats.totalTests > 0
+                              ? ` (${stats.subFolders} sub-folder(s), ${stats.totalTests} linked test(s))`
+                              : '';
+                            if (window.confirm(`Delete folder "${folder.name}"${detail}? Original tests in Test List remain safe.`)) {
                               void onDeleteFolder(folder.id);
                             }
                           }}

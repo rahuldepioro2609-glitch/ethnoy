@@ -396,13 +396,26 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
     if (ok) setEditingItem(null);
   };
 
-  const handleCopyLink = (item: McqPdfMartItem) => {
+  const handleCopyLink = async (item: McqPdfMartItem) => {
     const abs = toAbsoluteUrl(item.fileUrl);
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(abs);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(abs);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = abs;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
       setCopiedId(item.id);
       onNotify('ok', `Copied link for "${item.title}"!`);
       window.setTimeout(() => setCopiedId((cur) => (cur === item.id ? null : cur)), 2000);
+    } catch {
+      onNotify('err', 'Could not copy PDF link to clipboard.');
     }
   };
 

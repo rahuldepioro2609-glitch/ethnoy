@@ -60,6 +60,8 @@ function formatClock(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const CBT_DRAFT_PREFIX = 'mcqcast_cbt_draft_v1_';
+
 export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
   testSeries,
   questions,
@@ -140,12 +142,63 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
       (studentAccount && !studentAccount.hasActivePass && studentAccount.freeTestsRemaining <= 0),
   );
 
-  // Reset state whenever testSeries changes
+  const draftStorageKey = `${CBT_DRAFT_PREFIX}${testSeries.id}`;
+
+  const clearCbtDraft = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(draftStorageKey);
+    } catch {
+      // Ignore storage quota/private-mode errors
+    }
+  }, [draftStorageKey]);
+
+  // Reset state whenever testSeries changes (and auto-restore any active in-progress CBT draft)
   useEffect(() => {
-    setAnswers({});
-    setMarkedReview(new Set());
-    setCurrentIndex(0);
-    setTimeLeft(totalDurationSeconds);
+    let restoredAnswers: Record<string, number> = {};
+    let restoredMarked = new Set<string>();
+    let restoredIndex = 0;
+    let restoredTimeLeft = totalDurationSeconds;
+    let didRestore = false;
+    try {
+      const raw = window.sessionStorage.getItem(draftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          answers?: Record<string, number>;
+          markedReview?: string[];
+          currentIndex?: number;
+          timeLeft?: number;
+        };
+        const validIds = new Set(questions.map((q) => q.id));
+        const cleanAnswers: Record<string, number> = {};
+        if (parsed.answers && typeof parsed.answers === 'object') {
+          for (const [qid, optIdx] of Object.entries(parsed.answers)) {
+            if (validIds.has(qid) && typeof optIdx === 'number' && Number.isInteger(optIdx) && optIdx >= 0) {
+              cleanAnswers[qid] = optIdx;
+            }
+          }
+        }
+        const cleanMarked = new Set(
+          Array.isArray(parsed.markedReview) ? parsed.markedReview.filter((id) => validIds.has(id)) : [],
+        );
+        const hasProgress = Object.keys(cleanAnswers).length > 0 || cleanMarked.size > 0;
+        if (hasProgress && typeof parsed.timeLeft === 'number' && parsed.timeLeft > 5 && parsed.timeLeft <= totalDurationSeconds) {
+          restoredAnswers = cleanAnswers;
+          restoredMarked = cleanMarked;
+          restoredIndex =
+            typeof parsed.currentIndex === 'number' && parsed.currentIndex >= 0 && parsed.currentIndex < questions.length
+              ? parsed.currentIndex
+              : 0;
+          restoredTimeLeft = Math.floor(parsed.timeLeft);
+          didRestore = true;
+        }
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+    setAnswers(restoredAnswers);
+    setMarkedReview(restoredMarked);
+    setCurrentIndex(restoredIndex);
+    setTimeLeft(restoredTimeLeft);
     setResult(null);
     setShowConfirmModal(false);
     setSolutionFilter('all');
@@ -153,8 +206,12 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
     setReportDetails('');
     setReportReason('Wrong Answer Key');
     setReportedQuestionIds(new Set());
+    submittingRef.current = false;
     autoSubmittedRef.current = false;
-  }, [testSeries.id, totalDurationSeconds]);
+    if (didRestore) {
+      notify('ok', `Restored your in-progress test (${Object.keys(restoredAnswers).length} answered).`);
+    }
+  }, [testSeries.id, totalDurationSeconds, draftStorageKey, questions.length]);
 
   const gradeLocallyForGuest = useCallback(
     (timeTakenSeconds: number): McqAttemptResult | null => {
@@ -238,6 +295,7 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
           method: 'POST',
           body: JSON.stringify({ answers, timeTakenSeconds }),
         });
+        clearCbtDraft();
         setResult(res.result);
         if (res.student) {
           onStudentUpdated(res.student);
@@ -256,6 +314,7 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
           (Boolean(studentAccount) && /pass|recharge|free tests are used/i.test(errMsg));
         const localResult = !isHardBlock ? gradeLocallyForGuest(timeTakenSeconds) : null;
         if (localResult) {
+          clearCbtDraft();
           setResult(localResult);
           notify(
             'ok',
@@ -299,6 +358,7 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
       notify('err', `Your ${MCQ_STUDENT_FREE_TESTS} free tests are used. Recharge ₹${MCQ_STUDENT_MONTHLY_PASS_INR}/month pass to continue.`);
       return;
     }
+    clearCbtDraft();
     setAnswers({});
     setMarkedReview(new Set());
     setCurrentIndex(0);
@@ -367,6 +427,131 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
   const leaderboardToShow = result?.leaderboard ?? initialLeaderboard;
   const currentQ = questions[currentIndex] ?? null;
 
+  // Auto-save in-progress CBT attempt to sessionStorage so accidental refresh never wipes answers
+  useEffect(() => {
+    if (isLocked || result || questions.length === 0) return;
+    if (answeredCount === 0 && markedCount === 0) return;
+    try {
+      window.sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          answers,
+          markedReview: Array.from(markedReview),
+          currentIndex,
+          timeLeft,
+          savedAt: Date.now(),
+        }),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isLocked, result, questions.length, answeredCount, markedCount, draftStorageKey, answers, markedReview, currentIndex, timeLeft]);
+
+  // Accidental browser close / reload guard during active CBT exam
+  useEffect(() => {
+    if (isLocked || result || answeredCount === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isLocked, result, answeredCount]);
+
+  // Pro CBT keyboard shortcuts (Testbook / NTA style): A-D or 1-4 select, ArrowLeft/Right navigate, R review, C clear
+  useEffect(() => {
+    if (isLocked || result || viewMode !== 'single' || showConfirmModal || reportingQuestion || !currentQ) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'arrowright') {
+        e.preventDefault();
+        setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1));
+        return;
+      }
+      if (key === 'arrowleft') {
+        e.preventDefault();
+        setCurrentIndex((prev) => Math.max(0, prev - 1));
+        return;
+      }
+      const optMap: Record<string, number> = { '1': 0, a: 0, '2': 1, b: 1, '3': 2, c: 2, '4': 3, d: 3 };
+      if (key in optMap) {
+        const idx = optMap[key];
+        if (idx < currentQ.options.length) {
+          e.preventDefault();
+          setAnswers((prev) => ({ ...prev, [currentQ.id]: idx }));
+        }
+        return;
+      }
+      if (key === 'r') {
+        e.preventDefault();
+        toggleReview(currentQ.id);
+        return;
+      }
+      if (key === 'c' && answers[currentQ.id] !== undefined) {
+        e.preventDefault();
+        clearAnswer(currentQ.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLocked, result, viewMode, showConfirmModal, reportingQuestion, currentQ, questions.length, answers]);
+
+  const handleSafeBack = () => {
+    if (!result && !isLocked && answeredCount > 0) {
+      const ok = window.confirm(
+        `You have ${answeredCount} answered question(s) in this test. Exit anyway? (Your progress is auto-saved for this browser session.)`,
+      );
+      if (!ok) return;
+    }
+    onBack();
+  };
+
+  // Section-wise performance analytics for multi-section tests (Testbook / PW style scorecard)
+  const sectionStats = useMemo(() => {
+    if (!result) return [];
+    const map = new Map<
+      string,
+      { name: string; total: number; attempted: number; correct: number; wrong: number; skipped: number; marks: number; maxMarks: number }
+    >();
+    const breakdownById = new Map(result.breakdown.map((b) => [b.questionId, b]));
+    const defMarks = testSeries.marksPerQuestion ?? 1;
+    const defNeg = testSeries.negativeMarks ?? 0;
+    for (const q of questions) {
+      const sec = (q.sectionName || 'Section A').trim() || 'Section A';
+      const cur = map.get(sec) || { name: sec, total: 0, attempted: 0, correct: 0, wrong: 0, skipped: 0, marks: 0, maxMarks: 0 };
+      const qMarks = q.points ?? defMarks;
+      const qNeg = q.negativeMarks ?? defNeg;
+      const b = breakdownById.get(q.id);
+      cur.total += 1;
+      cur.maxMarks += qMarks;
+      if (!b || b.selectedIndex === null) {
+        cur.skipped += 1;
+      } else if (b.isCorrect) {
+        cur.attempted += 1;
+        cur.correct += 1;
+        cur.marks += qMarks;
+      } else {
+        cur.attempted += 1;
+        cur.wrong += 1;
+        cur.marks -= qNeg;
+      }
+      map.set(sec, cur);
+    }
+    return map.size >= 2
+      ? Array.from(map.values()).map((s) => ({
+          ...s,
+          marks: Math.round(s.marks * 100) / 100,
+          maxMarks: Math.round(s.maxMarks * 100) / 100,
+          accuracy: s.attempted > 0 ? Math.round((s.correct / s.attempted) * 100) : 0,
+        }))
+      : [];
+  }, [result, questions, testSeries.marksPerQuestion, testSeries.negativeMarks]);
+
   const filteredQuestionsForResult = useMemo(() => {
     if (!result) return [];
     return questions
@@ -391,7 +576,7 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleSafeBack}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#0B1942] hover:bg-slate-100 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back
@@ -593,13 +778,68 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                 <p className="mt-1 text-xl font-black text-slate-800">{result.skippedCount ?? 0}</p>
               </div>
               <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-center">
-                <p className="text-[11px] font-bold text-indigo-700">Accuracy · Time</p>
+                <p className="text-[11px] font-bold text-indigo-700">Accuracy · Speed</p>
                 <p className="mt-1 text-lg font-black text-indigo-900">
                   {result.accuracy ?? result.percentage}% · {formatClock(result.timeTakenSeconds ?? 0)}
+                </p>
+                <p className="text-[10px] font-bold text-indigo-600">
+                  ~{Math.max(1, Math.round((result.timeTakenSeconds ?? 0) / Math.max(1, result.total)))}s / Q
                 </p>
               </div>
             </div>
           </div>
+
+          {/* Section-Wise Performance Analysis (auto-shown for multi-section exams) */}
+          {sectionStats.length >= 2 && (
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-black text-[#0B1942]">Section-Wise Performance</h3>
+                <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
+                  {sectionStats.length} Sections
+                </span>
+              </div>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                      <th className="py-2 pr-3">Section</th>
+                      <th className="py-2 pr-3 text-center">Attempted</th>
+                      <th className="py-2 pr-3 text-center">Correct</th>
+                      <th className="py-2 pr-3 text-center">Wrong</th>
+                      <th className="py-2 pr-3 text-center">Accuracy</th>
+                      <th className="py-2 text-right">Marks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sectionStats.map((sec) => (
+                      <tr key={sec.name}>
+                        <td className="py-2.5 pr-3 font-extrabold text-[#0B1942]">{sec.name}</td>
+                        <td className="py-2.5 pr-3 text-center font-bold text-slate-700">
+                          {sec.attempted} / {sec.total}
+                        </td>
+                        <td className="py-2.5 pr-3 text-center font-extrabold text-emerald-700">{sec.correct}</td>
+                        <td className="py-2.5 pr-3 text-center font-extrabold text-rose-600">{sec.wrong}</td>
+                        <td className="py-2.5 pr-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className={`h-full rounded-full ${sec.accuracy >= 70 ? 'bg-emerald-500' : sec.accuracy >= 40 ? 'bg-amber-500' : 'bg-rose-500'}`}
+                                style={{ width: `${Math.min(100, sec.accuracy)}%` }}
+                              />
+                            </div>
+                            <span className="font-extrabold text-slate-800">{sec.accuracy}%</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-right font-black text-[#0B1942]">
+                          {sec.marks} / {sec.maxMarks}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Top 10 Rank Leaderboard */}
           {leaderboardToShow.length > 0 && (
@@ -990,6 +1230,12 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                     </button>
                   )}
                 </div>
+                <p className="mt-2.5 hidden text-[10px] font-semibold text-slate-400 sm:block">
+                  Shortcuts: <span className="font-bold text-slate-500">A–D / 1–4</span> select option ·{' '}
+                  <span className="font-bold text-slate-500">← / →</span> prev/next ·{' '}
+                  <span className="font-bold text-slate-500">R</span> mark review ·{' '}
+                  <span className="font-bold text-slate-500">C</span> clear
+                </p>
               </div>
             ) : (
               /* All Questions Vertical View */
