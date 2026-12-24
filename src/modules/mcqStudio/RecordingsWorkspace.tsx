@@ -156,18 +156,23 @@ function pickBestMimeType(): { mimeType: string; codecTag: string } {
       // ignore browser capability check error
     }
   }
-  return { mimeType: 'video/webm', codecTag: 'webm' };
+  return { mimeType: '', codecTag: 'auto' };
 }
 
 function probeVideoDuration(file: Blob): Promise<number> {
   return new Promise((resolve) => {
+    let settled = false;
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
     const done = (secs: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       URL.revokeObjectURL(url);
       resolve(Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0);
     };
+    const timer = window.setTimeout(() => done(0), 4000);
     video.onloadedmetadata = () => done(video.duration);
     video.onerror = () => done(0);
     video.src = url;
@@ -267,6 +272,8 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
   const chunksRef = useRef<Blob[]>([]);
   const activeStartMsRef = useRef<number>(0);
   const accumulatedMsRef = useRef<number>(0);
+  const wasPausedRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
 
   // Staged Upload State (works for freshly recorded OR picked .webm/.mp4)
   const [stagedTitle, setStagedTitle] = useState('');
@@ -355,7 +362,9 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
 
   // Ensure hardware streams & XHR are cleaned up on unmount
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
           mediaRecorderRef.current.stop();
@@ -404,6 +413,9 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       if (displayAudioTracks.length > 0 && micAudioTracks.length > 0) {
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => undefined);
+        }
         audioCtxRef.current = ctx;
         const dest = ctx.createMediaStreamDestination();
         ctx.createMediaStreamSource(new MediaStream(displayAudioTracks)).connect(dest);
@@ -419,14 +431,16 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       const { mimeType, codecTag } = pickBestMimeType();
       const presetTag = `${preset.id}-${codecTag}`;
 
-      const recorder = new MediaRecorder(combinedStream, {
-        mimeType,
+      const recorderOptions: MediaRecorderOptions = {
         videoBitsPerSecond: preset.videoBps,
         audioBitsPerSecond: preset.audioBps,
-      });
+      };
+      if (mimeType) recorderOptions.mimeType = mimeType;
+      const recorder = new MediaRecorder(combinedStream, recorderOptions);
 
       chunksRef.current = [];
       accumulatedMsRef.current = 0;
+      wasPausedRef.current = false;
       activeStartMsRef.current = Date.now();
       setRecElapsedSec(0);
       setRecBufferedBytes(0);
@@ -445,17 +459,18 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       };
 
       recorder.onstop = () => {
-        const finalMs =
-          recorder.state === 'paused'
-            ? accumulatedMsRef.current
-            : accumulatedMsRef.current + Math.max(0, Date.now() - activeStartMsRef.current);
+        const finalMs = wasPausedRef.current
+          ? accumulatedMsRef.current
+          : accumulatedMsRef.current + Math.max(0, Date.now() - activeStartMsRef.current);
         const durationSec = Math.max(1, Math.round(finalMs / 1000));
-        const baseMime = mimeType.split(';')[0] || 'video/webm';
+        const resolvedMime = (recorder.mimeType || mimeType || 'video/webm').split(';')[0].trim().toLowerCase();
+        const baseMime = resolvedMime === 'video/mp4' ? 'video/mp4' : 'video/webm';
         const blob = new Blob(chunksRef.current, { type: baseMime });
 
         cleanupHardwareStreams();
         mediaRecorderRef.current = null;
-        setRecState('idle');
+        wasPausedRef.current = false;
+        if (isMountedRef.current) setRecState('idle');
 
         if (blob.size === 0) {
           onNotify('err', 'Recording was empty and could not be saved.');
@@ -510,10 +525,12 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
     if (!rec) return;
     if (rec.state === 'recording') {
       accumulatedMsRef.current += Math.max(0, Date.now() - activeStartMsRef.current);
+      wasPausedRef.current = true;
       rec.pause();
       setRecState('paused');
     } else if (rec.state === 'paused') {
       activeStartMsRef.current = Date.now();
+      wasPausedRef.current = false;
       rec.resume();
       setRecState('recording');
     }
@@ -577,7 +594,8 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
 
     xhr.open('POST', '/api/mcq-studio/recordings', true);
     xhr.withCredentials = true;
-    xhr.setRequestHeader('Content-Type', lastRecordedBlob.mimeType || 'video/webm');
+    const uploadContentType = lastRecordedBlob.mimeType?.toLowerCase().includes('mp4') ? 'video/mp4' : 'video/webm';
+    xhr.setRequestHeader('Content-Type', uploadContentType);
     xhr.setRequestHeader('X-Recording-Title', encodeURIComponent(stagedTitle.trim()));
     xhr.setRequestHeader('X-Recording-Subject', encodeURIComponent(stagedSubject.trim() || 'General'));
     xhr.setRequestHeader('X-Recording-Session-Id', lastRecordedBlob.sessionId ?? '');
@@ -1447,6 +1465,7 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
                 <input
                   type="file"
                   accept="video/webm,video/mp4"
+                  disabled={uploadProgress.active}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) void stageLocalVideoFile(f);

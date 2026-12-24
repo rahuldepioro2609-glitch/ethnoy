@@ -1431,39 +1431,53 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setIsRecording(false);
       return;
     }
+    let displayStream: MediaStream | null = null;
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
       recordedChunksRef.current = [];
       const preferredMime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
         ? 'video/webm;codecs=vp9,opus'
         : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
           ? 'video/webm;codecs=vp8,opus'
-          : 'video/webm';
-      const presetName = preferredMime.includes('vp9') ? 'auto-vp9-450k' : 'auto-vp8-450k';
-      const recorder = new MediaRecorder(displayStream, {
-        mimeType: preferredMime,
+          : MediaRecorder.isTypeSupported('video/webm')
+            ? 'video/webm'
+            : MediaRecorder.isTypeSupported('video/mp4')
+              ? 'video/mp4'
+              : '';
+      const presetName = preferredMime.includes('vp9')
+        ? 'auto-vp9-450k'
+        : preferredMime.includes('mp4')
+          ? 'auto-mp4-450k'
+          : 'auto-vp8-450k';
+      const recOpts: MediaRecorderOptions = {
         videoBitsPerSecond: 450_000,
         audioBitsPerSecond: 64_000,
-      });
+      };
+      if (preferredMime) recOpts.mimeType = preferredMime;
+      const recorder = new MediaRecorder(displayStream, recOpts);
+      const streamRef = displayStream;
       recordingStartedAtRef.current = Date.now();
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+        const resolvedMime = (recorder.mimeType || preferredMime || 'video/webm').split(';')[0].trim().toLowerCase();
+        const baseMime = resolvedMime === 'video/mp4' ? 'video/mp4' : 'video/webm';
+        const ext = baseMime === 'video/mp4' ? 'mp4' : 'webm';
+        const blob = new Blob(recordedChunksRef.current, { type: baseMime });
         const durationSec = Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000));
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `mcqcast-compressed-${Date.now()}.webm`;
+        a.download = `mcqcast-compressed-${Date.now()}.${ext}`;
         a.click();
-        URL.revokeObjectURL(url);
-        for (const t of displayStream.getTracks()) t.stop();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        for (const t of streamRef.getTracks()) t.stop();
         setLastRecordedBlob({
           blob,
           durationSec,
           preset: presetName,
-          mimeType: 'video/webm',
+          mimeType: baseMime,
           title: activeSession?.title ? `${activeSession.title} (Recording)` : `MCQCast Class ${new Date().toLocaleDateString('en-IN')}`,
           subject: activeSession?.subject || 'General',
           sessionId: activeSession?.id ?? null,
@@ -1481,6 +1495,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setIsRecording(true);
       notify('ok', 'Auto-compressed recording started (450 kbps VP9/VP8 · Ad banner excluded).');
     } catch {
+      if (displayStream) {
+        for (const t of displayStream.getTracks()) t.stop();
+      }
       notify('err', 'Screen recording cancelled or blocked by browser.');
     }
   };
@@ -1502,11 +1519,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
     setUploadingRecording(true);
     try {
+      const uploadMime = target.mimeType?.toLowerCase().includes('mp4') ? 'video/mp4' : 'video/webm';
       const res = await fetch('/api/mcq-studio/recordings', {
         method: 'POST',
         credentials: 'include',
         headers: {
-          'Content-Type': target.mimeType || 'video/webm',
+          'Content-Type': uploadMime,
           'X-Recording-Title': encodeURIComponent(target.title),
           'X-Recording-Subject': encodeURIComponent(target.subject),
           'X-Recording-Session-Id': target.sessionId ?? '',
@@ -1517,8 +1535,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         },
         body: target.blob,
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Could not upload recording to cloud.');
+      const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) throw new Error(json?.error || `Could not upload recording to cloud (${res.status}).`);
       setLastRecordedBlob(null);
       notify('ok', json?.message || 'Recording uploaded to Cloud Storage!');
       await Promise.all([loadAuthenticatedData(), loadCatalog()]);
@@ -1553,10 +1571,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
   const handleToggleRecordingVisibility = async (rec: McqRecordingItem) => {
     try {
-      await apiRequest(`/api/mcq-studio/recordings/${encodeURIComponent(rec.id)}`, {
+      const res = await apiRequest<{ recording?: McqRecordingItem }>(`/api/mcq-studio/recordings/${encodeURIComponent(rec.id)}`, {
         method: 'PATCH',
         body: JSON.stringify({ isPublic: !rec.isPublic }),
       });
+      if (res.recording) {
+        setActiveReplayVideo((cur) => (cur && cur.id === res.recording!.id ? res.recording! : cur));
+      }
       notify('ok', rec.isPublic ? 'Recording set to Private.' : 'Recording is now Public on your Channel Page.');
       await Promise.all([loadAuthenticatedData(), loadCatalog()]);
     } catch (err) {
@@ -1583,10 +1604,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     payload: { title?: string; subject?: string; isPublic?: boolean },
   ): Promise<boolean> => {
     try {
-      await apiRequest(`/api/mcq-studio/recordings/${encodeURIComponent(recId)}`, {
+      const res = await apiRequest<{ recording?: McqRecordingItem }>(`/api/mcq-studio/recordings/${encodeURIComponent(recId)}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
+      if (res.recording) {
+        setActiveReplayVideo((cur) => (cur && cur.id === res.recording!.id ? res.recording! : cur));
+      }
       notify('ok', 'Recording details updated.');
       await Promise.all([loadAuthenticatedData(), loadCatalog()]);
       return true;

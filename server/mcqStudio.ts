@@ -1234,6 +1234,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.setHeader('Content-Disposition', `inline; filename="${safeName}.pdf"`);
     response.setHeader('Cache-Control', row.is_active ? 'public, max-age=3600' : 'private, no-store');
     const stream = createReadStream(filePath);
+    response.on('close', () => {
+      if (!stream.destroyed) stream.destroy();
+    });
     stream.on('error', () => {
       if (!response.headersSent) response.status(404).end();
       else response.end();
@@ -1280,7 +1283,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(404, 'Recording file is unavailable.', 'FILE_NOT_FOUND');
     }
     const fileSize = stat.size;
+    if (fileSize <= 0) {
+      throw new HttpError(404, 'Recording file is empty.', 'FILE_EMPTY');
+    }
     const mimeType = String(rec.mime_type || 'video/webm');
+    const cacheControl = Boolean(rec.is_public) ? 'public, max-age=300' : 'private, no-store';
     const range = request.headers.range;
     if (range) {
       const match = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
@@ -1299,9 +1306,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'Accept-Ranges': 'bytes',
         'Content-Length': end - start + 1,
         'Content-Type': mimeType,
-        'Cache-Control': 'private, max-age=300',
+        'Cache-Control': cacheControl,
       });
       const rangeStream = createReadStream(filePath, { start, end });
+      response.on('close', () => {
+        if (!rangeStream.destroyed) rangeStream.destroy();
+      });
       rangeStream.on('error', () => {
         if (!response.headersSent) response.status(404).end();
         else response.end();
@@ -1313,9 +1323,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       'Content-Length': fileSize,
       'Accept-Ranges': 'bytes',
       'Content-Type': mimeType,
-      'Cache-Control': 'private, max-age=300',
+      'Cache-Control': cacheControl,
     });
     const fullStream = createReadStream(filePath);
+    response.on('close', () => {
+      if (!fullStream.destroyed) fullStream.destroy();
+    });
     fullStream.on('error', () => {
       if (!response.headersSent) response.status(404).end();
       else response.end();
@@ -3246,9 +3259,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         );
       }
 
-      const rawTitle = decodeURIComponent(String(request.headers['x-recording-title'] ?? 'Recorded MCQ Class')).trim().slice(0, 160);
+      const safeDecodeHeader = (val: unknown, fallback: string): string => {
+        const raw = String(val ?? fallback);
+        try {
+          return decodeURIComponent(raw);
+        } catch {
+          return raw;
+        }
+      };
+      const rawTitle = safeDecodeHeader(request.headers['x-recording-title'], 'Recorded MCQ Class').trim().slice(0, 160);
       const title = rawTitle.length >= 2 ? rawTitle : 'Recorded MCQ Class';
-      const rawSubject = decodeURIComponent(String(request.headers['x-recording-subject'] ?? 'General')).trim().slice(0, 80);
+      const rawSubject = safeDecodeHeader(request.headers['x-recording-subject'], 'General').trim().slice(0, 80);
       const subject = rawSubject.length >= 2 ? rawSubject : 'General';
       const sessionIdHeader = String(request.headers['x-recording-session-id'] ?? '').trim();
       const sessionId = sessionIdHeader && UUID_OR_ID.test(sessionIdHeader) ? sessionIdHeader : null;
@@ -3290,10 +3311,21 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             isPublic,
           ],
         );
-        await database.query(
-          `UPDATE mcq_studio_wallets SET storage_used_bytes = storage_used_bytes + $2, updated_at = NOW() WHERE user_id = $1`,
+        const quotaRes = await database.query(
+          `UPDATE mcq_studio_wallets
+              SET storage_used_bytes = storage_used_bytes + $2, updated_at = NOW()
+            WHERE user_id = $1 AND storage_used_bytes + $2 <= storage_quota_bytes
+            RETURNING user_id`,
           [user.id, buffer.length],
         );
+        if (quotaRes.rowCount === 0) {
+          await database.query(`DELETE FROM mcq_studio_recordings WHERE id = $1`, [recordingId]).catch(() => undefined);
+          throw new HttpError(
+            402,
+            'Not enough Cloud Storage quota remaining. Upgrade your Cloud Storage pack or archive old recordings.',
+            'STORAGE_QUOTA_EXCEEDED',
+          );
+        }
         response.status(201).json({
           recording: mapRecordingRow(inserted.rows[0]),
           wallet: await ensureWallet(user.id),
@@ -3324,16 +3356,28 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const nextPublic = data.isPublic !== undefined ? data.isPublic : Boolean(rec.is_public);
     const prevStatus = String(rec.status);
     const nextStatus = data.status ?? prevStatus;
+    if (prevStatus === 'archived' && nextStatus === 'active') {
+      throw new HttpError(400, 'Archived recordings cannot be restored because the media file has been removed.', 'CANNOT_RESTORE');
+    }
 
-    const updated = await database.query(
-      `UPDATE mcq_studio_recordings
-          SET title = $2, subject = $3, is_public = $4, status = $5, updated_at = NOW()
-        WHERE id = $1
-        RETURNING *`,
-      [id, nextTitle, nextSubject, nextPublic, nextStatus],
-    );
+    const isArchiving = prevStatus === 'active' && nextStatus === 'archived';
+    const updated = isArchiving
+      ? await database.query(
+          `UPDATE mcq_studio_recordings
+              SET title = $2, subject = $3, is_public = $4, status = 'archived', updated_at = NOW()
+            WHERE id = $1 AND status = 'active'
+            RETURNING *`,
+          [id, nextTitle, nextSubject, nextPublic],
+        )
+      : await database.query(
+          `UPDATE mcq_studio_recordings
+              SET title = $2, subject = $3, is_public = $4, status = $5, updated_at = NOW()
+            WHERE id = $1
+            RETURNING *`,
+          [id, nextTitle, nextSubject, nextPublic, nextStatus],
+        );
 
-    if (prevStatus === 'active' && nextStatus === 'archived') {
+    if (isArchiving && updated.rows[0]) {
       const sizeBytes = Number(rec.size_bytes ?? 0);
       await database.query(
         `UPDATE mcq_studio_wallets SET storage_used_bytes = GREATEST(0, storage_used_bytes - $2), updated_at = NOW() WHERE user_id = $1`,
@@ -3343,8 +3387,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       await fs.unlink(filePath).catch(() => undefined);
     }
 
+    const finalRow = updated.rows[0] ?? rec;
+
     response.json({
-      recording: mapRecordingRow(updated.rows[0]),
+      recording: mapRecordingRow(finalRow),
       wallet: await ensureWallet(String(rec.teacher_id)),
     });
   }));
@@ -4224,12 +4270,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // Direct PDF Upload with Streaming to Disk + Automatic Ghostscript Compression (supports 5MB, 10MB, 50MB, 60MB, 100MB+ up to 150MB)
   router.post('/mcq-studio/pdf-mart/upload', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
-    const rawTitle = decodeURIComponent(String(request.headers['x-pdf-title'] ?? '')).trim().slice(0, 160);
+    const safeDecodePdfHeader = (val: unknown, fallback: string): string => {
+      const raw = String(val ?? fallback);
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    };
+    const rawTitle = safeDecodePdfHeader(request.headers['x-pdf-title'], '').trim().slice(0, 160);
     if (rawTitle.length < 2) {
       throw new HttpError(400, 'Enter a valid PDF title (min 2 chars).', 'INVALID_TITLE');
     }
-    const rawSubject = decodeURIComponent(String(request.headers['x-pdf-subject'] ?? 'General')).trim().slice(0, 80) || 'General';
-    const rawDesc = decodeURIComponent(String(request.headers['x-pdf-description'] ?? '')).trim().slice(0, 500);
+    const rawSubject = safeDecodePdfHeader(request.headers['x-pdf-subject'], 'General').trim().slice(0, 80) || 'General';
+    const rawDesc = safeDecodePdfHeader(request.headers['x-pdf-description'], '').trim().slice(0, 500);
     const priceInr = Math.max(0, Math.min(50_000, Number(request.headers['x-pdf-price-inr'] ?? 0) || 0));
     const pricePaise = Math.round(priceInr * 100);
 
@@ -4279,6 +4333,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           if (settled) return;
           ws.end();
         });
+        request.on('aborted', () => fail(new HttpError(499, 'PDF upload was cancelled before completion.', 'UPLOAD_ABORTED')));
         request.on('error', (err) => fail(err));
         ws.on('error', (err) => fail(err));
         ws.on('finish', () => {
