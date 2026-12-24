@@ -4944,24 +4944,47 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
     const data = parseBody(martFolderTestsSchema, request);
     const folderCheck = await database.query(
-      'SELECT id FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      'SELECT id, name, description FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
       [id, user.id],
     );
-    if (!folderCheck.rows[0]) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const targetFolder = folderCheck.rows[0];
+    if (!targetFolder) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+
+    // Auto-sync across every folder of this creator with the same normalized name & matching category/description
+    const matchingFoldersRes = await database.query(
+      `SELECT id
+         FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1
+          AND (
+            id = $2
+            OR (
+              LOWER(TRIM(name)) = LOWER(TRIM($3))
+              AND (
+                COALESCE(TRIM(description), '') = ''
+                OR COALESCE(TRIM($4), '') = ''
+                OR LOWER(TRIM(description)) = LOWER(TRIM($4))
+              )
+            )
+          )`,
+      [user.id, id, String(targetFolder.name ?? ''), String(targetFolder.description ?? '')],
+    );
+    const targetFolderIds = matchingFoldersRes.rows.map((r) => String(r.id));
 
     const ownedTests = await database.query(
       'SELECT id FROM mcq_studio_question_folders WHERE teacher_id = $1 AND id = ANY($2::text[])',
       [user.id, data.testIds],
     );
     const ownedIds = ownedTests.rows.map((row) => String(row.id));
-    for (const testId of ownedIds) {
-      const linkId = `mcqmft-${randomUUID().slice(0, 12)}`;
-      await database.query(
-        `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
-        [linkId, id, testId, user.id],
-      );
+    for (const targetFid of targetFolderIds) {
+      for (const testId of ownedIds) {
+        const linkId = `mcqmft-${randomUUID().slice(0, 12)}`;
+        await database.query(
+          `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+          [linkId, targetFid, testId, user.id],
+        );
+      }
     }
     // Automatically erase individual per-test price when imported into a folder — folder package price applies instead
     if (ownedIds.length > 0) {
@@ -4975,7 +4998,105 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       );
     }
     const folders = await loadTeacherMartFolders(user.id);
-    response.status(201).json({ folders, erasedTestIds: ownedIds });
+    response.status(201).json({ folders, erasedTestIds: ownedIds, syncedFolderCount: targetFolderIds.length });
+  }));
+
+  router.post('/mcq-studio/mart-folders/:id/import-folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const targetId = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(targetId)) throw new HttpError(404, 'Target folder not found.', 'NOT_FOUND');
+
+    const rawBody = (request.body ?? {}) as Record<string, unknown>;
+    const rawIds = Array.isArray(rawBody.sourceFolderIds)
+      ? rawBody.sourceFolderIds.map((x) => String(x ?? '').trim()).filter((x) => UUID_OR_ID.test(x))
+      : [];
+    const sourceFolderIds = Array.from(new Set(rawIds)).slice(0, 25);
+    if (sourceFolderIds.length === 0) {
+      throw new HttpError(400, 'Please select at least one folder to import.', 'INVALID_INPUT');
+    }
+
+    const allFolders = await loadTeacherMartFolders(user.id);
+    const folderMap = new Map(allFolders.map((f) => [f.id, f]));
+    if (!folderMap.has(targetId)) {
+      throw new HttpError(404, 'Target folder not found.', 'NOT_FOUND');
+    }
+
+    // Prevent circular imports (cannot import target folder itself or any of its ancestors)
+    const ancestorIds = new Set<string>([targetId]);
+    let cursor = folderMap.get(targetId)?.parentFolderId ?? null;
+    while (cursor && !ancestorIds.has(cursor)) {
+      ancestorIds.add(cursor);
+      cursor = folderMap.get(cursor)?.parentFolderId ?? null;
+    }
+
+    const childrenByParent = new Map<string, typeof allFolders>();
+    for (const f of allFolders) {
+      if (f.parentFolderId) {
+        const list = childrenByParent.get(f.parentFolderId) ?? [];
+        list.push(f);
+        childrenByParent.set(f.parentFolderId, list);
+      }
+    }
+
+    let importedFolderCount = 0;
+    let importedTestCount = 0;
+
+    const cloneSubtree = async (srcId: string, newParentId: string, depth: number): Promise<void> => {
+      if (depth > 8) return;
+      const src = folderMap.get(srcId);
+      if (!src) return;
+
+      const newId = `mcqmf-${randomUUID().slice(0, 12)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (
+           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          newId,
+          user.id,
+          newParentId,
+          src.name,
+          src.description || '',
+          src.iconKey || 'folder',
+          src.logoUrl || '',
+          Boolean(src.sellB2c),
+          Number(src.b2cPricePaise ?? 0),
+          Boolean(src.sellB2b),
+          Number(src.b2bPricePaise ?? 0),
+          Boolean(src.isPublished),
+        ],
+      );
+      importedFolderCount += 1;
+
+      for (const testId of src.testIds) {
+        const linkId = `mcqmft-${randomUUID().slice(0, 12)}`;
+        await database.query(
+          `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+          [linkId, newId, testId, user.id],
+        );
+        importedTestCount += 1;
+      }
+
+      const kids = childrenByParent.get(srcId) ?? [];
+      for (const kid of kids) {
+        await cloneSubtree(kid.id, newId, depth + 1);
+      }
+    };
+
+    for (const srcId of sourceFolderIds) {
+      if (!folderMap.has(srcId) || ancestorIds.has(srcId)) continue;
+      await cloneSubtree(srcId, targetId, 0);
+    }
+
+    if (importedFolderCount === 0) {
+      throw new HttpError(400, 'Selected folder(s) cannot be imported into this folder (circular or invalid).', 'INVALID_INPUT');
+    }
+
+    const folders = await loadTeacherMartFolders(user.id);
+    response.status(201).json({ folders, importedFolderCount, importedTestCount });
   }));
 
   router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
@@ -4985,12 +5106,44 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!UUID_OR_ID.test(id) || !UUID_OR_ID.test(testId)) {
       throw new HttpError(404, 'Link not found.', 'NOT_FOUND');
     }
+    const folderCheck = await database.query(
+      'SELECT id, name, description FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      [id, user.id],
+    );
+    const targetFolder = folderCheck.rows[0];
+    if (targetFolder) {
+      const matchingFoldersRes = await database.query(
+        `SELECT id
+           FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1
+            AND (
+              id = $2
+              OR (
+                LOWER(TRIM(name)) = LOWER(TRIM($3))
+                AND (
+                  COALESCE(TRIM(description), '') = ''
+                  OR COALESCE(TRIM($4), '') = ''
+                  OR LOWER(TRIM(description)) = LOWER(TRIM($4))
+                )
+              )
+            )`,
+        [user.id, id, String(targetFolder.name ?? ''), String(targetFolder.description ?? '')],
+      );
+      const targetFolderIds = matchingFoldersRes.rows.map((r) => String(r.id));
+      await database.query(
+        'DELETE FROM mcq_studio_mart_folder_tests WHERE mart_folder_id = ANY($1::text[]) AND test_folder_id = $2 AND teacher_id = $3',
+        [targetFolderIds, testId, user.id],
+      );
+      const folders = await loadTeacherMartFolders(user.id);
+      response.json({ ok: true, folders, syncedFolderCount: targetFolderIds.length });
+      return;
+    }
     await database.query(
       'DELETE FROM mcq_studio_mart_folder_tests WHERE mart_folder_id = $1 AND test_folder_id = $2 AND teacher_id = $3',
       [id, testId, user.id],
     );
     const folders = await loadTeacherMartFolders(user.id);
-    response.json({ ok: true, folders });
+    response.json({ ok: true, folders, syncedFolderCount: 1 });
   }));
 
   // ================= CREATE MCQ BY AI (GEMINI + SMART NOTES-TO-MCQ FALLBACK) =================

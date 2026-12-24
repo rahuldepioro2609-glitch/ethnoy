@@ -895,6 +895,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('PATCH', '/api/mcq-studio/mart-folders/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('DELETE', '/api/mcq-studio/mart-folders/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/mart-folders/:id/tests', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/mcq-studio/mart-folders/:id/import-folders', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('DELETE', '/api/mcq-studio/mart-folders/:id/tests/:testId', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/mcq-studio/exam-analytics', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/mcq-studio/pdf-mart', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),

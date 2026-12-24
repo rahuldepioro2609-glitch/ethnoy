@@ -60,6 +60,7 @@ interface McqQuestionBankHubProps {
   ) => Promise<void>;
   onDeleteFolder: (folderId: string) => Promise<void>;
   onImportTests: (folderId: string, testIds: string[]) => Promise<void>;
+  onImportFolders?: (targetFolderId: string, sourceFolderIds: string[]) => Promise<void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
   onPreviewTest: (testId: string) => void;
@@ -217,6 +218,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   onUpdateFolder,
   onDeleteFolder,
   onImportTests,
+  onImportFolders,
   onRemoveTestFromFolder,
   onOpenTestEditor,
   onPreviewTest,
@@ -247,10 +249,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [renamingFolder, setRenamingFolder] = useState<McqMartFolderItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
-  // Import Test Modal
+  // Import Test / Folder Modal
   const [showImportModal, setShowImportModal] = useState(false);
+  const [importMode, setImportMode] = useState<'tests' | 'folders'>('tests');
   const [importSearch, setImportSearch] = useState('');
+  const [importCategoryFilter, setImportCategoryFilter] = useState('all');
   const [selectedImportTestIds, setSelectedImportTestIds] = useState<Set<string>>(() => new Set());
+  const [selectedImportFolderIds, setSelectedImportFolderIds] = useState<Set<string>>(() => new Set());
 
   // Load persisted custom banner & logo
   useEffect(() => {
@@ -424,18 +429,86 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     });
   }, [activeFolder, testById]);
 
+  const importTestCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of allTests) {
+      const cat = (t.examLevel || '').trim() || 'General';
+      set.add(cat);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allTests]);
+
   const filteredImportTests = useMemo(() => {
     const q = importSearch.trim().toLowerCase();
     return allTests.filter((t) => {
+      const cat = (t.examLevel || '').trim() || 'General';
+      if (importCategoryFilter !== 'all' && cat !== importCategoryFilter) return false;
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
         (t.subject || '').toLowerCase().includes(q) ||
-        (t.examLevel || '').toLowerCase().includes(q) ||
+        cat.toLowerCase().includes(q) ||
         (t.chapterName || '').toLowerCase().includes(q)
       );
     });
-  }, [allTests, importSearch]);
+  }, [allTests, importSearch, importCategoryFilter]);
+
+  const activeFolderAncestorIds = useMemo(() => {
+    const ids = new Set<string>();
+    let cur = activeFolder;
+    while (cur && !ids.has(cur.id)) {
+      ids.add(cur.id);
+      cur = cur.parentFolderId ? folderById.get(cur.parentFolderId) ?? null : null;
+    }
+    return ids;
+  }, [activeFolder, folderById]);
+
+  const importableFolders = useMemo(() => {
+    const buildPath = (f: McqMartFolderItem): string => {
+      const chain: string[] = [];
+      let cur: McqMartFolderItem | undefined = f;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        chain.unshift(cur.name);
+        cur = cur.parentFolderId ? folderById.get(cur.parentFolderId) : undefined;
+      }
+      return chain.join(' › ');
+    };
+    const q = importSearch.trim().toLowerCase();
+    return folders
+      .filter((f) => !activeFolderAncestorIds.has(f.id))
+      .map((f) => {
+        const st = folderStats.get(f.id);
+        const category = (f.description || '').trim() || st?.category || 'Course Folder';
+        return {
+          folder: f,
+          pathLabel: buildPath(f),
+          category,
+          testsCount: st?.tests ?? f.testIds.length,
+          subFoldersCount: st?.subFolders ?? 0,
+        };
+      })
+      .filter((entry) => {
+        if (importCategoryFilter !== 'all' && entry.category !== importCategoryFilter) return false;
+        if (!q) return true;
+        return (
+          entry.folder.name.toLowerCase().includes(q) ||
+          entry.pathLabel.toLowerCase().includes(q) ||
+          entry.category.toLowerCase().includes(q)
+        );
+      });
+  }, [folders, activeFolderAncestorIds, folderById, folderStats, importSearch, importCategoryFilter]);
+
+  const importFolderCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of folders) {
+      if (activeFolderAncestorIds.has(f.id)) continue;
+      const st = folderStats.get(f.id);
+      set.add((f.description || '').trim() || st?.category || 'Course Folder');
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [folders, activeFolderAncestorIds, folderStats]);
 
   const handleLogoUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
@@ -536,8 +609,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   };
 
   const openImportModal = () => {
+    setImportMode('tests');
     setImportSearch('');
+    setImportCategoryFilter('all');
     setSelectedImportTestIds(new Set());
+    setSelectedImportFolderIds(new Set());
     setShowImportModal(true);
   };
 
@@ -550,11 +626,27 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     });
   };
 
+  const toggleImportFolderId = (fid: string) => {
+    setSelectedImportFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fid)) next.delete(fid);
+      else next.add(fid);
+      return next;
+    });
+  };
+
   const submitImportTests = async () => {
     if (!activeFolder || selectedImportTestIds.size === 0) return;
     await onImportTests(activeFolder.id, Array.from(selectedImportTestIds));
     setShowImportModal(false);
     setSelectedImportTestIds(new Set());
+  };
+
+  const submitImportFolders = async () => {
+    if (!activeFolder || !onImportFolders || selectedImportFolderIds.size === 0) return;
+    await onImportFolders(activeFolder.id, Array.from(selectedImportFolderIds));
+    setShowImportModal(false);
+    setSelectedImportFolderIds(new Set());
   };
 
   const handleSharePrivateTestLink = async (test: {
@@ -1138,7 +1230,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                     onClick={openImportModal}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
                   >
-                    <Download className="h-3.5 w-3.5" /> Import Test
+                    <Download className="h-3.5 w-3.5" /> Import Test / Folder
                   </button>
                   <button
                     type="button"
@@ -1429,17 +1521,17 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         </div>
       )}
 
-      {/* ================= IMPORT TEST FROM TEST LIST MODAL ================= */}
+      {/* ================= IMPORT TEST / IMPORT FOLDER MODAL ================= */}
       {showImportModal && activeFolder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[85vh] w-full max-w-xl flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-xl">
+          <div className="flex max-h-[86vh] w-full max-w-2xl flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-black text-[#0B1942]">
-                  Import Tests into &ldquo;{activeFolder.name}&rdquo;
+                  Import into &ldquo;{activeFolder.name}&rdquo;
                 </h3>
                 <p className="text-[11px] font-medium text-slate-500">
-                  Select tests from your Test List to add them into this folder.
+                  Import individual tests from your Test List or reuse any existing folder across courses.
                 </p>
               </div>
               <button
@@ -1451,61 +1543,183 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               </button>
             </div>
 
-            <div className="relative mt-3">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={importSearch}
-                onChange={(e) => setImportSearch(e.target.value)}
-                placeholder="Search Test List by test name, course, or subject..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold focus:border-[#3B5BFF] focus:bg-white focus:outline-none"
-              />
+            {/* Mode Switcher: Import Tests | Import Folder */}
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setImportMode('tests');
+                  setImportCategoryFilter('all');
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  importMode === 'tests'
+                    ? 'bg-white text-[#0B1942] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5 text-[#1D5CE5]" />
+                Import Tests ({allTests.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportMode('folders');
+                  setImportCategoryFilter('all');
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  importMode === 'folders'
+                    ? 'bg-white text-[#0B1942] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FolderPlus className="h-3.5 w-3.5 text-[#7C3AED]" />
+                Import Folder ({Math.max(0, folders.length - activeFolderAncestorIds.size)})
+              </button>
             </div>
 
+            {/* Search + Category Filter */}
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={importSearch}
+                  onChange={(e) => setImportSearch(e.target.value)}
+                  placeholder={
+                    importMode === 'tests'
+                      ? 'Search Test List by name, category, or subject...'
+                      : 'Search folders by name, course path, or category...'
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold focus:border-[#3B5BFF] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <select
+                value={importCategoryFilter}
+                onChange={(e) => setImportCategoryFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 focus:border-[#3B5BFF] focus:outline-none sm:w-48"
+              >
+                <option value="all">All Categories</option>
+                {(importMode === 'tests' ? importTestCategories : importFolderCategories).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {importMode === 'folders' && (
+              <div className="mt-2.5 rounded-xl border border-purple-200 bg-purple-50/70 px-3 py-2 text-[11px] font-semibold text-purple-900">
+                Auto-Sync Active: Reused folders with the same name &amp; category stay automatically synced — adding a test to one updates all matching folders across your courses.
+              </div>
+            )}
+
             <div className="mt-3 flex-1 overflow-y-auto space-y-2 pr-1">
-              {filteredImportTests.length === 0 ? (
+              {importMode === 'tests' ? (
+                filteredImportTests.length === 0 ? (
+                  <p className="py-8 text-center text-xs font-semibold text-slate-400">
+                    No tests found matching your search/category.
+                  </p>
+                ) : (
+                  filteredImportTests.map((t) => {
+                    const alreadyIn = activeFolder.testIds.includes(t.id);
+                    const checked = selectedImportTestIds.has(t.id);
+                    const categoryLabel = (t.examLevel || '').trim() || 'General';
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={alreadyIn}
+                        onClick={() => toggleImportTestId(t.id)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                          alreadyIn
+                            ? 'border-emerald-200 bg-emerald-50/50 opacity-70 cursor-not-allowed'
+                            : checked
+                              ? 'border-[#3B5BFF] bg-blue-50/40 ring-1 ring-blue-200 cursor-pointer'
+                              : 'border-slate-200 bg-white hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-black text-[#0B1942]">{t.name}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+                            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[#3B5BFF]">
+                              Category: {categoryLabel}
+                            </span>
+                            {t.subject && (
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
+                                {t.subject}
+                              </span>
+                            )}
+                            <span className="text-slate-500">{t.questionCount} Qs</span>
+                          </div>
+                        </div>
+                        {alreadyIn ? (
+                          <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
+                            Added
+                          </span>
+                        ) : (
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                              checked
+                                ? 'border-[#3B5BFF] bg-[#3B5BFF] text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {checked && <Check className="h-3.5 w-3.5" />}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )
+              ) : importableFolders.length === 0 ? (
                 <p className="py-8 text-center text-xs font-semibold text-slate-400">
-                  No tests found in your Test List.
+                  No other folders available to import.
                 </p>
               ) : (
-                filteredImportTests.map((t) => {
-                  const alreadyIn = activeFolder.testIds.includes(t.id);
-                  const checked = selectedImportTestIds.has(t.id);
+                importableFolders.map(({ folder, pathLabel, category, testsCount, subFoldersCount }) => {
+                  const checked = selectedImportFolderIds.has(folder.id);
                   return (
                     <button
-                      key={t.id}
+                      key={folder.id}
                       type="button"
-                      disabled={alreadyIn}
-                      onClick={() => toggleImportTestId(t.id)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
-                        alreadyIn
-                          ? 'border-emerald-200 bg-emerald-50/50 opacity-70 cursor-not-allowed'
-                          : checked
-                            ? 'border-[#3B5BFF] bg-blue-50/40 ring-1 ring-blue-200 cursor-pointer'
-                            : 'border-slate-200 bg-white hover:bg-slate-50 cursor-pointer'
+                      onClick={() => toggleImportFolderId(folder.id)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                        checked
+                          ? 'border-[#7C3AED] bg-purple-50/50 ring-1 ring-purple-200'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-black text-[#0B1942]">{t.name}</p>
-                        <p className="text-[11px] font-semibold text-slate-500">
-                          {t.examLevel || 'General'} · {t.subject} · {t.questionCount} Qs
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                          <Folder className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
+                          <p className="truncate text-[10.5px] font-medium text-slate-400">{pathLabel}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+                            <span className="rounded-md bg-purple-50 px-2 py-0.5 text-[#7C3AED]">
+                              Category: {category}
+                            </span>
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
+                              {testsCount} Test{testsCount === 1 ? '' : 's'}
+                            </span>
+                            {subFoldersCount > 0 && (
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
+                                {subFoldersCount} Sub-folder{subFoldersCount === 1 ? '' : 's'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      {alreadyIn ? (
-                        <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
-                          Added
-                        </span>
-                      ) : (
-                        <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                            checked
-                              ? 'border-[#3B5BFF] bg-[#3B5BFF] text-white'
-                              : 'border-slate-300 bg-white'
-                          }`}
-                        >
-                          {checked && <Check className="h-3.5 w-3.5" />}
-                        </span>
-                      )}
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                          checked
+                            ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {checked && <Check className="h-3.5 w-3.5" />}
+                      </span>
                     </button>
                   );
                 })
@@ -1514,7 +1728,9 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
             <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
               <span className="text-xs font-bold text-slate-500">
-                {selectedImportTestIds.size} test{selectedImportTestIds.size === 1 ? '' : 's'} selected
+                {importMode === 'tests'
+                  ? `${selectedImportTestIds.size} test${selectedImportTestIds.size === 1 ? '' : 's'} selected`
+                  : `${selectedImportFolderIds.size} folder${selectedImportFolderIds.size === 1 ? '' : 's'} selected`}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1524,14 +1740,25 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 >
                   Cancel
                 </button>
-                <button
-                  type="button"
-                  disabled={busy || selectedImportTestIds.size === 0}
-                  onClick={() => void submitImportTests()}
-                  className="rounded-xl bg-[#1D5CE5] px-4 py-2 text-xs font-black text-white hover:bg-[#174BC2] disabled:opacity-50 cursor-pointer"
-                >
-                  {busy ? 'Importing...' : `Import (${selectedImportTestIds.size})`}
-                </button>
+                {importMode === 'tests' ? (
+                  <button
+                    type="button"
+                    disabled={busy || selectedImportTestIds.size === 0}
+                    onClick={() => void submitImportTests()}
+                    className="rounded-xl bg-[#1D5CE5] px-4 py-2 text-xs font-black text-white hover:bg-[#174BC2] disabled:opacity-50 cursor-pointer"
+                  >
+                    {busy ? 'Importing...' : `Import Tests (${selectedImportTestIds.size})`}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy || !onImportFolders || selectedImportFolderIds.size === 0}
+                    onClick={() => void submitImportFolders()}
+                    className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-black text-white hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
+                  >
+                    {busy ? 'Importing...' : `Import Folder (${selectedImportFolderIds.size})`}
+                  </button>
+                )}
               </div>
             </div>
           </div>
