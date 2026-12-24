@@ -5989,6 +5989,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'mcq-question-bank' && (
               <McqQuestionBankHub
                 academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
+                academyHandle={myChannel?.handle || ''}
                 academyLogoUrl={myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
                 teacherId={teacherAccount?.id}
                 folders={martFolders}
@@ -6002,6 +6003,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onOpenTestEditor={(testId) => {
                   setSelectedQbFolderId(testId);
                   setTab('question-bank');
+                }}
+                onPreviewTest={(testId) => {
+                  void openMcqMartBankTest(testId);
                 }}
                 notify={notify}
               />
@@ -6189,6 +6193,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <McqUniverseMelaWorkspace
                 myFolders={martFolders}
                 walletBalancePaise={wallet?.wallet2TestPaise ?? 0}
+                upiId={testUpiId || '8816876007@jio'}
+                upiPayeeName={testUpiPayeeName || 'ELTNOY Technology'}
+                onOpenRecharge={() => setTab('recharge')}
                 onImported={({ importedTests, importedQuestions, folders, wallet: nextWallet }) => {
                   if (importedTests.length > 0) {
                     setQbFolders((prev) => [...importedTests, ...prev]);

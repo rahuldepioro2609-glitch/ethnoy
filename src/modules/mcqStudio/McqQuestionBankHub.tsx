@@ -2,22 +2,31 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
   ChevronRight,
   Download,
   Edit3,
+  Eye,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
+  HelpCircle,
   ImagePlus,
+  Layers,
+  ListChecks,
+  Plus,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
+import { buildCleanTestShareUrl } from './LiveMcqMartManager';
 import type { McqMartFolderItem, McqQuestionBankFolder } from './types';
 
 interface McqQuestionBankHubProps {
   academyName: string;
+  academyHandle?: string;
   academyLogoUrl?: string;
   teacherId?: string;
   folders: McqMartFolderItem[];
@@ -53,6 +62,7 @@ interface McqQuestionBankHubProps {
   onImportTests: (folderId: string, testIds: string[]) => Promise<void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
+  onPreviewTest: (testId: string) => void;
   notify: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -77,6 +87,15 @@ const BANNER_LIMITS = {
   outW: 1200,
   outH: 360,
 };
+
+const CARD_HEADER_GRADIENTS = [
+  'from-[#3B5BFF] via-[#4C6BFF] to-[#6384FF]',
+  'from-[#0D9488] via-[#109D92] to-[#14B8A6]',
+  'from-[#7C3AED] via-[#8B5CF6] to-[#A855F7]',
+  'from-[#1D5CE5] via-[#2563EB] to-[#3B82F6]',
+  'from-[#059669] via-[#10B981] to-[#34D399]',
+  'from-[#6D28D9] via-[#7C3AED] to-[#9333EA]',
+];
 
 function validateAndCompressImage(
   file: File,
@@ -164,8 +183,29 @@ function validateAndCompressImage(
   });
 }
 
+async function copyTextSafely(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   academyName,
+  academyHandle,
   academyLogoUrl,
   teacherId,
   folders,
@@ -177,6 +217,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   onImportTests,
   onRemoveTestFromFolder,
   onOpenTestEditor,
+  onPreviewTest,
   notify,
 }) => {
   const bannerStorageKey = `${BANNER_STORAGE_PREFIX}${teacherId || academyName || 'default'}`;
@@ -188,6 +229,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [customLogoUrl, setCustomLogoUrl] = useState<string>('');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [selectedSubFolderId, setSelectedSubFolderId] = useState<string | null>(null);
+
+  // Batch filters (matching reference design)
+  const [batchSearch, setBatchSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'draft'>('all');
 
   // Create Folder / Course Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -265,26 +311,98 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     [folders, activeFolder],
   );
 
+  // Rich per-folder stats (subFolders, tests, mcqs, subjects, category)
   const folderStats = useMemo(() => {
-    const compute = (fid: string, visited = new Set<string>()): { subFolders: number; tests: number } => {
-      if (visited.has(fid)) return { subFolders: 0, tests: 0 };
+    const compute = (
+      fid: string,
+      visited = new Set<string>(),
+    ): { subFolders: number; tests: number; mcqs: number; subjects: string[]; category: string } => {
+      if (visited.has(fid)) return { subFolders: 0, tests: 0, mcqs: 0, subjects: [], category: '' };
       visited.add(fid);
       const node = folderById.get(fid);
-      if (!node) return { subFolders: 0, tests: 0 };
+      if (!node) return { subFolders: 0, tests: 0, mcqs: 0, subjects: [], category: '' };
       const children = folders.filter((f) => f.parentFolderId === fid);
       let subFolders = children.length;
-      let tests = node.testIds.length;
+      const seenTests = new Set<string>();
+      const subjectSet = new Set<string>();
+      let mcqs = 0;
+      let category = '';
+
+      for (const tid of node.testIds) {
+        if (seenTests.has(tid)) continue;
+        seenTests.add(tid);
+        const full = testById.get(tid);
+        const summary = node.tests?.find((t) => t.id === tid);
+        mcqs += full?.questionCount ?? summary?.questionCount ?? 0;
+        const subj = (full?.subject || summary?.subject || '').trim();
+        if (subj) subjectSet.add(subj);
+        if (!category && (full?.examLevel || summary?.examLevel)) {
+          category = String(full?.examLevel || summary?.examLevel).trim();
+        }
+      }
+
+      let tests = seenTests.size;
       for (const c of children) {
         const sub = compute(c.id, visited);
         subFolders += sub.subFolders;
         tests += sub.tests;
+        mcqs += sub.mcqs;
+        for (const s of sub.subjects) subjectSet.add(s);
+        if (!category && sub.category) category = sub.category;
       }
-      return { subFolders, tests };
+      return {
+        subFolders,
+        tests,
+        mcqs,
+        subjects: Array.from(subjectSet),
+        category: category || 'Course Batch',
+      };
     };
-    const out = new Map<string, { subFolders: number; tests: number }>();
+    const out = new Map<
+      string,
+      { subFolders: number; tests: number; mcqs: number; subjects: string[]; category: string }
+    >();
     for (const f of folders) out.set(f.id, compute(f.id));
     return out;
-  }, [folders, folderById]);
+  }, [folders, folderById, testById]);
+
+  // Top 4 KPI Metrics (matching Screenshot #2)
+  const kpiStats = useMemo(() => {
+    const totalBatches = rootFolders.length;
+    const activeBatches = rootFolders.filter((f) => f.isPublished).length;
+    const draftBatches = totalBatches - activeBatches;
+    const totalMcqs = allTests.reduce((sum, t) => sum + (t.questionCount || 0), 0);
+    const testsCreated = allTests.length;
+    return { totalBatches, activeBatches, draftBatches, totalMcqs, testsCreated };
+  }, [rootFolders, allTests]);
+
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const rf of rootFolders) {
+      const cat = folderStats.get(rf.id)?.category;
+      if (cat) set.add(cat);
+    }
+    return Array.from(set).sort();
+  }, [rootFolders, folderStats]);
+
+  const filteredRootFolders = useMemo(() => {
+    const q = batchSearch.trim().toLowerCase();
+    return rootFolders.filter((f) => {
+      if (statusFilter === 'active' && !f.isPublished) return false;
+      if (statusFilter === 'draft' && f.isPublished) return false;
+      const st = folderStats.get(f.id);
+      if (categoryFilter !== 'all' && (st?.category || 'Course Batch') !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        f.name.toLowerCase().includes(q) ||
+        (f.description || '').toLowerCase().includes(q) ||
+        (st?.category || '').toLowerCase().includes(q) ||
+        (st?.subjects || []).some((s) => s.toLowerCase().includes(q))
+      );
+    });
+  }, [rootFolders, batchSearch, statusFilter, categoryFilter, folderStats]);
 
   const activeFolderTests = useMemo(() => {
     if (!activeFolder) return [];
@@ -298,6 +416,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         examLevel: full?.examLevel || summary?.examLevel || '',
         questionCount: full?.questionCount ?? summary?.questionCount ?? 0,
         durationMinutes: full?.durationMinutes ?? 0,
+        shareSlug: full?.shareSlug || '',
+        fullTest: full ?? null,
       };
     });
   }, [activeFolder, testById]);
@@ -435,6 +555,22 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     setSelectedImportTestIds(new Set());
   };
 
+  const handleSharePrivateTestLink = async (test: {
+    id: string;
+    name: string;
+    fullTest: McqQuestionBankFolder | null;
+  }) => {
+    const link = test.fullTest
+      ? buildCleanTestShareUrl(test.fullTest, academyHandle || '', academyName)
+      : `${window.location.origin}/mcq-studio?test=${encodeURIComponent(test.id)}`;
+    const ok = await copyTextSafely(link);
+    if (ok) {
+      notify('ok', `Private share link copied for "${test.name}": ${link}`);
+    } else {
+      notify('err', `Could not copy automatically. Share link: ${link}`);
+    }
+  };
+
   const academyInitials = useMemo(() => {
     const parts = (academyName || 'Academy').trim().split(/\s+/).filter(Boolean);
     return parts
@@ -447,12 +583,12 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     (selectedSubFolderId ? folderById.get(selectedSubFolderId) ?? null : null) || activeFolder;
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <div className="grid gap-5 lg:grid-cols-12">
+    <div className="w-full rounded-3xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-xs">
+      <div className="grid gap-6 lg:grid-cols-12">
         {/* ================= LEFT SIDEBAR: 1:1 LOGO + ACADEMY NAME + COURSE LIST ================= */}
-        <aside className="space-y-4 lg:col-span-3">
+        <aside className="space-y-4 lg:col-span-3 xl:col-span-2">
           {/* Creator 1:1 Logo & Academy Name Card */}
-          <div className="rounded-3xl border border-[#D8C7FF] bg-white p-4 text-center shadow-xs">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-xs">
             <input
               ref={logoInputRef}
               type="file"
@@ -460,7 +596,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               onChange={handleLogoUpload}
               className="hidden"
             />
-            <div className="mx-auto aspect-square w-36 max-w-full overflow-hidden rounded-2xl border-2 border-[#EDE6FF] bg-gradient-to-br from-[#F5F0FF] to-[#EDE6FF] shadow-inner flex items-center justify-center">
+            <div className="mx-auto aspect-square w-32 max-w-full overflow-hidden rounded-2xl border-2 border-[#EDE6FF] bg-gradient-to-br from-[#F5F0FF] to-[#EDE6FF] shadow-inner flex items-center justify-center">
               {(customLogoUrl || academyLogoUrl) ? (
                 <img
                   src={customLogoUrl || academyLogoUrl}
@@ -493,18 +629,18 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               )}
             </div>
             <p className="mt-1 text-[9.5px] font-semibold text-slate-400">
-              1:1 Square · 150–2000px · Max 2MB
+              Logo: 1:1 · 150–2000px · Max 2MB
             </p>
             <h2 className="mt-2 truncate text-sm font-black text-[#0B1942]" title={academyName}>
               {academyName}
             </h2>
             <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-              MCQ Question Bank Library
+              MCQ Question Bank
             </p>
           </div>
 
           {/* Course List (Auto-Synced Folders) */}
-          <div className="rounded-3xl border border-[#D8C7FF] bg-white p-3.5 shadow-xs">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <h3 className="text-xs font-black uppercase tracking-wider text-[#0B1942]">
                 Course List
@@ -520,8 +656,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 onClick={() => setActiveFolderId(null)}
                 className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
                   activeFolderId === null
-                    ? 'bg-[#7C3AED] text-white shadow-xs'
-                    : 'text-slate-700 hover:bg-[#F5F0FF]'
+                    ? 'bg-[#3B5BFF] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 <span className="inline-flex items-center gap-2 truncate">
@@ -541,12 +677,12 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
               {rootFolders.length === 0 ? (
                 <p className="px-2 py-4 text-center text-[11px] font-medium text-slate-400">
-                  No courses yet. Create a Course / Batch / Folder to see it here automatically.
+                  No courses yet. Create a Batch / Course to see it here automatically.
                 </p>
               ) : (
                 rootFolders.map((folder) => {
                   const isActive = activeRootId === folder.id;
-                  const st = folderStats.get(folder.id) ?? { subFolders: 0, tests: 0 };
+                  const st = folderStats.get(folder.id);
                   return (
                     <button
                       key={folder.id}
@@ -554,20 +690,20 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                       onClick={() => setActiveFolderId(folder.id)}
                       className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
                         isActive
-                          ? 'bg-[#EDE6FF] text-[#4C1D95] ring-1 ring-[#C4B5FD]'
+                          ? 'bg-blue-50 text-[#1D5CE5] ring-1 ring-blue-200'
                           : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
                       <span className="inline-flex min-w-0 items-center gap-2">
                         {isActive ? (
-                          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#3B5BFF]" />
                         ) : (
                           <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                         )}
                         <span className="truncate">{folder.name}</span>
                       </span>
                       <span className="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[10px] font-black text-slate-500 ring-1 ring-slate-200">
-                        {st.tests}
+                        {st?.tests ?? 0}
                       </span>
                     </button>
                   );
@@ -577,422 +713,588 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
           </div>
         </aside>
 
-        {/* ================= RIGHT MAIN WORKSPACE ================= */}
-        <div className="space-y-5 lg:col-span-9">
+        {/* ================= RIGHT FULL-WIDTH WHITE WORKSPACE ================= */}
+        <div className="space-y-6 lg:col-span-9 xl:col-span-10">
           {/* Top Row: Creator Custom Banner (~70%) + Blank Reserved Ad Space (~30%) */}
           <div className="grid gap-4 md:grid-cols-12">
             {/* Creator's Own Banner */}
-            <div className="relative overflow-hidden rounded-3xl border border-[#D8C7FF] bg-gradient-to-r from-[#0B1942] via-[#3B0764] to-[#6D28D9] md:col-span-8 min-h-[155px] shadow-xs">
-              <input
-                ref={bannerInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleBannerUpload}
-                className="hidden"
-              />
-              {bannerUrl ? (
-                <>
-                  <img
-                    src={bannerUrl}
-                    alt={`${academyName} Banner`}
-                    className="h-full min-h-[155px] max-h-[210px] w-full object-cover"
-                  />
-                  <div className="absolute right-3 top-3 flex items-center gap-1.5">
+            <div className="md:col-span-8 space-y-1.5">
+              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0B1942] via-[#3B0764] to-[#3B5BFF] min-h-[160px] shadow-xs">
+                <input
+                  ref={bannerInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleBannerUpload}
+                  className="hidden"
+                />
+                {bannerUrl ? (
+                  <>
+                    <img
+                      src={bannerUrl}
+                      alt={`${academyName} Banner`}
+                      className="h-full min-h-[160px] max-h-[215px] w-full object-cover"
+                    />
+                    <div className="absolute right-3 top-3 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => bannerInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 rounded-xl bg-black/65 px-2.5 py-1.5 text-[11px] font-bold text-white backdrop-blur-xs hover:bg-black/80 cursor-pointer"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" /> Change Banner
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveBanner}
+                        className="inline-flex items-center justify-center rounded-xl bg-black/65 p-1.5 text-white backdrop-blur-xs hover:bg-rose-600 cursor-pointer"
+                        title="Remove Banner"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex h-full min-h-[160px] flex-col items-start justify-between p-5 text-white">
+                    <div>
+                      <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-100">
+                        Academy Banner
+                      </span>
+                      <h2 className="mt-2 text-lg font-black tracking-tight sm:text-xl">
+                        {academyName}
+                      </h2>
+                      <p className="mt-0.5 text-xs font-medium text-blue-100/90">
+                        Upload your coaching banner here to personalize your Question Bank library.
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => bannerInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 rounded-xl bg-black/65 px-2.5 py-1.5 text-[11px] font-bold text-white backdrop-blur-xs hover:bg-black/80 cursor-pointer"
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-black text-[#0B1942] shadow-xs hover:bg-blue-50 cursor-pointer"
                     >
-                      <ImagePlus className="h-3.5 w-3.5" /> Change Banner
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRemoveBanner}
-                      className="inline-flex items-center justify-center rounded-xl bg-black/65 p-1.5 text-white backdrop-blur-xs hover:bg-rose-600 cursor-pointer"
-                      title="Remove Banner"
-                    >
-                      <X className="h-3.5 w-3.5" />
+                      <ImagePlus className="h-3.5 w-3.5 text-[#3B5BFF]" /> Upload Your Banner
                     </button>
                   </div>
-                </>
-              ) : (
-                <div className="flex h-full min-h-[155px] flex-col items-start justify-between p-5 text-white">
-                  <div>
-                    <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-purple-100">
-                      Academy Banner
-                    </span>
-                    <h2 className="mt-2 text-lg font-black tracking-tight sm:text-xl">
-                      {academyName}
-                    </h2>
-                    <p className="mt-0.5 text-xs font-medium text-purple-100/90">
-                      Upload your own coaching banner (Landscape · 1200×360px recommended · 600×180–3000×1200px · Max 3MB).
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => bannerInputRef.current?.click()}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-black text-[#0B1942] shadow-xs hover:bg-purple-50 cursor-pointer"
-                  >
-                    <ImagePlus className="h-3.5 w-3.5 text-[#7C3AED]" /> Upload Your Banner
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
+              <p className="px-1 text-[10.5px] font-semibold text-slate-400">
+                Banner Spec: Recommended <strong className="text-slate-600">1200×360px</strong> (Landscape 10:3) · Min 600×180px · Max 3000×1200px · Max Size <strong className="text-slate-600">3 MB</strong> (JPG / PNG / WebP)
+              </p>
             </div>
 
-            {/* Blank Reserved Ad Space (Intentionally Blank for Platform Ads) */}
+            {/* Blank Reserved Ad Space */}
             <div
               aria-label="Reserved space"
-              className="min-h-[155px] rounded-3xl border border-dashed border-slate-200 bg-slate-50/50 md:col-span-4"
+              className="min-h-[160px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 md:col-span-4"
             />
           </div>
 
-          {/* ================= FOLDER LIBRARY WORKSPACE ================= */}
-          <div className="rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xs space-y-5">
-            {!activeFolder ? (
-              /* ---------- ROOT VIEW: Create Course / Batch / Folder ---------- */
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div>
-                    <h2 className="text-lg font-black text-[#0B1942]">
-                      Courses / Batches / Folders
-                    </h2>
-                    <p className="mt-0.5 text-xs font-medium text-slate-500">
-                      Every folder you create here automatically appears in Course List and in Create MCQ &rarr; Select Folder.
-                    </p>
+          {/* ================= 4 KPI STAT CARDS (BELOW BANNER — SCREENSHOT #2 STYLE) ================= */}
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-[#3B5BFF]">
+                <Layers className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">Total Batches</p>
+                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.totalBatches}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <CheckCircle2 className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">Active Batches</p>
+                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.activeBatches}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
+                <HelpCircle className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">Total MCQs</p>
+                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.totalMcqs}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <ListChecks className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">Tests Created</p>
+                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.testsCreated}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* ================= MAIN WORKSPACE: YOUR BATCHES GRID OR OPENED FOLDER ================= */}
+          {!activeFolder ? (
+            <div className="space-y-5">
+              {/* Your Batches Header + Search + Category Dropdown (Screenshot #2) */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-black text-[#0B1942]">Your Batches</h2>
+                  <p className="text-xs font-medium text-slate-500">
+                    Manage all your learning batches, courses, and folders in one place.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative min-w-[200px] sm:w-56">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={batchSearch}
+                      onChange={(e) => setBatchSearch(e.target.value)}
+                      placeholder="Search batches..."
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#3B5BFF] focus:outline-none"
+                    />
                   </div>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#3B5BFF] focus:outline-none"
+                  >
+                    <option value="all">All Categories</option>
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Status Tabs: All Batches | Active | Draft (Screenshot #2) */}
+              <div className="flex flex-wrap items-center gap-5 border-b border-slate-200 text-xs font-bold">
+                {(
+                  [
+                    { id: 'all', label: 'All Batches', count: kpiStats.totalBatches },
+                    { id: 'active', label: 'Active', count: kpiStats.activeBatches },
+                    { id: 'draft', label: 'Draft', count: kpiStats.draftBatches },
+                  ] as const
+                ).map((t) => {
+                  const isSel = statusFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setStatusFilter(t.id)}
+                      className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 transition cursor-pointer ${
+                        isSel
+                          ? 'border-[#3B5BFF] text-[#3B5BFF]'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                          isSel
+                            ? 'bg-blue-50 text-[#3B5BFF]'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {t.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 3-Column Batch Cards Grid + Dashed "Create a New Batch" Card (Screenshot #1) */}
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {filteredRootFolders.map((folder, idx) => {
+                  const st = folderStats.get(folder.id) ?? {
+                    subFolders: 0,
+                    tests: 0,
+                    mcqs: 0,
+                    subjects: [],
+                    category: 'Course Batch',
+                  };
+                  const headerGrad = CARD_HEADER_GRADIENTS[idx % CARD_HEADER_GRADIENTS.length];
+                  return (
+                    <div
+                      key={folder.id}
+                      className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:border-slate-300 hover:shadow-md"
+                    >
+                      <div>
+                        {/* Colored Gradient Top Banner with Concentric Arcs */}
+                        <div
+                          onClick={() => setActiveFolderId(folder.id)}
+                          className={`relative overflow-hidden bg-gradient-to-r ${headerGrad} px-5 py-4 text-white cursor-pointer`}
+                        >
+                          <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full border border-white/15" />
+                          <div className="pointer-events-none absolute -right-2 -top-2 h-24 w-24 rounded-full border border-white/10" />
+                          <div className="relative flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="truncate text-xl font-black tracking-tight">
+                                {folder.name}
+                              </h3>
+                              <p className="mt-0.5 truncate text-xs font-medium text-white/85">
+                                {st.category}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold shadow-xs ${
+                                folder.isPublished
+                                  ? 'bg-white text-emerald-700'
+                                  : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {folder.isPublished ? 'Active' : 'Draft'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* White Card Body */}
+                        <div className="p-5">
+                          <h4 className="truncate text-sm font-black text-[#0B1942]">
+                            {folder.description || folder.name}
+                          </h4>
+                          <p className="mt-0.5 text-[11.5px] font-medium text-slate-500">
+                            {st.subFolders > 0 ? `${st.subFolders} sub-folder${st.subFolders === 1 ? '' : 's'} · ` : ''}
+                            {st.subjects.length} subject{st.subjects.length === 1 ? '' : 's'}
+                          </p>
+
+                          {/* Subject Pills */}
+                          <div className="mt-3 flex min-h-[26px] flex-wrap items-center gap-1.5">
+                            {st.subjects.length > 0 ? (
+                              st.subjects.slice(0, 4).map((subj) => (
+                                <span
+                                  key={subj}
+                                  className="rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600"
+                                >
+                                  {subj}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="rounded-md border border-dashed border-slate-200 px-2 py-0.5 text-[10.5px] font-medium text-slate-400">
+                                Ready for tests &amp; MCQs
+                              </span>
+                            )}
+                            {st.subjects.length > 4 && (
+                              <span className="text-[10.5px] font-bold text-slate-400">
+                                +{st.subjects.length - 4}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* 3-Column Metrics Row: MCQs | Tests | Subjects */}
+                          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3.5">
+                            <div>
+                              <p className="text-base font-black text-[#0B1942]">{st.mcqs}</p>
+                              <p className="text-[11px] font-medium text-slate-500">MCQs</p>
+                            </div>
+                            <div>
+                              <p className="text-base font-black text-[#0B1942]">{st.tests}</p>
+                              <p className="text-[11px] font-medium text-slate-500">Tests</p>
+                            </div>
+                            <div>
+                              <p className="text-base font-black text-[#0B1942]">{st.subjects.length}</p>
+                              <p className="text-[11px] font-medium text-slate-500">Subjects</p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bottom Action Row: Manage Batch + Edit + Delete */}
+                      <div className="flex items-center gap-2 px-5 pb-4">
+                        <button
+                          type="button"
+                          onClick={() => setActiveFolderId(folder.id)}
+                          className="flex-1 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-[#0B1942] transition hover:border-[#3B5BFF] hover:bg-blue-50/40 hover:text-[#3B5BFF] cursor-pointer"
+                        >
+                          Manage Batch
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => openRenameForTarget(folder)}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#0B1942] cursor-pointer"
+                          title="Rename Batch / Folder"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Delete batch/folder "${folder.name}" (${st.subFolders} sub-folder(s), ${st.tests} linked test(s))? Original tests in Test List remain safe.`,
+                              )
+                            ) {
+                              void onDeleteFolder(folder.id);
+                            }
+                          }}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          title="Delete Batch / Folder"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Dashed "Create a New Batch" Card (Screenshot #1) */}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openCreateModal(null)}
+                  className="flex min-h-[290px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 text-center transition hover:border-[#3B5BFF] hover:bg-blue-50/20 cursor-pointer"
+                >
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-[#3B5BFF]">
+                    <Plus className="h-6 w-6" />
+                  </div>
+                  <h3 className="mt-3.5 text-sm font-black text-[#0B1942]">
+                    Create a New Batch
+                  </h3>
+                  <p className="mt-1 max-w-[210px] text-xs font-medium text-slate-500">
+                    Set up your batch / course / folder and start adding your MCQs.
+                  </p>
+                  <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#3B5BFF]">
+                    + Create Batch / Folder
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* ================= INSIDE OPENED FOLDER VIEW ================= */
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
+              {/* Breadcrumb + Action Buttons (Create Folder, Rename Folder, Import Test, Delete Folder) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
+                    <button
+                      type="button"
+                      onClick={() => setActiveFolderId(null)}
+                      className="inline-flex items-center gap-1 text-[#3B5BFF] hover:underline cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3 w-3" /> All Batches
+                    </button>
+                    {breadcrumbs.map((crumb, idx) => (
+                      <React.Fragment key={crumb.id}>
+                        <ChevronRight className="h-3 w-3 text-slate-400" />
+                        <button
+                          type="button"
+                          onClick={() => setActiveFolderId(crumb.id)}
+                          className={`truncate max-w-[160px] cursor-pointer ${
+                            idx === breadcrumbs.length - 1
+                              ? 'font-black text-[#0B1942]'
+                              : 'hover:text-[#3B5BFF]'
+                          }`}
+                        >
+                          {crumb.name}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <h2 className="mt-1 truncate text-lg font-black text-[#0B1942]">
+                    {activeFolder.name}
+                  </h2>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => openCreateModal(null)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-60 cursor-pointer"
+                    onClick={() => openCreateModal(activeFolder.id)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-60 cursor-pointer"
                   >
-                    <FolderPlus className="h-4 w-4" /> Create Course / Batch / Folder
+                    <FolderPlus className="h-3.5 w-3.5" /> Create Folder
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !renameTargetInsideFolder}
+                    onClick={() => openRenameForTarget(renameTargetInsideFolder)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-[#0B1942] hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    {selectedSubFolderId && renameTargetInsideFolder
+                      ? `Rename "${renameTargetInsideFolder.name}"`
+                      : 'Rename Folder'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={openImportModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Import Test
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !renameTargetInsideFolder}
+                    onClick={() => {
+                      if (!renameTargetInsideFolder) return;
+                      const st = folderStats.get(renameTargetInsideFolder.id);
+                      if (
+                        window.confirm(
+                          `Delete folder "${renameTargetInsideFolder.name}" (${st?.subFolders ?? 0} sub-folder(s), ${st?.tests ?? 0} linked test(s))? Original tests in Test List remain safe.`,
+                        )
+                      ) {
+                        void onDeleteFolder(renameTargetInsideFolder.id);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {selectedSubFolderId && renameTargetInsideFolder ? 'Delete Selected' : 'Delete Folder'}
                   </button>
                 </div>
+              </div>
 
-                {rootFolders.length === 0 ? (
-                  <div className="flex min-h-[220px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#D8C7FF] bg-[#FAF8FF] p-8 text-center">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EDE6FF] text-[#6D28D9]">
-                      <FolderPlus className="h-6 w-6" />
-                    </div>
-                    <h3 className="mt-3 text-sm font-black text-[#0B1942]">
-                      Start Your Course Library
-                    </h3>
-                    <p className="mt-1 max-w-sm text-xs font-medium text-slate-500">
-                      Create your first Course, Batch, or Folder to organize tests and sub-folders cleanly.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => openCreateModal(null)}
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-black text-white hover:bg-[#6D28D9] cursor-pointer"
-                    >
-                      <FolderPlus className="h-4 w-4" /> Create Course / Batch / Folder
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
-                    {rootFolders.map((folder) => {
-                      const st = folderStats.get(folder.id) ?? { subFolders: 0, tests: 0 };
+              {/* Sub-Folders inside this Folder */}
+              {childFolders.length > 0 && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                    Sub-Folders ({childFolders.length}) — click to select or Open
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {childFolders.map((sub) => {
+                      const st = folderStats.get(sub.id);
+                      const isSelected = selectedSubFolderId === sub.id;
                       return (
                         <div
-                          key={folder.id}
-                          className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-[#C4B5FD] hover:shadow-sm"
+                          key={sub.id}
+                          onClick={() =>
+                            setSelectedSubFolderId((cur) => (cur === sub.id ? null : sub.id))
+                          }
+                          onDoubleClick={() => setActiveFolderId(sub.id)}
+                          className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 transition cursor-pointer ${
+                            isSelected
+                              ? 'border-[#3B5BFF] bg-blue-50/40 ring-1 ring-blue-200'
+                              : 'border-slate-200 bg-white hover:border-blue-300'
+                          }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setActiveFolderId(folder.id)}
-                              className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
-                            >
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-200/70">
-                                <Folder className="h-5 w-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-black text-[#0B1942] group-hover:text-[#6D28D9]">
-                                  {folder.name}
-                                </p>
-                                <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-                                  {st.subFolders} Sub-folder{st.subFolders === 1 ? '' : 's'} · {st.tests} Test{st.tests === 1 ? '' : 's'}
-                                </p>
-                              </div>
-                            </button>
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => openRenameForTarget(folder)}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#0B1942] cursor-pointer"
-                                title="Rename Folder"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Delete folder "${folder.name}" (${st.subFolders} sub-folder(s), ${st.tests} linked test(s))? Original tests in Test List remain safe.`,
-                                    )
-                                  ) {
-                                    void onDeleteFolder(folder.id);
-                                  }
-                                }}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                                title="Delete Folder"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          {folder.description && (
-                            <p className="mt-2.5 line-clamp-2 text-[11px] font-medium text-slate-500">
-                              {folder.description}
-                            </p>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setActiveFolderId(folder.id)}
-                            className="mt-3 inline-flex items-center justify-center gap-1 rounded-xl border border-[#D8C7FF] bg-[#FAF8FF] px-3 py-1.5 text-[11px] font-extrabold text-[#6D28D9] hover:bg-[#EDE6FF] cursor-pointer"
-                          >
-                            Open Folder <ChevronRight className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            ) : (
-              /* ---------- INSIDE OPENED FOLDER VIEW ---------- */
-              <>
-                {/* Breadcrumb + 3 Action Buttons (Create Folder, Rename Folder, Import Test) */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
-                      <button
-                        type="button"
-                        onClick={() => setActiveFolderId(null)}
-                        className="inline-flex items-center gap-1 text-[#6D28D9] hover:underline cursor-pointer"
-                      >
-                        <ArrowLeft className="h-3 w-3" /> Course List
-                      </button>
-                      {breadcrumbs.map((crumb, idx) => (
-                        <React.Fragment key={crumb.id}>
-                          <ChevronRight className="h-3 w-3 text-slate-400" />
-                          <button
-                            type="button"
-                            onClick={() => setActiveFolderId(crumb.id)}
-                            className={`truncate max-w-[160px] cursor-pointer ${
-                              idx === breadcrumbs.length - 1
-                                ? 'font-black text-[#0B1942]'
-                                : 'hover:text-[#6D28D9]'
-                            }`}
-                          >
-                            {crumb.name}
-                          </button>
-                        </React.Fragment>
-                      ))}
-                    </div>
-                    <h2 className="mt-1 truncate text-lg font-black text-[#0B1942]">
-                      {activeFolder.name}
-                    </h2>
-                  </div>
-
-                  {/* 3 Dedicated Inside-Folder Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => openCreateModal(activeFolder.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-60 cursor-pointer"
-                    >
-                      <FolderPlus className="h-3.5 w-3.5" /> Create Folder
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !renameTargetInsideFolder}
-                      onClick={() => openRenameForTarget(renameTargetInsideFolder)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-[#0B1942] hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
-                      title={
-                        selectedSubFolderId && renameTargetInsideFolder
-                          ? `Rename selected sub-folder "${renameTargetInsideFolder.name}"`
-                          : `Rename current folder "${activeFolder.name}"`
-                      }
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      {selectedSubFolderId && renameTargetInsideFolder
-                        ? `Rename "${renameTargetInsideFolder.name}"`
-                        : 'Rename Folder'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={openImportModal}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Import Test
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !renameTargetInsideFolder}
-                      onClick={() => {
-                        if (!renameTargetInsideFolder) return;
-                        const st = folderStats.get(renameTargetInsideFolder.id) ?? { subFolders: 0, tests: 0 };
-                        if (
-                          window.confirm(
-                            `Delete folder "${renameTargetInsideFolder.name}" (${st.subFolders} sub-folder(s), ${st.tests} linked test(s))? Original tests in Test List remain safe.`,
-                          )
-                        ) {
-                          void onDeleteFolder(renameTargetInsideFolder.id);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-600 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
-                      title="Delete Folder"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {selectedSubFolderId && renameTargetInsideFolder ? 'Delete Selected' : 'Delete Folder'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sub-Folders inside this Folder */}
-                {childFolders.length > 0 && (
-                  <div className="space-y-2.5">
-                    <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
-                      Sub-Folders ({childFolders.length}) — click to select or double-click / Open
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                      {childFolders.map((sub) => {
-                        const st = folderStats.get(sub.id) ?? { subFolders: 0, tests: 0 };
-                        const isSelected = selectedSubFolderId === sub.id;
-                        return (
-                          <div
-                            key={sub.id}
-                            onClick={() =>
-                              setSelectedSubFolderId((cur) => (cur === sub.id ? null : sub.id))
-                            }
-                            onDoubleClick={() => setActiveFolderId(sub.id)}
-                            className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 transition cursor-pointer ${
-                              isSelected
-                                ? 'border-[#7C3AED] bg-[#FAF8FF] ring-1 ring-[#C4B5FD]'
-                                : 'border-slate-200 bg-white hover:border-[#C4B5FD]'
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                                <Folder className="h-4 w-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-black text-[#0B1942]">
-                                  {sub.name}
-                                </p>
-                                <p className="text-[10px] font-semibold text-slate-500">
-                                  {st.subFolders} Sub · {st.tests} Tests
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setActiveFolderId(sub.id);
-                                }}
-                                className="rounded-lg bg-[#EDE6FF] px-2.5 py-1 text-[10px] font-black text-[#6D28D9] hover:bg-[#DDD6FE] cursor-pointer"
-                              >
-                                Open
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (
-                                    window.confirm(
-                                      `Delete sub-folder "${sub.name}" (${st.subFolders} sub-folder(s), ${st.tests} linked test(s))?`,
-                                    )
-                                  ) {
-                                    void onDeleteFolder(sub.id);
-                                  }
-                                }}
-                                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                                title="Delete Sub-Folder"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Tests inside this Folder */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
-                      Tests in this Folder ({activeFolderTests.length})
-                    </p>
-                  </div>
-
-                  {activeFolderTests.length === 0 ? (
-                    <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 p-6 text-center">
-                      <p className="text-xs font-bold text-slate-600">
-                        No tests inside "{activeFolder.name}" yet.
-                      </p>
-                      <p className="mt-1 text-[11px] font-medium text-slate-500">
-                        Click <strong>Import Test</strong> above to bring tests from your Test List, or create a new test in <strong>Create MCQ</strong> and select this folder.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-                      {activeFolderTests.map((t) => (
-                        <div
-                          key={t.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
-                        >
-                          <div className="flex min-w-0 items-center gap-3">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1D5CE5]">
-                              <FileText className="h-4 w-4" />
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                              <Folder className="h-4 w-4" />
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate text-xs font-black text-[#0B1942]">{t.name}</p>
-                              <p className="text-[11px] font-semibold text-slate-500">
-                                {t.examLevel ? `${t.examLevel} · ` : ''}
-                                {t.subject} · {t.questionCount} Qs
-                                {t.durationMinutes ? ` · ${t.durationMinutes} min` : ''}
+                              <p className="truncate text-xs font-black text-[#0B1942]">
+                                {sub.name}
+                              </p>
+                              <p className="text-[10px] font-semibold text-slate-500">
+                                {st?.subFolders ?? 0} Sub · {st?.tests ?? 0} Tests · {st?.mcqs ?? 0} MCQs
                               </p>
                             </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => onOpenTestEditor(t.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#8B5CF6] px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#7C3AED] cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveFolderId(sub.id);
+                              }}
+                              className="rounded-lg bg-blue-50 px-2.5 py-1 text-[10px] font-black text-[#1D5CE5] hover:bg-blue-100 cursor-pointer"
                             >
-                              <Edit3 className="h-3 w-3" /> Manage Qs
+                              Open
                             </button>
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => void onRemoveTestFromFolder(activeFolder.id, t.id)}
-                              className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
-                              title="Remove from this folder (stays safe in Test List)"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (
+                                  window.confirm(
+                                    `Delete sub-folder "${sub.name}" (${st?.subFolders ?? 0} sub-folder(s), ${st?.tests ?? 0} linked test(s))?`,
+                                  )
+                                ) {
+                                  void onDeleteFolder(sub.id);
+                                }
+                              }}
+                              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                              title="Delete Sub-Folder"
                             >
-                              Remove
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    })}
+                  </div>
                 </div>
-              </>
-            )}
-          </div>
+              )}
+
+              {/* Tests inside this Folder — with Manage, Preview Test, Share Private Link, Remove */}
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                  Tests in this Folder ({activeFolderTests.length})
+                </p>
+
+                {activeFolderTests.length === 0 ? (
+                  <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 p-6 text-center">
+                    <p className="text-xs font-bold text-slate-600">
+                      No tests inside &ldquo;{activeFolder.name}&rdquo; yet.
+                    </p>
+                    <p className="mt-1 text-[11px] font-medium text-slate-500">
+                      Click <strong>Import Test</strong> above to bring tests from your Test List, or create a new test in <strong>Create MCQ</strong> / <strong>Create MCQ by AI</strong>.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+                    {activeFolderTests.map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1D5CE5]">
+                            <FileText className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-black text-[#0B1942]">{t.name}</p>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              {t.examLevel ? `${t.examLevel} · ` : ''}
+                              {t.subject} · {t.questionCount} MCQs
+                              {t.durationMinutes ? ` · ${t.durationMinutes} min` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenTestEditor(t.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                          >
+                            <Edit3 className="h-3 w-3" /> Manage
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPreviewTest(t.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            <Eye className="h-3 w-3" /> Preview Test
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSharePrivateTestLink(t)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-blue-100 cursor-pointer"
+                          >
+                            <Share2 className="h-3 w-3" /> Share Private Link
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onRemoveTestFromFolder(activeFolder.id, t.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                            title="Remove from this folder (stays safe in Test List)"
+                          >
+                            <Trash2 className="h-3 w-3" /> Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1001,7 +1303,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <form
             onSubmit={submitCreateFolder}
-            className="w-full max-w-md rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xl space-y-4"
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-[#0B1942]">
@@ -1026,20 +1328,20 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   required
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder={createParentId ? 'e.g. Chapter 1, Mock Set A' : 'e.g. SSC CGL 2026, MPPSC Prelims'}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#7C3AED] focus:outline-none"
+                  placeholder={createParentId ? 'e.g. Chapter 1, Mock Set A' : 'e.g. Class 6, SSC CGL 2026, Diploma'}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
                 />
               </div>
               <div>
                 <label className="block text-xs font-extrabold text-[#0B1942]">
-                  Short Note (Optional)
+                  Subtitle / Short Description (Optional)
                 </label>
                 <input
                   type="text"
                   value={newFolderDesc}
                   onChange={(e) => setNewFolderDesc(e.target.value)}
-                  placeholder="Optional description"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#7C3AED] focus:outline-none"
+                  placeholder="e.g. RMS Entrance — Class 6"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
                 />
               </div>
             </div>
@@ -1054,7 +1356,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-black text-white hover:bg-[#6D28D9] disabled:opacity-60 cursor-pointer"
+                className="rounded-xl bg-[#3B5BFF] px-4 py-2 text-xs font-black text-white hover:bg-[#2E4CE0] disabled:opacity-60 cursor-pointer"
               >
                 {busy ? 'Creating...' : 'Create'}
               </button>
@@ -1068,7 +1370,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <form
             onSubmit={submitRename}
-            className="w-full max-w-md rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xl space-y-4"
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-[#0B1942]">Rename Folder</h3>
@@ -1088,7 +1390,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 required
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#3B5BFF] focus:outline-none"
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -1102,7 +1404,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-black text-white hover:bg-[#6D28D9] disabled:opacity-60 cursor-pointer"
+                className="rounded-xl bg-[#3B5BFF] px-4 py-2 text-xs font-black text-white hover:bg-[#2E4CE0] disabled:opacity-60 cursor-pointer"
               >
                 {busy ? 'Saving...' : 'Save Name'}
               </button>
@@ -1114,11 +1416,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       {/* ================= IMPORT TEST FROM TEST LIST MODAL ================= */}
       {showImportModal && activeFolder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[85vh] w-full max-w-xl flex-col rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xl">
+          <div className="flex max-h-[85vh] w-full max-w-xl flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-black text-[#0B1942]">
-                  Import Tests into "{activeFolder.name}"
+                  Import Tests into &ldquo;{activeFolder.name}&rdquo;
                 </h3>
                 <p className="text-[11px] font-medium text-slate-500">
                   Select tests from your Test List to add them into this folder.
@@ -1140,7 +1442,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 value={importSearch}
                 onChange={(e) => setImportSearch(e.target.value)}
                 placeholder="Search Test List by test name, course, or subject..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold focus:border-[#3B5BFF] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -1163,7 +1465,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                         alreadyIn
                           ? 'border-emerald-200 bg-emerald-50/50 opacity-70 cursor-not-allowed'
                           : checked
-                            ? 'border-[#7C3AED] bg-[#FAF8FF] ring-1 ring-[#C4B5FD] cursor-pointer'
+                            ? 'border-[#3B5BFF] bg-blue-50/40 ring-1 ring-blue-200 cursor-pointer'
                             : 'border-slate-200 bg-white hover:bg-slate-50 cursor-pointer'
                       }`}
                     >
@@ -1181,7 +1483,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                         <span
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
                             checked
-                              ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                              ? 'border-[#3B5BFF] bg-[#3B5BFF] text-white'
                               : 'border-slate-300 bg-white'
                           }`}
                         >

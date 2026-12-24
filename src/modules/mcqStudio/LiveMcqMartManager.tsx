@@ -106,7 +106,7 @@ const slugifyAcademy = (handle?: string, name?: string): string => {
   return base.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'academy';
 };
 
-const buildCleanTestShareUrl = (test: McqQuestionBankFolder, academyHandle?: string, academyName?: string): string => {
+export const buildCleanTestShareUrl = (test: McqQuestionBankFolder, academyHandle?: string, academyName?: string): string => {
   const slug = slugifyAcademy(academyHandle, academyName);
   const rawCode = (test.shareSlug || test.id).trim();
   const code = /^t-[a-z0-9-]+$/i.test(rawCode) ? rawCode : `t-${rawCode}`;

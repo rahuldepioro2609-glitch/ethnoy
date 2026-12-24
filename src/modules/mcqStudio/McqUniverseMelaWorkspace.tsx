@@ -2,19 +2,26 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
+  Copy,
+  CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Folder,
   IndianRupee,
   Loader2,
+  QrCode,
   RefreshCw,
   Search,
   ShoppingBag,
   Sparkles,
   Store,
+  Wallet,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { buildUpiUri } from '../../utils/subscription';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
 import type { McqMartFolderItem, McqQuestionBankFolder, McqBankQuestionItem, McqWallet } from './types';
 
 export interface UniverseMelaItem {
@@ -45,6 +52,9 @@ export interface UniverseMelaItem {
 interface McqUniverseMelaWorkspaceProps {
   myFolders: McqMartFolderItem[];
   walletBalancePaise: number;
+  upiId?: string;
+  upiPayeeName?: string;
+  onOpenRecharge?: () => void;
   onImported: (result: {
     importedTests: McqQuestionBankFolder[];
     importedQuestions: McqBankQuestionItem[];
@@ -59,6 +69,9 @@ interface McqUniverseMelaWorkspaceProps {
 export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> = ({
   myFolders,
   walletBalancePaise,
+  upiId = '8816876007@jio',
+  upiPayeeName = 'ELTNOY Technology',
+  onOpenRecharge,
   onImported,
   onOpenMyLibrary,
   notify,
@@ -71,7 +84,23 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
 
   const [buyingItem, setBuyingItem] = useState<UniverseMelaItem | null>(null);
   const [selectedTargetFolderId, setSelectedTargetFolderId] = useState('');
+  const [paymentMode, setPaymentMode] = useState<'wallet' | 'gateway'>('wallet');
   const [purchasing, setPurchasing] = useState(false);
+
+  const buyingUpiUri = useMemo(() => {
+    if (!buyingItem || buyingItem.b2bPricePaise <= 0) return '';
+    return buildUpiUri({
+      upiId,
+      payeeName: upiPayeeName,
+      amountPaise: Math.max(100, Math.round(buyingItem.b2bPricePaise)),
+      note: `ELTNOY B2B ${buyingItem.title}`.slice(0, 48),
+    });
+  }, [buyingItem, upiId, upiPayeeName]);
+
+  const buyingQrSvg = useMemo(() => {
+    if (!buyingUpiUri) return '';
+    return generateQrSvgMarkup(buyingUpiUri, 152);
+  }, [buyingUpiUri]);
 
   const loadMela = useCallback(async () => {
     setLoading(true);
@@ -414,6 +443,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                       onClick={() => {
                         setBuyingItem(item);
                         setSelectedTargetFolderId('');
+                        setPaymentMode(item.b2bPricePaise > 0 && walletBalancePaise < item.b2bPricePaise ? 'gateway' : 'wallet');
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
                     >
@@ -476,6 +506,100 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
               </div>
             </div>
 
+            {buyingItem.b2bPricePaise > 0 && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMode('wallet')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                      paymentMode === 'wallet'
+                        ? 'bg-white text-[#0B1942] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Wallet className="h-3.5 w-3.5 text-emerald-600" />
+                    MCQ Wallet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMode('gateway')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                      paymentMode === 'gateway'
+                        ? 'bg-white text-[#0B1942] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <CreditCard className="h-3.5 w-3.5 text-[#1D5CE5]" />
+                    ELTNOY Gateway
+                  </button>
+                </div>
+
+                {paymentMode === 'gateway' && (
+                  <div className="rounded-2xl border border-[#C7D7FE] bg-[#F8FAFF] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
+                        <QrCode className="h-4 w-4 text-[#1D5CE5]" />
+                        ELTNOY UPI Payment Gateway
+                      </span>
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                        0% Gateway Fee
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center gap-3.5">
+                      {buyingQrSvg && (
+                        <div
+                          className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-xs"
+                          dangerouslySetInnerHTML={{ __html: buyingQrSvg }}
+                        />
+                      )}
+                      <div className="flex-1 space-y-2 text-center sm:text-left">
+                        <p className="text-[11px] font-bold text-slate-600">
+                          Scan &amp; pay{' '}
+                          <span className="font-black text-[#0B1942]">
+                            ₹{Math.round(buyingItem.b2bPricePaise / 100)}
+                          </span>{' '}
+                          via PhonePe, GPay, Paytm, or any UPI app to credit your ELTNOY Wallet.
+                        </p>
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5">
+                          <span className="truncate font-mono text-[11px] font-bold text-[#0B1942]">
+                            {upiId}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (navigator.clipboard?.writeText) {
+                                void navigator.clipboard.writeText(upiId).then(() => {
+                                  notify('ok', `UPI ID copied: ${upiId}`);
+                                });
+                              }
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-extrabold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" /> Copy
+                          </button>
+                        </div>
+                        {onOpenRecharge && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuyingItem(null);
+                              onOpenRecharge();
+                            }}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1D5CE5] px-3 py-2 text-[11px] font-black text-white shadow-xs hover:bg-[#174BC0] cursor-pointer"
+                          >
+                            Open Payment Gateway &amp; Submit UTR
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label className="block text-xs font-extrabold text-[#0B1942]">
                 Import Directly into Your Folder (Optional)
@@ -505,23 +629,39 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                disabled={purchasing || walletBalancePaise < buyingItem.b2bPricePaise}
-                onClick={() => void handleConfirmPurchase()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
-              >
-                {purchasing ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {buyingItem.b2bPricePaise > 0 ? 'Confirm Buy & Import' : 'Import Now'}
-                  </>
-                )}
-              </button>
+              {paymentMode === 'gateway' && buyingItem.b2bPricePaise > 0 && walletBalancePaise < buyingItem.b2bPricePaise ? (
+                onOpenRecharge && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuyingItem(null);
+                      onOpenRecharge();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-5 py-2 text-xs font-black text-white shadow-xs hover:bg-[#174BC0] cursor-pointer"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    Complete Payment &amp; Recharge
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  disabled={purchasing || walletBalancePaise < buyingItem.b2bPricePaise}
+                  onClick={() => void handleConfirmPurchase()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
+                >
+                  {purchasing ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {buyingItem.b2bPricePaise > 0 ? 'Confirm Buy & Import' : 'Import Now'}
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>
