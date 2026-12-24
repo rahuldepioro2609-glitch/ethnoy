@@ -148,6 +148,22 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
       notify('err', 'Generate at least 1 MCQ first.');
       return;
     }
+    for (let i = 0; i < draftQuestions.length; i += 1) {
+      const q = draftQuestions[i];
+      if (!q.questionText.trim()) {
+        notify('err', `Question #${i + 1} has empty question text. Please fill or remove it.`);
+        return;
+      }
+      const nonEmptyOpts = q.options.filter((opt) => opt.trim().length > 0);
+      if (nonEmptyOpts.length < 2) {
+        notify('err', `Question #${i + 1} needs at least 2 non-empty options.`);
+        return;
+      }
+      if (!q.options[q.correctIndex]?.trim()) {
+        notify('err', `Question #${i + 1}'s selected correct answer option is empty.`);
+        return;
+      }
+    }
     const finalName = testName.trim() || `${topic.trim() || subject.trim()} — AI Test`;
     setSaving(true);
     try {

@@ -268,17 +268,32 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     }
   }, [bannerStorageKey, logoStorageKey]);
 
-  // If the currently opened folder was deleted, step back safely
+  // If the currently opened folder or selected sub-folder was deleted, step back safely
   useEffect(() => {
     if (activeFolderId && !folders.some((f) => f.id === activeFolderId)) {
       setActiveFolderId(null);
       setSelectedSubFolderId(null);
+    } else if (selectedSubFolderId && !folders.some((f) => f.id === selectedSubFolderId)) {
+      setSelectedSubFolderId(null);
     }
-  }, [activeFolderId, folders]);
+  }, [activeFolderId, selectedSubFolderId, folders]);
 
   useEffect(() => {
     setSelectedSubFolderId(null);
   }, [activeFolderId]);
+
+  // Close open modals cleanly on Escape key (unless a save/import is in-flight)
+  useEffect(() => {
+    if (!showCreateModal && !renamingFolder && !showImportModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || busy) return;
+      if (showImportModal) setShowImportModal(false);
+      else if (renamingFolder) setRenamingFolder(null);
+      else if (showCreateModal) setShowCreateModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCreateModal, renamingFolder, showImportModal, busy]);
 
   const folderById = useMemo(() => {
     const map = new Map<string, McqMartFolderItem>();
@@ -516,9 +531,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     if (!file) return;
     try {
       const dataUrl = await validateAndCompressImage(file, 'logo');
-      window.localStorage.setItem(logoStorageKey, dataUrl);
       setCustomLogoUrl(dataUrl);
-      notify('ok', 'Creator 1:1 logo updated!');
+      try {
+        window.localStorage.setItem(logoStorageKey, dataUrl);
+        notify('ok', 'Creator 1:1 logo updated!');
+      } catch {
+        notify('ok', 'Logo applied for this session (browser storage is full — clear site cache to persist).');
+      }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not save logo.');
     }
@@ -540,9 +559,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     if (!file) return;
     try {
       const dataUrl = await validateAndCompressImage(file, 'banner');
-      window.localStorage.setItem(bannerStorageKey, dataUrl);
       setBannerUrl(dataUrl);
-      notify('ok', 'Academy banner updated!');
+      try {
+        window.localStorage.setItem(bannerStorageKey, dataUrl);
+        notify('ok', 'Academy banner updated!');
+      } catch {
+        notify('ok', 'Banner applied for this session (browser storage is full — try a smaller image to persist).');
+      }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not save banner.');
     }
@@ -1423,7 +1446,10 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
       {/* ================= CREATE COURSE / BATCH / FOLDER MODAL ================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget && !busy) setShowCreateModal(false); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
           <form
             onSubmit={submitCreateFolder}
             className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
@@ -1490,7 +1516,10 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
       {/* ================= RENAME FOLDER MODAL ================= */}
       {renamingFolder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget && !busy) setRenamingFolder(null); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
           <form
             onSubmit={submitRename}
             className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
@@ -1538,7 +1567,10 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
       {/* ================= IMPORT TEST / IMPORT FOLDER MODAL ================= */}
       {showImportModal && activeFolder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget && !busy) setShowImportModal(false); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
           <div className="flex max-h-[86vh] w-full max-w-2xl flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>

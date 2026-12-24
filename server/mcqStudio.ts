@@ -5046,27 +5046,40 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const src = folderMap.get(srcId);
       if (!src) return;
 
-      const newId = `mcqmf-${randomUUID().slice(0, 12)}`;
-      await database.query(
-        `INSERT INTO mcq_studio_mart_folders (
-           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
-           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [
-          newId,
-          user.id,
-          newParentId,
-          src.name,
-          src.description || '',
-          src.iconKey || 'folder',
-          src.logoUrl || '',
-          Boolean(src.sellB2c),
-          Number(src.b2cPricePaise ?? 0),
-          Boolean(src.sellB2b),
-          Number(src.b2bPricePaise ?? 0),
-          Boolean(src.isPublished),
-        ],
+      // Deduplication guard: if target parent already has a child with the same normalized name, merge into it
+      const existingSibling = await database.query(
+        `SELECT id FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND parent_folder_id = $2 AND LOWER(TRIM(name)) = LOWER(TRIM($3))
+          LIMIT 1`,
+        [user.id, newParentId, src.name],
       );
+
+      let newId: string;
+      if (existingSibling.rows[0]) {
+        newId = String(existingSibling.rows[0].id);
+      } else {
+        newId = `mcqmf-${randomUUID().slice(0, 12)}`;
+        await database.query(
+          `INSERT INTO mcq_studio_mart_folders (
+             id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+             sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [
+            newId,
+            user.id,
+            newParentId,
+            src.name,
+            src.description || '',
+            src.iconKey || 'folder',
+            src.logoUrl || '',
+            Boolean(src.sellB2c),
+            Number(src.b2cPricePaise ?? 0),
+            Boolean(src.sellB2b),
+            Number(src.b2bPricePaise ?? 0),
+            Boolean(src.isPublished),
+          ],
+        );
+      }
       importedFolderCount += 1;
 
       for (const testId of src.testIds) {
@@ -5651,15 +5664,43 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
 
-    // Attach imported tests directly to the creator's chosen Course Folder if specified
+    // Attach imported tests to the chosen Course Folder AND auto-sync across same-name/category folders
     if (targetFolderId && importedTestIds.length > 0) {
-      for (const tid of importedTestIds) {
-        await database.query(
-          `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
-          [`mcqmft-${randomUUID().slice(0, 12)}`, targetFolderId, tid, user.id],
+      const targetFolderRes = await database.query(
+        'SELECT id, name, description FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        [targetFolderId, user.id],
+      );
+      const tf = targetFolderRes.rows[0];
+      let syncFolderIds: string[] = [targetFolderId];
+      if (tf) {
+        const matchingRes = await database.query(
+          `SELECT id
+             FROM mcq_studio_mart_folders
+            WHERE teacher_id = $1
+              AND (
+                id = $2
+                OR (
+                  LOWER(TRIM(name)) = LOWER(TRIM($3))
+                  AND (
+                    COALESCE(TRIM(description), '') = ''
+                    OR COALESCE(TRIM($4), '') = ''
+                    OR LOWER(TRIM(description)) = LOWER(TRIM($4))
+                  )
+                )
+              )`,
+          [user.id, targetFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
         );
+        syncFolderIds = matchingRes.rows.map((r) => String(r.id));
+      }
+      for (const fid of syncFolderIds) {
+        for (const tid of importedTestIds) {
+          await database.query(
+            `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+            [`mcqmft-${randomUUID().slice(0, 12)}`, fid, tid, user.id],
+          );
+        }
       }
     }
 

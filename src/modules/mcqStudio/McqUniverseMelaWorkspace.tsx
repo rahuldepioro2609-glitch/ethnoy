@@ -102,6 +102,37 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
     return generateQrSvgMarkup(buyingUpiUri, 152);
   }, [buyingUpiUri]);
 
+  const copyUpiSafely = async (value: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        notify('ok', `UPI ID copied: ${value}`);
+        return;
+      }
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      notify('ok', `UPI ID copied: ${value}`);
+    } catch {
+      notify('err', `Could not copy automatically. UPI ID: ${value}`);
+    }
+  };
+
+  useEffect(() => {
+    if (!buyingItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !purchasing) setBuyingItem(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [buyingItem, purchasing]);
+
   const loadMela = useCallback(async () => {
     setLoading(true);
     try {
@@ -460,7 +491,10 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
 
       {/* ================= PURCHASE & IMPORT TO FOLDER MODAL ================= */}
       {buyingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget && !purchasing) setBuyingItem(null); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+        >
           <div className="w-full max-w-md rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -569,11 +603,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                           <button
                             type="button"
                             onClick={() => {
-                              if (navigator.clipboard?.writeText) {
-                                void navigator.clipboard.writeText(upiId).then(() => {
-                                  notify('ok', `UPI ID copied: ${upiId}`);
-                                });
-                              }
+                              void copyUpiSafely(upiId);
                             }}
                             className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-extrabold text-slate-700 hover:bg-slate-200 cursor-pointer"
                           >
