@@ -537,6 +537,31 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [uploadingRecording, setUploadingRecording] = useState(false);
   const recordingStartedAtRef = useRef<number>(0);
 
+  // Academy persistent branding (synced across Chrome profiles/devices)
+  const [academyBannerUrl, setAcademyBannerUrl] = useState('');
+  const [academyCustomLogoUrl, setAcademyCustomLogoUrl] = useState('');
+
+  useEffect(() => {
+    if (!isSignedIn) {
+      setAcademyBannerUrl('');
+      setAcademyCustomLogoUrl('');
+      return;
+    }
+    let cancelled = false;
+    void apiRequest<{ bannerUrl?: string; logoUrl?: string }>('/api/mcq-studio/academy-branding')
+      .then((res) => {
+        if (cancelled) return;
+        setAcademyBannerUrl(res.bannerUrl || '');
+        setAcademyCustomLogoUrl(res.logoUrl || '');
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSignedIn, teacherAccount?.id]);
+
   // My Channel Editor state
   const [myChannel, setMyChannel] = useState<McqChannelProfile | null>(null);
   const [chHandle, setChHandle] = useState('');
@@ -2581,7 +2606,32 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleImportFoldersToMartFolder = async (targetFolderId: string, sourceFolderIds: string[]) => {
+  const handleSaveAcademyBranding = async (patch: { bannerUrl?: string; logoUrl?: string }) => {
+    try {
+      const res = await apiRequest<{ bannerUrl?: string; logoUrl?: string }>('/api/mcq-studio/academy-branding', {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      if (patch.bannerUrl !== undefined) {
+        setAcademyBannerUrl(res.bannerUrl ?? patch.bannerUrl);
+      }
+      if (patch.logoUrl !== undefined) {
+        const nextLogo = res.logoUrl ?? patch.logoUrl;
+        setAcademyCustomLogoUrl(nextLogo);
+        setMyChannel((prev) => (prev ? { ...prev, logoUrl: nextLogo } : prev));
+        setTeacherAccount((prev) => (prev ? { ...prev, logoUrl: nextLogo } : prev));
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not save academy branding to server.');
+      throw err;
+    }
+  };
+
+  const handleImportFoldersToMartFolder = async (
+    targetFolderId: string,
+    sourceFolderIds: string[],
+    interconnected = true,
+  ) => {
     setMartFolderBusy(true);
     try {
       const res = await apiRequest<{
@@ -2590,12 +2640,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         importedTestCount?: number;
       }>(`/api/mcq-studio/mart-folders/${encodeURIComponent(targetFolderId)}/import-folders`, {
         method: 'POST',
-        body: JSON.stringify({ sourceFolderIds }),
+        body: JSON.stringify({ sourceFolderIds, interconnected }),
       });
       setMartFolders(res.folders ?? []);
       notify(
         'ok',
-        `Imported ${res.importedFolderCount ?? sourceFolderIds.length} folder(s) (${res.importedTestCount ?? 0} linked test(s)). Same-name/category folders will stay auto-synced!`,
+        interconnected
+          ? `Imported ${res.importedFolderCount ?? sourceFolderIds.length} folder(s) (${res.importedTestCount ?? 0} linked test(s)). Interconnected Auto-Sync is ON!`
+          : `Imported ${res.importedFolderCount ?? sourceFolderIds.length} folder(s) (${res.importedTestCount ?? 0} linked test(s)) as independent copy (Auto-Sync OFF).`,
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not import folder(s).');
@@ -6244,17 +6296,28 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <McqQuestionBankHub
                 academyName={myChannel?.channelName || teacherAccount?.fullName || 'My Coaching Academy'}
                 academyHandle={myChannel?.handle || ''}
-                academyLogoUrl={myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
+                academyLogoUrl={academyCustomLogoUrl || myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
+                academyBannerUrl={academyBannerUrl}
                 teacherId={teacherAccount?.id}
                 folders={martFolders}
                 allTests={qbFolders}
                 busy={martFolderBusy}
+                onSaveBranding={handleSaveAcademyBranding}
                 onCreateFolder={handleCreateMartFolder}
                 onUpdateFolder={handleUpdateMartFolder}
                 onDeleteFolder={handleDeleteMartFolder}
                 onImportTests={handleImportTestsToMartFolder}
                 onImportFolders={handleImportFoldersToMartFolder}
                 onRemoveTestFromFolder={handleRemoveTestFromMartFolder}
+                onUpdateTestPricing={async (testId, payload) => {
+                  await handleUpdateBankFolder(testId, {
+                    isFree: payload.isFree,
+                    priceInr: payload.isFree ? 0 : Math.max(0, payload.priceInr),
+                    visibility: 'private',
+                    distributionMode: 'private',
+                    isPublished: true,
+                  });
+                }}
                 onOpenTestEditor={(testId) => {
                   setSelectedQbFolderId(testId);
                   setTab('question-bank');

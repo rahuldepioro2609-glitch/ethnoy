@@ -3,7 +3,9 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  Copy,
   Download,
   Edit3,
   Eye,
@@ -14,6 +16,7 @@ import {
   HelpCircle,
   ImagePlus,
   Layers,
+  Link2,
   ListChecks,
   Plus,
   Search,
@@ -28,6 +31,7 @@ interface McqQuestionBankHubProps {
   academyName: string;
   academyHandle?: string;
   academyLogoUrl?: string;
+  academyBannerUrl?: string;
   teacherId?: string;
   folders: McqMartFolderItem[];
   allTests: McqQuestionBankFolder[];
@@ -60,8 +64,10 @@ interface McqQuestionBankHubProps {
   ) => Promise<void>;
   onDeleteFolder: (folderId: string) => Promise<void>;
   onImportTests: (folderId: string, testIds: string[]) => Promise<void>;
-  onImportFolders?: (targetFolderId: string, sourceFolderIds: string[]) => Promise<void>;
+  onImportFolders?: (targetFolderId: string, sourceFolderIds: string[], interconnected: boolean) => Promise<void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
+  onUpdateTestPricing?: (testId: string, payload: { isFree: boolean; priceInr: number }) => Promise<void>;
+  onSaveBranding?: (patch: { bannerUrl?: string; logoUrl?: string }) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
   onPreviewTest: (testId: string) => void;
   notify: (kind: 'ok' | 'err', text: string) => void;
@@ -243,6 +249,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   academyName,
   academyHandle,
   academyLogoUrl,
+  academyBannerUrl,
   teacherId,
   folders,
   allTests,
@@ -253,6 +260,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   onImportTests,
   onImportFolders,
   onRemoveTestFromFolder,
+  onUpdateTestPricing,
+  onSaveBranding,
   onOpenTestEditor,
   onPreviewTest,
   notify,
@@ -292,17 +301,51 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [importCategoryFilter, setImportCategoryFilter] = useState('all');
   const [selectedImportTestIds, setSelectedImportTestIds] = useState<Set<string>>(() => new Set());
   const [selectedImportFolderIds, setSelectedImportFolderIds] = useState<Set<string>>(() => new Set());
+  const [expandedImportFolderIds, setExpandedImportFolderIds] = useState<Set<string>>(() => new Set());
+  const [importInterconnected, setImportInterconnected] = useState(true);
 
-  // Load persisted custom banner & logo
+  // Inline "Create Private Link" panel state per test
+  const [privateLinkTestId, setPrivateLinkTestId] = useState<string | null>(null);
+  const [privateLinkMode, setPrivateLinkMode] = useState<'free' | 'paid'>('free');
+  const [privateLinkAmount, setPrivateLinkAmount] = useState('49');
+  const [privateLinkGeneratedUrl, setPrivateLinkGeneratedUrl] = useState('');
+  const [privateLinkSaving, setPrivateLinkSaving] = useState(false);
+  const [privateLinkCopied, setPrivateLinkCopied] = useState(false);
+
+  // Sync persisted banner & logo from server (works across all Chrome profiles/devices) + localStorage fallback
   useEffect(() => {
-    try {
-      setBannerUrl(window.localStorage.getItem(bannerStorageKey) || '');
-      setCustomLogoUrl(window.localStorage.getItem(logoStorageKey) || '');
-    } catch {
-      setBannerUrl('');
-      setCustomLogoUrl('');
+    if (academyBannerUrl !== undefined) {
+      if (academyBannerUrl) {
+        setBannerUrl(academyBannerUrl);
+        try { window.localStorage.setItem(bannerStorageKey, academyBannerUrl); } catch { /* ignore */ }
+      } else {
+        try {
+          setBannerUrl(window.localStorage.getItem(bannerStorageKey) || '');
+        } catch {
+          setBannerUrl('');
+        }
+      }
+    } else {
+      try {
+        setBannerUrl(window.localStorage.getItem(bannerStorageKey) || '');
+      } catch {
+        setBannerUrl('');
+      }
     }
-  }, [bannerStorageKey, logoStorageKey]);
+  }, [academyBannerUrl, bannerStorageKey]);
+
+  useEffect(() => {
+    if (academyLogoUrl) {
+      setCustomLogoUrl(academyLogoUrl);
+      try { window.localStorage.setItem(logoStorageKey, academyLogoUrl); } catch { /* ignore */ }
+    } else {
+      try {
+        setCustomLogoUrl(window.localStorage.getItem(logoStorageKey) || '');
+      } catch {
+        setCustomLogoUrl('');
+      }
+    }
+  }, [academyLogoUrl, logoStorageKey]);
 
   // If the currently opened folder or selected sub-folder was deleted, step back safely
   useEffect(() => {
@@ -460,8 +503,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       const seenForFolder = new Set<string>();
       const rawCats = [
         rf.description,
-        st?.category || 'Course Batch',
-        ...(st?.categories ?? []),
+        st?.category && st.category !== 'Course Batch' ? st.category : '',
+        ...(st?.categories ?? []).filter((c) => c !== 'Course Batch'),
       ];
       for (const c of rawCats) {
         const key = registerLabel(c);
@@ -621,24 +664,22 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     try {
       const dataUrl = await validateAndCompressImage(file, 'logo');
       setCustomLogoUrl(dataUrl);
-      try {
-        window.localStorage.setItem(logoStorageKey, dataUrl);
-        notify('ok', 'Creator 1:1 logo updated!');
-      } catch {
-        notify('ok', 'Logo applied for this session (browser storage is full — clear site cache to persist).');
+      try { window.localStorage.setItem(logoStorageKey, dataUrl); } catch { /* ignore */ }
+      if (onSaveBranding) {
+        await onSaveBranding({ logoUrl: dataUrl });
       }
+      notify('ok', 'Creator 1:1 logo saved to your account!');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not save logo.');
     }
   };
 
-  const handleRemoveLogo = () => {
-    try {
-      window.localStorage.removeItem(logoStorageKey);
-    } catch {
-      // ignore
-    }
+  const handleRemoveLogo = async () => {
+    try { window.localStorage.removeItem(logoStorageKey); } catch { /* ignore */ }
     setCustomLogoUrl('');
+    if (onSaveBranding) {
+      try { await onSaveBranding({ logoUrl: '' }); } catch { /* ignore */ }
+    }
     notify('ok', 'Custom logo removed.');
   };
 
@@ -649,24 +690,22 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     try {
       const dataUrl = await validateAndCompressImage(file, 'banner');
       setBannerUrl(dataUrl);
-      try {
-        window.localStorage.setItem(bannerStorageKey, dataUrl);
-        notify('ok', 'Academy banner updated!');
-      } catch {
-        notify('ok', 'Banner applied for this session (browser storage is full — try a smaller image to persist).');
+      try { window.localStorage.setItem(bannerStorageKey, dataUrl); } catch { /* ignore */ }
+      if (onSaveBranding) {
+        await onSaveBranding({ bannerUrl: dataUrl });
       }
+      notify('ok', 'Academy banner saved to your account!');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not save banner.');
     }
   };
 
-  const handleRemoveBanner = () => {
-    try {
-      window.localStorage.removeItem(bannerStorageKey);
-    } catch {
-      // ignore
-    }
+  const handleRemoveBanner = async () => {
+    try { window.localStorage.removeItem(bannerStorageKey); } catch { /* ignore */ }
     setBannerUrl('');
+    if (onSaveBranding) {
+      try { await onSaveBranding({ bannerUrl: '' }); } catch { /* ignore */ }
+    }
     notify('ok', 'Banner removed.');
   };
 
@@ -760,7 +799,18 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     setImportCategoryFilter('all');
     setSelectedImportTestIds(new Set());
     setSelectedImportFolderIds(new Set());
+    setExpandedImportFolderIds(new Set());
+    setImportInterconnected(true);
     setShowImportModal(true);
+  };
+
+  const toggleExpandImportFolder = (fid: string) => {
+    setExpandedImportFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fid)) next.delete(fid);
+      else next.add(fid);
+      return next;
+    });
   };
 
   const toggleImportTestId = (tid: string) => {
@@ -790,24 +840,78 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
   const submitImportFolders = async () => {
     if (!activeFolder || !onImportFolders || selectedImportFolderIds.size === 0) return;
-    await onImportFolders(activeFolder.id, Array.from(selectedImportFolderIds));
+    const selected = selectedImportFolderIds;
+    const prunedIds = Array.from(selected).filter((fid) => {
+      let cur = folderById.get(fid)?.parentFolderId ?? null;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        if (selected.has(cur)) return false;
+        cur = folderById.get(cur)?.parentFolderId ?? null;
+      }
+      return true;
+    });
+    await onImportFolders(activeFolder.id, prunedIds, importInterconnected);
     setShowImportModal(false);
     setSelectedImportFolderIds(new Set());
   };
 
-  const handleSharePrivateTestLink = async (test: {
+  const openCreatePrivateLink = (test: {
     id: string;
     name: string;
     fullTest: McqQuestionBankFolder | null;
   }) => {
-    const link = test.fullTest
-      ? buildCleanTestShareUrl(test.fullTest, academyHandle || '', academyName)
-      : `${window.location.origin}/mcq-studio?test=${encodeURIComponent(test.id)}`;
-    const ok = await copyTextSafely(link);
+    if (privateLinkTestId === test.id) {
+      setPrivateLinkTestId(null);
+      setPrivateLinkGeneratedUrl('');
+      return;
+    }
+    const priceInr = Math.round(Number(test.fullTest?.pricePaise ?? 0) / 100);
+    const isPaid = test.fullTest ? (!test.fullTest.isFree && priceInr > 0) : false;
+    setPrivateLinkTestId(test.id);
+    setPrivateLinkMode(isPaid ? 'paid' : 'free');
+    setPrivateLinkAmount(priceInr > 0 ? String(priceInr) : '49');
+    setPrivateLinkGeneratedUrl('');
+    setPrivateLinkCopied(false);
+  };
+
+  const handleGeneratePrivateLink = async (test: {
+    id: string;
+    name: string;
+    fullTest: McqQuestionBankFolder | null;
+  }) => {
+    const isFree = privateLinkMode === 'free';
+    const amountNum = isFree ? 0 : Math.max(1, Math.min(50_000, Math.round(Number(privateLinkAmount) || 0)));
+    if (!isFree && amountNum < 1) {
+      notify('err', 'Please enter a valid Paid amount (₹1 or more).');
+      return;
+    }
+    setPrivateLinkSaving(true);
+    try {
+      if (onUpdateTestPricing) {
+        await onUpdateTestPricing(test.id, { isFree, priceInr: amountNum });
+      }
+      const link = test.fullTest
+        ? buildCleanTestShareUrl(test.fullTest, academyHandle || '', academyName)
+        : `${window.location.origin}/mcq-studio?test=${encodeURIComponent(test.id)}`;
+      setPrivateLinkGeneratedUrl(link);
+      setPrivateLinkCopied(false);
+      notify('ok', `Private ${isFree ? 'Free' : `Paid (₹${amountNum})`} link created for "${test.name}"!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not create private link.');
+    } finally {
+      setPrivateLinkSaving(false);
+    }
+  };
+
+  const copyPrivateLink = async (url: string) => {
+    const ok = await copyTextSafely(url);
     if (ok) {
-      notify('ok', `Private share link copied for "${test.name}": ${link}`);
+      setPrivateLinkCopied(true);
+      notify('ok', 'Private test link copied!');
+      window.setTimeout(() => setPrivateLinkCopied(false), 2500);
     } else {
-      notify('err', `Could not copy automatically. Share link: ${link}`);
+      window.prompt('Copy private test link:', url);
     }
   };
 
@@ -1009,20 +1113,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                     className="hidden"
                   />
                   {bannerUrl ? (
-                    <>
-                      {/* Subtle blurred ambient fill so any banner aspect ratio auto-fits cleanly with zero cropping */}
-                      <img
-                        src={bannerUrl}
-                        alt=""
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-xl"
-                      />
-                      <img
-                        src={bannerUrl}
-                        alt={`${academyName} Banner`}
-                        className="relative z-10 h-full w-full object-contain object-center"
-                      />
-                    </>
+                    <img
+                      src={bannerUrl}
+                      alt={`${academyName} Banner`}
+                      className="h-full w-full object-cover object-center"
+                    />
                   ) : (
                     <div className="flex h-full flex-col items-start justify-between p-5 text-white">
                       <div>
@@ -1236,15 +1331,22 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                                 </p>
                               </div>
                             </div>
-                            <span
-                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold shadow-xs ${
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onUpdateFolder(folder.id, { isPublished: !folder.isPublished });
+                              }}
+                              title="Click to switch Active / Draft"
+                              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold shadow-xs transition cursor-pointer ${
                                 folder.isPublished
-                                  ? 'bg-white text-emerald-700'
-                                  : 'bg-amber-50 text-amber-800'
+                                  ? 'bg-white text-emerald-700 hover:bg-emerald-50'
+                                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
                               }`}
                             >
                               {folder.isPublished ? 'Active' : 'Draft'}
-                            </span>
+                            </button>
                           </div>
                         </div>
 
@@ -1306,7 +1408,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                           onClick={() => setActiveFolderId(folder.id)}
                           className="flex-1 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-[#0B1942] transition hover:border-[#3B5BFF] hover:bg-blue-50/40 hover:text-[#3B5BFF] cursor-pointer"
                         >
-                          Manage Batch
+                          Enter Batch
                         </button>
                         <button
                           type="button"
@@ -1365,9 +1467,17 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
           ) : (
             /* ================= INSIDE OPENED FOLDER VIEW (FIXED HEADER + SCROLLABLE SUB-FOLDERS & TESTS) ================= */
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              {/* FIXED Breadcrumb + Action Buttons */}
+              {/* FIXED Back Button + Breadcrumb + Action Buttons */}
               <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                 <div className="flex min-w-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveFolderId(activeFolder.parentFolderId || null)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-extrabold text-[#0B1942] hover:border-[#3B5BFF] hover:bg-blue-50 hover:text-[#3B5BFF] cursor-pointer"
+                    title={activeFolder.parentFolderId ? 'Go back to parent folder' : 'Back to All Batches'}
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" /> Back
+                  </button>
                   {activeFolder.logoUrl && (
                     <img
                       src={activeFolder.logoUrl}
@@ -1408,6 +1518,23 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const nextSynced = activeFolder.iconKey !== 'folder:sync';
+                      void onUpdateFolder(activeFolder.id, { iconKey: nextSynced ? 'folder:sync' : 'folder' });
+                    }}
+                    title="Interconnected Auto-Sync: When ON, adding/removing a test here automatically syncs to all other interconnected copies of this folder."
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer disabled:opacity-60 ${
+                      activeFolder.iconKey === 'folder:sync'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    {activeFolder.iconKey === 'folder:sync' ? 'Interconnected: ON' : 'Interconnected: OFF'}
+                  </button>
                   <button
                     type="button"
                     disabled={busy}
@@ -1499,9 +1626,19 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                               </div>
                             )}
                             <div className="min-w-0">
-                              <p className="truncate text-xs font-black text-[#0B1942]">
-                                {sub.name}
-                              </p>
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-xs font-black text-[#0B1942]">
+                                  {sub.name}
+                                </p>
+                                {sub.iconKey === 'folder:sync' && (
+                                  <span
+                                    title="Interconnected Auto-Sync ON"
+                                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-black text-emerald-700 border border-emerald-200"
+                                  >
+                                    <Link2 className="h-2.5 w-2.5" /> Sync
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-[10px] font-semibold text-slate-500">
                                 {st?.subFolders ?? 0} Sub · {st?.tests ?? 0} Tests · {st?.mcqs ?? 0} MCQs
                               </p>
@@ -1561,59 +1698,201 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-                    {activeFolderTests.map((t) => (
-                      <div
-                        key={t.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1D5CE5]">
-                            <FileText className="h-4 w-4" />
+                    {activeFolderTests.map((t) => {
+                      const isLinkOpen = privateLinkTestId === t.id;
+                      const shareText = `${t.name} (${privateLinkMode === 'free' ? 'Free Test' : `₹${privateLinkAmount}`}) — Attempt here: ${privateLinkGeneratedUrl}`;
+                      return (
+                      <div key={t.id} className="px-4 py-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1D5CE5]">
+                              <FileText className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-black text-[#0B1942]">{t.name}</p>
+                              <p className="text-[11px] font-semibold text-slate-500">
+                                {t.examLevel ? `${t.examLevel} · ` : ''}
+                                {t.subject} · {t.questionCount} MCQs
+                                {t.durationMinutes ? ` · ${t.durationMinutes} min` : ''}
+                              </p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-black text-[#0B1942]">{t.name}</p>
-                            <p className="text-[11px] font-semibold text-slate-500">
-                              {t.examLevel ? `${t.examLevel} · ` : ''}
-                              {t.subject} · {t.questionCount} MCQs
-                              {t.durationMinutes ? ` · ${t.durationMinutes} min` : ''}
-                            </p>
+
+                          <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenTestEditor(t.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                            >
+                              <Edit3 className="h-3 w-3" /> Manage
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onPreviewTest(t.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              <Eye className="h-3 w-3" /> Preview Test
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCreatePrivateLink(t)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                                isLinkOpen
+                                  ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                                  : 'border-blue-200 bg-blue-50 text-[#1D5CE5] hover:bg-blue-100'
+                              }`}
+                            >
+                              <Link2 className="h-3 w-3" /> Create Private Link
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void onRemoveTestFromFolder(activeFolder.id, t.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                              title="Remove from this folder (stays safe in Test List)"
+                            >
+                              <Trash2 className="h-3 w-3" /> Remove
+                            </button>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenTestEditor(t.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
-                          >
-                            <Edit3 className="h-3 w-3" /> Manage
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onPreviewTest(t.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                          >
-                            <Eye className="h-3 w-3" /> Preview Test
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleSharePrivateTestLink(t)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-blue-100 cursor-pointer"
-                          >
-                            <Share2 className="h-3 w-3" /> Share Private Link
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void onRemoveTestFromFolder(activeFolder.id, t.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
-                            title="Remove from this folder (stays safe in Test List)"
-                          >
-                            <Trash2 className="h-3 w-3" /> Remove
-                          </button>
-                        </div>
+                        {/* Inline Create Private Link Drawer (Free / Paid + Amount + Generated Link + Copy + Share) */}
+                        {isLinkOpen && (
+                          <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-xs font-black text-[#0B1942]">
+                                  Create Private Test Link (Google Form Style Class Test)
+                                </p>
+                                <p className="text-[11px] font-medium text-slate-600">
+                                  Choose Free or Paid access for students who open this private link. Results &amp; reports appear automatically in Exam Analytics.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setPrivateLinkTestId(null)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-white cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPrivateLinkMode('free');
+                                  setPrivateLinkGeneratedUrl('');
+                                }}
+                                className={`rounded-xl border px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+                                  privateLinkMode === 'free'
+                                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                Free (₹0)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPrivateLinkMode('paid');
+                                  setPrivateLinkGeneratedUrl('');
+                                }}
+                                className={`rounded-xl border px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+                                  privateLinkMode === 'paid'
+                                    ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                Paid (₹)
+                              </button>
+
+                              {privateLinkMode === 'paid' && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-slate-700">₹</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={50000}
+                                    value={privateLinkAmount}
+                                    onChange={(e) => {
+                                      setPrivateLinkAmount(e.target.value);
+                                      setPrivateLinkGeneratedUrl('');
+                                    }}
+                                    placeholder="Amount"
+                                    className="w-24 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 focus:border-[#7C3AED] focus:outline-none"
+                                  />
+                                </div>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={privateLinkSaving}
+                                onClick={() => void handleGeneratePrivateLink(t)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5CE5] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#174BC2] disabled:opacity-60 cursor-pointer"
+                              >
+                                <Link2 className="h-3.5 w-3.5" />
+                                {privateLinkSaving ? 'Creating...' : 'Generate Link'}
+                              </button>
+                            </div>
+
+                            {privateLinkGeneratedUrl && (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={privateLinkGeneratedUrl}
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    className="min-w-[200px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyPrivateLink(privateLinkGeneratedUrl)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    {privateLinkCopied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                                    {privateLinkCopied ? 'Copied!' : 'Copy'}
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <a
+                                    href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3.5 py-1.5 text-xs font-extrabold text-white hover:opacity-90"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" /> Share on WhatsApp
+                                  </a>
+                                  <a
+                                    href={`https://t.me/share/url?url=${encodeURIComponent(privateLinkGeneratedUrl)}&text=${encodeURIComponent(t.name)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#229ED9] px-3.5 py-1.5 text-xs font-extrabold text-white hover:opacity-90"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" /> Share on Telegram
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (navigator.share) {
+                                        void navigator.share({ title: t.name, text: shareText, url: privateLinkGeneratedUrl }).catch(() => {});
+                                      } else {
+                                        void copyPrivateLink(shareText);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" /> Share
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1968,9 +2247,17 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
             </div>
 
             {importMode === 'folders' && (
-              <div className="mt-2.5 rounded-xl border border-purple-200 bg-purple-50/70 px-3 py-2 text-[11px] font-semibold text-purple-900">
-                Auto-Sync Active: Reused folders with the same name &amp; category stay automatically synced — adding a test to one updates all matching folders across your courses.
-              </div>
+              <label className="mt-2.5 flex items-start gap-2.5 rounded-xl border border-purple-200 bg-purple-50/70 px-3 py-2.5 text-[11px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={importInterconnected}
+                  onChange={(e) => setImportInterconnected(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-purple-300 text-[#7C3AED] focus:ring-[#7C3AED]"
+                />
+                <span className="font-semibold text-purple-950">
+                  <strong className="font-black">Interconnect imported folder(s) (Auto-Sync)</strong> — When checked, adding or removing a test in one copy automatically syncs to all interconnected copies. Uncheck for an independent copy.
+                </span>
+              </label>
             )}
 
             <div className="mt-3 flex-1 overflow-y-auto space-y-2 pr-1">
@@ -2035,55 +2322,113 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                 <p className="py-8 text-center text-xs font-semibold text-slate-400">
                   No other folders available to import.
                 </p>
-              ) : (
-                importableFolders.map(({ folder, pathLabel, category, testsCount, subFoldersCount }) => {
-                  const checked = selectedImportFolderIds.has(folder.id);
-                  return (
-                    <button
-                      key={folder.id}
-                      type="button"
-                      onClick={() => toggleImportFolderId(folder.id)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
-                        checked
-                          ? 'border-[#7C3AED] bg-purple-50/50 ring-1 ring-purple-200'
-                          : 'border-slate-200 bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                          <Folder className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
-                          <p className="truncate text-[10.5px] font-medium text-slate-400">{pathLabel}</p>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-                            <span className="rounded-md bg-purple-50 px-2 py-0.5 text-[#7C3AED]">
-                              Category: {category}
-                            </span>
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
-                              {testsCount} Test{testsCount === 1 ? '' : 's'}
-                            </span>
-                            {subFoldersCount > 0 && (
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
-                                {subFoldersCount} Sub-folder{subFoldersCount === 1 ? '' : 's'}
-                              </span>
+              ) : (() => {
+                const matchedIdSet = new Set(importableFolders.map((e) => e.folder.id));
+                const isFiltering = Boolean(importSearch.trim() || importCategoryFilter !== 'all');
+                const visibleIdSet = new Set<string>(matchedIdSet);
+                for (const id of matchedIdSet) {
+                  let cur = folderById.get(id)?.parentFolderId ?? null;
+                  const seen = new Set<string>();
+                  while (cur && !seen.has(cur)) {
+                    seen.add(cur);
+                    visibleIdSet.add(cur);
+                    cur = folderById.get(cur)?.parentFolderId ?? null;
+                  }
+                }
+                const childrenByParent = new Map<string | null, McqMartFolderItem[]>();
+                for (const f of folders) {
+                  if (!visibleIdSet.has(f.id)) continue;
+                  const pid = f.parentFolderId && visibleIdSet.has(f.parentFolderId) ? f.parentFolderId : null;
+                  const list = childrenByParent.get(pid) ?? [];
+                  list.push(f);
+                  childrenByParent.set(pid, list);
+                }
+                const renderTreeNodes = (parentId: string | null, depth: number): React.ReactNode => {
+                  const nodes = childrenByParent.get(parentId) ?? [];
+                  return nodes.map((folder) => {
+                    const kids = childrenByParent.get(folder.id) ?? [];
+                    const hasKids = kids.length > 0;
+                    const isExpanded = isFiltering || expandedImportFolderIds.has(folder.id);
+                    const isBlockedSelfOrAncestor = activeFolderAncestorIds.has(folder.id);
+                    const checked = selectedImportFolderIds.has(folder.id);
+                    const st = folderStats.get(folder.id);
+                    const catLabel = (folder.description || '').trim();
+                    return (
+                      <div key={folder.id} className="space-y-1">
+                        <div
+                          style={{ marginLeft: `${depth * 18}px` }}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition ${
+                            checked
+                              ? 'border-[#7C3AED] bg-purple-50/50 ring-1 ring-purple-200'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            {hasKids ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandImportFolder(folder.id)}
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200/70 cursor-pointer"
+                                title={isExpanded ? 'Collapse sub-folders' : 'Expand sub-folders'}
+                              >
+                                {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                              </button>
+                            ) : (
+                              <span className="h-6 w-6 shrink-0" />
                             )}
+                            <div
+                              onClick={() => {
+                                if (!isBlockedSelfOrAncestor) toggleImportFolderId(folder.id);
+                                else if (hasKids) toggleExpandImportFolder(folder.id);
+                              }}
+                              className="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
+                            >
+                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                                <Folder className="h-3.5 w-3.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-black text-[#0B1942]">{folder.name}</p>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-500">
+                                  {catLabel && (
+                                    <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[#7C3AED]">{catLabel}</span>
+                                  )}
+                                  <span>{st?.tests ?? folder.testIds.length} Test(s)</span>
+                                  {hasKids && <span>· {kids.length} Sub-folder(s)</span>}
+                                  {folder.iconKey === 'folder:sync' && (
+                                    <span className="text-emerald-700">· Interconnected</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
                           </div>
+
+                          {!isBlockedSelfOrAncestor ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleImportFolderId(folder.id)}
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border cursor-pointer ${
+                                checked
+                                  ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {checked && <Check className="h-3.5 w-3.5" />}
+                            </button>
+                          ) : (
+                            <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[9.5px] font-bold text-slate-400">
+                              Current
+                            </span>
+                          )}
                         </div>
+                        {hasKids && isExpanded && (
+                          <div className="space-y-1">{renderTreeNodes(folder.id, depth + 1)}</div>
+                        )}
                       </div>
-                      <span
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                          checked
-                            ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
-                            : 'border-slate-300 bg-white'
-                        }`}
-                      >
-                        {checked && <Check className="h-3.5 w-3.5" />}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
+                    );
+                  });
+                };
+                return <div className="space-y-1.5">{renderTreeNodes(null, 0)}</div>;
+              })()}
             </div>
 
             <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">

@@ -4778,6 +4778,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       database.query(
         `SELECT * FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
+            AND COALESCE(icon_key, '') <> '__academy_banner__'
           ORDER BY sort_order ASC, created_at ASC`,
         [teacherId],
       ),
@@ -4837,6 +4838,100 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       };
     });
   };
+
+  const academyBrandingSchema = z.object({
+    bannerUrl: z.string().trim().max(750_000).optional(),
+    logoUrl: z.string().trim().max(450_000).optional(),
+  }).strict();
+
+  router.get('/mcq-studio/academy-branding', requireMcqAuth, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const [bannerRes, chRes, teacherRes] = await Promise.all([
+      database.query(
+        `SELECT logo_url FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__academy_banner__'
+          LIMIT 1`,
+        [user.id],
+      ),
+      database.query(
+        `SELECT logo_url FROM mcq_studio_channels WHERE user_id = $1 LIMIT 1`,
+        [user.id],
+      ),
+      database.query(
+        `SELECT logo_url FROM mcq_studio_teachers WHERE id = $1 LIMIT 1`,
+        [user.id],
+      ),
+    ]);
+    const bannerUrl = String(bannerRes.rows[0]?.logo_url ?? '');
+    const logoUrl = String(chRes.rows[0]?.logo_url ?? teacherRes.rows[0]?.logo_url ?? '');
+    response.set('Cache-Control', 'no-store').json({ bannerUrl, logoUrl });
+  }));
+
+  router.put('/mcq-studio/academy-branding', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const data = parseBody(academyBrandingSchema, request);
+
+    if (data.bannerUrl !== undefined) {
+      const existingBanner = await database.query(
+        `SELECT id FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__academy_banner__'
+          LIMIT 1`,
+        [user.id],
+      );
+      if (existingBanner.rows[0]) {
+        await database.query(
+          `UPDATE mcq_studio_mart_folders
+              SET logo_url = $1, updated_at = NOW()
+            WHERE id = $2 AND teacher_id = $3`,
+          [data.bannerUrl, String(existingBanner.rows[0].id), user.id],
+        );
+      } else if (data.bannerUrl) {
+        const bannerRowId = `mcqmf-bnr-${randomUUID().slice(0, 10)}`;
+        await database.query(
+          `INSERT INTO mcq_studio_mart_folders (
+             id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+             sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+           ) VALUES ($1,$2,NULL,'__academy_banner__','','__academy_banner__',$3,false,0,false,0,false)`,
+          [bannerRowId, user.id, data.bannerUrl],
+        );
+      }
+    }
+
+    if (data.logoUrl !== undefined) {
+      await Promise.all([
+        database.query(
+          `UPDATE mcq_studio_channels SET logo_url = $1, updated_at = NOW() WHERE user_id = $2`,
+          [data.logoUrl, user.id],
+        ),
+        database.query(
+          `UPDATE mcq_studio_teachers SET logo_url = $1, updated_at = NOW() WHERE id = $2`,
+          [data.logoUrl, user.id],
+        ),
+      ]);
+    }
+
+    const [bannerRes, chRes, teacherRes] = await Promise.all([
+      database.query(
+        `SELECT logo_url FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__academy_banner__'
+          LIMIT 1`,
+        [user.id],
+      ),
+      database.query(
+        `SELECT logo_url FROM mcq_studio_channels WHERE user_id = $1 LIMIT 1`,
+        [user.id],
+      ),
+      database.query(
+        `SELECT logo_url FROM mcq_studio_teachers WHERE id = $1 LIMIT 1`,
+        [user.id],
+      ),
+    ]);
+    response.json({
+      ok: true,
+      bannerUrl: String(bannerRes.rows[0]?.logo_url ?? ''),
+      logoUrl: String(chRes.rows[0]?.logo_url ?? teacherRes.rows[0]?.logo_url ?? ''),
+    });
+  }));
 
   router.get('/mcq-studio/mart-folders', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
@@ -4944,31 +5039,36 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
     const data = parseBody(martFolderTestsSchema, request);
     const folderCheck = await database.query(
-      'SELECT id, name, description FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
       [id, user.id],
     );
     const targetFolder = folderCheck.rows[0];
     if (!targetFolder) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
 
-    // Auto-sync across every folder of this creator with the same normalized name & matching category/description
-    const matchingFoldersRes = await database.query(
-      `SELECT id
-         FROM mcq_studio_mart_folders
-        WHERE teacher_id = $1
-          AND (
-            id = $2
-            OR (
-              LOWER(TRIM(name)) = LOWER(TRIM($3::text))
-              AND (
-                COALESCE(TRIM(description), '') = ''
-                OR COALESCE(TRIM($4::text), '') = ''
-                OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
+    // Auto-sync ONLY when Interconnected mode (icon_key = 'folder:sync') is enabled on this folder
+    let targetFolderIds: string[] = [id];
+    if (String(targetFolder.icon_key ?? '') === 'folder:sync') {
+      const matchingFoldersRes = await database.query(
+        `SELECT id
+           FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1
+            AND COALESCE(icon_key, '') <> '__academy_banner__'
+            AND (
+              id = $2
+              OR (
+                icon_key = 'folder:sync'
+                AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
+                AND (
+                  COALESCE(TRIM(description), '') = ''
+                  OR COALESCE(TRIM($4::text), '') = ''
+                  OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
+                )
               )
-            )
-          )`,
-      [user.id, id, String(targetFolder.name ?? ''), String(targetFolder.description ?? '')],
-    );
-    const targetFolderIds = matchingFoldersRes.rows.map((r) => String(r.id));
+            )`,
+        [user.id, id, String(targetFolder.name ?? ''), String(targetFolder.description ?? '')],
+      );
+      targetFolderIds = matchingFoldersRes.rows.map((r) => String(r.id));
+    }
 
     const ownedTests = await database.query(
       'SELECT id FROM mcq_studio_question_folders WHERE teacher_id = $1 AND id = ANY($2::text[])',
@@ -5010,6 +5110,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const rawIds = Array.isArray(rawBody.sourceFolderIds)
       ? rawBody.sourceFolderIds.map((x) => String(x ?? '').trim()).filter((x) => UUID_OR_ID.test(x))
       : [];
+    const interconnected = rawBody.interconnected !== false;
     const sourceFolderIds = Array.from(new Set(rawIds)).slice(0, 25);
     if (sourceFolderIds.length === 0) {
       throw new HttpError(400, 'Please select at least one folder to import.', 'INVALID_INPUT');
@@ -5054,9 +5155,23 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         [user.id, newParentId, String(src.name ?? '')],
       );
 
+      const targetIconKey = interconnected ? 'folder:sync' : 'folder';
+      if (interconnected && src.iconKey !== 'folder:sync') {
+        await database.query(
+          `UPDATE mcq_studio_mart_folders SET icon_key = 'folder:sync', updated_at = NOW() WHERE id = $1 AND teacher_id = $2`,
+          [src.id, user.id],
+        );
+      }
+
       let newId: string;
       if (existingSibling.rows[0]) {
         newId = String(existingSibling.rows[0].id);
+        if (interconnected) {
+          await database.query(
+            `UPDATE mcq_studio_mart_folders SET icon_key = 'folder:sync', updated_at = NOW() WHERE id = $1 AND teacher_id = $2`,
+            [newId, user.id],
+          );
+        }
       } else {
         newId = `mcqmf-${randomUUID().slice(0, 12)}`;
         await database.query(
@@ -5070,7 +5185,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             newParentId,
             src.name,
             src.description || '',
-            src.iconKey || 'folder',
+            targetIconKey,
             src.logoUrl || '',
             Boolean(src.sellB2c),
             Number(src.b2cPricePaise ?? 0),
@@ -5120,19 +5235,21 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(404, 'Link not found.', 'NOT_FOUND');
     }
     const folderCheck = await database.query(
-      'SELECT id, name, description FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
       [id, user.id],
     );
     const targetFolder = folderCheck.rows[0];
-    if (targetFolder) {
+    if (targetFolder && String(targetFolder.icon_key ?? '') === 'folder:sync') {
       const matchingFoldersRes = await database.query(
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
+            AND COALESCE(icon_key, '') <> '__academy_banner__'
             AND (
               id = $2
               OR (
-                LOWER(TRIM(name)) = LOWER(TRIM($3::text))
+                icon_key = 'folder:sync'
+                AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
                 AND (
                   COALESCE(TRIM(description), '') = ''
                   OR COALESCE(TRIM($4::text), '') = ''

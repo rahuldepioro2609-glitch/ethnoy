@@ -54,6 +54,9 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard' | 'Mixed'>('Medium');
   const [language, setLanguage] = useState<'English' | 'Hindi' | 'Bilingual'>('English');
   const [targetMartFolderId, setTargetMartFolderId] = useState('');
+  const [cascadeRootFolderId, setCascadeRootFolderId] = useState('');
+  const [cascadeSubFolderId, setCascadeSubFolderId] = useState('');
+  const [cascadeChapterFolderId, setCascadeChapterFolderId] = useState('');
 
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -182,6 +185,9 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
         setTopic('');
         setNotesText('');
         setTargetMartFolderId('');
+        setCascadeRootFolderId('');
+        setCascadeSubFolderId('');
+        setCascadeChapterFolderId('');
       }
     } finally {
       setSaving(false);
@@ -262,27 +268,116 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
             </datalist>
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#0B1942]">
-              Select Folder (Course / Batch)
-            </label>
-            <select
-              value={targetMartFolderId}
-              onChange={(e) => setTargetMartFolderId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            >
-              <option value="">
-                {autoMatchedFolder
-                  ? `Auto: ${autoMatchedFolder.name} (+ Test List)`
-                  : 'Save in Test List (or auto-match folder)'}
-              </option>
-              {folderPaths.map((fp) => (
-                <option key={fp.id} value={fp.id}>
-                  {fp.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {(() => {
+            const rootFolders = martFolders.filter((mf) => !mf.parentFolderId);
+            const subFolders = cascadeRootFolderId
+              ? martFolders.filter((mf) => mf.parentFolderId === cascadeRootFolderId)
+              : [];
+            const chapterFolders = cascadeSubFolderId
+              ? martFolders.filter((mf) => mf.parentFolderId === cascadeSubFolderId)
+              : [];
+            const selectedPath = folderPaths.find((fp) => fp.id === targetMartFolderId)?.label || '';
+            return (
+              <div className="space-y-2 sm:col-span-2 lg:col-span-4 rounded-2xl border border-[#D8C7FF] bg-[#FAF8FF] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-extrabold text-[#0B1942]">
+                    Select Destination Folder (Course &rarr; Subject &rarr; Chapter)
+                  </label>
+                  {selectedPath && (
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                      Saving in: {selectedPath}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-extrabold text-slate-500">Course / Batch Folder</span>
+                    <select
+                      value={cascadeRootFolderId}
+                      onChange={(e) => {
+                        const nextRoot = e.target.value;
+                        setCascadeRootFolderId(nextRoot);
+                        setCascadeSubFolderId('');
+                        setCascadeChapterFolderId('');
+                        setTargetMartFolderId(nextRoot);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
+                    >
+                      <option value="">
+                        {autoMatchedFolder
+                          ? `Auto: ${autoMatchedFolder.name}`
+                          : '-- Select Course Folder --'}
+                      </option>
+                      {rootFolders.map((mf) => (
+                        <option key={mf.id} value={mf.id}>
+                          {mf.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-extrabold text-slate-500">
+                      Subject Folder {subFolders.length > 0 ? `(${subFolders.length})` : ''}
+                    </span>
+                    <select
+                      value={cascadeSubFolderId}
+                      disabled={!cascadeRootFolderId || subFolders.length === 0}
+                      onChange={(e) => {
+                        const nextSub = e.target.value;
+                        setCascadeSubFolderId(nextSub);
+                        setCascadeChapterFolderId('');
+                        setTargetMartFolderId(nextSub || cascadeRootFolderId);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">
+                        {!cascadeRootFolderId
+                          ? 'Select Course first'
+                          : subFolders.length === 0
+                            ? 'No Subject sub-folders'
+                            : '-- Course Root --'}
+                      </option>
+                      {subFolders.map((mf) => (
+                        <option key={mf.id} value={mf.id}>
+                          {mf.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-extrabold text-slate-500">
+                      Chapter / Topic Folder {chapterFolders.length > 0 ? `(${chapterFolders.length})` : ''}
+                    </span>
+                    <select
+                      value={cascadeChapterFolderId}
+                      disabled={!cascadeSubFolderId || chapterFolders.length === 0}
+                      onChange={(e) => {
+                        const nextCh = e.target.value;
+                        setCascadeChapterFolderId(nextCh);
+                        setTargetMartFolderId(nextCh || cascadeSubFolderId || cascadeRootFolderId);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">
+                        {!cascadeSubFolderId
+                          ? 'Select Subject first'
+                          : chapterFolders.length === 0
+                            ? 'No Chapter sub-folders'
+                            : '-- Subject Root --'}
+                      </option>
+                      {chapterFolders.map((mf) => (
+                        <option key={mf.id} value={mf.id}>
+                          {mf.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
