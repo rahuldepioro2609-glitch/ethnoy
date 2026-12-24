@@ -57,7 +57,8 @@ interface PortalTestSeries {
 }
 
 interface PrivateLinkMeta {
-  validityMode: 'period' | 'month' | 'lifetime';
+  validityMode: 'period' | 'days' | 'month' | 'lifetime';
+  validityDays?: number | null;
   expiresAt: string | null;
   serialNumber: number | null;
 }

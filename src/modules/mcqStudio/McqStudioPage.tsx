@@ -6326,7 +6326,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   const res = await apiRequest<{
                     folder: McqQuestionBankFolder;
                     privateLinkMeta?: {
-                      validityMode: 'period' | 'month' | 'lifetime';
+                      validityMode: 'period' | 'days' | 'month' | 'lifetime';
+                      validityDays?: number | null;
                       expiresAt: string | null;
                       serialNumber: number | null;
                     };
@@ -6338,6 +6339,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         isFree: payload.isFree,
                         priceInr: payload.isFree ? 0 : Math.max(0, payload.priceInr),
                         validityMode: payload.validityMode || 'lifetime',
+                        validityDays: payload.validityDays ?? null,
                         expiresAt: payload.expiresAt ?? null,
                       }),
                     },
@@ -6347,6 +6349,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     folder: res.folder,
                     serialNumber: res.privateLinkMeta?.serialNumber ?? null,
                     validityMode: res.privateLinkMeta?.validityMode,
+                    validityDays: res.privateLinkMeta?.validityDays ?? null,
                     expiresAt: res.privateLinkMeta?.expiresAt ?? null,
                   };
                 }}

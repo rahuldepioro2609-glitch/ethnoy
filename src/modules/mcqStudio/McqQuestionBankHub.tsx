@@ -72,8 +72,8 @@ interface McqQuestionBankHubProps {
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
   onUpdateTestPricing?: (
     testId: string,
-    payload: { isFree: boolean; priceInr: number; validityMode: 'period' | 'month' | 'lifetime'; expiresAt?: string | null },
-  ) => Promise<{ folder: McqQuestionBankFolder; serialNumber?: number | null; validityMode?: 'period' | 'month' | 'lifetime'; expiresAt?: string | null } | McqQuestionBankFolder | void>;
+    payload: { isFree: boolean; priceInr: number; validityMode: 'period' | 'days' | 'month' | 'lifetime'; validityDays?: number | null; expiresAt?: string | null },
+  ) => Promise<{ folder: McqQuestionBankFolder; serialNumber?: number | null; validityMode?: 'period' | 'days' | 'month' | 'lifetime'; validityDays?: number | null; expiresAt?: string | null } | McqQuestionBankFolder | void>;
   onSaveBranding?: (patch: { bannerUrl?: string; logoUrl?: string }) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
   onPreviewTest: (testId: string) => void;
@@ -316,7 +316,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [privateLinkTestId, setPrivateLinkTestId] = useState<string | null>(null);
   const [privateLinkMode, setPrivateLinkMode] = useState<'free' | 'paid'>('free');
   const [privateLinkAmount, setPrivateLinkAmount] = useState('49');
-  const [privateLinkValidity, setPrivateLinkValidity] = useState<'period' | 'month' | 'lifetime'>('lifetime');
+  const [privateLinkValidity, setPrivateLinkValidity] = useState<'period' | 'days' | 'lifetime'>('lifetime');
+  const [privateLinkDays, setPrivateLinkDays] = useState('7');
   const [privateLinkExpiresAt, setPrivateLinkExpiresAt] = useState(() => {
     const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -898,6 +899,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     setPrivateLinkMode(isPaid ? 'paid' : 'free');
     setPrivateLinkAmount(priceInr > 0 ? String(priceInr) : '49');
     setPrivateLinkValidity('lifetime');
+    setPrivateLinkDays('7');
     const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
     setPrivateLinkExpiresAt(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
     setPrivateLinkGeneratedUrl('');
@@ -917,7 +919,15 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       return;
     }
     let expiresIso: string | null = null;
-    if (privateLinkValidity === 'period') {
+    let daysNum: number | null = null;
+    if (privateLinkValidity === 'days') {
+      const parsedDays = Math.round(Number(privateLinkDays));
+      if (!Number.isFinite(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+        notify('err', 'Please enter a valid number of days (1 to 3650).');
+        return;
+      }
+      daysNum = parsedDays;
+    } else if (privateLinkValidity === 'period') {
       const parsed = Date.parse(privateLinkExpiresAt);
       if (!privateLinkExpiresAt || !Number.isFinite(parsed) || parsed <= Date.now() + 60_000) {
         notify('err', 'Please select a valid future expiry date and time.');
@@ -935,6 +945,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
           isFree,
           priceInr: amountNum,
           validityMode: privateLinkValidity,
+          validityDays: daysNum,
           expiresAt: expiresIso,
         });
         if (updated && 'folder' in updated) {
@@ -953,8 +964,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       const validLabel =
         privateLinkValidity === 'lifetime'
           ? 'Lifetime'
-          : privateLinkValidity === 'month'
-            ? '1 Month'
+          : privateLinkValidity === 'days'
+            ? `${daysNum} Day${daysNum === 1 ? '' : 's'}`
             : 'Custom Period';
       notify(
         'ok',
@@ -1763,11 +1774,12 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
                     {activeFolderTests.map((t) => {
                       const isLinkOpen = privateLinkTestId === t.id;
+                      const validityDaysNum = Math.max(1, Math.round(Number(privateLinkDays) || 1));
                       const validityText =
                         privateLinkValidity === 'lifetime'
                           ? 'Valid Lifetime'
-                          : privateLinkValidity === 'month'
-                            ? 'Valid 1 Month'
+                          : privateLinkValidity === 'days'
+                            ? `Valid for ${validityDaysNum} Day${validityDaysNum === 1 ? '' : 's'}`
                             : `Valid till ${new Date(privateLinkExpiresAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`;
                       const shareText = `${t.name} (${privateLinkMode === 'free' ? 'Free Test' : `₹${privateLinkAmount}`} · ${validityText}) — Attempt here: ${privateLinkGeneratedUrl}`;
                       return (
@@ -1905,42 +1917,84 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                               </button>
                             </div>
 
-                            {/* Link Validity Selector: Time Period / 1 Month / Lifetime */}
-                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                              <span className="text-[11px] font-extrabold text-slate-600">Link Validity:</span>
-                              {(
-                                [
-                                  { id: 'period', label: 'Valid for Time Period' },
-                                  { id: 'month', label: 'Valid for a Month' },
-                                  { id: 'lifetime', label: 'Valid for Lifetime' },
-                                ] as const
-                              ).map((opt) => (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setPrivateLinkValidity(opt.id);
-                                    setPrivateLinkGeneratedUrl('');
-                                  }}
-                                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
-                                    privateLinkValidity === opt.id
-                                      ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
-                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              ))}
-                              {privateLinkValidity === 'period' && (
-                                <input
-                                  type="datetime-local"
-                                  value={privateLinkExpiresAt}
-                                  onChange={(e) => {
-                                    setPrivateLinkExpiresAt(e.target.value);
-                                    setPrivateLinkGeneratedUrl('');
-                                  }}
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 focus:border-[#1D5CE5] focus:outline-none"
-                                />
+                            {/* Link Validity Selector: Time Period / Valid for Days / Lifetime */}
+                            <div className="space-y-2 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] font-extrabold text-slate-600">Link Validity:</span>
+                                {(
+                                  [
+                                    { id: 'period', label: 'Valid for Time Period' },
+                                    { id: 'days', label: 'Valid for Days' },
+                                    { id: 'lifetime', label: 'Valid for Lifetime' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setPrivateLinkValidity(opt.id);
+                                      setPrivateLinkGeneratedUrl('');
+                                    }}
+                                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                                      privateLinkValidity === opt.id
+                                        ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                                {privateLinkValidity === 'period' && (
+                                  <input
+                                    type="datetime-local"
+                                    value={privateLinkExpiresAt}
+                                    onChange={(e) => {
+                                      setPrivateLinkExpiresAt(e.target.value);
+                                      setPrivateLinkGeneratedUrl('');
+                                    }}
+                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 focus:border-[#1D5CE5] focus:outline-none"
+                                  />
+                                )}
+                              </div>
+
+                              {privateLinkValidity === 'days' && (
+                                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2">
+                                  <span className="text-[11px] font-extrabold text-slate-700">Set Days:</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={3650}
+                                    value={privateLinkDays}
+                                    onChange={(e) => {
+                                      setPrivateLinkDays(e.target.value);
+                                      setPrivateLinkGeneratedUrl('');
+                                    }}
+                                    placeholder="Days"
+                                    className="w-20 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-black text-slate-900 focus:border-[#1D5CE5] focus:bg-white focus:outline-none"
+                                  />
+                                  <span className="text-[11px] font-bold text-slate-500">
+                                    {validityDaysNum === 1 ? 'Day' : 'Days'}
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {[1, 3, 7, 15, 30].map((d) => (
+                                      <button
+                                        key={d}
+                                        type="button"
+                                        onClick={() => {
+                                          setPrivateLinkDays(String(d));
+                                          setPrivateLinkGeneratedUrl('');
+                                        }}
+                                        className={`rounded-md border px-2 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                          Number(privateLinkDays) === d
+                                            ? 'border-[#1D5CE5] bg-blue-50 text-[#1D5CE5]'
+                                            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        {d}d
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
                               )}
                             </div>
 
@@ -1955,8 +2009,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                                   <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-blue-800">
                                     {privateLinkValidity === 'lifetime'
                                       ? 'Valid for Lifetime'
-                                      : privateLinkValidity === 'month'
-                                        ? 'Valid for 1 Month (30 days)'
+                                      : privateLinkValidity === 'days'
+                                        ? `Valid for ${validityDaysNum} ${validityDaysNum === 1 ? 'Day' : 'Days'}`
                                         : `Valid till ${new Date(privateLinkExpiresAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`}
                                   </span>
                                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">

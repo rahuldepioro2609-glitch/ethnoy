@@ -50,7 +50,8 @@ interface PrivateTestItem {
   examLevel: string;
   shareSlug: string;
   serialNumber?: number | null;
-  validityMode?: 'period' | 'month' | 'lifetime';
+  validityMode?: 'period' | 'days' | 'month' | 'lifetime';
+  validityDays?: number | null;
   expiresAt?: string | null;
   isExpired?: boolean;
   isFree: boolean;
@@ -697,7 +698,9 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
                             </span>
                           ) : test.expiresAt ? (
                             <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-800">
-                              Till {formatDateIST(test.expiresAt)}
+                              {test.validityMode === 'days' && test.validityDays
+                                ? `${test.validityDays}d · Till ${formatDateIST(test.expiresAt)}`
+                                : `Till ${formatDateIST(test.expiresAt)}`}
                             </span>
                           ) : null}
                         </div>

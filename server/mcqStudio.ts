@@ -1132,7 +1132,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
     const folder = folderRows[0];
     if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
-    let privateLinkMeta: { validityMode: 'period' | 'month' | 'lifetime'; expiresAt: string | null; serialNumber: number | null } | null = null;
+    let privateLinkMeta: { validityMode: 'period' | 'days' | 'month' | 'lifetime'; validityDays: number | null; expiresAt: string | null; serialNumber: number | null } | null = null;
     const { rows: plMetaRows } = await database.query(
       `SELECT description FROM mcq_studio_mart_folders WHERE id = $1 AND icon_key = '__private_link_meta__' LIMIT 1`,
       [`plink-${String(folder.id)}`],
@@ -1140,10 +1140,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (plMetaRows[0]?.description) {
       try {
         const parsed = JSON.parse(String(plMetaRows[0].description));
-        const mode = parsed?.validityMode === 'period' || parsed?.validityMode === 'month' ? parsed.validityMode : 'lifetime';
+        const mode: 'period' | 'days' | 'month' | 'lifetime' =
+          parsed?.validityMode === 'period' || parsed?.validityMode === 'days' || parsed?.validityMode === 'month'
+            ? parsed.validityMode
+            : 'lifetime';
+        const vDays = Number.isFinite(Number(parsed?.validityDays)) && Number(parsed?.validityDays) > 0 ? Math.round(Number(parsed.validityDays)) : (mode === 'month' ? 30 : null);
         const exp = typeof parsed?.expiresAt === 'string' && parsed.expiresAt ? parsed.expiresAt : null;
         const ser = Number.isFinite(Number(parsed?.serialNumber)) ? Number(parsed.serialNumber) : null;
-        privateLinkMeta = { validityMode: mode, expiresAt: exp, serialNumber: ser };
+        privateLinkMeta = { validityMode: mode, validityDays: vDays, expiresAt: exp, serialNumber: ser };
         if (mode !== 'lifetime' && exp) {
           const expMs = Date.parse(exp);
           if (Number.isFinite(expMs) && Date.now() > expMs) {
@@ -5898,7 +5902,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!metaRows[0]?.description) return null;
     try {
       const parsed = JSON.parse(String(metaRows[0].description));
-      const mode = parsed?.validityMode === 'period' || parsed?.validityMode === 'month' ? parsed.validityMode : 'lifetime';
+      const mode: 'period' | 'days' | 'month' | 'lifetime' =
+        parsed?.validityMode === 'period' || parsed?.validityMode === 'days' || parsed?.validityMode === 'month'
+          ? parsed.validityMode
+          : 'lifetime';
+      const vDays = Number.isFinite(Number(parsed?.validityDays)) && Number(parsed?.validityDays) > 0 ? Math.round(Number(parsed.validityDays)) : (mode === 'month' ? 30 : null);
       const exp = typeof parsed?.expiresAt === 'string' && parsed.expiresAt ? parsed.expiresAt : null;
       const ser = Number.isFinite(Number(parsed?.serialNumber)) ? Number(parsed.serialNumber) : null;
       if (mode !== 'lifetime' && exp) {
@@ -5911,7 +5919,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           );
         }
       }
-      return { validityMode: mode as 'period' | 'month' | 'lifetime', expiresAt: exp, serialNumber: ser };
+      return { validityMode: mode, validityDays: vDays, expiresAt: exp, serialNumber: ser };
     } catch (err) {
       if (err instanceof HttpError) throw err;
       return null;
@@ -5922,7 +5930,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   const createPrivateLinkSchema = z.object({
     isFree: z.boolean().default(true),
     priceInr: z.number().min(0).max(50000).optional().default(0),
-    validityMode: z.enum(['period', 'month', 'lifetime']).default('lifetime'),
+    validityMode: z.enum(['period', 'days', 'month', 'lifetime']).default('lifetime'),
+    validityDays: z.coerce.number().int().min(1).max(3650).nullable().optional(),
     expiresAt: z.string().trim().max(80).nullable().optional(),
   });
 
@@ -5943,7 +5952,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const nextPricePaise = nextIsFree ? 0 : Math.round(Math.max(1, data.priceInr) * 100);
 
     let resolvedExpiresAt: string | null = null;
-    if (data.validityMode === 'month') {
+    let resolvedValidityDays: number | null = null;
+    if (data.validityMode === 'days') {
+      const rawDays = Number(data.validityDays);
+      if (!Number.isFinite(rawDays) || rawDays < 1 || rawDays > 3650) {
+        throw new HttpError(400, 'Please enter a valid number of days (1 to 3650).', 'VALIDATION_ERROR');
+      }
+      resolvedValidityDays = Math.round(rawDays);
+      resolvedExpiresAt = new Date(Date.now() + resolvedValidityDays * 24 * 60 * 60 * 1000).toISOString();
+    } else if (data.validityMode === 'month') {
+      resolvedValidityDays = 30;
       resolvedExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     } else if (data.validityMode === 'period') {
       if (!data.expiresAt) {
@@ -5995,6 +6013,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     const metaObj = {
       validityMode: data.validityMode,
+      validityDays: resolvedValidityDays,
       expiresAt: resolvedExpiresAt,
       serialNumber: nextSerial,
       shareSlug: newShareSlug,
@@ -6244,7 +6263,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
 
     const testIds = folderRows.map((r) => String(r.id));
-    const metaByTest = new Map<string, { validityMode: 'period' | 'month' | 'lifetime'; expiresAt: string | null; serialNumber: number | null }>();
+    const metaByTest = new Map<string, { validityMode: 'period' | 'days' | 'month' | 'lifetime'; validityDays: number | null; expiresAt: string | null; serialNumber: number | null }>();
     let ledgerRows: Array<Record<string, unknown>> = [];
     const [metaRowsRes, seqRowRes] = await Promise.all([
       database.query(
@@ -6261,10 +6280,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const tid = rawId.startsWith('plink-') ? rawId.slice(6) : rawId;
       try {
         const parsed = JSON.parse(String(mr.description || '{}'));
-        const mode = parsed?.validityMode === 'period' || parsed?.validityMode === 'month' ? parsed.validityMode : 'lifetime';
+        const mode: 'period' | 'days' | 'month' | 'lifetime' =
+          parsed?.validityMode === 'period' || parsed?.validityMode === 'days' || parsed?.validityMode === 'month'
+            ? parsed.validityMode
+            : 'lifetime';
+        const vDays = Number.isFinite(Number(parsed?.validityDays)) && Number(parsed?.validityDays) > 0 ? Math.round(Number(parsed.validityDays)) : (mode === 'month' ? 30 : null);
         const exp = typeof parsed?.expiresAt === 'string' && parsed.expiresAt ? parsed.expiresAt : null;
         const ser = Number.isFinite(Number(parsed?.serialNumber)) ? Number(parsed.serialNumber) : null;
-        metaByTest.set(tid, { validityMode: mode, expiresAt: exp, serialNumber: ser });
+        metaByTest.set(tid, { validityMode: mode, validityDays: vDays, expiresAt: exp, serialNumber: ser });
       } catch {
         // ignore malformed metadata
       }
@@ -6391,6 +6414,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const attemptCount = attempts.length;
       const pMeta = metaByTest.get(tid);
       const validityMode = pMeta?.validityMode ?? 'lifetime';
+      const validityDays = pMeta?.validityDays ?? null;
       const expiresAt = pMeta?.expiresAt ?? null;
       const serialMatch = String(f.share_slug || '').match(/-([0-9]+)$/);
       const serialNumber = pMeta?.serialNumber ?? (serialMatch ? Number(serialMatch[1]) : null);
@@ -6403,6 +6427,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         shareSlug: String(f.share_slug || ''),
         serialNumber,
         validityMode,
+        validityDays,
         expiresAt,
         isExpired,
         isFree,
