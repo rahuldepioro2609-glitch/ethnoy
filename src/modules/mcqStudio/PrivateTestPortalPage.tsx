@@ -9,8 +9,11 @@ import {
   Clock,
   FileText,
   GraduationCap,
+  Calendar,
   IndianRupee,
   Loader2,
+  Lock,
+  Mail,
   Play,
   RotateCcw,
   Send,
@@ -48,6 +51,12 @@ interface PortalTestSeries {
   marksPerQuestion: number;
   negativeMarks: number;
   questionCount: number;
+}
+
+interface PrivateLinkMeta {
+  validityMode: 'period' | 'month' | 'lifetime';
+  expiresAt: string | null;
+  serialNumber: number | null;
 }
 
 interface PortalQuestion {
@@ -104,14 +113,19 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
 }) => {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isExpiredLink, setIsExpiredLink] = useState(false);
   const [testSeries, setTestSeries] = useState<PortalTestSeries | null>(null);
   const [branding, setBranding] = useState<AcademyBranding | null>(null);
+  const [linkMeta, setLinkMeta] = useState<PrivateLinkMeta | null>(null);
   const [questions, setQuestions] = useState<PortalQuestion[]>([]);
 
   const [phase, setPhase] = useState<'entry' | 'running' | 'result'>('entry');
   const [studentName, setStudentName] = useState('');
+  const [studentEmail, setStudentEmail] = useState('');
   const [studentRollOrPhone, setStudentRollOrPhone] = useState('');
   const [entryError, setEntryError] = useState<string | null>(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  const [lockedEmailInfo, setLockedEmailInfo] = useState<{ email: string; submittedAt?: string } | null>(null);
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -127,6 +141,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
   const loadTest = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    setIsExpiredLink(false);
     try {
       const res = await fetch(
         `/api/public/mcq-studio/mcq-mart/${encodeURIComponent(testCode)}/questions`,
@@ -134,11 +149,30 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 410 || data?.code === 'LINK_EXPIRED') {
+          setIsExpiredLink(true);
+        }
         throw new Error(data?.message || data?.error || 'Could not load this test link.');
       }
-      setTestSeries(data.testSeries || null);
+      const loadedSeries = data.testSeries || null;
+      setTestSeries(loadedSeries);
       setBranding(data.academyBranding || null);
+      setLinkMeta(data.privateLinkMeta || null);
       setQuestions(Array.isArray(data.questions) ? data.questions : []);
+      if (loadedSeries?.id) {
+        try {
+          const saved = window.localStorage.getItem(`mcqcast_attempted_${loadedSeries.id}`);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed?.email) {
+              setLockedEmailInfo({ email: String(parsed.email), submittedAt: parsed.submittedAt });
+              setStudentEmail(String(parsed.email));
+            }
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to open this test link.');
     } finally {
@@ -166,6 +200,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         ? Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000))
         : 0;
       try {
+        const cleanEmail = studentEmail.trim().toLowerCase();
         const res = await fetch(
           `/api/public/mcq-studio/mcq-mart/${encodeURIComponent(testCode)}/private-attempt`,
           {
@@ -174,6 +209,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
             credentials: 'same-origin',
             body: JSON.stringify({
               studentName: studentName.trim(),
+              studentEmail: cleanEmail,
               studentRollOrPhone: studentRollOrPhone.trim(),
               answers,
               timeTakenSeconds: elapsedSec,
@@ -184,6 +220,17 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         if (!res.ok || !data?.result) {
           throw new Error(data?.message || data?.error || 'Failed to submit test.');
         }
+        if (testSeries?.id && cleanEmail) {
+          try {
+            window.localStorage.setItem(
+              `mcqcast_attempted_${testSeries.id}`,
+              JSON.stringify({ email: cleanEmail, submittedAt: new Date().toISOString() }),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+        setLockedEmailInfo({ email: cleanEmail, submittedAt: new Date().toISOString() });
         setResult(data.result);
         setPhase('result');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -193,7 +240,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         setSubmitting(false);
       }
     },
-    [answers, phase, questions.length, studentName, studentRollOrPhone, submitting, testCode],
+    [answers, phase, questions.length, studentEmail, studentName, studentRollOrPhone, submitting, testCode, testSeries?.id],
   );
 
   const autoSubmitTriggeredRef = useRef(false);
@@ -217,10 +264,15 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     }
   }, [phase, remainingSeconds]);
 
-  const handleStartTest = (e: React.FormEvent) => {
+  const handleStartTest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentName.trim()) {
       setEntryError('Please enter your full name to start the test.');
+      return;
+    }
+    const cleanEmail = studentEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setEntryError('Please enter a valid Email ID to start the test.');
       return;
     }
     if (questions.length === 0) {
@@ -228,6 +280,50 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
       return;
     }
     setEntryError(null);
+    setCheckingEmail(true);
+    try {
+      const res = await fetch(
+        `/api/public/mcq-studio/mcq-mart/${encodeURIComponent(testCode)}/check-email`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email: cleanEmail }),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 410 || data?.code === 'LINK_EXPIRED') {
+          setIsExpiredLink(true);
+          setErrorMsg(data?.message || 'This private test link has expired.');
+          return;
+        }
+        throw new Error(data?.message || data?.error || 'Could not verify email.');
+      }
+      if (data?.alreadyAttempted) {
+        setLockedEmailInfo({ email: cleanEmail, submittedAt: data.attemptedAt || undefined });
+        if (testSeries?.id) {
+          try {
+            window.localStorage.setItem(
+              `mcqcast_attempted_${testSeries.id}`,
+              JSON.stringify({ email: cleanEmail, submittedAt: data.attemptedAt || new Date().toISOString() }),
+            );
+          } catch {
+            // ignore
+          }
+        }
+        setEntryError(
+          `This test has already been submitted with ${cleanEmail}. This link cannot be reopened with the same email ID.`,
+        );
+        return;
+      }
+    } catch (err) {
+      setEntryError(err instanceof Error ? err.message : 'Unable to verify email. Please try again.');
+      return;
+    } finally {
+      setCheckingEmail(false);
+    }
+
     setAnswers({});
     setMarkedReview({});
     setCurrentIdx(0);
@@ -308,17 +404,25 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
           </div>
         ) : errorMsg || !testSeries ? (
           <div className="rounded-3xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-            <AlertCircle className="mx-auto h-10 w-10 text-rose-500" />
-            <h1 className="mt-3 text-lg font-black text-slate-900">Unable to Open Test Link</h1>
+            {isExpiredLink ? (
+              <Lock className="mx-auto h-10 w-10 text-rose-500" />
+            ) : (
+              <AlertCircle className="mx-auto h-10 w-10 text-rose-500" />
+            )}
+            <h1 className="mt-3 text-lg font-black text-slate-900">
+              {isExpiredLink ? 'Private Test Link Expired' : 'Unable to Open Test Link'}
+            </h1>
             <p className="mt-1.5 text-sm text-slate-600">{errorMsg || 'This private test link is unavailable.'}</p>
-            <button
-              type="button"
-              onClick={() => void loadTest()}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white hover:bg-violet-700 cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Retry
-            </button>
+            {!isExpiredLink && (
+              <button
+                type="button"
+                onClick={() => void loadTest()}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white hover:bg-violet-700 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Retry
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -392,6 +496,16 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                       Free Test
                     </span>
                   )}
+                  {linkMeta && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-extrabold text-blue-800">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {linkMeta.validityMode === 'lifetime'
+                        ? 'Valid Lifetime'
+                        : linkMeta.expiresAt
+                          ? `Valid till ${new Date(linkMeta.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' })}`
+                          : 'Limited Period'}
+                    </span>
+                  )}
                 </div>
               </div>
             </section>
@@ -427,52 +541,94 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                   </p>
                 )}
 
-                <form onSubmit={handleStartTest} className="mt-5 space-y-4">
-                  <div>
-                    <label className="block text-xs font-extrabold text-slate-700">
-                      Student Full Name <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative mt-1.5">
-                      <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                {lockedEmailInfo ? (
+                  <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50/80 p-5 text-center space-y-2.5">
+                    <Lock className="mx-auto h-8 w-8 text-rose-600" />
+                    <h3 className="text-base font-black text-rose-900">Test Already Submitted</h3>
+                    <p className="text-xs font-semibold text-rose-800">
+                      This private test has already been submitted using <strong>{lockedEmailInfo.email}</strong>.
+                      You cannot reopen or attempt this test again with the same Email ID.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLockedEmailInfo(null);
+                        setStudentEmail('');
+                        setEntryError(null);
+                      }}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    >
+                      Different Student? Use Another Email ID
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={(e) => void handleStartTest(e)} className="mt-5 space-y-4">
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        Student Full Name <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative mt-1.5">
+                        <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          required
+                          value={studentName}
+                          onChange={(e) => setStudentName(e.target.value)}
+                          placeholder="e.g. Aarav Sharma"
+                          className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        Student Email ID <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative mt-1.5">
+                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="email"
+                          required
+                          value={studentEmail}
+                          onChange={(e) => setStudentEmail(e.target.value)}
+                          placeholder="e.g. aarav@gmail.com"
+                          className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                        />
+                      </div>
+                      <p className="mt-1 text-[11px] font-medium text-slate-500">
+                        One attempt allowed per Email ID. After submission, this link will lock for your email.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        Roll Number or Mobile (Optional)
+                      </label>
                       <input
                         type="text"
-                        required
-                        value={studentName}
-                        onChange={(e) => setStudentName(e.target.value)}
-                        placeholder="e.g. Aarav Sharma"
-                        className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                        value={studentRollOrPhone}
+                        onChange={(e) => setStudentRollOrPhone(e.target.value)}
+                        placeholder="e.g. Roll 24 or 9876543210"
+                        className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
                       />
                     </div>
-                  </div>
 
-                  <div>
-                    <label className="block text-xs font-extrabold text-slate-700">
-                      Roll Number or Mobile (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={studentRollOrPhone}
-                      onChange={(e) => setStudentRollOrPhone(e.target.value)}
-                      placeholder="e.g. Roll 24 or 9876543210"
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
-                    />
-                  </div>
+                    {entryError && (
+                      <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+                        {entryError}
+                      </p>
+                    )}
 
-                  {entryError && (
-                    <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
-                      {entryError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={questions.length === 0}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#6D28D9] to-[#4F46E5] px-5 py-3.5 text-sm font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    Start Test Now
-                  </button>
-                </form>
+                    <button
+                      type="submit"
+                      disabled={questions.length === 0 || checkingEmail}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#6D28D9] to-[#4F46E5] px-5 py-3.5 text-sm font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                    >
+                      {checkingEmail ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
+                      {checkingEmail ? 'Verifying Email...' : 'Start Test Now'}
+                    </button>
+                  </form>
+                )}
               </section>
             )}
 
@@ -718,24 +874,17 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-extrabold text-emerald-800">
+                        <Lock className="h-3.5 w-3.5" />
+                        Locked for {studentEmail.trim().toLowerCase()}
+                      </span>
                       <button
                         type="button"
                         onClick={() => setShowReview((prev) => !prev)}
                         className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-2 text-xs font-extrabold text-violet-800 hover:bg-violet-100 cursor-pointer"
                       >
                         {showReview ? 'Hide Answer Key' : 'View Answer Key'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhase('entry');
-                          setResult(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Re-attempt
                       </button>
                     </div>
                   </div>

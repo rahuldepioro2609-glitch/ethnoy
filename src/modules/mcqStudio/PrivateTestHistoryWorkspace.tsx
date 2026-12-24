@@ -29,6 +29,7 @@ interface PrivateTestHistoryWorkspaceProps {
 interface PrivateTestAttempt {
   id: string;
   studentName: string;
+  studentEmail?: string;
   score: number;
   totalQuestions: number;
   marksObtained: number;
@@ -48,6 +49,10 @@ interface PrivateTestItem {
   subject: string;
   examLevel: string;
   shareSlug: string;
+  serialNumber?: number | null;
+  validityMode?: 'period' | 'month' | 'lifetime';
+  expiresAt?: string | null;
+  isExpired?: boolean;
   isFree: boolean;
   pricePaise: number;
   durationMinutes: number;
@@ -79,6 +84,7 @@ interface PrivateHistoryPayload {
     totalPaidAttempts: number;
     totalRevenuePaise: number;
     avgScorePercent: number;
+    totalSystemGeneratedLinks?: number;
   };
   dailyRevenue: RevenueBucket[];
   monthlyRevenue: RevenueBucket[];
@@ -242,6 +248,7 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
     const headers = [
       'Rank',
       'Student Name',
+      'Email ID',
       'Marks Obtained',
       'Max Marks',
       'Percentage (%)',
@@ -258,6 +265,7 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
     const rows = sorted.map((a, idx) => [
       String(idx + 1),
       `"${a.studentName.replace(/"/g, '""')}"`,
+      `"${(a.studentEmail || '').replace(/"/g, '""')}"`, 
       String(a.marksObtained),
       String(a.maxMarks),
       String(a.percentage),
@@ -318,19 +326,26 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
           <div>
             <h2 className="text-lg font-black text-[#1E103C]">Private Test History & Revenue</h2>
             <p className="text-xs font-semibold text-[#5B4E7A]">
-              Track Free vs Paid private links, day-wise & month-wise revenue, and student report cards.
+              Track Free vs Paid private links, day-wise & month-wise revenue, serial numbers, and student report cards.
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadHistory()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDD0FF] bg-[#F5F0FF] px-3.5 py-2 text-xs font-extrabold text-[#5B21B6] hover:bg-[#EDE5FF] disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          {typeof overview.totalSystemGeneratedLinks === 'number' && overview.totalSystemGeneratedLinks > 0 && (
+            <span className="rounded-xl border border-[#DDD0FF] bg-[#FAF8FF] px-3 py-2 text-xs font-black text-[#4C1D95]">
+              System Serial #{overview.totalSystemGeneratedLinks}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadHistory()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDD0FF] bg-[#F5F0FF] px-3.5 py-2 text-xs font-extrabold text-[#5B21B6] hover:bg-[#EDE5FF] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {loading && !data ? (
@@ -656,6 +671,11 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
                           <span className="truncate text-sm font-black text-[#1E103C]">
                             {test.name}
                           </span>
+                          {test.serialNumber !== null && test.serialNumber !== undefined && (
+                            <span className="rounded-full bg-[#1E103C] px-2 py-0.5 text-[10px] font-black text-white">
+                              #{test.serialNumber}
+                            </span>
+                          )}
                           {test.isFree ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
                               <Sparkles className="h-2.5 w-2.5" />
@@ -667,6 +687,19 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
                               {Math.round(test.pricePaise / 100)} Paid
                             </span>
                           )}
+                          {test.isExpired ? (
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
+                              Expired
+                            </span>
+                          ) : test.validityMode === 'lifetime' ? (
+                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
+                              Lifetime
+                            </span>
+                          ) : test.expiresAt ? (
+                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-800">
+                              Till {formatDateIST(test.expiresAt)}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500">
                           <span className="inline-flex items-center gap-1">
@@ -868,6 +901,7 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
                         <tr>
                           <th className="px-3.5 py-2.5">#</th>
                           <th className="px-3.5 py-2.5">Student</th>
+                          <th className="px-3.5 py-2.5">Email ID</th>
                           <th className="px-3.5 py-2.5">Marks</th>
                           <th className="px-3.5 py-2.5">Score %</th>
                           <th className="px-3.5 py-2.5">C / W / S</th>
@@ -889,6 +923,9 @@ export const PrivateTestHistoryWorkspace: React.FC<PrivateTestHistoryWorkspacePr
                               </td>
                               <td className="px-3.5 py-2.5 font-bold text-slate-900">
                                 {a.studentName}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-slate-600">
+                                {a.studentEmail || '—'}
                               </td>
                               <td className="px-3.5 py-2.5 tabular-nums">
                                 {a.marksObtained} / {a.maxMarks}

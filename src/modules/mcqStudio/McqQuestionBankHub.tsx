@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileText,
   Folder,
@@ -15,9 +16,11 @@ import {
   FolderPlus,
   HelpCircle,
   ImagePlus,
+  Instagram,
   Layers,
   Link2,
   ListChecks,
+  Mail,
   Plus,
   Search,
   Share2,
@@ -67,7 +70,10 @@ interface McqQuestionBankHubProps {
   onImportTests: (folderId: string, testIds: string[]) => Promise<void>;
   onImportFolders?: (targetFolderId: string, sourceFolderIds: string[], interconnected: boolean) => Promise<void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
-  onUpdateTestPricing?: (testId: string, payload: { isFree: boolean; priceInr: number }) => Promise<McqQuestionBankFolder | void>;
+  onUpdateTestPricing?: (
+    testId: string,
+    payload: { isFree: boolean; priceInr: number; validityMode: 'period' | 'month' | 'lifetime'; expiresAt?: string | null },
+  ) => Promise<{ folder: McqQuestionBankFolder; serialNumber?: number | null; validityMode?: 'period' | 'month' | 'lifetime'; expiresAt?: string | null } | McqQuestionBankFolder | void>;
   onSaveBranding?: (patch: { bannerUrl?: string; logoUrl?: string }) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
   onPreviewTest: (testId: string) => void;
@@ -310,7 +316,13 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
   const [privateLinkTestId, setPrivateLinkTestId] = useState<string | null>(null);
   const [privateLinkMode, setPrivateLinkMode] = useState<'free' | 'paid'>('free');
   const [privateLinkAmount, setPrivateLinkAmount] = useState('49');
+  const [privateLinkValidity, setPrivateLinkValidity] = useState<'period' | 'month' | 'lifetime'>('lifetime');
+  const [privateLinkExpiresAt, setPrivateLinkExpiresAt] = useState(() => {
+    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
   const [privateLinkGeneratedUrl, setPrivateLinkGeneratedUrl] = useState('');
+  const [privateLinkSerial, setPrivateLinkSerial] = useState<number | null>(null);
   const [privateLinkSaving, setPrivateLinkSaving] = useState(false);
   const [privateLinkCopied, setPrivateLinkCopied] = useState(false);
 
@@ -885,7 +897,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
     setPrivateLinkTestId(test.id);
     setPrivateLinkMode(isPaid ? 'paid' : 'free');
     setPrivateLinkAmount(priceInr > 0 ? String(priceInr) : '49');
+    setPrivateLinkValidity('lifetime');
+    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    setPrivateLinkExpiresAt(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
     setPrivateLinkGeneratedUrl('');
+    setPrivateLinkSerial(null);
     setPrivateLinkCopied(false);
   };
 
@@ -900,20 +916,50 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
       notify('err', 'Please enter a valid Paid amount (₹1 or more).');
       return;
     }
+    let expiresIso: string | null = null;
+    if (privateLinkValidity === 'period') {
+      const parsed = Date.parse(privateLinkExpiresAt);
+      if (!privateLinkExpiresAt || !Number.isFinite(parsed) || parsed <= Date.now() + 60_000) {
+        notify('err', 'Please select a valid future expiry date and time.');
+        return;
+      }
+      expiresIso = new Date(parsed).toISOString();
+    }
     const amountNum = isFree ? 0 : Math.min(50_000, rawAmount);
     setPrivateLinkSaving(true);
     try {
       let latestTest = test.fullTest;
+      let serialNum: number | null = null;
       if (onUpdateTestPricing) {
-        const updated = await onUpdateTestPricing(test.id, { isFree, priceInr: amountNum });
-        if (updated) latestTest = updated;
+        const updated = await onUpdateTestPricing(test.id, {
+          isFree,
+          priceInr: amountNum,
+          validityMode: privateLinkValidity,
+          expiresAt: expiresIso,
+        });
+        if (updated && 'folder' in updated) {
+          latestTest = updated.folder;
+          serialNum = updated.serialNumber ?? null;
+        } else if (updated) {
+          latestTest = updated;
+        }
       }
       const link = latestTest
         ? buildCleanTestShareUrl(latestTest, academyHandle || '', academyName)
         : `${window.location.origin}/mcq-studio?test=${encodeURIComponent(test.id)}`;
       setPrivateLinkGeneratedUrl(link);
+      setPrivateLinkSerial(serialNum);
       setPrivateLinkCopied(false);
-      notify('ok', `Private ${isFree ? 'Free' : `Paid (₹${amountNum})`} link created for "${test.name}"!`);
+      const validLabel =
+        privateLinkValidity === 'lifetime'
+          ? 'Lifetime'
+          : privateLinkValidity === 'month'
+            ? '1 Month'
+            : 'Custom Period';
+      notify(
+        'ok',
+        `Private ${isFree ? 'Free' : `Paid (₹${amountNum})`} link${serialNum ? ` (#${serialNum})` : ''} created (${validLabel}) for "${test.name}"!`,
+      );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not create private link.');
     } finally {
@@ -1853,8 +1899,64 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                               </button>
                             </div>
 
+                            {/* Link Validity Selector: Time Period / 1 Month / Lifetime */}
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <span className="text-[11px] font-extrabold text-slate-600">Link Validity:</span>
+                              {(
+                                [
+                                  { id: 'period', label: 'Valid for Time Period' },
+                                  { id: 'month', label: 'Valid for a Month' },
+                                  { id: 'lifetime', label: 'Valid for Lifetime' },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setPrivateLinkValidity(opt.id);
+                                    setPrivateLinkGeneratedUrl('');
+                                  }}
+                                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                                    privateLinkValidity === opt.id
+                                      ? 'border-[#1D5CE5] bg-[#1D5CE5] text-white'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                              {privateLinkValidity === 'period' && (
+                                <input
+                                  type="datetime-local"
+                                  value={privateLinkExpiresAt}
+                                  onChange={(e) => {
+                                    setPrivateLinkExpiresAt(e.target.value);
+                                    setPrivateLinkGeneratedUrl('');
+                                  }}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 focus:border-[#1D5CE5] focus:outline-none"
+                                />
+                              )}
+                            </div>
+
                             {privateLinkGeneratedUrl && (
                               <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold">
+                                  {privateLinkSerial !== null && (
+                                    <span className="rounded-full bg-[#0B1942] px-2.5 py-0.5 text-white">
+                                      Serial #{privateLinkSerial}
+                                    </span>
+                                  )}
+                                  <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-blue-800">
+                                    {privateLinkValidity === 'lifetime'
+                                      ? 'Valid for Lifetime'
+                                      : privateLinkValidity === 'month'
+                                        ? 'Valid for 1 Month (30 days)'
+                                        : `Valid till ${new Date(privateLinkExpiresAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`}
+                                  </span>
+                                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">
+                                    1 Attempt / Email ID
+                                  </span>
+                                </div>
                                 <div className="flex flex-wrap items-center gap-2">
                                   <input
                                     type="text"
@@ -1893,15 +1995,33 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                                     type="button"
                                     onClick={() => {
                                       if (navigator.share) {
-                                        void navigator.share({ title: t.name, text: shareText, url: privateLinkGeneratedUrl }).catch(() => {});
+                                        void navigator.share({ title: t.name, text: shareText, url: privateLinkGeneratedUrl }).catch(() => {
+                                          void copyTextSafely(shareText);
+                                          notify('ok', 'Test link copied! Paste it in Instagram DM or Story.');
+                                        });
                                       } else {
-                                        void copyPrivateLink(shareText);
+                                        void copyTextSafely(shareText);
+                                        notify('ok', 'Test link copied! Paste it in Instagram DM or Story.');
                                       }
                                     }}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#FD1D1D] to-[#F77737] px-3.5 py-1.5 text-xs font-extrabold text-white hover:opacity-90 cursor-pointer"
                                   >
-                                    <Share2 className="h-3.5 w-3.5" /> Share
+                                    <Instagram className="h-3.5 w-3.5" /> Share on Instagram
                                   </button>
+                                  <a
+                                    href={`mailto:?subject=${encodeURIComponent(`Private Test: ${t.name}`)}&body=${encodeURIComponent(shareText)}`}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA4335] px-3.5 py-1.5 text-xs font-extrabold text-white hover:opacity-90"
+                                  >
+                                    <Mail className="h-3.5 w-3.5" /> Share on Gmail
+                                  </a>
+                                  <a
+                                    href={privateLinkGeneratedUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" /> Open in New Tab
+                                  </a>
                                 </div>
                               </div>
                             )}

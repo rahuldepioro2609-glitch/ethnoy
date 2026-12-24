@@ -1131,6 +1131,32 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
     const folder = folderRows[0];
     if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    let privateLinkMeta: { validityMode: 'period' | 'month' | 'lifetime'; expiresAt: string | null; serialNumber: number | null } | null = null;
+    const { rows: plMetaRows } = await database.query(
+      `SELECT description FROM mcq_studio_mart_folders WHERE id = $1 AND icon_key = '__private_link_meta__' LIMIT 1`,
+      [`plink-${String(folder.id)}`],
+    );
+    if (plMetaRows[0]?.description) {
+      try {
+        const parsed = JSON.parse(String(plMetaRows[0].description));
+        const mode = parsed?.validityMode === 'period' || parsed?.validityMode === 'month' ? parsed.validityMode : 'lifetime';
+        const exp = typeof parsed?.expiresAt === 'string' && parsed.expiresAt ? parsed.expiresAt : null;
+        const ser = Number.isFinite(Number(parsed?.serialNumber)) ? Number(parsed.serialNumber) : null;
+        privateLinkMeta = { validityMode: mode, expiresAt: exp, serialNumber: ser };
+        if (mode !== 'lifetime' && exp) {
+          const expMs = Date.parse(exp);
+          if (Number.isFinite(expMs) && Date.now() > expMs) {
+            throw new HttpError(
+              410,
+              'This private test link has expired. Please contact your academy for a new link.',
+              'LINK_EXPIRED',
+            );
+          }
+        }
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+      }
+    }
     if (folder.launch_at) {
       const launchMs = new Date(String(folder.launch_at)).getTime();
       if (Number.isFinite(launchMs) && launchMs > Date.now()) {
@@ -1228,6 +1254,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         createdAt: iso(folder.created_at) ?? '',
       },
       academyBranding,
+      privateLinkMeta,
       questions,
       requiresPass: false,
       leaderboard: [],
@@ -4808,7 +4835,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       database.query(
         `SELECT * FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
+            AND COALESCE(icon_key, '') NOT LIKE '__%'
           ORDER BY sort_order ASC, created_at ASC`,
         [teacherId],
       ),
@@ -5079,7 +5106,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
+            AND COALESCE(icon_key, '') NOT LIKE '__%'
             AND (
               id = $2
               OR (
@@ -5269,7 +5296,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT id
            FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
-            AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
+            AND COALESCE(icon_key, '') NOT LIKE '__%'
             AND (
               id = $2
               OR (
@@ -5819,7 +5846,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           `SELECT id
              FROM mcq_studio_mart_folders
             WHERE teacher_id = $1
-              AND COALESCE(icon_key, '') NOT IN ('__academy_banner__', '__academy_logo__')
+              AND COALESCE(icon_key, '') NOT LIKE '__%'
               AND (
                 id = $2
                 OR (
@@ -5860,9 +5887,189 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  // Public Private-Share-Link Attempt Submission (guest or signed-in student)
+  // Helper to check private link expiry from internal metadata row
+  const assertPrivateLinkNotExpired = async (folderId: string) => {
+    const { rows: metaRows } = await database.query(
+      `SELECT description FROM mcq_studio_mart_folders WHERE id = $1 AND icon_key = '__private_link_meta__' LIMIT 1`,
+      [`plink-${folderId}`],
+    );
+    if (!metaRows[0]?.description) return null;
+    try {
+      const parsed = JSON.parse(String(metaRows[0].description));
+      const mode = parsed?.validityMode === 'period' || parsed?.validityMode === 'month' ? parsed.validityMode : 'lifetime';
+      const exp = typeof parsed?.expiresAt === 'string' && parsed.expiresAt ? parsed.expiresAt : null;
+      const ser = Number.isFinite(Number(parsed?.serialNumber)) ? Number(parsed.serialNumber) : null;
+      if (mode !== 'lifetime' && exp) {
+        const expMs = Date.parse(exp);
+        if (Number.isFinite(expMs) && Date.now() > expMs) {
+          throw new HttpError(
+            410,
+            'This private test link has expired. Please contact your academy for a new link.',
+            'LINK_EXPIRED',
+          );
+        }
+      }
+      return { validityMode: mode as 'period' | 'month' | 'lifetime', expiresAt: exp, serialNumber: ser };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      return null;
+    }
+  };
+
+  // Teacher: Create / Regenerate Private Link with globally unique strictly increasing serial number + validity
+  const createPrivateLinkSchema = z.object({
+    isFree: z.boolean().default(true),
+    priceInr: z.number().min(0).max(50000).optional().default(0),
+    validityMode: z.enum(['period', 'month', 'lifetime']).default('lifetime'),
+    expiresAt: z.string().trim().max(80).nullable().optional(),
+  });
+
+  router.post('/mcq-studio/question-bank/folders/:id/private-link', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const id = String(request.params.id ?? '').trim();
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    const data = parseBody(createPrivateLinkSchema, request);
+
+    const { rows: existingRows } = await database.query(
+      'SELECT * FROM mcq_studio_question_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+      [id, user.id],
+    );
+    const cur = existingRows[0];
+    if (!cur) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+
+    const nextIsFree = data.isFree !== false;
+    const nextPricePaise = nextIsFree ? 0 : Math.round(Math.max(1, data.priceInr) * 100);
+
+    let resolvedExpiresAt: string | null = null;
+    if (data.validityMode === 'month') {
+      resolvedExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    } else if (data.validityMode === 'period') {
+      if (!data.expiresAt) {
+        throw new HttpError(400, 'Please select a valid expiry date and time for this private link.', 'VALIDATION_ERROR');
+      }
+      const parsedMs = Date.parse(data.expiresAt);
+      if (!Number.isFinite(parsedMs) || parsedMs <= Date.now() + 60_000) {
+        throw new HttpError(400, 'Expiry date and time must be in the future.', 'VALIDATION_ERROR');
+      }
+      resolvedExpiresAt = new Date(parsedMs).toISOString();
+    }
+
+    // Atomically allocate a globally unique, strictly increasing serial number (never reused)
+    let nextSerial = 1;
+    let newShareSlug = '';
+    await database.query('SELECT pg_advisory_lock(90421001)');
+    try {
+      const [seqRes, maxSlugRes] = await Promise.all([
+        database.query(
+          `SELECT description FROM mcq_studio_mart_folders WHERE id = 'sys-private-link-seq' AND icon_key = '__private_link_seq__' LIMIT 1`,
+        ),
+        database.query(
+          `SELECT COALESCE(MAX(CAST(substring(share_slug FROM '-([0-9]+)$') AS INTEGER)), 0)::int AS max_serial
+             FROM mcq_studio_question_folders
+            WHERE share_slug ~ '-[0-9]+$'`,
+        ),
+      ]);
+      const savedSeq = Math.max(0, Number.parseInt(String(seqRes.rows[0]?.description ?? '0'), 10) || 0);
+      const maxExisting = Math.max(0, Number(maxSlugRes.rows[0]?.max_serial ?? 0));
+      nextSerial = Math.max(savedSeq, maxExisting) + 1;
+      newShareSlug = `t-${randomUUID().slice(0, 6)}-${nextSerial}`;
+
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (id, teacher_id, name, description, icon_key, is_published)
+         VALUES ('sys-private-link-seq', '__system__', 'Private Link Serial Counter', $1, '__private_link_seq__', false)
+         ON CONFLICT (id) DO UPDATE SET description = EXCLUDED.description, updated_at = NOW()`,
+        [String(nextSerial)],
+      );
+
+      await database.query(
+        `UPDATE mcq_studio_question_folders
+            SET visibility = 'private',
+                distribution_mode = 'private',
+                is_published = true,
+                is_free = $1,
+                price_paise = $2,
+                share_slug = $3,
+                updated_at = NOW()
+          WHERE id = $4 AND teacher_id = $5`,
+        [nextIsFree, nextPricePaise, newShareSlug, id, user.id],
+      );
+    } finally {
+      await database.query('SELECT pg_advisory_unlock(90421001)').catch(() => undefined);
+    }
+
+    const metaObj = {
+      validityMode: data.validityMode,
+      expiresAt: resolvedExpiresAt,
+      serialNumber: nextSerial,
+      shareSlug: newShareSlug,
+      createdAt: new Date().toISOString(),
+    };
+    await database.query(
+      `INSERT INTO mcq_studio_mart_folders (id, teacher_id, name, description, icon_key, is_published)
+       VALUES ($1, $2, $3, $4, '__private_link_meta__', false)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = NOW()`,
+      [`plink-${id}`, user.id, String(cur.name || 'Private Link'), JSON.stringify(metaObj)],
+    );
+
+    const [updatedRes, cntRes] = await Promise.all([
+      database.query('SELECT * FROM mcq_studio_question_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1', [id, user.id]),
+      database.query('SELECT COUNT(*)::int AS q_count FROM mcq_studio_bank_questions WHERE folder_id = $1 AND teacher_id = $2', [id, user.id]),
+    ]);
+
+    response.set('Cache-Control', 'no-store').json({
+      folder: mapBankFolder({ ...updatedRes.rows[0], question_count: Number(cntRes.rows[0]?.q_count ?? 0) }),
+      privateLinkMeta: metaObj,
+    });
+  }));
+
+  // Public: Check if a student email has already attempted this private test (blocks re-opening)
+  const checkEmailSchema = z.object({
+    email: z.string().trim().email('Please enter a valid email address.').max(160),
+  });
+
+  router.post('/public/mcq-studio/mcq-mart/:id/check-email', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    const data = parseBody(checkEmailSchema, request);
+    const normalizedEmail = data.email.toLowerCase();
+
+    const { rows: folderRows } = await database.query(
+      `SELECT f.id, f.launch_at
+         FROM mcq_studio_question_folders f
+        WHERE (LOWER(f.id) = LOWER($1) OR LOWER(f.id) = LOWER(regexp_replace($1, '^t-', '', 'i')) OR LOWER(f.share_slug) = LOWER($1) OR LOWER(f.share_slug) = LOWER(regexp_replace($1, '^t-', '', 'i')))
+          AND (
+            f.is_published = true
+            OR f.visibility = 'private'
+            OR f.distribution_mode = 'private'
+            OR EXISTS (SELECT 1 FROM mcq_studio_mart_folder_tests l WHERE l.test_folder_id = f.id)
+          )
+        LIMIT 1`,
+      [id],
+    );
+    const folder = folderRows[0];
+    if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    await assertPrivateLinkNotExpired(String(folder.id));
+
+    const { rows: existingAttempt } = await database.query(
+      `SELECT id, student_name, created_at
+         FROM mcq_studio_student_test_ledger
+        WHERE test_series_id = $1 AND LOWER(student_id) = LOWER($2)
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [String(folder.id), `email:${normalizedEmail}`],
+    );
+
+    response.set('Cache-Control', 'no-store').json({
+      alreadyAttempted: Boolean(existingAttempt[0]),
+      studentName: existingAttempt[0] ? String(existingAttempt[0].student_name || '') : null,
+      attemptedAt: existingAttempt[0] ? iso(existingAttempt[0].created_at) : null,
+    });
+  }));
+
+  // Public Private-Share-Link Attempt Submission (1 attempt per student email ID)
   const privateAttemptSchema = z.object({
     studentName: z.string().trim().min(1, 'Student name is required.').max(120),
+    studentEmail: z.string().trim().email('Valid student email ID is required.').max(160),
     studentRollOrPhone: z.string().trim().max(60).optional().default(''),
     answers: z.record(z.string(), z.number().int().min(0).max(10)).default({}),
     timeTakenSeconds: z.number().int().min(0).max(86400).optional().default(0),
@@ -5872,6 +6079,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '').trim();
     if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
     const data = parseBody(privateAttemptSchema, request);
+    const normalizedEmail = data.studentEmail.toLowerCase();
 
     const { rows: folderRows } = await database.query(
       `SELECT f.id, f.teacher_id, f.name, f.is_free, f.price_paise, f.launch_at
@@ -5890,6 +6098,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
     const folder = folderRows[0];
     if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    await assertPrivateLinkNotExpired(String(folder.id));
     if (folder.launch_at) {
       const launchMs = new Date(String(folder.launch_at)).getTime();
       if (Number.isFinite(launchMs) && launchMs > Date.now()) {
@@ -5899,6 +6108,23 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     const resolvedTestId = String(folder.id);
     const teacherId = String(folder.teacher_id ?? '');
+    const emailStudentId = `email:${normalizedEmail}`;
+
+    // Enforce single attempt per student email ID
+    const { rows: dupRows } = await database.query(
+      `SELECT id FROM mcq_studio_student_test_ledger
+        WHERE test_series_id = $1 AND LOWER(student_id) = LOWER($2)
+        LIMIT 1`,
+      [resolvedTestId, emailStudentId],
+    );
+    if (dupRows[0]) {
+      throw new HttpError(
+        409,
+        'This test has already been submitted with this email ID. You cannot attempt it again.',
+        'ALREADY_ATTEMPTED',
+      );
+    }
+
     const { rows: qRows } = await database.query(
       `SELECT id, correct_index, explanation, points, negative_marks
          FROM mcq_studio_bank_questions
@@ -5956,7 +6182,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const isFreeTest = folder.is_free !== false;
     const revenuePaise = isFreeTest ? 0 : Math.max(0, Number(folder.price_paise ?? 0));
     const attemptId = `mcql-${randomUUID().slice(0, 12)}`;
-    const guestStudentId = `guest-${randomUUID().slice(0, 12)}`;
 
     await database.query(
       `INSERT INTO mcq_studio_student_test_ledger (
@@ -5966,7 +6191,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [
         attemptId,
-        guestStudentId,
+        emailStudentId,
         displayStudentName,
         resolvedTestId,
         teacherId,
@@ -6023,7 +6248,31 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
 
     const testIds = folderRows.map((r) => String(r.id));
+    const metaByTest = new Map<string, { validityMode: 'period' | 'month' | 'lifetime'; expiresAt: string | null; serialNumber: number | null }>();
     let ledgerRows: Array<Record<string, unknown>> = [];
+    const [metaRowsRes, seqRowRes] = await Promise.all([
+      database.query(
+        `SELECT id, description FROM mcq_studio_mart_folders WHERE teacher_id = $1 AND icon_key = '__private_link_meta__'`,
+        [user.id],
+      ),
+      database.query(
+        `SELECT description FROM mcq_studio_mart_folders WHERE id = 'sys-private-link-seq' AND icon_key = '__private_link_seq__' LIMIT 1`,
+      ),
+    ]);
+    const totalSystemGeneratedLinks = Math.max(0, Number.parseInt(String(seqRowRes.rows[0]?.description ?? '0'), 10) || 0);
+    for (const mr of metaRowsRes.rows) {
+      const rawId = String(mr.id || '');
+      const tid = rawId.startsWith('plink-') ? rawId.slice(6) : rawId;
+      try {
+        const parsed = JSON.parse(String(mr.description || '{}'));
+        const mode = parsed?.validityMode === 'period' || parsed?.validityMode === 'month' ? parsed.validityMode : 'lifetime';
+        const exp = typeof parsed?.expiresAt === 'string' && parsed.expiresAt ? parsed.expiresAt : null;
+        const ser = Number.isFinite(Number(parsed?.serialNumber)) ? Number(parsed.serialNumber) : null;
+        metaByTest.set(tid, { validityMode: mode, expiresAt: exp, serialNumber: ser });
+      } catch {
+        // ignore malformed metadata
+      }
+    }
     if (testIds.length > 0) {
       const ledgerRes = await database.query(
         `SELECT id, student_id, student_name, test_series_id, is_free_trial, academy_share_paise,
@@ -6123,9 +6372,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           }
         }
 
+        const rawSid = String(a.student_id || '');
+        const studentEmail = rawSid.startsWith('email:') ? rawSid.slice(6) : '';
         return {
           id: String(a.id),
           studentName: String(a.student_name || 'Student'),
+          studentEmail,
           score: Number(a.score ?? 0),
           totalQuestions: Number(a.total_questions ?? 0),
           marksObtained: Number(a.marks_obtained ?? a.score ?? 0),
@@ -6141,12 +6393,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       });
 
       const attemptCount = attempts.length;
+      const pMeta = metaByTest.get(tid);
+      const validityMode = pMeta?.validityMode ?? 'lifetime';
+      const expiresAt = pMeta?.expiresAt ?? null;
+      const serialMatch = String(f.share_slug || '').match(/-([0-9]+)$/);
+      const serialNumber = pMeta?.serialNumber ?? (serialMatch ? Number(serialMatch[1]) : null);
+      const isExpired = Boolean(validityMode !== 'lifetime' && expiresAt && Date.now() > Date.parse(expiresAt));
       return {
         id: tid,
         name: String(f.name || 'Untitled Test'),
         subject: String(f.subject || 'General'),
         examLevel: String(f.exam_level || ''),
         shareSlug: String(f.share_slug || ''),
+        serialNumber,
+        validityMode,
+        expiresAt,
+        isExpired,
         isFree,
         pricePaise,
         durationMinutes: Number(f.duration_minutes ?? 30),
@@ -6170,6 +6432,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         totalPaidAttempts,
         totalRevenuePaise,
         avgScorePercent: totalAttempts > 0 ? Math.round(totalPctSum / totalAttempts) : 0,
+        totalSystemGeneratedLinks,
       },
       dailyRevenue: Array.from(dailyMap.values()),
       monthlyRevenue: Array.from(monthlyMap.values()),

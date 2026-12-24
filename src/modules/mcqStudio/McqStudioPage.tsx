@@ -6323,21 +6323,32 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onImportFolders={handleImportFoldersToMartFolder}
                 onRemoveTestFromFolder={handleRemoveTestFromMartFolder}
                 onUpdateTestPricing={async (testId, payload) => {
-                  const res = await apiRequest<{ folder: McqQuestionBankFolder }>(
-                    `/api/mcq-studio/question-bank/folders/${encodeURIComponent(testId)}`,
+                  const res = await apiRequest<{
+                    folder: McqQuestionBankFolder;
+                    privateLinkMeta?: {
+                      validityMode: 'period' | 'month' | 'lifetime';
+                      expiresAt: string | null;
+                      serialNumber: number | null;
+                    };
+                  }>(
+                    `/api/mcq-studio/question-bank/folders/${encodeURIComponent(testId)}/private-link`,
                     {
-                      method: 'PATCH',
+                      method: 'POST',
                       body: JSON.stringify({
                         isFree: payload.isFree,
                         priceInr: payload.isFree ? 0 : Math.max(0, payload.priceInr),
-                        visibility: 'private',
-                        distributionMode: 'private',
-                        isPublished: true,
+                        validityMode: payload.validityMode || 'lifetime',
+                        expiresAt: payload.expiresAt ?? null,
                       }),
                     },
                   );
                   setQbFolders((prev) => prev.map((f) => (f.id === testId ? res.folder : f)));
-                  return res.folder;
+                  return {
+                    folder: res.folder,
+                    serialNumber: res.privateLinkMeta?.serialNumber ?? null,
+                    validityMode: res.privateLinkMeta?.validityMode,
+                    expiresAt: res.privateLinkMeta?.expiresAt ?? null,
+                  };
                 }}
                 onOpenTestEditor={(testId) => {
                   setSelectedQbFolderId(testId);
