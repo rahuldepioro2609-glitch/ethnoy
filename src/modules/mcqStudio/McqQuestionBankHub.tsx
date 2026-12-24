@@ -70,12 +70,12 @@ const BANNER_STORAGE_PREFIX = 'mcqcast_qb_banner_v1_';
 const LOGO_STORAGE_PREFIX = 'mcqcast_qb_logo_v1_';
 
 const LOGO_LIMITS = {
-  maxBytes: 2 * 1024 * 1024,
+  maxBytes: 300 * 1024,
   minW: 150,
   minH: 150,
-  maxW: 2000,
-  maxH: 2000,
-  outSize: 400,
+  maxW: 512,
+  maxH: 512,
+  outSize: 300,
 };
 
 const BANNER_LIMITS = {
@@ -109,9 +109,11 @@ function validateAndCompressImage(
     }
     const maxBytes = kind === 'logo' ? LOGO_LIMITS.maxBytes : BANNER_LIMITS.maxBytes;
     if (file.size > maxBytes) {
+      const limitLabel = maxBytes < 1024 * 1024 ? `${Math.round(maxBytes / 1024)} KB` : `${Math.round(maxBytes / (1024 * 1024))} MB`;
+      const actualLabel = file.size < 1024 * 1024 ? `${Math.round(file.size / 1024)} KB` : `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
       reject(
         new Error(
-          `${kind === 'logo' ? 'Logo' : 'Banner'} size must be under ${Math.round(maxBytes / (1024 * 1024))} MB (selected: ${(file.size / (1024 * 1024)).toFixed(2)} MB).`,
+          `${kind === 'logo' ? 'Logo' : 'Banner'} size must be under ${limitLabel} (selected: ${actualLabel}).`,
         ),
       );
       return;
@@ -584,9 +586,9 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
 
   return (
     <div className="w-full bg-white">
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
         {/* ================= LEFT SIDEBAR: 1:1 LOGO + ACADEMY NAME + COURSE LIST ================= */}
-        <aside className="space-y-4 lg:col-span-3 xl:col-span-2">
+        <aside className="space-y-4 lg:col-span-3 xl:col-span-2 lg:max-h-[calc(100vh-145px)] lg:overflow-y-auto lg:pr-1">
           {/* Creator 1:1 Logo & Academy Name Card */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-xs">
             <input
@@ -629,7 +631,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
               )}
             </div>
             <p className="mt-1 text-[9.5px] font-semibold text-slate-400">
-              Logo: 1:1 · 150–2000px · Max 2MB
+              Logo: 1:1 · 150–512px · Max 300KB
             </p>
             <h2 className="mt-2 truncate text-sm font-black text-[#0B1942]" title={academyName}>
               {academyName}
@@ -713,127 +715,136 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
           </div>
         </aside>
 
-        {/* ================= RIGHT FULL-WIDTH WHITE WORKSPACE ================= */}
-        <div className="space-y-6 lg:col-span-9 xl:col-span-10">
-          {/* Top Row: Creator Custom Banner (~70%) + Blank Reserved Ad Space (~30%) */}
-          <div className="grid gap-4 md:grid-cols-12">
-            {/* Creator's Own Banner */}
-            <div className="md:col-span-8 space-y-1.5">
-              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0B1942] via-[#3B0764] to-[#3B5BFF] min-h-[160px] shadow-xs">
-                <input
-                  ref={bannerInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleBannerUpload}
-                  className="hidden"
-                />
-                {bannerUrl ? (
-                  <>
-                    <img
-                      src={bannerUrl}
-                      alt={`${academyName} Banner`}
-                      className="h-full min-h-[160px] max-h-[215px] w-full object-cover"
-                    />
-                    <div className="absolute right-3 top-3 flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => bannerInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 rounded-xl bg-black/65 px-2.5 py-1.5 text-[11px] font-bold text-white backdrop-blur-xs hover:bg-black/80 cursor-pointer"
-                      >
-                        <ImagePlus className="h-3.5 w-3.5" /> Change Banner
-                      </button>
+        {/* ================= RIGHT FULL-WIDTH WHITE WORKSPACE (FIXED TOP + SCROLLABLE BATCH CARDS) ================= */}
+        <div className="flex flex-col lg:col-span-9 xl:col-span-10 lg:h-[calc(100vh-145px)] lg:overflow-hidden">
+          {/* FIXED UPPER SECTION: Banner + 1:1 Ad Slot + 4 KPI Cards */}
+          <div className="shrink-0 space-y-4 pb-3">
+            {/* Top Row: Wider Creator Custom Banner + 1:1 Square Reserved Ad Space */}
+            <div className="flex flex-col gap-4 md:flex-row md:items-end">
+              {/* Creator's Own Banner (Wider) */}
+              <div className="min-w-0 flex-1 space-y-1.5">
+                {/* Banner Spec + Upload/Update Trigger Placed ABOVE the Banner (No Overlay on Image) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                  <p className="text-[10.5px] font-semibold text-slate-400">
+                    Banner Spec: Recommended <strong className="text-slate-600">1200×360px</strong> (Landscape) · Min 600×180px · Max <strong className="text-slate-600">3 MB</strong> (JPG/PNG/WebP)
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => bannerInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B5BFF] hover:border-[#3B5BFF] hover:bg-blue-50/50 cursor-pointer"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      {bannerUrl ? 'Update Banner' : 'Upload Banner'}
+                    </button>
+                    {bannerUrl && (
                       <button
                         type="button"
                         onClick={handleRemoveBanner}
-                        className="inline-flex items-center justify-center rounded-xl bg-black/65 p-1.5 text-white backdrop-blur-xs hover:bg-rose-600 cursor-pointer"
+                        className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
                         title="Remove Banner"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex h-full min-h-[160px] flex-col items-start justify-between p-5 text-white">
-                    <div>
-                      <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-100">
-                        Academy Banner
-                      </span>
-                      <h2 className="mt-2 text-lg font-black tracking-tight sm:text-xl">
-                        {academyName}
-                      </h2>
-                      <p className="mt-0.5 text-xs font-medium text-blue-100/90">
-                        Upload your coaching banner here to personalize your Question Bank library.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => bannerInputRef.current?.click()}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-black text-[#0B1942] shadow-xs hover:bg-blue-50 cursor-pointer"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5 text-[#3B5BFF]" /> Upload Your Banner
-                    </button>
+                    )}
                   </div>
-                )}
+                </div>
+
+                <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0B1942] via-[#3B0764] to-[#3B5BFF] h-[175px] lg:h-[190px] shadow-xs">
+                  <input
+                    ref={bannerInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleBannerUpload}
+                    className="hidden"
+                  />
+                  {bannerUrl ? (
+                    <img
+                      src={bannerUrl}
+                      alt={`${academyName} Banner`}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full flex-col items-start justify-between p-5 text-white">
+                      <div>
+                        <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-100">
+                          Academy Banner
+                        </span>
+                        <h2 className="mt-2 text-lg font-black tracking-tight sm:text-xl">
+                          {academyName}
+                        </h2>
+                        <p className="mt-0.5 text-xs font-medium text-blue-100/90">
+                          Upload your coaching banner here to personalize your Question Bank library.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => bannerInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-1.5 text-xs font-black text-[#0B1942] shadow-xs hover:bg-blue-50 cursor-pointer"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5 text-[#3B5BFF]" /> Upload Your Banner
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-              <p className="px-1 text-[10.5px] font-semibold text-slate-400">
-                Banner Spec: Recommended <strong className="text-slate-600">1200×360px</strong> (Landscape 10:3) · Min 600×180px · Max 3000×1200px · Max Size <strong className="text-slate-600">3 MB</strong> (JPG / PNG / WebP)
-              </p>
+
+              {/* Blank 1:1 Square Reserved Ad Space */}
+              <div
+                aria-label="Reserved ad space 1:1"
+                className="aspect-square w-full shrink-0 rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 md:w-[175px] lg:w-[190px]"
+              />
             </div>
 
-            {/* Blank Reserved Ad Space */}
-            <div
-              aria-label="Reserved space"
-              className="min-h-[160px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 md:col-span-4"
-            />
+            {/* ================= 4 KPI STAT CARDS (BELOW BANNER — SCREENSHOT #2 STYLE) ================= */}
+            <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+              <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-[#3B5BFF]">
+                  <Layers className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">Total Batches</p>
+                  <p className="mt-0.5 text-xl font-black text-[#0B1942]">{kpiStats.totalBatches}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                  <CheckCircle2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">Active Batches</p>
+                  <p className="mt-0.5 text-xl font-black text-[#0B1942]">{kpiStats.activeBatches}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
+                  <HelpCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">Total MCQs</p>
+                  <p className="mt-0.5 text-xl font-black text-[#0B1942]">{kpiStats.totalMcqs}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                  <ListChecks className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">Tests Created</p>
+                  <p className="mt-0.5 text-xl font-black text-[#0B1942]">{kpiStats.testsCreated}</p>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* ================= 4 KPI STAT CARDS (BELOW BANNER — SCREENSHOT #2 STYLE) ================= */}
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-[#3B5BFF]">
-                <Layers className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Total Batches</p>
-                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.totalBatches}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                <CheckCircle2 className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Active Batches</p>
-                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.activeBatches}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
-                <HelpCircle className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Total MCQs</p>
-                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.totalMcqs}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                <ListChecks className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-slate-500">Tests Created</p>
-                <p className="mt-0.5 text-2xl font-black text-[#0B1942]">{kpiStats.testsCreated}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* ================= MAIN WORKSPACE: YOUR BATCHES GRID OR OPENED FOLDER ================= */}
+          {/* ================= MAIN WORKSPACE: FIXED FILTER BAR + SCROLLABLE BATCH CARDS ================= */}
           {!activeFolder ? (
-            <div className="space-y-5">
-              {/* Your Batches Header + Search + Category Dropdown (Screenshot #2) */}
+            <div className="flex min-h-0 flex-1 flex-col">
+              {/* FIXED: Your Batches Header + Search + Category Dropdown + Status Tabs */}
+              <div className="shrink-0 space-y-3 bg-white pt-1">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-black text-[#0B1942]">Your Batches</h2>
@@ -902,8 +913,10 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   );
                 })}
               </div>
+              </div>
 
-              {/* 3-Column Batch Cards Grid + Dashed "Create a New Batch" Card (Screenshot #1) */}
+              {/* SCROLLABLE ONLY: 3-Column Batch Cards Grid + Dashed "Create a New Batch" Card */}
+              <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
               <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {filteredRootFolders.map((folder, idx) => {
                   const st = folderStats.get(folder.id) ?? {
@@ -1060,9 +1073,11 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   </span>
                 </button>
               </div>
+              </div>
             </div>
           ) : (
-            /* ================= INSIDE OPENED FOLDER VIEW ================= */
+            /* ================= INSIDE OPENED FOLDER VIEW (SCROLLABLE) ================= */
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1 pb-6">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
               {/* Breadcrumb + Action Buttons (Create Folder, Rename Folder, Import Test, Delete Folder) */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -1293,6 +1308,7 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                   </div>
                 )}
               </div>
+            </div>
             </div>
           )}
         </div>
