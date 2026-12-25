@@ -138,6 +138,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
 
   const effectiveSpread = !isMobile && spreadMode === 'double' && pageCount > 1 && readerMode === 'flipbook' ? 'double' : 'single';
   const stepSize = effectiveSpread === 'double' ? 2 : 1;
+  const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;
+  const furthestVisiblePage = rightPageNum ?? currentPage;
   const watermarkText = `ELTNOY Technology · ${resolvedAcademy || 'ELTNOY Academy'}`;
   const isDark = readerTheme === 'dark';
 
@@ -256,24 +258,24 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   useEffect(() => {
     if (!pdfId || pageCount <= 0) return;
     try {
-      window.localStorage.setItem(localProgressKey(pdfId), String(currentPage));
+      window.localStorage.setItem(localProgressKey(pdfId), String(furthestVisiblePage));
     } catch {
       // ignore
     }
-    onProgressChange?.(currentPage, pageCount);
+    onProgressChange?.(furthestVisiblePage, pageCount);
     if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
     progressTimerRef.current = window.setTimeout(() => {
       fetch(`/api/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/progress`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPage, totalPages: pageCount }),
+        body: JSON.stringify({ currentPage: furthestVisiblePage, totalPages: pageCount }),
       }).catch(() => {});
     }, 900);
     return () => {
       if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
     };
-  }, [pdfId, currentPage, pageCount, onProgressChange]);
+  }, [pdfId, furthestVisiblePage, pageCount, onProgressChange]);
 
   const goToPage = useCallback(
     (target: number, dir?: 'next' | 'prev') => {
@@ -517,9 +519,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     [maxAllowedPage],
   );
 
-  const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;
   const visiblePages = rightPageNum ? [currentPage, rightPageNum] : [currentPage];
-  const progressPct = pageCount > 0 ? Math.min(100, Math.round((currentPage / pageCount) * 100)) : 0;
+  const progressPct = pageCount > 0 ? Math.min(100, Math.round((furthestVisiblePage / pageCount) * 100)) : 0;
   const isCurrentBookmarked = bookmarks.some((b) => b.pageNumber === currentPage);
 
   // For conventional scroll mode, render a bounded window around currentPage to keep memory clean
@@ -942,6 +943,15 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
             readerMode === 'scroll' ? (
               /* Accessible Conventional PDF Scroll View (Lazy Windowed) */
               <div className="flex w-full max-w-3xl flex-col items-center gap-5 py-2">
+                {scrollWindowPages.length > 0 && scrollWindowPages[0] > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => goToPage(Math.max(1, scrollWindowPages[0] - 1), 'prev')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#7C3AED]/30 bg-white px-4 py-2 text-xs font-extrabold text-[#7C3AED] shadow-xs hover:bg-purple-50 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" /> Load Previous Pages (Page {Math.max(1, scrollWindowPages[0] - 1)})
+                  </button>
+                )}
                 {scrollWindowPages.map((pNum) => (
                   <div key={pNum} className="w-full overflow-hidden rounded-2xl border border-slate-300/40 bg-white shadow-md">
                     <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-600">
@@ -974,6 +984,15 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                     )}
                   </div>
                 ))}
+                {scrollWindowPages.length > 0 && scrollWindowPages[scrollWindowPages.length - 1] < pageCount && (
+                  <button
+                    type="button"
+                    onClick={() => goToPage(Math.min(pageCount, scrollWindowPages[scrollWindowPages.length - 1] + 1), 'next')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
+                  >
+                    Load Next Pages (Page {Math.min(pageCount, scrollWindowPages[scrollWindowPages.length - 1] + 1)}) <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ) : (
               /* Interactive 3D Flipbook Spread Stage */

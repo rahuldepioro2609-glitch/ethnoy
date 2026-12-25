@@ -41,7 +41,7 @@ export interface PdfMartRouteDeps {
   writeLimiter: RequestHandler;
   requireMcqAuth: RequestHandler;
   asyncRoute: (handler: (req: Request, res: Response) => Promise<void>) => RequestHandler;
-  userOf: (req: Request) => { id: string; email?: string; displayName?: string };
+  userOf: (req: Request) => { id: string; loginId?: string; name?: string; email?: string; displayName?: string };
   resolveActorFromCookies: (req: Request) => Promise<PdfMartActor | null>;
   pdfMartDir: () => string;
   compressPdfWithGhostscript: (inputPath: string, outputPath: string, originalBytes: number) => Promise<boolean>;
@@ -91,6 +91,7 @@ export function verifyPdfRazorpaySignature(
 
 export interface PdfAccessCheckInput {
   isActive: boolean;
+  visibility?: string;
   pricePaise: number;
   previewPageLimit: number;
   allowDownload: boolean;
@@ -117,6 +118,22 @@ export function evaluatePdfAccess(input: PdfAccessCheckInput): PdfAccessDecision
     };
   }
   if (!input.isActive) {
+    return {
+      canViewMetadata: false,
+      hasFullAccess: false,
+      maxAllowedPage: 0,
+      canDownload: false,
+    };
+  }
+  if (input.visibility === 'private') {
+    return {
+      canViewMetadata: false,
+      hasFullAccess: false,
+      maxAllowedPage: 0,
+      canDownload: false,
+    };
+  }
+  if (input.visibility === 'students_only' && !input.actorId) {
     return {
       canViewMetadata: false,
       hasFullAccess: false,
@@ -223,6 +240,10 @@ const purchaseVerifySchema = z.object({
   razorpayOrderId: z.string().trim().min(4).max(120),
   razorpayPaymentId: z.string().trim().min(4).max(120),
   razorpaySignature: z.string().trim().min(16).max(256),
+});
+
+const purchaseDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
 });
 
 function parseBody<T>(schema: z.ZodType<T>, req: Request): T {
@@ -423,7 +444,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
       ).catch(() => ({ rows: [] })),
       database.query(
         `SELECT pu.id, pu.pdf_id, p.title AS pdf_title, pu.student_name, pu.student_email,
-                pu.amount_paise, pu.creator_share_paise, pu.gateway, pu.status, pu.created_at
+                pu.amount_paise, pu.creator_share_paise, pu.gateway, pu.utr_number, pu.status, pu.created_at
            FROM mcq_studio_pdf_purchases pu
            INNER JOIN mcq_studio_pdf_mart p ON p.id = pu.pdf_id
           WHERE pu.teacher_id = $1
@@ -526,6 +547,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
         amountPaise: Number(r.amount_paise ?? 0),
         creatorSharePaise: Number(r.creator_share_paise ?? 0),
         gateway: String(r.gateway ?? 'free'),
+        utrNumber: r.utr_number ? String(r.utr_number) : null,
         status: String(r.status ?? 'pending'),
         createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at ?? ''),
       })),
@@ -674,12 +696,12 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
         throw new HttpError(400, 'Invalid PDF file. Please upload a genuine .pdf document.', 'INVALID_PDF');
       }
 
-      const compressed = await compressPdfWithGhostscript(rawPath, finalPath, received);
-      if (!compressed) {
+      await compressPdfWithGhostscript(rawPath, finalPath, received);
+      const hasFinal = await fs.stat(finalPath).then((s) => s.size > 0).catch(() => false);
+      if (!hasFinal) {
         await fs.rename(rawPath, finalPath);
-      } else {
-        await fs.unlink(rawPath).catch(() => {});
       }
+      await fs.unlink(rawPath).catch(() => {});
 
       const finalStat = await fs.stat(finalPath);
       const compressedBytes = finalStat.size;
@@ -735,14 +757,18 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Thumbnail not found.', 'NOT_FOUND');
 
     const { rows } = await database.query(
-      `SELECT id, teacher_id, storage_key, is_active FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
+      `SELECT id, teacher_id, storage_key, is_active, COALESCE(visibility, 'public') AS visibility FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
       [id],
     );
     const row = rows[0];
     if (!row || !row.storage_key) throw new HttpError(404, 'Thumbnail not found.', 'NOT_FOUND');
-    if (!row.is_active) {
+    const visibility = String(row.visibility ?? 'public');
+    if (!row.is_active || visibility === 'private' || visibility === 'students_only') {
       const actor = await resolveActorFromCookies(request);
-      if (!actor || actor.id !== String(row.teacher_id)) {
+      const isOwner = Boolean(actor && actor.id === String(row.teacher_id));
+      if (!row.is_active || visibility === 'private') {
+        if (!isOwner) throw new HttpError(404, 'Thumbnail not found.', 'NOT_FOUND');
+      } else if (visibility === 'students_only' && !actor?.id) {
         throw new HttpError(404, 'Thumbnail not found.', 'NOT_FOUND');
       }
     }
@@ -754,7 +780,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
       const stat = await fs.stat(imgPath);
       response.setHeader('Content-Type', 'image/jpeg');
       response.setHeader('Content-Length', String(stat.size));
-      response.setHeader('Cache-Control', row.is_active ? 'public, max-age=86400' : 'private, no-store');
+      response.setHeader('Cache-Control', row.is_active && visibility === 'public' ? 'public, max-age=86400' : 'private, no-store');
       const stream = createReadStream(imgPath);
       stream.on('error', () => { if (!response.headersSent) response.status(404).end(); });
       stream.pipe(response);
@@ -777,6 +803,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
 
     const { rows } = await database.query(
       `SELECT id, teacher_id, storage_key, is_active, default_price_paise,
+              COALESCE(visibility, 'public') AS visibility,
               COALESCE(preview_page_limit, 3) AS preview_page_limit,
               COALESCE(allow_download, false) AS allow_download
          FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
@@ -789,6 +816,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     const hasPaid = await hasStudentPaidForPdf(actor?.id, id);
     const decision = evaluatePdfAccess({
       isActive: row.is_active !== false,
+      visibility: String(row.visibility ?? 'public'),
       pricePaise: Number(row.default_price_paise ?? 0),
       previewPageLimit: Number(row.preview_page_limit ?? 3),
       allowDownload: Boolean(row.allow_download),
@@ -979,6 +1007,8 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     }
 
     const orderId = `pdford-${randomUUID().slice(0, 12)}`;
+    const studentEmail = user.email || user.loginId || '';
+    const studentName = user.displayName || user.name || 'Student';
 
     // Free book: immediately grant entitlement
     if (pricePaise === 0) {
@@ -987,7 +1017,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
            id, pdf_id, teacher_id, student_id, student_email, student_name,
            amount_paise, platform_fee_paise, creator_share_paise, gateway, status, verified_at
          ) VALUES ($1,$2,$3,$4,$5,$6,0,0,0,'free','paid',now())`,
-        [orderId, id, String(pdf.teacher_id), user.id, user.email || '', user.displayName || 'Student'],
+        [orderId, id, String(pdf.teacher_id), user.id, studentEmail, studentName],
       );
       response.status(201).json({ orderId, status: 'paid', pdfId: id, gateway: 'free', amountPaise: 0 });
       return;
@@ -1009,8 +1039,8 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
           id,
           String(pdf.teacher_id),
           user.id,
-          user.email || '',
-          user.displayName || 'Student',
+          studentEmail,
+          studentName,
           payout.amountPaise,
           payout.platformFeePaise,
           payout.creatorSharePaise,
@@ -1071,8 +1101,8 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
         id,
         String(pdf.teacher_id),
         user.id,
-        user.email || '',
-        user.displayName || 'Student',
+        studentEmail,
+        studentName,
         payout.amountPaise,
         payout.platformFeePaise,
         payout.creatorSharePaise,
@@ -1160,6 +1190,44 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     }
 
     response.json({ verified: true, status: 'paid', pdfId: id });
+  }));
+
+  router.post('/mcq-studio/pdf-mart/purchases/:purchaseId/decision', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const purchaseId = String(request.params.purchaseId ?? '').trim();
+    if (!UUID_OR_ID.test(purchaseId)) throw new HttpError(404, 'Purchase not found.', 'NOT_FOUND');
+    const data = parseBody(purchaseDecisionSchema, request);
+    const nextStatus = data.decision === 'approved' ? 'paid' : 'rejected';
+
+    const { rows } = await database.query(
+      `UPDATE mcq_studio_pdf_purchases
+          SET status = $3,
+              verified_at = CASE WHEN $3 = 'paid' THEN now() ELSE verified_at END,
+              updated_at = now()
+        WHERE id = $1 AND teacher_id = $2 AND status = 'pending_verification'
+        RETURNING *`,
+      [purchaseId, user.id, nextStatus],
+    );
+    const updated = rows[0];
+    if (!updated) {
+      throw new HttpError(404, 'Pending purchase not found or already processed.', 'NOT_FOUND');
+    }
+
+    if (nextStatus === 'paid') {
+      const sharePaise = Number(updated.creator_share_paise ?? 0);
+      if (sharePaise > 0) {
+        await database.query(
+          `INSERT INTO mcq_studio_wallets (user_id, earnings_paise, updated_at)
+           VALUES ($1, $2, now())
+           ON CONFLICT (user_id) DO UPDATE
+             SET earnings_paise = mcq_studio_wallets.earnings_paise + EXCLUDED.earnings_paise,
+                 updated_at = now()`,
+          [user.id, sharePaise],
+        ).catch(() => {});
+      }
+    }
+
+    response.json({ ok: true, id: purchaseId, status: nextStatus });
   }));
 
   /* --------------------------------------------------------------------------

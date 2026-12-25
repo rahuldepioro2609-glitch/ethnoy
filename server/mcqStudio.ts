@@ -1462,6 +1462,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     const { rows } = await database.query(
       `SELECT id, teacher_id, title, storage_key, is_active, default_price_paise,
+              COALESCE(visibility, 'public') AS visibility,
               COALESCE(preview_page_limit, 3) AS preview_page_limit,
               COALESCE(allow_download, false) AS allow_download
          FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
@@ -1473,6 +1474,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
     const access = evaluatePdfAccess({
       isActive: Boolean(row.is_active),
+      visibility: String(row.visibility ?? 'public'),
       pricePaise: Number(row.default_price_paise ?? 0),
       previewPageLimit: Number(row.preview_page_limit ?? 3),
       allowDownload: Boolean(row.allow_download),
@@ -1520,6 +1522,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     const { rows } = await database.query(
       `SELECT p.id, p.teacher_id, p.title, p.storage_key, p.is_active, p.default_price_paise,
+              COALESCE(p.visibility, 'public') AS visibility,
               COALESCE(p.page_count, 0) AS page_count,
               COALESCE(p.preview_page_limit, 3) AS preview_page_limit,
               COALESCE(p.allow_download, false) AS allow_download,
@@ -1539,6 +1542,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
     const access = evaluatePdfAccess({
       isActive: Boolean(row.is_active),
+      visibility: String(row.visibility ?? 'public'),
       pricePaise: Number(row.default_price_paise ?? 0),
       previewPageLimit: Number(row.preview_page_limit ?? 3),
       allowDownload: Boolean(row.allow_download),
@@ -1626,6 +1630,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
     const { rows } = await database.query(
       `SELECT id, teacher_id, storage_key, is_active, default_price_paise,
+              COALESCE(visibility, 'public') AS visibility,
               COALESCE(preview_page_limit, 3) AS preview_page_limit,
               COALESCE(allow_download, false) AS allow_download
          FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
@@ -1637,6 +1642,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
     const access = evaluatePdfAccess({
       isActive: Boolean(row.is_active),
+      visibility: String(row.visibility ?? 'public'),
       pricePaise: Number(row.default_price_paise ?? 0),
       previewPageLimit: Number(row.preview_page_limit ?? 3),
       allowDownload: Boolean(row.allow_download),
@@ -1676,7 +1682,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.setHeader('Content-Type', 'image/jpeg');
     response.setHeader('Content-Length', String(stat.size));
     response.setHeader('Content-Disposition', 'inline');
-    response.setHeader('Cache-Control', row.is_active ? 'public, max-age=86400' : 'private, no-store');
+    response.setHeader('Cache-Control', Boolean(row.is_active) && Number(row.default_price_paise ?? 0) === 0 && String(row.visibility ?? 'public') === 'public' ? 'public, max-age=86400' : 'private, no-store');
     const stream = createReadStream(imgPath);
     response.on('close', () => {
       if (!stream.destroyed) stream.destroy();
@@ -4861,7 +4867,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const rawDesc = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-description'], qDesc), '').trim().slice(0, 500);
     const rawAuthor = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-author'], qAuthor), '').trim().slice(0, 120);
     const rawBatch = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-batch'], qBatch), '').trim().slice(0, 80);
-    const priceInr = Math.max(0, Math.min(50_000, Number(hdrOrQuery(request.headers['x-pdf-price-inr'], qPrice) || 0) || 0));
+    const priceInr = Math.max(0, Math.min(50_000, Number(hdrOrQuery(request.headers['x-pdf-price-inr'] || request.headers['x-pdf-price'], qPrice) || 0) || 0));
     const pricePaise = Math.round(priceInr * 100);
     const rawPrintable = (hdrOrQuery(request.headers['x-pdf-printable'], qPrintable) || 'false').trim().toLowerCase();
     const isPrintable = rawPrintable === 'true' || rawPrintable === '1';

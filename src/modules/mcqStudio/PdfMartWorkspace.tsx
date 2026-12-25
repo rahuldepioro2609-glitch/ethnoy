@@ -600,6 +600,27 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
     }
   };
 
+  // Creator Approve / Reject pending UPI UTR purchase
+  const handlePurchaseDecision = async (purchaseId: string, decision: 'approved' | 'rejected') => {
+    try {
+      const res = await fetch(`/api/mcq-studio/pdf-mart/purchases/${encodeURIComponent(purchaseId)}/decision`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        onNotify('err', err?.error || 'Could not update purchase status.');
+        return;
+      }
+      onNotify('ok', decision === 'approved' ? 'Purchase approved and student access unlocked.' : 'Purchase marked as rejected.');
+      void fetchV2Data();
+    } catch {
+      onNotify('err', 'Network error while updating purchase status.');
+    }
+  };
+
   // Storefront Settings save
   const handleSaveStorefrontSettings = async () => {
     setSavingSettings(true);
@@ -650,6 +671,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           academyBannerUrl={academyBannerUrl}
           pdfMartItems={localItems}
           sessionNotes={[]}
+          storefrontSettings={storefrontSettings}
         />
       </div>
     );
@@ -1203,7 +1225,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                       <th className="px-3 py-2.5">Publication</th>
                       <th className="px-3 py-2.5">Paid</th>
                       <th className="px-3 py-2.5">Your Payout</th>
-                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5">Status &amp; Action</th>
                       <th className="px-3 py-2.5">Date</th>
                     </tr>
                   </thead>
@@ -1213,22 +1235,45 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                         <td className="px-3 py-2.5">
                           <p className="font-bold text-[#172033]">{p.studentName || 'Student'}</p>
                           <p className="text-[10.5px] text-slate-500">{p.studentEmail}</p>
+                          {p.utrNumber && (
+                            <p className="mt-0.5 font-mono text-[10px] font-semibold text-[#7C3AED]">UTR: {p.utrNumber}</p>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 font-semibold text-[#101B3F]">{p.pdfTitle}</td>
                         <td className="px-3 py-2.5 font-bold">{formatInrFromPaise(p.amountPaise)}</td>
                         <td className="px-3 py-2.5 font-extrabold text-[#059669]">{formatInrFromPaise(p.creatorSharePaise)}</td>
                         <td className="px-3 py-2.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              p.status === 'paid'
-                                ? 'bg-emerald-50 text-[#059669]'
-                                : p.status === 'pending_verification'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {p.status.replace('_', ' ')}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                p.status === 'paid'
+                                  ? 'bg-emerald-50 text-[#059669]'
+                                  : p.status === 'pending_verification'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {p.status.replace('_', ' ')}
+                            </span>
+                            {p.status === 'pending_verification' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void handlePurchaseDecision(p.id, 'approved')}
+                                  className="rounded-lg bg-[#059669] px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handlePurchaseDecision(p.id, 'rejected')}
+                                  className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5 text-slate-500">{formatDateShort(p.createdAt)}</td>
                       </tr>

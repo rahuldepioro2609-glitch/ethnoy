@@ -19,7 +19,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { McqNoteItem, McqPdfMartItem, McqPdfReadingProgress } from '../types';
+import type { McqNoteItem, McqPdfMartItem, McqPdfReadingProgress, McqPdfStorefrontSettings } from '../types';
 import { PdfFlipbookReader } from './PdfFlipbookReader';
 import {
   formatBytes,
@@ -32,6 +32,7 @@ export interface PdfMartStudentStorefrontProps {
   academyBannerUrl?: string;
   pdfMartItems: McqPdfMartItem[];
   sessionNotes: McqNoteItem[];
+  storefrontSettings?: Partial<McqPdfStorefrontSettings>;
   onShare?: (label: string, path: string, text: string) => void;
 }
 
@@ -56,14 +57,18 @@ interface UnifiedStudentBook {
   readerCount: number;
   viewCount: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 type StoreTab = 'browse' | 'purchased' | 'continue' | 'wishlist';
 
 const StudentBookCover: React.FC<{ book: UnifiedStudentBook; className?: string }> = ({ book, className = '' }) => {
   const [thumbErr, setThumbErr] = useState(false);
+  useEffect(() => {
+    setThumbErr(false);
+  }, [book.id, book.coverImageUrl, book.updatedAt]);
   const theme = getSubjectTheme(book.subject);
-  const autoThumb = book.rawPdfId ? getPdfThumbnailUrl(book.rawPdfId, book.hasStoredPdf) : null;
+  const autoThumb = book.rawPdfId ? getPdfThumbnailUrl(book.rawPdfId, book.hasStoredPdf, book.updatedAt) : null;
   const src = book.coverImageUrl || (!thumbErr ? autoThumb : null);
 
   if (src) {
@@ -205,6 +210,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   academyBannerUrl,
   pdfMartItems,
   sessionNotes,
+  storefrontSettings,
   onShare,
 }) => {
   const [activeTab, setActiveTab] = useState<StoreTab>('browse');
@@ -277,6 +283,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         readerCount: Number(p.readerCount ?? 0),
         viewCount: Number(p.viewCount ?? 0),
         createdAt: p.createdAt,
+        updatedAt: p.updatedAt,
       });
     }
     for (const n of sessionNotes) {
@@ -365,7 +372,13 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
     [allBooks, wishlistSet],
   );
 
-  const featuredBook = allBooks[0] ?? null;
+  const featuredBook = useMemo(() => {
+    if (storefrontSettings?.featuredPdfId) {
+      const matched = allBooks.find((b) => b.rawPdfId === storefrontSettings.featuredPdfId);
+      if (matched) return matched;
+    }
+    return allBooks[0] ?? null;
+  }, [allBooks, storefrontSettings?.featuredPdfId]);
 
   const handleToggleWishlist = async (book: UnifiedStudentBook) => {
     if (!book.rawPdfId) return;
@@ -498,10 +511,10 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
               <Sparkles className="h-3 w-3 text-amber-300" /> Digital Bookstore · {channelName}
             </span>
             <h2 className="mt-2 text-xl font-black tracking-tight sm:text-2xl">
-              {channelName} PDF Mart
+              {storefrontSettings?.headline?.trim() || `${channelName} PDF Mart`}
             </h2>
             <p className="mt-1 text-xs text-purple-100/90">
-              Explore curated notes, formula books, and exam guides. Preview sample pages instantly and continue reading from where you left off.
+              {storefrontSettings?.subheadline?.trim() || 'Explore curated notes, formula books, and exam guides. Preview sample pages instantly and continue reading from where you left off.'}
             </p>
           </div>
 
@@ -665,7 +678,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
             />
           )}
 
-          {popularBooks.length > 0 && (
+          {storefrontSettings?.showPopularShelf !== false && popularBooks.length > 0 && (
             <StoreHorizontalShelf
               title="Popular Publications"
               subtitle="Most read by students"
@@ -688,7 +701,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
             onToggleWishlist={handleToggleWishlist}
           />
 
-          {freeBooks.length > 0 && (
+          {storefrontSettings?.showFreeShelf !== false && freeBooks.length > 0 && (
             <StoreHorizontalShelf
               title="Free Study Materials"
               books={freeBooks}
@@ -1000,6 +1013,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
           onRequestPurchase={() => {
             const target = readingBook;
             setReadingBook(null);
+            setUtrInput('');
             setPurchaseState('idle');
             setPurchaseMsg('');
             setPurchaseBook(target);

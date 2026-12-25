@@ -146,6 +146,68 @@ describe('PDF Mart V2 — Server-Side Access & Entitlement Gating', () => {
     assert.equal(decision.maxAllowedPage, null);
     assert.equal(decision.canDownload, false);
   });
+
+  it('blocks non-owners from private publications while allowing the owning creator', () => {
+    const blocked = evaluatePdfAccess({
+      isActive: true,
+      visibility: 'private',
+      pricePaise: 0,
+      previewPageLimit: 3,
+      allowDownload: true,
+      teacherId: 'teacher-1',
+      actorId: 'student-9',
+      hasPaidEntitlement: false,
+    });
+    assert.equal(blocked.canViewMetadata, false);
+    assert.equal(blocked.hasFullAccess, false);
+    assert.equal(blocked.maxAllowedPage, 0);
+    assert.equal(blocked.canDownload, false);
+
+    const owner = evaluatePdfAccess({
+      isActive: true,
+      visibility: 'private',
+      pricePaise: 0,
+      previewPageLimit: 3,
+      allowDownload: true,
+      teacherId: 'teacher-1',
+      actorId: 'teacher-1',
+      hasPaidEntitlement: false,
+    });
+    assert.equal(owner.canViewMetadata, true);
+    assert.equal(owner.hasFullAccess, true);
+    assert.equal(owner.maxAllowedPage, null);
+    assert.equal(owner.canDownload, true);
+  });
+
+  it('blocks anonymous visitors from students_only publications while allowing signed-in students', () => {
+    const anon = evaluatePdfAccess({
+      isActive: true,
+      visibility: 'students_only',
+      pricePaise: 0,
+      previewPageLimit: 3,
+      allowDownload: false,
+      teacherId: 'teacher-1',
+      actorId: null,
+      hasPaidEntitlement: false,
+    });
+    assert.equal(anon.canViewMetadata, false);
+    assert.equal(anon.hasFullAccess, false);
+    assert.equal(anon.maxAllowedPage, 0);
+
+    const student = evaluatePdfAccess({
+      isActive: true,
+      visibility: 'students_only',
+      pricePaise: 0,
+      previewPageLimit: 3,
+      allowDownload: false,
+      teacherId: 'teacher-1',
+      actorId: 'student-9',
+      hasPaidEntitlement: false,
+    });
+    assert.equal(student.canViewMetadata, true);
+    assert.equal(student.hasFullAccess, true);
+    assert.equal(student.maxAllowedPage, null);
+  });
 });
 
 describe('PDF Mart V2 — Schema, Grants & Surface Isolation Integrity', () => {
@@ -182,6 +244,7 @@ describe('PDF Mart V2 — Schema, Grants & Surface Isolation Integrity', () => {
       '/api/mcq-studio/pdf-mart/analytics',
       '/api/mcq-studio/pdf-mart/storefront-settings',
       '/api/mcq-studio/pdf-mart/:id/replace-file',
+      '/api/mcq-studio/pdf-mart/purchases/:purchaseId/decision',
       '/api/public/mcq-studio/pdf-mart/:id/thumbnail',
       '/api/public/mcq-studio/pdf-mart/:id/search',
       '/api/public/mcq-studio/pdf-mart/:id/pages',

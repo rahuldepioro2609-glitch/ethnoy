@@ -214,9 +214,9 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
           xhr.setRequestHeader('x-pdf-subject', encodeURIComponent(subject.trim() || 'General'));
           xhr.setRequestHeader('x-pdf-description', encodeURIComponent(description.trim()));
           xhr.setRequestHeader('x-pdf-author', encodeURIComponent(authorName.trim()));
-          xhr.setRequestHeader('x-pdf-price', String(effectivePrice));
+          xhr.setRequestHeader('x-pdf-price-inr', String(effectivePrice));
           xhr.setRequestHeader('x-pdf-printable', allowPrint ? '1' : '0');
-          xhr.setRequestHeader('x-pdf-active', publishNow ? '1' : '0');
+          xhr.setRequestHeader('x-pdf-active', '0');
 
           xhr.upload.onprogress = (ev) => {
             if (ev.lengthComputable && ev.total > 0) {
@@ -287,10 +287,12 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
             isActive: publishNow,
           }),
         });
-        if (patchRes.ok) {
-          const patched = (await patchRes.json()) as { item?: McqPdfMartItem };
-          if (patched.item) createdItem = patched.item;
+        if (!patchRes.ok) {
+          const patchErr = (await patchRes.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(patchErr?.error || 'PDF uploaded as draft, but saving publication settings failed.');
         }
+        const patched = (await patchRes.json()) as { item?: McqPdfMartItem };
+        if (patched.item) createdItem = patched.item;
         setUploadPct(100);
         setUploadState('done');
       } else {

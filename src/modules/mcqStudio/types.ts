@@ -537,6 +537,7 @@ export interface McqPdfPurchaseRecord {
   amountPaise: number;
   creatorSharePaise: number;
   gateway: string;
+  utrNumber?: string | null;
   status: string;
   createdAt: string;
 }

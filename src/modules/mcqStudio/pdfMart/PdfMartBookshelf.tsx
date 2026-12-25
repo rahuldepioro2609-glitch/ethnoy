@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -42,8 +42,11 @@ const BookCoverImage: React.FC<{
   className?: string;
 }> = ({ item, className = '' }) => {
   const [thumbFailed, setThumbFailed] = useState(false);
+  useEffect(() => {
+    setThumbFailed(false);
+  }, [item.id, item.coverImageUrl, item.updatedAt]);
   const theme = getSubjectTheme(item.subject);
-  const autoThumb = getPdfThumbnailUrl(item.id, Boolean(item.storageKey));
+  const autoThumb = getPdfThumbnailUrl(item.id, Boolean(item.storageKey), item.updatedAt);
   const coverSrc = item.coverImageUrl || (!thumbFailed ? autoThumb : null);
 
   if (coverSrc) {

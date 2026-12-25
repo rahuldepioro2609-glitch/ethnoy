@@ -95,9 +95,10 @@ export function toAbsoluteUrl(url: string): string {
   return url;
 }
 
-export function getPdfThumbnailUrl(pdfId: string, hasStoredPdf: boolean): string | null {
+export function getPdfThumbnailUrl(pdfId: string, hasStoredPdf: boolean, version?: string): string | null {
   if (!pdfId || !hasStoredPdf) return null;
-  return `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/thumbnail`;
+  const base = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/thumbnail`;
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
 export function getSubjectTheme(subject: string) {
