@@ -25,10 +25,11 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  ExternalLink,
   XCircle,
 } from 'lucide-react';
 import { TestCompletionCertificate, type CertificateSectionRow } from './TestCompletionCertificate';
-import { RewardedAdGateModal, type RewardedAdPurpose } from './RewardedAdGateModal';
+import { RewardedAdGateModal, type PublicRevenueAd, type RewardedAdPurpose } from './RewardedAdGateModal';
 import { downloadSolutionSheet } from './solutionSheetExport';
 
 interface PrivateTestPortalPageProps {
@@ -160,11 +161,52 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
   const [showReview, setShowReview] = useState(false);
   const [showCertificate, setShowCertificate] = useState(false);
 
-  // 30-second Rewarded Ad Gate state for Certificate & Solution Sheet
+  // 30-second Rewarded Ad Gate & Live Revenue Ads state (synced from Super Admin -> Revenue & Ads)
   const [adGateOpen, setAdGateOpen] = useState(false);
   const [adGatePurpose, setAdGatePurpose] = useState<RewardedAdPurpose>('certificate');
   const [certificateUnlocked, setCertificateUnlocked] = useState(false);
   const [solutionUnlocked, setSolutionUnlocked] = useState(false);
+  const [publicAds, setPublicAds] = useState<PublicRevenueAd[]>([]);
+  const [adRotateTick, setAdRotateTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/revenue-ads', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.ads)) {
+          setPublicAds(data.ads);
+        }
+      })
+      .catch(() => {
+        // silently fall back to demo ad cards
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (publicAds.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setAdRotateTick((prev) => (prev + 1) % publicAds.length);
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, [publicAds.length]);
+
+  const trackPublicAdClick = useCallback((adId: string) => {
+    if (!adId) return;
+    fetch(`/api/public/revenue-ads/${encodeURIComponent(adId)}/click`, {
+      method: 'POST',
+      credentials: 'same-origin',
+    }).catch(() => {});
+  }, []);
+
+  const leftRailAd = publicAds.length > 0 ? publicAds[adRotateTick % publicAds.length] : null;
+  const rightRailAd =
+    publicAds.length > 1
+      ? publicAds[(adRotateTick + 1) % publicAds.length]
+      : publicAds[0] ?? null;
 
   const loadTest = useCallback(async () => {
     setLoading(true);
@@ -704,19 +746,58 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
               <span className="text-[9px] font-bold text-slate-400">160×600</span>
             </div>
             <div className="p-3.5 space-y-3">
-              <div className="rounded-xl bg-gradient-to-br from-[#0D2254] to-[#2563EB] p-3.5 text-white">
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Sponsored</p>
-                <p className="mt-1 text-xs font-black leading-snug">All-India Free Mock Test Series 2026</p>
-                <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85">
-                  Practice SSC, Banking, Defence &amp; Board exams with instant rank analysis.
-                </p>
-                <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-[#0D2254]">
-                  Explore Now
+              {leftRailAd ? (
+                <div className={`overflow-hidden rounded-xl bg-gradient-to-br ${leftRailAd.gradient || 'from-[#0D2254] to-[#2563EB]'} text-white shadow-xs`}>
+                  {leftRailAd.imageUrl && (
+                    <img
+                      src={leftRailAd.imageUrl}
+                      alt={leftRailAd.title}
+                      className="h-28 w-full object-cover"
+                    />
+                  )}
+                  <div className="p-3.5">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 truncate">
+                      {leftRailAd.sponsorName || leftRailAd.badge || 'Sponsored'}
+                    </p>
+                    <p className="mt-1 text-xs font-black leading-snug line-clamp-2">{leftRailAd.title}</p>
+                    <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85 line-clamp-3">
+                      {leftRailAd.subtitle}
+                    </p>
+                    {leftRailAd.externalUrl ? (
+                      <a
+                        href={leftRailAd.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => trackPublicAdClick(leftRailAd.id)}
+                        className="mt-3 flex items-center justify-center gap-1 rounded-lg bg-white/95 py-1.5 text-[10.5px] font-black text-[#0D2254] hover:bg-white transition"
+                      >
+                        {leftRailAd.ctaLabel || 'Explore Now'}
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    ) : (
+                      <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-[#0D2254]">
+                        {leftRailAd.ctaLabel || 'Explore Now'}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl bg-gradient-to-br from-[#0D2254] to-[#2563EB] p-3.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Sponsored</p>
+                  <p className="mt-1 text-xs font-black leading-snug">All-India Free Mock Test Series 2026</p>
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85">
+                    Practice SSC, Banking, Defence &amp; Board exams with instant rank analysis.
+                  </p>
+                  <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-[#0D2254]">
+                    Explore Now
+                  </div>
+                </div>
+              )}
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center">
                 <p className="text-[10px] font-extrabold text-slate-600">Google AdSense Slot</p>
-                <p className="mt-0.5 text-[9.5px] text-slate-400">Demo Ad • Replace with AdSense unit</p>
+                <p className="mt-0.5 text-[9.5px] text-slate-400">
+                  {publicAds.length > 0 ? 'Synced with Revenue & Ads' : 'Demo Ad • Managed via Ads Panel'}
+                </p>
               </div>
             </div>
             <div className="border-t border-slate-100 bg-emerald-50/70 px-3 py-2 text-center text-[9.5px] font-bold text-emerald-800">
@@ -1481,19 +1562,58 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
               <span className="text-[9px] font-bold text-slate-400">160×600</span>
             </div>
             <div className="p-3.5 space-y-3">
-              <div className="rounded-xl bg-gradient-to-br from-[#064E3B] to-[#0F766E] p-3.5 text-white">
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-200">Sponsored</p>
-                <p className="mt-1 text-xs font-black leading-snug">Download Chapter-wise PDF Notes</p>
-                <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85">
-                  Verified educator formula sheets, solved PYQs &amp; quick revision guides.
-                </p>
-                <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-emerald-900">
-                  View Notes
+              {rightRailAd ? (
+                <div className={`overflow-hidden rounded-xl bg-gradient-to-br ${rightRailAd.gradient || 'from-[#064E3B] to-[#0F766E]'} text-white shadow-xs`}>
+                  {rightRailAd.imageUrl && (
+                    <img
+                      src={rightRailAd.imageUrl}
+                      alt={rightRailAd.title}
+                      className="h-28 w-full object-cover"
+                    />
+                  )}
+                  <div className="p-3.5">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-200 truncate">
+                      {rightRailAd.sponsorName || rightRailAd.badge || 'Sponsored'}
+                    </p>
+                    <p className="mt-1 text-xs font-black leading-snug line-clamp-2">{rightRailAd.title}</p>
+                    <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85 line-clamp-3">
+                      {rightRailAd.subtitle}
+                    </p>
+                    {rightRailAd.externalUrl ? (
+                      <a
+                        href={rightRailAd.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => trackPublicAdClick(rightRailAd.id)}
+                        className="mt-3 flex items-center justify-center gap-1 rounded-lg bg-white/95 py-1.5 text-[10.5px] font-black text-emerald-900 hover:bg-white transition"
+                      >
+                        {rightRailAd.ctaLabel || 'Open Link'}
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    ) : (
+                      <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-emerald-900">
+                        {rightRailAd.ctaLabel || 'View Details'}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl bg-gradient-to-br from-[#064E3B] to-[#0F766E] p-3.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-200">Sponsored</p>
+                  <p className="mt-1 text-xs font-black leading-snug">Download Chapter-wise PDF Notes</p>
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85">
+                    Verified educator formula sheets, solved PYQs &amp; quick revision guides.
+                  </p>
+                  <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-emerald-900">
+                    View Notes
+                  </div>
+                </div>
+              )}
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center">
                 <p className="text-[10px] font-extrabold text-slate-600">Google AdSense Slot</p>
-                <p className="mt-0.5 text-[9.5px] text-slate-400">Demo Ad • Replace with AdSense unit</p>
+                <p className="mt-0.5 text-[9.5px] text-slate-400">
+                  {publicAds.length > 0 ? 'Synced with Revenue & Ads' : 'Demo Ad • Managed via Ads Panel'}
+                </p>
               </div>
             </div>
             <div className="border-t border-slate-100 bg-emerald-50/70 px-3 py-2 text-center text-[9.5px] font-bold text-emerald-800">
@@ -1508,6 +1628,8 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         purpose={adGatePurpose}
         academyName={academyName}
         durationSeconds={30}
+        ads={publicAds}
+        onAdClick={trackPublicAdClick}
         onUnlock={handleRewardedAdUnlocked}
         onClose={() => setAdGateOpen(false)}
       />

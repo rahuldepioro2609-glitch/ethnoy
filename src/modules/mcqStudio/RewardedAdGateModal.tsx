@@ -16,11 +16,28 @@ import {
 
 export type RewardedAdPurpose = 'certificate' | 'solution';
 
+export interface PublicRevenueAd {
+  id: string;
+  badge: string;
+  tag: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  externalUrl: string | null;
+  imageUrl: string | null;
+  gradient: string;
+  accentCls: string;
+  sponsorName: string;
+  displayOrder: number;
+}
+
 interface RewardedAdGateModalProps {
   open: boolean;
   purpose: RewardedAdPurpose;
   academyName: string;
   durationSeconds?: number;
+  ads?: PublicRevenueAd[];
+  onAdClick?: (adId: string) => void;
   onUnlock: () => void;
   onClose: () => void;
 }
@@ -32,6 +49,9 @@ interface DemoAdCreative {
   headline: string;
   body: string;
   cta: string;
+  externalUrl?: string | null;
+  imageUrl?: string | null;
+  isLive?: boolean;
   gradient: string;
   badgeColor: string;
 }
@@ -75,6 +95,8 @@ export const RewardedAdGateModal: React.FC<RewardedAdGateModalProps> = ({
   purpose,
   academyName,
   durationSeconds = 30,
+  ads = [],
+  onAdClick,
   onUnlock,
   onClose,
 }) => {
@@ -91,14 +113,31 @@ export const RewardedAdGateModal: React.FC<RewardedAdGateModalProps> = ({
 
   if (!open) return null;
 
+  const resolvedAds: DemoAdCreative[] =
+    ads.length > 0
+      ? ads.map((ad, idx) => ({
+          id: ad.id,
+          sponsor: ad.sponsorName || ad.badge || 'ELTNOY Sponsored Partner',
+          tag: `${ad.badge || 'Sponsored'} • Ad ${idx + 1} of ${ads.length}`,
+          headline: ad.title,
+          body: ad.subtitle,
+          cta: ad.ctaLabel || 'Open Link',
+          externalUrl: ad.externalUrl,
+          imageUrl: ad.imageUrl,
+          isLive: true,
+          gradient: ad.gradient || 'from-[#0B1E4A] via-[#1A3E86] to-[#312E81]',
+          badgeColor: ad.accentCls || 'bg-amber-400 text-[#0B1E4A]',
+        }))
+      : DEMO_REWARDED_ADS;
+
   const isUnlocked = secondsLeft <= 0;
   const elapsed = Math.max(0, durationSeconds - secondsLeft);
   const progressPct = Math.min(100, Math.round((elapsed / Math.max(1, durationSeconds)) * 100));
   const adIndex = Math.min(
-    DEMO_REWARDED_ADS.length - 1,
-    Math.floor((elapsed / Math.max(1, durationSeconds)) * DEMO_REWARDED_ADS.length),
+    resolvedAds.length - 1,
+    Math.floor((elapsed / Math.max(1, durationSeconds)) * resolvedAds.length),
   );
-  const currentAd = DEMO_REWARDED_ADS[adIndex] ?? DEMO_REWARDED_ADS[0];
+  const currentAd = resolvedAds[adIndex] ?? resolvedAds[0];
 
   const actionTitle =
     purpose === 'certificate' ? 'Download Official Certificate' : 'Download Complete Solution Sheet';
@@ -174,11 +213,21 @@ export const RewardedAdGateModal: React.FC<RewardedAdGateModalProps> = ({
                 </span>
               </div>
 
+              {currentAd.imageUrl && (
+                <div className="overflow-hidden rounded-xl border border-white/20 bg-black/20">
+                  <img
+                    src={currentAd.imageUrl}
+                    alt={currentAd.headline}
+                    className="h-36 w-full object-cover"
+                  />
+                </div>
+              )}
+
               <div className="flex items-start gap-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-xs">
-                  {adIndex === 0 ? (
+                  {adIndex % 3 === 0 ? (
                     <GraduationCap className="h-6 w-6 text-amber-300" />
-                  ) : adIndex === 1 ? (
+                  ) : adIndex % 3 === 1 ? (
                     <Award className="h-6 w-6 text-emerald-300" />
                   ) : (
                     <BookOpen className="h-6 w-6 text-fuchsia-200" />
@@ -199,12 +248,25 @@ export const RewardedAdGateModal: React.FC<RewardedAdGateModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-[11px] font-extrabold text-white">
                   <Volume2 className="h-3.5 w-3.5" />
-                  Demo Ad Slot (Google Ads Ready)
+                  {currentAd.isLive ? 'ELTNOY Live Ad Network' : 'Demo Ad Slot (Google Ads Ready)'}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-xl bg-white px-3.5 py-1.5 text-xs font-black text-slate-900 shadow-xs">
-                  {currentAd.cta}
-                  <ExternalLink className="h-3 w-3" />
-                </span>
+                {currentAd.externalUrl ? (
+                  <a
+                    href={currentAd.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => onAdClick?.(currentAd.id)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-white px-3.5 py-1.5 text-xs font-black text-slate-900 shadow-xs hover:bg-amber-50 transition"
+                  >
+                    {currentAd.cta}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-white px-3.5 py-1.5 text-xs font-black text-slate-900 shadow-xs">
+                    {currentAd.cta}
+                    <ExternalLink className="h-3 w-3" />
+                  </span>
+                )}
               </div>
             </div>
           </div>

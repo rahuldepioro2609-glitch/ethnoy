@@ -146,6 +146,86 @@ export function createNgoRevenueAdsRouter(): Router {
   const router = express.Router();
 
   // =========================================================================
+  // PUBLIC PORTAL ADS (MCQCast Private Test Side Rails & 30s Rewarded Ad Gate)
+  // Powered directly by Super Admin → Revenue & Ads (`ngo_sidebar_promo_ads`)
+  // =========================================================================
+
+  router.get(
+    '/public/revenue-ads',
+    asyncRoute(async (_request, response) => {
+      try {
+        const result = await pool.query(
+          `SELECT id, badge, tag, title, subtitle, cta_label, target_section_id, external_url, image_url,
+                  gradient, accent_cls, sponsor_name, monthly_rate_inr, display_order, is_active, clicks_count,
+                  starts_at, ends_at, created_at, updated_at
+             FROM ngo_sidebar_promo_ads
+            WHERE id NOT IN ('__global_marquee__', '__launch_portal_settings__')
+              AND is_active = TRUE
+              AND (starts_at IS NULL OR starts_at <= NOW())
+              AND (ends_at IS NULL OR ends_at >= NOW())
+            ORDER BY display_order ASC, created_at DESC
+            LIMIT 24`,
+        );
+        const ads = result.rows
+          .map(mapAdRow)
+          .filter((ad) => isSidebarPromoEligibleForOrg(ad, 'ET-001'))
+          .map((ad) => {
+            const rawImg = typeof ad.imageUrl === 'string' ? ad.imageUrl.trim() : '';
+            const safeImg =
+              rawImg &&
+              (/^\/assets\/[a-z0-9/_.-]+$/i.test(rawImg) ||
+                /^https?:\/\//i.test(rawImg) ||
+                /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(rawImg))
+                ? rawImg
+                : null;
+            const rawExt = typeof ad.externalUrl === 'string' ? ad.externalUrl.trim() : '';
+            const safeExt = rawExt && /^https?:\/\//i.test(rawExt) ? rawExt : null;
+            return {
+              id: ad.id,
+              badge: ad.badge,
+              tag: ad.tag,
+              title: ad.title,
+              subtitle: ad.subtitle,
+              ctaLabel: ad.ctaLabel,
+              externalUrl: safeExt,
+              imageUrl: safeImg,
+              gradient: ad.gradient,
+              accentCls: ad.accentCls,
+              sponsorName: ad.sponsorName,
+              displayOrder: ad.displayOrder,
+            };
+          })
+          .slice(0, 12);
+        return response.json({ ads });
+      } catch {
+        return response.json({ ads: [] });
+      }
+    }),
+  );
+
+  router.post(
+    '/public/revenue-ads/:id/click',
+    asyncRoute(async (request, response) => {
+      const id = cleanStr(request.params.id, 80);
+      if (!id || id === '__global_marquee__' || id === '__launch_portal_settings__') {
+        return response.status(400).json({ error: 'Invalid ad id.' });
+      }
+      try {
+        await pool.query(
+          `UPDATE ngo_sidebar_promo_ads
+              SET clicks_count = clicks_count + 1, updated_at = NOW()
+            WHERE id = $1
+              AND id NOT IN ('__global_marquee__', '__launch_portal_settings__')`,
+          [id],
+        );
+      } catch {
+        // ignore unknown/demo ad ids
+      }
+      return response.json({ ok: true });
+    }),
+  );
+
+  // =========================================================================
   // INSTITUTION (NGO DASHBOARD) ENDPOINTS
   // =========================================================================
 
