@@ -772,10 +772,10 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
         ctx.fillText(txt, cx, sumY + 46);
       });
 
-      // Footer (3 Balanced Columns): Verification ID | Clean MCQCast Branding | Circular Academy Seal + Director Auto-Signature
+      // Footer (3 Symmetric Equal Columns): Verification ID | Dead-Center MCQCast | Director Signature + Far-Right Academy Seal
       const footerY = 1495;
 
-      // Left: Verification ID
+      // Left Column (120..800): Verification ID
       ctx.textAlign = 'left';
       ctx.fillStyle = '#475569';
       ctx.font = 'italic 22px Georgia, serif';
@@ -787,27 +787,27 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.font = '600 20px system-ui, -apple-system, sans-serif';
       ctx.fillText(`Issued on ${formattedDate}`, 120, footerY + 58);
 
-      // Vertical Gold Dividers
+      // Symmetric Vertical Gold Dividers (Center column = 820..1580, exact center = 1200)
       ctx.strokeStyle = '#C4962E';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(760, footerY - 45);
-      ctx.lineTo(760, footerY + 78);
-      ctx.moveTo(1530, footerY - 45);
-      ctx.lineTo(1530, footerY + 78);
+      ctx.moveTo(820, footerY - 45);
+      ctx.lineTo(820, footerY + 78);
+      ctx.moveTo(1580, footerY - 45);
+      ctx.lineTo(1580, footerY + 78);
       ctx.stroke();
 
-      // Center: Clean MCQCast Mark + Attribution (No Seal Overlap)
+      // Center Column (820..1580): Dead-Center Clean MCQCast Branding (Zero Seal Nearby)
       const mcqMarkSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 36" width="64" height="48"><path d="M4 32 L13 6 C14 3.5 17 3.5 18.2 5.8 L24 18 L29.8 5.8 C31 3.5 34 3.5 35 6 L44 32 L36.5 32 L31.2 16.5 L25.6 28 C24.8 29.6 23.2 29.6 22.4 28 L16.8 16.5 L11.5 32 Z" fill="#1D4ED8"/><circle cx="39" cy="9" r="3.5" fill="#0D2254"/></svg>`;
       const mcqMarkImg = await svgToImage(mcqMarkSvg);
-      const centerMidX = 1145;
+      const centerMidX = W / 2;
       if (mcqMarkImg) {
-        ctx.drawImage(mcqMarkImg, centerMidX - 185, footerY - 40, 68, 52);
+        ctx.drawImage(mcqMarkImg, centerMidX - 182, footerY - 40, 68, 52);
       }
       ctx.textAlign = 'left';
       ctx.fillStyle = '#0D2254';
       ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
-      ctx.fillText('MCQCast', centerMidX - 102, footerY + 4);
+      ctx.fillText('MCQCast', centerMidX - 98, footerY + 4);
       ctx.strokeStyle = '#C4962E';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -821,30 +821,32 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.font = '600 24px system-ui, -apple-system, sans-serif';
       ctx.fillText('Powered by ELTNOY Technology', centerMidX, footerY + 50);
 
-      // Right: Circular Academy Seal beside Authorized Director Signature
-      const sealImg = await svgToImage(sealSvgMarkup);
-      if (sealImg) {
-        ctx.drawImage(sealImg, 1565, footerY - 62, 152, 152);
-      }
-      const sigCenterX = 1995;
+      // Right Column (1580..2280): Director Calligraphic Signature (left) + Circular Academy Seal (far right)
+      const sigCenterX = 1855;
       const sigImg = await svgToImage(signatureSvgMarkup);
       if (sigImg) {
-        ctx.drawImage(sigImg, sigCenterX - 195, footerY - 78, 390, 100);
+        ctx.drawImage(sigImg, sigCenterX - 185, footerY - 76, 370, 96);
       }
       ctx.strokeStyle = '#0B1E4A';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(sigCenterX - 235, footerY + 22);
-      ctx.lineTo(sigCenterX + 235, footerY + 22);
+      ctx.moveTo(sigCenterX - 200, footerY + 22);
+      ctx.lineTo(sigCenterX + 200, footerY + 22);
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#0B1E4A';
-      ctx.font = 'bold 23px Georgia, serif';
+      ctx.font = 'bold 22px Georgia, serif';
       ctx.fillText('Authorized Signature (Director)', sigCenterX, footerY + 54);
       ctx.fillStyle = '#475569';
-      ctx.font = '600 19px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`${resolvedDirector} • ${academyName.slice(0, 24)}`, sigCenterX, footerY + 84);
+      ctx.font = '600 18px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${resolvedDirector.slice(0, 20)} • ${academyName.slice(0, 20)}`, sigCenterX, footerY + 82);
+
+      // Circular Academy Seal stamped cleanly on the far right, completely away from MCQCast
+      const sealImg = await svgToImage(sealSvgMarkup);
+      if (sealImg) {
+        ctx.drawImage(sealImg, 2090, footerY - 64, 152, 152);
+      }
 
       const safeFile = `${studentName}-${testTitle}`
         .toLowerCase()
@@ -1157,12 +1159,12 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                 </span>
               </div>
 
-              {/* 7. OFFICIAL 3-COLUMN FOOTER: VERIFICATION ID | CLEAN MCQCAST BRANDING | ACADEMY SEAL + DIRECTOR SIGNATURE */}
+              {/* 7. OFFICIAL 3-COLUMN SYMMETRIC FOOTER: VERIFICATION ID | DEAD-CENTER MCQCAST | DIRECTOR SIGNATURE + FAR-RIGHT SEAL */}
               <div className="mt-5 grid grid-cols-12 items-center gap-3 pt-1">
                 {/* Left: Verification ID */}
                 <div className="col-span-4 border-r border-[#C4962E]/70 pr-3 text-left">
                   <p className="text-[11px] italic text-slate-600">
-                    Official verified digital certificate issued on test submission.
+                    Digitally verified academy assessment record.
                   </p>
                   <p
                     className="mt-1 text-xs font-extrabold text-[#0B1E4A]"
@@ -1170,49 +1172,55 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                   >
                     Certificate ID: <span className="font-mono">{certificateId}</span>
                   </p>
+                  <p
+                    className="mt-0.5 text-[10px] font-semibold text-slate-500"
+                    style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
+                  >
+                    Issued on {formattedDate}
+                  </p>
                 </div>
 
-                {/* Center: Clean MCQCast Attribution (No Seal Overlap) */}
+                {/* Center: Dead-Center Clean MCQCast Attribution (Zero Seal Overlap) */}
                 <div
-                  className="col-span-3 flex flex-col items-center justify-center border-r border-[#C4962E]/70 px-2 text-center"
+                  className="col-span-4 flex flex-col items-center justify-center border-r border-[#C4962E]/70 px-3 text-center"
                   style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
                 >
                   <div className="flex items-center justify-center gap-1.5">
-                    <McqCastMarkSvg className="h-6 w-7 shrink-0" />
-                    <span className="text-lg font-black tracking-tight text-[#0D2254]">MCQCast</span>
+                    <McqCastMarkSvg className="h-7 w-8 shrink-0" />
+                    <span className="text-xl font-black tracking-tight text-[#0D2254]">MCQCast</span>
                   </div>
                   <div className="mt-1 flex items-center justify-center gap-1.5">
-                    <span className="h-[1px] w-4 bg-[#C4962E]" />
-                    <p className="text-[9.5px] font-bold text-slate-600 whitespace-nowrap">
+                    <span className="h-[1px] w-5 bg-[#C4962E]" />
+                    <p className="text-[10px] font-bold text-slate-600 whitespace-nowrap">
                       Powered by ELTNOY Technology
                     </p>
-                    <span className="h-[1px] w-4 bg-[#C4962E]" />
+                    <span className="h-[1px] w-5 bg-[#C4962E]" />
                   </div>
                 </div>
 
-                {/* Right: Circular Academy Seal + Auto Director Calligraphic Signature */}
-                <div className="col-span-5 flex items-center justify-center gap-2 pl-1">
-                  <div
-                    className="shrink-0"
-                    dangerouslySetInnerHTML={{ __html: sealSvgMarkup }}
-                  />
-                  <div className="flex flex-col items-center justify-end text-center">
+                {/* Right: Auto Director Calligraphic Signature (left) + Far-Right Circular Academy Seal */}
+                <div className="col-span-4 flex items-center justify-end gap-2 pl-2 pr-1">
+                  <div className="flex min-w-0 flex-1 flex-col items-center justify-end text-center">
                     <div
-                      className="-mb-2 flex items-center justify-center"
+                      className="-mb-2 flex items-center justify-center [&_svg]:h-11 [&_svg]:w-36 sm:[&_svg]:w-40"
                       dangerouslySetInnerHTML={{ __html: signatureSvgMarkup }}
                     />
-                    <div className="w-44 border-t border-[#0B1E4A] pt-1">
-                      <p className="text-[11.5px] font-bold text-[#0B1E4A]">
+                    <div className="w-full max-w-[172px] border-t border-[#0B1E4A] pt-1">
+                      <p className="text-[11px] font-bold text-[#0B1E4A] whitespace-nowrap">
                         Authorized Signature (Director)
                       </p>
                       <p
-                        className="text-[10px] font-semibold text-slate-600 truncate max-w-[185px]"
+                        className="text-[9.5px] font-semibold text-slate-600 truncate"
                         style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
                       >
                         {resolvedDirector} · {academyName}
                       </p>
                     </div>
                   </div>
+                  <div
+                    className="shrink-0 [&_svg]:h-[76px] [&_svg]:w-[76px] sm:[&_svg]:h-[84px] sm:[&_svg]:w-[84px]"
+                    dangerouslySetInnerHTML={{ __html: sealSvgMarkup }}
+                  />
                 </div>
               </div>
               </div>
