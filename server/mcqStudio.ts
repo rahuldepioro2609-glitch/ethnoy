@@ -5396,53 +5396,134 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return out.slice(0, count);
     };
 
+    const promptText = [
+      `Generate exactly ${count} high-quality exam-level Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
+      `Course/Exam: ${course}`,
+      `Subject: ${subject}`,
+      topic ? `Topic / Instructions: ${topic}` : '',
+      `Difficulty: ${difficulty}`,
+      `Language: ${language}`,
+      notesText ? `Reference Study Notes:\n${notesText}` : '',
+      `Return ONLY valid JSON with key "questions" containing an array of ${count} objects, where each object has:`,
+      `{"questionText":"...","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"...","difficulty":"Easy|Medium|Hard"}`,
+      `Ensure options has exactly 4 distinct non-empty strings, correctIndex is 0..3, and explanation is concise and accurate.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const egressSetting = (process.env.RESEND_EGRESS_ADDRESS ?? '').trim();
+    const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+
+    const postAiJson = async (
+      url: URL,
+      headers: Record<string, string>,
+      payload: unknown,
+      timeoutMs = 50_000,
+    ): Promise<{ status: number; body: string }> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const bodyStr = JSON.stringify(payload);
+      try {
+        if (egress) {
+          return await postThroughEgressWithResponse(egress, url, headers, bodyStr, controller.signal);
+        }
+        const res = await fetch(url, {
+          method: 'POST',
+          headers,
+          body: bodyStr,
+          signal: controller.signal,
+        });
+        return { status: res.status, body: await res.text().catch(() => '') };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const parseAiJsonItems = (rawText: string): AiMcqItem[] => {
+      const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleaned) as unknown;
+      if (Array.isArray(parsed)) return sanitizeItems(parsed);
+      if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).questions)) {
+        return sanitizeItems((parsed as Record<string, unknown>).questions);
+      }
+      return [];
+    };
+
+    // 1. Primary: ChatGPT / OpenAI API (OPENAI_API_KEY)
+    const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+    if (openaiKey) {
+      const openaiModel = (process.env.OPENAI_MCQ_MODEL || 'gpt-4o-mini').trim();
+      try {
+        const openaiRes = await postAiJson(
+          new URL('https://api.openai.com/v1/chat/completions'),
+          {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openaiKey}`,
+          },
+          {
+            model: openaiModel,
+            temperature: 0.4,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'You are an expert Indian exam paper setter for MCQCast. Always respond with strict JSON object {"questions":[...]} matching the requested language, subject, and difficulty.',
+              },
+              { role: 'user', content: promptText },
+            ],
+          },
+        );
+        if (openaiRes.status >= 200 && openaiRes.status <= 299) {
+          const data = JSON.parse(openaiRes.body) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const rawText = data.choices?.[0]?.message?.content ?? '';
+          const items = parseAiJsonItems(rawText);
+          if (items.length > 0) {
+            response.json({ source: 'openai', model: openaiModel, questions: items });
+            return;
+          }
+          console.error('[mcqcast:ai] OpenAI returned 0 valid MCQs');
+        } else {
+          console.error('[mcqcast:ai] OpenAI HTTP error:', openaiRes.status, openaiRes.body.slice(0, 300));
+        }
+      } catch (err) {
+        console.error('[mcqcast:ai] OpenAI request failed:', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // 2. Secondary: Gemini API (GEMINI_API_KEY)
     const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     if (geminiKey) {
       try {
-        const promptText = [
-          `Generate exactly ${count} high-quality exam-level Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
-          `Course/Exam: ${course}`,
-          `Subject: ${subject}`,
-          topic ? `Topic / Instructions: ${topic}` : '',
-          `Difficulty: ${difficulty}`,
-          `Language: ${language}`,
-          notesText ? `Reference Study Notes:\n${notesText}` : '',
-          `Return ONLY a valid JSON array (no markdown fences) where each element has:`,
-          `{"questionText":"...","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"...","difficulty":"Easy|Medium|Hard"}`,
-        ]
-          .filter(Boolean)
-          .join('\n');
-
-        const apiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        const geminiRes = await postAiJson(
+          new URL(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`),
+          { 'Content-Type': 'application/json' },
           {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: promptText }] }],
-              generationConfig: {
-                temperature: 0.4,
-                responseMimeType: 'application/json',
-              },
-            }),
+            contents: [{ role: 'user', parts: [{ text: promptText }] }],
+            generationConfig: {
+              temperature: 0.4,
+              responseMimeType: 'application/json',
+            },
           },
         );
 
-        if (apiRes.ok) {
-          const data = (await apiRes.json()) as {
+        if (geminiRes.status >= 200 && geminiRes.status <= 299) {
+          const data = JSON.parse(geminiRes.body) as {
             candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
           };
           const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-          const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
-          const parsed = JSON.parse(cleaned);
-          const items = sanitizeItems(parsed);
+          const items = parseAiJsonItems(rawText);
           if (items.length > 0) {
             response.json({ source: 'gemini', questions: items });
             return;
           }
+        } else {
+          console.error('[mcqcast:ai] Gemini HTTP error:', geminiRes.status, geminiRes.body.slice(0, 300));
         }
-      } catch {
-        // Fall through cleanly to smart local generator
+      } catch (err) {
+        console.error('[mcqcast:ai] Gemini request failed:', err instanceof Error ? err.message : String(err));
       }
     }
 

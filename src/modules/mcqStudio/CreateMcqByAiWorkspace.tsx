@@ -77,7 +77,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
 
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [aiSource, setAiSource] = useState<'gemini' | 'smart_local' | null>(null);
+  const [aiSource, setAiSource] = useState<'openai' | 'gemini' | 'smart_local' | null>(null);
   const [draftQuestions, setDraftQuestions] = useState<AiGeneratedMcqDraft[]>([]);
 
   const folderPaths = useMemo(() => {
@@ -112,7 +112,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
     setGenerating(true);
     try {
       const res = await apiRequest<{
-        source: 'gemini' | 'smart_local';
+        source: 'openai' | 'gemini' | 'smart_local';
         questions: AiGeneratedMcqDraft[];
       }>('/api/mcq-studio/ai/generate-mcqs', {
         method: 'POST',
@@ -133,9 +133,11 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
       }
       notify(
         'ok',
-        res.source === 'gemini'
-          ? `AI generated ${res.questions.length} exam MCQs! Review & save to your folder.`
-          : `Generated ${res.questions.length} structured draft MCQs! Review, tweak, and save to your folder.`,
+        res.source === 'openai'
+          ? `ChatGPT generated ${res.questions.length} exam MCQs! Review & save to your folder.`
+          : res.source === 'gemini'
+            ? `AI generated ${res.questions.length} exam MCQs! Review & save to your folder.`
+            : `Generated ${res.questions.length} structured draft MCQs! Review, tweak, and save to your folder.`,
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'AI MCQ generation failed.');
@@ -518,9 +520,11 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
                 Review &amp; Edit Generated MCQs ({draftQuestions.length})
               </h2>
               <p className="text-[11px] font-semibold text-slate-500">
-                {aiSource === 'gemini'
-                  ? 'Powered by Gemini AI — click any option badge to change the correct answer.'
-                  : 'Smart Draft Mode — refine any question/options and click Save Test.'}
+                {aiSource === 'openai'
+                  ? 'Powered by ChatGPT (OpenAI) — click any option badge to change the correct answer.'
+                  : aiSource === 'gemini'
+                    ? 'Powered by Gemini AI — click any option badge to change the correct answer.'
+                    : 'Smart Draft Mode — refine any question/options and click Save Test.'}
               </p>
             </div>
             <button
