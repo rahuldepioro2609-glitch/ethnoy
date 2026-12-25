@@ -74,7 +74,7 @@ test('Q115/Q116: an active member needs a recorded verification, activation and 
   const invitationColumns = invitations.slice(0, invitations.indexOf(');'));
   assert.match(invitationColumns, /code_hash text NOT NULL/);
   assert.doesNotMatch(invitationColumns, /\bcode text\b|invitation_code text/, 'the plaintext code is never a column');
-  assert.match(organization, /org_staff_invitations_one_live_idx ON org_staff_invitations \(member_id\) WHERE used_at IS NULL/);
+  assert.match(organization, /org_staff_invitations_open_idx ON org_staff_invitations \(member_id\) WHERE used_at IS NULL AND revoked_at IS NULL/);
   assert.match(organization, /expires_at > created_at/);
 });
 
@@ -89,6 +89,8 @@ test('tenant isolation in the schema: composite keys keep invitations, roles and
 
 test('no plaintext secrets or OTP columns exist (C-18: no OTP storage until a provider is approved)', () => {
   for (const sql of [platform, organization]) {
-    assert.doesNotMatch(strip(sql), /\bpassword text\b|\btoken text\b|\botp\b|mobile/i);
+    // A staff member's contact mobile (needed for Q116 verification) is allowed; OTP codes or secrets are not.
+    assert.doesNotMatch(strip(sql), /\bpassword text\b|\btoken text\b|\botp\b|otp_|mobile_code|verification_code/i);
   }
+  assert.match(organization, /mobile ~ '\^\[6-9\]\[0-9\]\{9\}\$'/, 'a stored mobile is a plain 10-digit contact number');
 });

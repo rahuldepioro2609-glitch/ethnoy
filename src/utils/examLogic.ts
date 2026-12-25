@@ -136,7 +136,7 @@ export function generateCandidateAdmitCard(appNumber: string, examCode = 'NEE-20
     examTiming: selectedExam.time,
     centerCode: 'CBT-DL-0419',
     centerName: 'National Informatics Center & CBT Test Complex - Center 04',
-    centerAddress: 'Plot 14-B, Institutional Area, Sector 62, Metro Station Road, New Delhi - 110001',
+    centerAddress: 'Plot 14-B, Organisational Area, Sector 62, Metro Station Road, New Delhi - 110001',
     photoUrl: '',
   };
 }

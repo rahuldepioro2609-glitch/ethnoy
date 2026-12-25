@@ -34,6 +34,18 @@ export function instituteSignOutViewState(input: {
   return 'confirm';
 }
 
+export function studentSignOutViewState(input: {
+  authLoading: boolean;
+  hostnames: DisclosedSurfaceHostnames | null;
+  currentHostname: string;
+  accountRole?: PortalRole | null;
+}): InstituteSignOutViewState {
+  if (input.authLoading || !input.hostnames) return 'checking';
+  if (input.hostnames.exam?.toLowerCase() !== input.currentHostname.toLowerCase()) return 'wrong_surface';
+  if (input.accountRole !== 'candidate') return 'signed_out';
+  return 'confirm';
+}
+
 const ROLE_SURFACE: Readonly<Record<PortalRole, PortalSurface>> = Object.freeze({
   candidate: 'exam',
   center: 'institution',
@@ -45,12 +57,48 @@ export const ADMIN_HOME_PATH = '/login/official';
 
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
+/** Dedicated custom domains mapped directly to a single published partner site at `/`. */
+export const CUSTOM_SITE_DOMAIN_SLUGS: Readonly<Record<string, string>> = Object.freeze({
+  'growindiango.org': 'growindiango',
+  'www.growindiango.org': 'growindiango',
+});
+
+export function customSiteSlugForHostname(hostname: string): string | null {
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, '');
+  return CUSTOM_SITE_DOMAIN_SLUGS[normalized] ?? null;
+}
+
 export function surfaceForRole(role: PortalRole): PortalSurface {
   return ROLE_SURFACE[role];
 }
 
 export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (pathname === '/' || pathname === '/index.html') return 'marketing';
+  if (/^\/sign-out\/institute\/?$/.test(pathname)) return 'institution';
+  if (/^\/sign-out\/student\/?$/.test(pathname)) return 'exam';
+  // Settings & Support: public certificate check (owner decision 2026-11-29).
+  if (/^\/verify-certificate\/?$/.test(pathname)) return 'marketing';
+  // Marketing Management: public shareable visitor / free demo enquiry form.
+  if (/^\/visitor-enquiry\/?$/.test(pathname)) return 'marketing';
+  // ELTNOY Technology Live Meet portal (Employees, Trainee, Demo Account).
+  if (/^\/live-meet\/?$/.test(pathname)) return 'marketing';
+  // ELTNOY Live E-Class portal (Academy & School Only — Monthly/Yearly fees + Recording Credits).
+  if (/^\/live-eclass\/?$/.test(pathname)) return 'marketing';
+  // MCQCast works on marketing (public), exam (student/educator), and institution (center) surfaces.
+  if (/^\/mcq-studio(?:\/channel\/[^/]+)?\/?$/i.test(pathname)) return null;
+  // Post-demo company rating page (emailed after live demo completion).
+  if (/^\/demo-rating\/?$/.test(pathname)) return 'marketing';
+  // Dedicated Pricing page.
+  if (/^\/pricing\/?$/.test(pathname)) return 'marketing';
+  // Public Staff ID Online Verification page.
+  if (/^\/(?:verify-staff|staff-id)\/?$/.test(pathname)) return 'marketing';
+  // Product Showcase pages (NGO ERP, School ERP, LMS, Live Meet, Online Exam).
+  if (/^\/products\/(ngo-erp|school-erp|lms|live-meet|online-exam)\/?$/.test(pathname)) return 'marketing';
+  // My Website: institute public websites (one shared template) live on the public site at /i/<username>.
+  if (/^\/i\/[^/]+\/?$/.test(pathname)) return 'marketing';
+  // NGO Volunteer & Staff Portals: separate login & dashboard on the exam surface.
+  if (/^\/ngo\/volunteer\/?$/.test(pathname)) return 'exam';
+  if (/^\/ngo\/staff\/?$/.test(pathname)) return 'exam';
   // SM-1 Platform Staff sign-in and dashboard (src/utils/staffAccess.ts) belong to the Admin surface.
   if (/^\/(?:login|dashboard)\/platform-staff\/*$/.test(pathname)) return 'admin';
   const role = pathname.match(/^\/(?:login|dashboard)\/(candidate|center|official)(?:\/|$)/)?.[1] as PortalRole | undefined;
@@ -89,6 +137,7 @@ export function planSurfaceNavigation(href: string, required: PortalSurface | nu
   if (required === 'admin') return onAdminHost ? { action: 'stay' } : { action: 'not_found' };
   if (onAdminHost && (required === null || required === 'marketing')) return { action: 'admin_home' };
   if (required === null) return { action: 'stay' };
+  if (required === 'marketing' && customSiteSlugForHostname(current)) return { action: 'stay' };
   if (hostnames[required]?.toLowerCase() === current) return { action: 'stay' };
   const url = urlForSurface(href, required, hostnames);
   return url ? { action: 'redirect', url } : { action: 'invalid' };

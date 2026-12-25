@@ -75,9 +75,9 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl overflow-hidden my-6">
         {/* Modal Top Bar */}
-        <div className="bg-[#0F172A] text-white px-6 py-4 flex items-center justify-between">
+        <div className="bg-eltnoy-navy-950 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-lg">
+            <div className="p-2 bg-brand-500/20 text-brand-400 rounded-lg">
               <FileText className="w-5 h-5" />
             </div>
             <div>
@@ -121,7 +121,7 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
                     onChange={(e) => setExamCode(e.target.value)}
                     disabled={!examsAvailable}
                     required
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <option value="" disabled>{t(examsAvailable ? 'Select an examination' : 'No published examination available')}</option>
                     {publishedExams.map((exam) => (
@@ -145,7 +145,7 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
                     value={appNumber}
                     onChange={(e) => setAppNumber(e.target.value)}
                     placeholder={t('Enter your application number')}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-bold tracking-wide focus:ring-2 focus:ring-emerald-500 focus:outline-hidden uppercase"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-bold tracking-wide focus:ring-2 focus:ring-brand-500 focus:outline-hidden uppercase"
                     required
                   />
                 </div>
@@ -161,7 +161,7 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
                   <button
                     type="submit"
                     disabled={isLoading || !examSelected}
-                    className="flex-1 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex-1 py-3 px-4 bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <FileText className="w-4 h-4" />
                     <span>{t(isLoading ? 'Checking…' : 'View & Verify Admit Card')}</span>
@@ -175,7 +175,7 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
               {/* Action Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-100 rounded-xl border border-slate-200">
                 <div className="flex items-center gap-2 text-xs text-emerald-800 font-bold bg-emerald-100 px-3 py-1.5 rounded-lg">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <CheckCircle2 className="w-4 h-4 text-brand-600" />
                   <span>{t('Authenticated Admit Card Verified (Status: VALID)')}</span>
                 </div>
 
@@ -188,7 +188,7 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
                   </button>
                   <button
                     onClick={handlePrint}
-                    className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+                    className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
                   >
                     <Printer className="w-4 h-4" />
                     <span>{t('Print / Save as PDF')}</span>
@@ -284,7 +284,7 @@ export const AdmitCardModal: React.FC<AdmitCardModalProps> = ({ isOpen, onClose,
                     </div>
                     <div>
                       <span className="text-slate-500 block">{t('Reporting Time at Center:')}</span>
-                      <strong className="text-emerald-700 text-sm">{admitCard.reportingTime}</strong>
+                      <strong className="text-brand-700 text-sm">{admitCard.reportingTime}</strong>
                       <span className="text-[10px] text-rose-600 block">Gate closes: {admitCard.gateClosingTime}</span>
                     </div>
                     <div>

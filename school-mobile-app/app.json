@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "ELTNOY School",
+    "slug": "eltnoy-school-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#1E1252"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.eltnoy.schoolapp"
+    },
+    "android": {
+      "package": "com.eltnoy.schoolapp",
+      "adaptiveIcon": {
+        "backgroundColor": "#1E1252"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}

@@ -1,36 +1,38 @@
 // ELTNOY design tokens: the single source of truth for brand and UI colours.
 // The same values are declared in src/index.css (@theme), and designTokens.test.ts keeps both in sync.
-// Navy and the "ELT" wordmark green are the existing brand colours; teal is the UI accent.
+// ELTNOY Purple Design System (owner decision 2026-11-29): token names are kept so every screen follows the new values.
+// "navy" is the deep purple-navy for text, sidebars and headers; "teal" is the ELTNOY purple accent; "brand-green"
+// is the wordmark accent, now purple. Green stays only for success status (success / success-soft and Tailwind emerald).
 
 export const colorTokens = {
   // Brand
-  'navy-950': '#071933',
-  'navy-900': '#0B254E',
-  'navy-800': '#0B2E59', // primary brand navy (logo, theme-color)
-  'brand-green': '#16A34A', // "ELT" wordmark only: large bold text, not body text
+  'navy-950': '#140C33',
+  'navy-900': '#1E1450',
+  'navy-800': '#2A1B6B', // primary brand navy (logo, theme-color)
+  'brand-green': '#8B5CF6', // "ELT" wordmark only: large bold text, not body text
   // Accent
-  'teal-600': '#0D9488', // accent fills, focus rings, large text and icons
-  'teal-700': '#0F766E', // accent text and links on light surfaces
+  'teal-600': '#8B5CF6', // accent fills, focus rings, large text and icons
+  'teal-700': '#6D28D9', // accent text and links on light surfaces
   // Surfaces (warm off-white neutrals; colour refresh 2026-11-14)
   'surface': '#FFFFFF',
-  'surface-muted': '#F7F6F1',
-  'surface-subtle': '#EFEEE8',
-  'border': '#E4E2DA',
+  'surface-muted': '#F8F7FC',
+  'surface-subtle': '#F1EEF8',
+  'border': '#E6E1F2',
   // Text
-  'ink': '#0E1A15',
-  'ink-muted': '#4B5357',
-  'ink-subtle': '#5F6964',
+  'ink': '#17132E',
+  'ink-muted': '#4A4566',
+  'ink-subtle': '#5E5878',
   // Status
   'success': '#15803D',
   'warning': '#B45309',
   'danger': '#BE123C',
-  'info': '#0369A1',
+  'info': '#5B21B6',
   // Soft tints for badges, alerts and selected rows
-  'teal-soft': '#ECF7F1',
+  'teal-soft': '#F3EEFE',
   'success-soft': '#F0FDF4',
   'warning-soft': '#FFFBEB',
   'danger-soft': '#FFF1F2',
-  'info-soft': '#F0F9FF',
+  'info-soft': '#F5F3FF',
 } as const;
 
 export type ColorToken = keyof typeof colorTokens;

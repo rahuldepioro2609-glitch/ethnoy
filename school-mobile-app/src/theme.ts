@@ -1,0 +1,56 @@
+export const THEME = {
+  // Unified ELTNOY School Sky-Blue & Crisp White Design System
+  primary: '#0B63F6',
+  primaryDark: '#0950C9',
+  primarySoft: '#EBF4FF',
+  skyBg: '#DCEEFF',
+  navy: '#0B63F6',
+  navyLight: '#2563EB',
+  indigo: '#0B63F6',
+  indigoLight: '#EBF4FF',
+  blue: '#0B63F6',
+  blueLight: '#EBF4FF',
+  bg: '#F2F7FF',
+  surface: '#FFFFFF',
+  border: '#DCE8FA',
+  text: '#0F172A',
+  textMuted: '#64748B',
+  emerald: '#059669',
+  emeraldBg: '#ECFDF5',
+  amber: '#D97706',
+  amberBg: '#FFFBEB',
+  rose: '#E11D48',
+  roseBg: '#FFF1F2',
+  white: '#FFFFFF',
+} as const;
+
+export const ROLE_META = {
+  student: {
+    label: 'Student',
+    subtitle: 'Classes, Homework, Tests & Progress',
+    color: '#0B63F6',
+    bg: '#EBF4FF',
+    icon: 'school-outline' as const,
+  },
+  parent: {
+    label: 'Parent',
+    subtitle: 'Linked Child Attendance, Homework & Results',
+    color: '#059669',
+    bg: '#ECFDF5',
+    icon: 'people-outline' as const,
+  },
+  teacher: {
+    label: 'Teacher',
+    subtitle: 'Classes, Attendance, Homework & Grading',
+    color: '#2563EB',
+    bg: '#EFF6FF',
+    icon: 'easel-outline' as const,
+  },
+  school_admin: {
+    label: 'School Admin',
+    subtitle: 'Academics, Accounts, Parent Links & Fees',
+    color: '#1D4ED8',
+    bg: '#DBEAFE',
+    icon: 'shield-checkmark-outline' as const,
+  },
+} as const;

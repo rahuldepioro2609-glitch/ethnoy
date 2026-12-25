@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../api';
 import { Button, Card, DataTable, EmptyState, ErrorState, LoadingState, StatusBadge, TextField } from '../ui';
 import { availableDecisions, type InstitutionalDecision } from '../../utils/instituteVerification';
+import { InstituteSettingsAdminPanel } from './InstituteSettingsAdminPanel';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 type Decision = InstitutionalDecision;
 
@@ -39,6 +41,7 @@ export const InstituteVerificationPanel: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ row: InstituteRow; decision: Decision; reason: string } | null>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,11 +83,11 @@ export const InstituteVerificationPanel: React.FC = () => {
     }
   };
 
-  if (loading) return <LoadingState label="Loading institutional verification…" />;
+  if (loading) return <LoadingState label="Loading organisational verification…" />;
   if (notInstalled) {
     return (
       <EmptyState
-        title="Institutional verification is not installed yet"
+        title="Organisational verification is not installed yet"
         description="The reviewed AUTH-1 verification migration has not been applied to this database. No decision can be recorded until it is approved and applied."
       />
     );
@@ -92,30 +95,39 @@ export const InstituteVerificationPanel: React.FC = () => {
   if (loadError) return <ErrorState description={loadError} onRetry={() => void load()} />;
 
   const nameOf = (id: string | null) => institutes.find((row) => row.institutionId === id)?.name ?? id ?? '—';
+  const pendingCount = institutes.filter((row) => row.institutionalVerification === 'pending').length;
+  const verifiedCount = institutes.filter((row) => row.institutionalVerification === 'verified').length;
+  const suspendedCount = institutes.filter((row) => row.suspended).length;
 
   return (
     <div className="space-y-6">
       <Card
-        title="Institutional verification"
-        description="Super Admin only. Institutional verification (registration details and documents) and suspension are separate from Official approval, which is shown here for reference and is not changed by these decisions."
+        title="Organisational verification"
+        description="Super Admin only. Organisational verification (registration details and documents) and suspension are separate from Official approval, which is shown here for reference and is not changed by these decisions."
       >
         <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">
-          <li>An Institute can use the portal only when Official approval is granted, its email is verified (and its mobile, while mobile verification is on), it is institutionally verified and it is not suspended.</li>
-          <li>Suspension takes effect on the Institute's next request. Lifting it does not change the verification decision.</li>
+          <li>An Organisation can use the portal only when Official approval is granted, its email is verified (and its mobile, while mobile verification is on), it is institutionally verified and it is not suspended.</li>
+          <li>Suspension takes effect on the Organisation's next request. Lifting it does not change the verification decision.</li>
           <li>Every decision needs a reason (10–500 characters) and is recorded with your account in the append-only audit log.</li>
         </ul>
         {notice && <p role="status" className="mt-4 rounded-lg bg-slate-100 p-3 text-sm text-slate-800">{notice}</p>}
       </Card>
 
-      <Card title="Institutes" headingLevel={3}>
+      <LiveMetricStrip items={[
+        { label: 'Total organisations', value: institutes.length },
+        { label: 'Pending verification', value: pendingCount },
+        { label: 'Verified', value: verifiedCount },
+        { label: 'Suspended', value: suspendedCount },
+      ]} />
+      <Card title="Organisations" headingLevel={3}>
         <DataTable
-          caption="Institutes and their verification state"
+          caption="Organisations and their verification state"
           captionHidden
           rows={institutes}
           rowKey={(row) => row.institutionId}
-          emptyTitle="No institutes registered"
+          emptyTitle="No organisations registered"
           columns={[
-            { key: 'name', header: 'Institute', isRowHeader: true, render: (row) => <span>{row.name}<span className="block font-mono text-xs text-slate-500">{row.loginId}</span></span> },
+            { key: 'name', header: 'Organisation', isRowHeader: true, render: (row) => <span>{row.name}<span className="block font-mono text-xs text-slate-500">{row.loginId}</span></span> },
             { key: 'approval', header: 'Official approval', render: (row) => <StatusBadge status={row.officialApproval} /> },
             {
               key: 'contacts', header: 'Mobile / email', render: (row) => (
@@ -125,7 +137,7 @@ export const InstituteVerificationPanel: React.FC = () => {
                 </span>
               ),
             },
-            { key: 'institutional', header: 'Institutional verification', render: (row) => <StatusBadge status={row.institutionalVerification} /> },
+            { key: 'institutional', header: 'Organisational verification', render: (row) => <StatusBadge status={row.institutionalVerification} /> },
             { key: 'suspension', header: 'Suspension', render: (row) => <StatusBadge status={row.suspended ? 'rejected' : 'approved'} label={row.suspended ? 'Suspended' : 'Not suspended'} /> },
             {
               key: 'actions', header: 'Actions', render: (row) => (
@@ -141,11 +153,15 @@ export const InstituteVerificationPanel: React.FC = () => {
                       {DECISION_LABELS[decision]}
                     </Button>
                   ))}
+                  <Button size="sm" variant="ghost" onClick={() => setSettingsFor(settingsFor === row.institutionId ? null : row.institutionId)}>
+                    {settingsFor === row.institutionId ? 'Hide certificates & compliance' : 'Certificates & compliance'}
+                  </Button>
                 </div>
               ),
             },
           ]}
         />
+        {settingsFor && <div className="mt-4"><InstituteSettingsAdminPanel key={settingsFor} institutionId={settingsFor} onClose={() => setSettingsFor(null)} /></div>}
         {pending && (
           <form
             className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"
@@ -163,14 +179,14 @@ export const InstituteVerificationPanel: React.FC = () => {
 
       <Card title="Recent decisions" headingLevel={3} description="Append-only. Visible to Super Admins only (A-12).">
         <DataTable
-          caption="Recent institutional verification decisions"
+          caption="Recent organisational verification decisions"
           captionHidden
           rows={decisions}
           rowKey={(row) => row.id}
           emptyTitle="No decisions yet"
           columns={[
             { key: 'time', header: 'Time', isRowHeader: true, render: (row) => new Date(row.occurredAt).toLocaleString() },
-            { key: 'institute', header: 'Institute', render: (row) => nameOf(row.institutionId) },
+            { key: 'institute', header: 'Organisation', render: (row) => nameOf(row.institutionId) },
             { key: 'action', header: 'Decision', render: (row) => ACTION_LABELS[row.action] ?? row.action },
             { key: 'reason', header: 'Reason', render: (row) => row.reason ?? '—' },
             { key: 'actor', header: 'By', render: (row) => <span className="font-mono text-xs">{row.actorId ?? '—'}</span> },

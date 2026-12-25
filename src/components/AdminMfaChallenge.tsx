@@ -18,7 +18,7 @@ interface AdminMfaChallengeProps {
 
 const defaultRequest: AdminMfaRequest = (path, init) => apiRequestWithMeta<unknown>(path, init);
 
-export const AdminMfaChallenge: React.FC<AdminMfaChallengeProps> = ({ onSignedIn, onRestart, request = defaultRequest, buttonClass = 'bg-[#0B2E59]' }) => {
+export const AdminMfaChallenge: React.FC<AdminMfaChallengeProps> = ({ onSignedIn, onRestart, request = defaultRequest, buttonClass = 'bg-eltnoy-navy-800' }) => {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export const AdminMfaChallenge: React.FC<AdminMfaChallengeProps> = ({ onSignedIn
   return (
     <div className="space-y-5" aria-live="polite">
       <div>
-        <h2 className="text-2xl font-extrabold text-[#0B2E59]">Enter your authenticator code</h2>
+        <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">Enter your authenticator code</h2>
         <p className="mt-1 text-sm text-slate-600">
           Open the authenticator app for your administrative account and enter the current 6-digit code. Your session starts only after the code is verified.
         </p>
@@ -62,7 +62,7 @@ export const AdminMfaChallenge: React.FC<AdminMfaChallengeProps> = ({ onSignedIn
           value={code}
           disabled={busy}
           onChange={(event) => setCode(normaliseAdminMfaCode(event.target.value))}
-          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/15"
+          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-600/15"
         />
         <button type="submit" disabled={busy || !isCompleteAdminMfaCode(code)} className={`w-full rounded-lg ${buttonClass} px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60`}>
           {busy ? 'Verifying…' : 'Verify and sign in'}

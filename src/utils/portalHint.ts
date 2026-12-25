@@ -8,13 +8,18 @@
 // Anyone can set this cookie in their own browser; it only changes what that browser displays.
 
 export const PORTAL_HINT_COOKIE = 'elt_portal_hint';
-/** Same lifetime as a portal session (server/auth.ts SESSION_TTL_MS, 12 hours). */
-export const PORTAL_HINT_MAX_AGE_SECONDS = 12 * 60 * 60;
+/** Same lifetime as a portal session (server/auth.ts SESSION_TTL_MS, 15 minutes sliding). */
+export const PORTAL_HINT_MAX_AGE_SECONDS = 15 * 60;
 const MAX_NAME_LENGTH = 80;
-const PREFIX = 'v1.center.';
+const PREFIX_BY_ROLE = {
+  center: 'v1.center.',
+  candidate: 'v1.candidate.',
+} as const;
+
+export type PortalHintRole = keyof typeof PREFIX_BY_ROLE;
 
 export interface PortalHint {
-  role: 'center';
+  role: PortalHintRole;
   name: string;
 }
 
@@ -37,21 +42,27 @@ export function portalHintCookieDomain(hostname: string): string | null {
 
 export function encodePortalHint(hint: PortalHint): string | null {
   const name = cleanName(hint.name);
-  return hint.role === 'center' && name ? `${PREFIX}${encodeURIComponent(name)}` : null;
+  const prefix = PREFIX_BY_ROLE[hint.role];
+  return prefix && name ? `${prefix}${encodeURIComponent(name)}` : null;
 }
 
 /** Reads the hint from a `document.cookie` string. Anything malformed is ignored (null). */
 export function readPortalHint(cookieString: string): PortalHint | null {
   const entry = cookieString.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${PORTAL_HINT_COOKIE}=`));
   const value = entry?.slice(PORTAL_HINT_COOKIE.length + 1) ?? '';
-  if (!value.startsWith(PREFIX)) return null;
+  const role: PortalHintRole | null = value.startsWith(PREFIX_BY_ROLE.center)
+    ? 'center'
+    : value.startsWith(PREFIX_BY_ROLE.candidate)
+      ? 'candidate'
+      : null;
+  if (!role) return null;
   let name: string;
   try {
-    name = cleanName(decodeURIComponent(value.slice(PREFIX.length)));
+    name = cleanName(decodeURIComponent(value.slice(PREFIX_BY_ROLE[role].length)));
   } catch {
     return null;
   }
-  return name ? { role: 'center', name } : null;
+  return name ? { role, name } : null;
 }
 
 interface CookieTarget { cookie: string }

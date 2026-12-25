@@ -50,6 +50,32 @@ export const MIGRATION_FILES = [
   'organizationStaffMigration.sql',
   // AUTH_MOBILE_VERIFICATION=off: allows the 'email_otp' Student session method (needs file 5).
   'studentEmailOtpMigration.sql',
+  // A-11/A-12/A-13: append-only platform audit trail (written by server/audit.ts).
+  'auditEventsMigration.sql',
+  // Merit List Engine foundation: append-only draft merit-list versions (documentation/MERIT_LIST_GAP_ANALYSIS.md).
+  'meritListMigration.sql',
+  // Institute Workspace (25 tables); before the grants migration, which must stay last.
+  'instituteWorkspaceMigration.sql',
+  // Subscription & Payments module (12 tables); before the grants migration, which must stay last.
+  'subscriptionMigration.sql',
+  // Client Features (single-use form-fee coupons, watermarked PDF receipt metadata, org-type templates, custom domain, white-label branding removal).
+  'clientFeaturesMigration.sql',
+  'websiteBuilderMigration.sql',
+  'registrationReviewMigration.sql',
+  'examWizardPaymentConfigMigration.sql',
+  'ngoPortalMigration.sql',
+  'erpLmsMigration.sql',
+  'ngoRevenueAdsMigration.sql',
+  'lmsStoragePaymentsMigration.sql',
+  'hospitalMigration.sql',
+  'schoolMobileAppMigration.sql',
+  'schoolDomainV2Migration.sql',
+  'demoTrialsMigration.sql',
+  'demoAvailabilityMigration.sql',
+  'liveMeetSchedulesMigration.sql',
+  'orgPasswordResetMigration.sql',
+  'platformStaffIdCardsMigration.sql',
+  'mcqStudioMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

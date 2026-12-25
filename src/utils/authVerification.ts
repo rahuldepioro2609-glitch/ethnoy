@@ -51,9 +51,9 @@ export function unavailableMessage(role: PortalSignInRole, providers: ProviderSt
       : 'Student sign-in and registration are temporarily unavailable. Mobile verification has not been set up yet, and students can only sign in after verifying their mobile number.';
   }
   if (providers && !providers.email.available) {
-    return 'Institute sign-in and registration are paused until email verification is configured.';
+    return 'Organisation sign-in and registration are paused until email verification is configured.';
   }
-  return 'Institute sign-in is temporarily unavailable until email verification is configured.';
+  return 'Organisation sign-in is temporarily unavailable until email verification is configured.';
 }
 
 const MESSAGES: Readonly<Record<string, string>> = Object.freeze({
@@ -74,13 +74,13 @@ const MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   INVALID_EMAIL: 'Enter a valid email address.',
   EMAIL_REQUIRED: 'Enter your email address to verify this Student account.',
   RATE_LIMITED: 'Too many attempts. Please wait and try again.',
-  APPROVAL_PENDING: 'Your institute registration is awaiting approval.',
+  APPROVAL_PENDING: 'Your organisation registration is awaiting approval.',
   ACCOUNT_REJECTED: 'This account was not approved. Contact the portal administrator.',
-  INSTITUTE_SUSPENDED: 'This institute account is suspended.',
-  INSTITUTIONAL_VERIFICATION_PENDING: 'Your contact details are verified. Institutional verification is still pending.',
-  INSTITUTIONAL_VERIFICATION_REJECTED: 'Institutional verification was not successful. Contact the portal administrator.',
+  INSTITUTE_SUSPENDED: 'This organisation account is suspended.',
+  INSTITUTIONAL_VERIFICATION_PENDING: 'Your contact details are verified. Organisational verification is still pending.',
+  INSTITUTIONAL_VERIFICATION_REJECTED: 'Organisational verification was not successful. Contact the portal administrator.',
   STUDENT_VERIFICATION_REQUIRED: 'Please sign in again and confirm the one-time code.',
-  INSTITUTE_VERIFICATION_INCOMPLETE: 'Your institute must complete verification before using the portal.',
+  INSTITUTE_VERIFICATION_INCOMPLETE: 'Your organisation must complete verification before using the portal.',
   INVALID_MOBILE_CREDENTIALS: 'Invalid mobile number or password. If you signed up earlier with a Student ID, use "Existing account?".',
   INVALID_SIGN_IN_CREDENTIALS: 'Invalid email, mobile number or password. If you signed up earlier with a Student ID, use "Existing account?".',
   ACCOUNT_NOT_CREATED: 'We could not create an account with these details. If you already have an account, sign in instead.',

@@ -18,6 +18,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import ExcelJS from 'exceljs';
 import { expectedOrigin, type Surface } from './surface.js';
 import { VERIFIED_PORTAL_SESSION } from './authTestSupport.js';
+import { AUDIT_INSERT_SQL } from './audit.js';
 
 process.env.DATABASE_URL ??= 'postgresql://127.0.0.1:1/p03_route_tests';
 
@@ -80,8 +81,19 @@ const mutablePool = pool as unknown as {
 const originalQuery = mutablePool.query;
 const originalConnect = mutablePool.connect;
 
+/** An A-11 audit row as written by server/audit.ts (AUDIT_INSERT_SQL parameter order). */
+interface AuditRow {
+  category: string; action: string; outcome: string; reasonCode: string | null; actorType: string; actorUserId: string | null;
+  actorRole: string; organizationId: string | null; resourceType: string; resourceId: string | null;
+  metadata: Record<string, unknown>; via: 'pool' | 'client';
+}
+
 function installDatabase(handler?: ScriptedHandler) {
   const calls: RecordedCall[] = [];
+  // Audit inserts are kept out of `calls` (so business-statement assertions stay exact) and only
+  // count once their transaction commits; a ROLLBACK discards them, as PostgreSQL would.
+  const pendingAudits = new Map<number, AuditRow[]>();
+  const audits: AuditRow[] = [];
   let connects = 0;
   let releases = 0;
   const run = async (text: string, values: unknown[], via: 'pool' | 'client', clientId: number): Promise<QueryResult> => {
@@ -89,6 +101,20 @@ function installDatabase(handler?: ScriptedHandler) {
       const session = SESSIONS.get(String(values[0]));
       return { rows: session ? [session] : [], rowCount: session ? 1 : 0 };
     }
+    if (text === AUDIT_INSERT_SQL) {
+      const [category, action, outcome, reasonCode, actorType, actorUserId, actorRole, organizationId, resourceType, resourceId, metadata] = values;
+      const row: AuditRow = {
+        category: String(category), action: String(action), outcome: String(outcome), reasonCode: reasonCode === null ? null : String(reasonCode), actorType: String(actorType),
+        actorUserId: actorUserId === null ? null : String(actorUserId), actorRole: String(actorRole),
+        organizationId: organizationId === null ? null : String(organizationId), resourceType: String(resourceType),
+        resourceId: resourceId === null ? null : String(resourceId), metadata: JSON.parse(String(metadata)), via,
+      };
+      if (via === 'pool') audits.push(row);
+      else pendingAudits.set(clientId, [...(pendingAudits.get(clientId) ?? []), row]);
+      return { rows: [], rowCount: 1 };
+    }
+    if (via === 'client' && text === 'COMMIT') audits.push(...(pendingAudits.get(clientId) ?? []));
+    if (via === 'client' && (text === 'COMMIT' || text === 'ROLLBACK')) pendingAudits.delete(clientId);
     calls.push({ text, values, via });
     const result = await handler?.(text, values, via, clientId);
     return result ?? { rows: [], rowCount: 0 };
@@ -106,6 +132,8 @@ function installDatabase(handler?: ScriptedHandler) {
   };
   return {
     calls,
+    /** Committed A-11 audit rows, in write order. */
+    audits: () => audits,
     connects: () => connects,
     releases: () => releases,
     statements: () => calls.map((call) => call.text),
@@ -325,10 +353,46 @@ const MATRIX: MatrixEntry[] = [
   { method: 'post', path: '/api/admin/institute-verifications/:institutionId/restore', policy: 'super_admin', ref: 'AUTH-1 / SM-2 institute suspension (Super Admin only)', params: { institutionId: OPAQUE_ID } },
   // Super Admin only
   { method: 'get', path: '/api/admin/data-export', policy: 'super_admin', ref: 'A-07 (preserved)' },
+  { method: 'get', path: '/api/admin/audit-events', policy: 'super_admin', ref: 'A-12 (audit reads: Super Admin only)' },
+  { method: 'get', path: '/api/admin/merit-lists/:examCode/preview', policy: 'super_admin', ref: 'Merit foundation (A-04 marks are Super Admin only)', params: { examCode: 'DEMO-1' } },
+  { method: 'get', path: '/api/admin/merit-lists/:examCode/snapshots', policy: 'super_admin', ref: 'Merit foundation (A-04)', params: { examCode: 'DEMO-1' } },
+  { method: 'post', path: '/api/admin/merit-lists/:examCode/snapshots', policy: 'super_admin', ref: 'Merit foundation (A-04)', params: { examCode: 'DEMO-1' } },
+  { method: 'get', path: '/api/admin/merit-lists/snapshots/:snapshotId', policy: 'super_admin', ref: 'Merit foundation (A-04)', params: { snapshotId: OPAQUE_ID } },
+  { method: 'get', path: '/api/admin/merit-lists/snapshots/:snapshotId/export', policy: 'super_admin', ref: 'Merit foundation (A-07 exports)', params: { snapshotId: OPAQUE_ID } },
+  { method: 'get', path: '/api/admin/institute-workspace/review-queue', policy: 'super_admin', ref: 'D-02 (Super Admin reviews Institute drafts)' },
+  { method: 'get', path: '/api/admin/institute-workspace/questions', policy: 'super_admin', ref: 'Product Owner 2026-11-29: ELTNOY reviews Institute questions' },
+  { method: 'post', path: '/api/admin/institute-workspace/questions/decision', policy: 'super_admin', ref: 'Product Owner 2026-11-29: ELTNOY approves, rejects or returns questions' },
+  { method: 'get', path: '/api/admin/institute-workspace/record-lists', policy: 'super_admin', ref: 'D-02: ELTNOY reviews Institute record lists' },
+  { method: 'get', path: '/api/admin/institute-workspace/record-lists/:id', policy: 'super_admin', ref: 'D-02: ELTNOY reviews Institute record lists' },
+  { method: 'post', path: '/api/admin/institute-workspace/record-lists/:id/decision', policy: 'super_admin', ref: 'D-02 / A-04: ELTNOY approves, returns or publishes record lists' },
+  // Settings & Support (2026-11-29): owner decision "Super Admin only" (A-09 documents, A-14 helpdesk).
+  { method: 'post', path: '/api/admin/institution-documents/versions/:versionId/decision', policy: 'super_admin', ref: 'A-09: document verification decisions' },
+  { method: 'get', path: '/api/admin/institute-support/tickets', policy: 'super_admin', ref: 'A-14: Institute support queue' },
+  { method: 'get', path: '/api/admin/institute-support/tickets/:ticketId', policy: 'super_admin', ref: 'A-14: Institute support queue' },
+  { method: 'post', path: '/api/admin/institute-support/tickets/:ticketId/messages', policy: 'super_admin', ref: 'A-14: support replies' },
+  { method: 'post', path: '/api/admin/institute-support/tickets/:ticketId/status', policy: 'super_admin', ref: 'A-14: support ticket status' },
+  { method: 'post', path: '/api/admin/institute-support/tickets/:ticketId/attachments', policy: 'super_admin', ref: 'A-14: support attachments' },
+  { method: 'get', path: '/api/admin/institute-support/attachments/:attachmentId/content', policy: 'super_admin', ref: 'A-14 / A-09: support attachment content' },
+  { method: 'get', path: '/api/admin/support-settings', policy: 'super_admin', ref: 'Settings & Support: support contact settings' },
+  { method: 'put', path: '/api/admin/support-settings', policy: 'super_admin', ref: 'Settings & Support: support contact settings' },
+  { method: 'get', path: '/api/admin/institute-settings/:institutionId', policy: 'super_admin', ref: 'Settings & Support: one institute\'s documents, certificates, compliance' },
+  { method: 'post', path: '/api/admin/institute-settings/:institutionId/certificates', policy: 'super_admin', ref: 'Settings & Support: verification certificates' },
+  { method: 'post', path: '/api/admin/institute-certificates/:certificateId/revoke', policy: 'super_admin', ref: 'Settings & Support: verification certificates' },
+  { method: 'post', path: '/api/admin/institute-settings/:institutionId/compliance', policy: 'super_admin', ref: 'Settings & Support: compliance records' },
+  { method: 'get', path: '/api/admin/institute-workspace/exams/:id', policy: 'super_admin', ref: 'D-02 (Super Admin reviews the exam and its configuration)', params: { id: OPAQUE_ID } },
+  { method: 'post', path: '/api/admin/institute-workspace/exams/:id/decision', policy: 'super_admin', ref: 'D-02 (exam approval and publication)', params: { id: OPAQUE_ID } },
+  { method: 'get', path: '/api/admin/institute-workspace/exams/:id/results', policy: 'super_admin', ref: 'D-02 / A-04', params: { id: OPAQUE_ID } },
+  { method: 'post', path: '/api/admin/institute-workspace/exams/:id/results/decision', policy: 'super_admin', ref: 'D-02 / A-04 (result publication)', params: { id: OPAQUE_ID } },
+  { method: 'post', path: '/api/admin/institute-workspace/exams/:id/admit-cards/decision', policy: 'super_admin', ref: 'D-02 / A-06 (admit-card release)', params: { id: OPAQUE_ID } },
   { method: 'post', path: '/api/admin/admit-cards/import', policy: 'super_admin', ref: 'A-06 / P3-D1 (interim)' },
   { method: 'put', path: '/api/admin/applications/:id/admit-card', policy: 'super_admin', ref: 'A-06 / P3-D1 (interim)', params: { id: 'app-1' } },
   { method: 'patch', path: '/api/admin/answer-keys/:examCode', policy: 'super_admin', ref: 'A-05', params: { examCode: 'EXAM1' } },
   { method: 'patch', path: '/api/admin/online-exams/:examCode', policy: 'super_admin', ref: 'A-05', params: { examCode: 'EXAM1' } },
+  { method: 'get', path: '/api/admin/institutes-hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub directory' },
+  { method: 'get', path: '/api/admin/institutes/:id/hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub detail', params: { id: 'center-1' } },
+  { method: 'post', path: '/api/admin/ngo-donations/:id/decision', policy: 'super_admin', ref: 'Super Admin verify or reject NGO donation before wallet credit', params: { id: OPAQUE_ID } },
+  { method: 'post', path: '/api/admin/lms-hub/storage/orders/:orderId/decision', policy: 'super_admin', ref: 'Phase 1.2 LMS storage UTR order approval/rejection (Super Admin only)', params: { orderId: OPAQUE_ID } },
+  { method: 'get', path: '/api/admin/eltnoy-wallet', policy: 'super_admin', ref: 'Super Admin ELTNOY Platform Commission Wallet ledger' },
   { method: 'post', path: '/api/admin/institutes/:id/credits', policy: 'super_admin', ref: 'A-02', params: { id: 'center-1' } },
   { method: 'patch', path: '/api/admin/institute-withdrawals/:id', policy: 'super_admin', ref: 'A-03', params: { id: 'withdrawal-1' } },
   { method: 'get', path: '/api/admin/feedback', policy: 'super_admin', ref: 'A-14' },
@@ -353,8 +417,21 @@ const MATRIX: MatrixEntry[] = [
   { method: 'get', path: '/api/admin/applications', policy: 'official', ref: 'P3-D6 (A-08 excluded from this batch)' },
   { method: 'patch', path: '/api/admin/applications/:id', policy: 'official', ref: 'A-08 status workflow (preserved)', params: { id: 'app-1' } },
   { method: 'patch', path: '/api/admin/institute-forms/:id', policy: 'official', ref: 'not covered by P0-3 (PERM gap)', params: { id: 'form-1' } },
-  { method: 'patch', path: '/api/admin/institute-profile-changes/:id', policy: 'official', ref: 'not covered by P0-3 (PERM gap)', params: { id: 'change-1' } },
-  { method: 'get', path: '/api/admin/notices', policy: 'official', ref: 'read-only' },
+  // My Institute and My Website (2026-11-30): Super Admin only (replaces the Official-wide profile-change route).
+  { method: 'get', path: '/api/admin/profile-requests', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'get', path: '/api/admin/profile-requests/:requestId', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/review', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/clarify', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/approve', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/reject', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'get', path: '/api/admin/profile-requests/documents/:documentId/content', policy: 'super_admin', ref: 'Profile request supporting documents' },
+  { method: 'get', path: '/api/admin/websites', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'get', path: '/api/admin/websites/:institutionId', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/approve', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/reject', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/suspend', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/restore', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'get', path: '/api/admin/websites/:institutionId/media/:mediaId/content', policy: 'super_admin', ref: 'Institute website images' },  { method: 'get', path: '/api/admin/notices', policy: 'official', ref: 'read-only' },
   { method: 'get', path: '/api/admin/workbook-template', policy: 'official', ref: 'read-only (blank templates)' },
   { method: 'get', path: '/api/admin/answer-keys', policy: 'official', ref: 'read-only' },
   { method: 'get', path: '/api/admin/online-exams', policy: 'official', ref: 'read-only' },
@@ -381,6 +458,7 @@ const DOCUMENTED_NON_ADMIN_ROUTES: Array<{ method: Method; path: string; policy:
   { method: 'get', path: '/api/candidate/portal', policy: 'candidate', note: "the candidate's own applications and published results" },
   { method: 'post', path: '/api/center/withdrawals', policy: 'center', note: 'an institute requests a withdrawal; approval and payment are A-03' },
   { method: 'get', path: '/api/center/documents/versions/:versionId/content', policy: 'center', note: "an institution's own documents only" },
+  { method: 'get', path: '/api/public/certificates/:code', policy: 'public', note: 'Settings & Support: public certificate check (name, status, dates only)' },
 ];
 
 function isAdminPath(path: string): boolean {
@@ -505,7 +583,11 @@ test('A-17: every Official creates notices as unpublished drafts', async () => {
 
     assert.equal(outcome.status, 201);
     assert.equal((outcome.body.notice as Record<string, unknown>).is_published, false);
-    assert.equal(db.calls.length, 1);
+    // One business statement, in one transaction with its A-11 audit row.
+    assert.deepEqual(db.statements().map((text) => (text.includes('INSERT INTO portal_notices') ? 'INSERT notice' : text)), ['BEGIN', 'INSERT notice', 'COMMIT']);
+    assert.deepEqual(db.audits().map(({ action, actorUserId, actorRole, metadata }) => ({ action, actorUserId, actorRole, published: metadata.is_published })), [
+      { action: 'notice.created', actorUserId: ACCOUNTS[account].row.id, actorRole: account === 'official' ? 'official' : 'super_admin', published: false },
+    ]);
   }
 });
 
@@ -528,7 +610,10 @@ test('A-17: Super Admin can publish a notice', async () => {
 
   assert.equal(outcome.status, 200);
   assert.equal((outcome.body.notice as Record<string, unknown>).is_published, true);
-  assert.equal(db.calls.length, 1);
+  assert.deepEqual(db.statements().map((text) => (text.includes('UPDATE portal_notices') ? 'UPDATE notice' : text)), ['BEGIN', 'UPDATE notice', 'COMMIT']);
+  assert.deepEqual(db.audits().map(({ action, resourceId, actorRole, metadata }) => ({ action, resourceId, actorRole, metadata })), [
+    { action: 'notice.publication_changed', resourceId: 'synthetic-notice', actorRole: 'super_admin', metadata: { is_published: true } },
+  ]);
 });
 
 // ---------------------------------------------------------------------------
@@ -655,9 +740,12 @@ test('withdrawals: the approver cannot pay their own approval; no debit is writt
     assert.equal(sim.debits().length, 0);
     assert.equal(sim.state().status, 'approved');
     assert.ok(!db.statements().includes(WITHDRAWAL_SQL.insertDebit));
-    assert.ok(db.statements().includes('ROLLBACK'));
-    assert.ok(!db.statements().includes('COMMIT'));
-    assert.equal(db.releases(), 1);
+    // The payment transaction rolls back; the refusal is then recorded on its own transaction (AL-4.8).
+    assert.deepEqual(db.statements().filter((text) => ['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)), ['BEGIN', 'ROLLBACK', 'BEGIN', 'COMMIT']);
+    assert.equal(db.releases(), 2);
+    assert.deepEqual(db.audits().map(({ action, outcome, metadata }) => ({ action, outcome, metadata })), [
+      { action: 'withdrawal.payment_refused', outcome: 'denied', metadata: { amount_paise: 150000, approver_user_id: ACCOUNTS.superA.row.id } },
+    ]);
   });
 });
 
@@ -1177,3 +1265,95 @@ test('answer-key routes reject unauthenticated and non-candidate requests before
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// A-11: audit rows carry the institution from the session, never from the request
+// ---------------------------------------------------------------------------
+
+test('A-11: an Institute action rejects cross-institute body overrides fail-closed and audits valid actions under its own session id', async () => {
+  const { outcome: spoofed, db: spoofedDb } = await withDatabase(undefined, async (db) => ({
+    outcome: await invoke('post', '/api/center/withdrawals', {
+      account: 'center',
+      body: { amountPaise: 1000, instituteId: 'another-institute', organizationId: 'another-institute' },
+    }),
+    db,
+  }));
+  assert.equal(spoofed.status, 403);
+  assert.equal(spoofed.body.code, 'CROSS_INSTITUTE_FORBIDDEN');
+  assert.equal(spoofedDb.calls.length, 0);
+
+  const { outcome, db } = await withDatabase((text) => {
+    if (text.includes('AS balance_paise')) return { rows: [{ balance_paise: '500000', reserved_paise: '0' }], rowCount: 1 };
+    if (text.includes('INSERT INTO institute_withdrawals')) {
+      return { rows: [{ id: 'synthetic-withdrawal', amount_paise: '1000', status: 'pending', transfer_reference: null }], rowCount: 1 };
+    }
+    return undefined;
+  }, async (db) => ({
+    outcome: await invoke('post', '/api/center/withdrawals', {
+      account: 'center',
+      body: { amountPaise: 1000 },
+    }),
+    db,
+  }));
+  assert.equal(outcome.status, 201);
+  assert.deepEqual(db.audits().map(({ action, actorUserId, actorRole, organizationId, resourceId, metadata }) => ({ action, actorUserId, actorRole, organizationId, resourceId, metadata })), [{
+    action: 'withdrawal.requested', actorUserId: 'synthetic-center', actorRole: 'center',
+    organizationId: 'synthetic-center', resourceId: 'synthetic-withdrawal', metadata: { amount_paise: 1000 },
+  }]);
+});
+
+test('A-11 / AL-4.8: a refused payment writes no success row, only one denied row with its reason', async () => {
+  const { db } = await withDatabase((text) => {
+    if (text === WITHDRAWAL_SQL.lock) {
+      return { rows: [{ id: 'withdrawal-1', institute_id: 'synthetic-institute', amount_paise: '150000', status: 'approved', reviewed_by: ACCOUNTS.superA.row.id }], rowCount: 1 };
+    }
+    return undefined;
+  }, async (db) => ({
+    outcome: await invoke('patch', '/api/admin/institute-withdrawals/:id', { account: 'superA', params: { id: 'withdrawal-1' }, body: { status: 'paid', transferReference: 'UTR-SYNTHETIC-9' } }),
+    db,
+  }));
+  assert.deepEqual(db.audits().map(({ action, outcome, reasonCode }) => ({ action, outcome, reasonCode })), [{ action: 'withdrawal.payment_refused', outcome: 'denied', reasonCode: 'maker_checker' }]);
+});
+
+// ---------------------------------------------------------------------------
+// Proposal §7 failure events: recorded after the rollback; the answer is unchanged
+// ---------------------------------------------------------------------------
+
+for (const [label, duplicate, reason] of [
+  ['a duplicate payment reference', true, 'duplicate_payment_reference'],
+  ['an institute that is not eligible', false, 'institute_not_eligible'],
+] as const) {
+  test(`credits: ${label} answers 409 and records wallet.credit_failed (${reason})`, async () => {
+    const { outcome, db } = await withDatabase((text) => {
+      if (text.includes('INSERT INTO institute_wallet_entries')) return { rows: [], rowCount: 0 };
+      if (text.includes('AS exists')) return { rows: [{ exists: duplicate }], rowCount: 1 };
+      return undefined;
+    }, async (db) => ({
+      outcome: await invoke('post', '/api/admin/institutes/:id/credits', {
+        account: 'superA', params: { id: 'synthetic-institute' }, body: { amountPaise: 5000, description: 'Synthetic credit', paymentReference: 'UTR-DUP-1' },
+      }),
+      db,
+    }));
+    assert.equal(outcome.status, 409);
+    assert.equal(outcome.body.error, 'Institute was not found or this payment reference has already been credited.', 'the answer does not reveal which');
+    assert.deepEqual(db.audits().map(({ action, outcome: result, reasonCode, organizationId, metadata }) => ({ action, result, reasonCode, organizationId, metadata })), [{
+      action: 'wallet.credit_failed', result: 'failed', reasonCode: reason, organizationId: 'synthetic-institute',
+      metadata: { amount_paise: 5000, payment_reference: 'UTR-DUP-1' },
+    }]);
+  });
+}
+
+test('withdrawals: a duplicate transfer reference answers 409, writes no debit and records withdrawal.payment_failed', async () => {
+  const sim = withdrawalSimulator(withdrawal(), { existingTransferReferences: ['UTR-TAKEN-1'] });
+  await withDatabase(sim.handler, async (db) => {
+    const outcome = await pay('superB', 'UTR-TAKEN-1');
+    assert.equal(outcome.status, 409);
+    assert.equal(sim.debits().length, 0);
+    assert.equal(sim.state().status, 'approved');
+    assert.deepEqual(db.audits().map(({ action, outcome: result, reasonCode, resourceId }) => ({ action, result, reasonCode, resourceId })), [
+      { action: 'withdrawal.payment_failed', result: 'failed', reasonCode: 'duplicate_transfer_reference', resourceId: 'withdrawal-1' },
+    ]);
+  });
+});
+
+// Profile change requests: see server/instituteProfileRoutes.test.ts (field-level requests, Super Admin decisions).

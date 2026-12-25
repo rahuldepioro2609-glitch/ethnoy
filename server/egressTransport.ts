@@ -58,3 +58,46 @@ export function postThroughEgress(
     request.end(body);
   });
 }
+
+/**
+ * POSTs `body` to `url` through the egress proxy and resolves with `{ status, body }`.
+ */
+export function postThroughEgressWithResponse(
+  egress: EgressAddress,
+  url: URL,
+  headers: Readonly<Record<string, string>>,
+  body: string,
+  signal: AbortSignal,
+): Promise<{ status: number; body: string }> {
+  if (url.protocol !== 'https:') return Promise.reject(new Error('egress requires https'));
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('aborted'));
+      return;
+    }
+    const request = httpsRequest({
+      host: egress.host,
+      port: egress.port,
+      servername: url.hostname,
+      method: 'POST',
+      path: `${url.pathname}${url.search}`,
+      headers: { ...headers, Host: url.host, 'Content-Length': String(Buffer.byteLength(body)) },
+      agent: false,
+      signal,
+    }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer | string) => {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      });
+      response.on('end', () => {
+        resolve({
+          status: response.statusCode ?? 0,
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+      });
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
+}

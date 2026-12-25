@@ -5,7 +5,19 @@ import express, { type NextFunction, type Request, type RequestHandler, type Res
 import rateLimit from 'express-rate-limit';
 import { getTrustedRequestOrigin, getTrustedRequestSurface, requireAuth, requireRoles } from './auth.js';
 import { pool } from './db.js';
-import { INSTITUTION_DOCUMENT_CATEGORIES } from '../src/utils/institutionDocuments.js';
+import {
+  ALL_DOCUMENT_CATEGORIES,
+  INSTITUTION_DOCUMENT_CATEGORIES,
+  isDocumentCategory,
+  isIdentityAsset,
+} from '../src/utils/institutionDocuments.js';
+import {
+  DocumentHttpError,
+  cleanupUpload,
+  finalizeStagedFile,
+  getInstitutionDocumentPolicy,
+  stageUpload,
+} from './institutionDocuments.js';
 
 export const INSTITUTION_SUBMISSION_COOKIE = 'elt_institution_submission';
 export const INSTITUTION_SUBMISSION_PATH = '/api/institution-document-submission';
@@ -324,6 +336,7 @@ export function createInstitutionSubmissionRouter(
 
   router.get('/status', ...capabilityAccess, asyncRoute(async (request, response) => {
     const submission = submissionContext(request as SubmissionRequest);
+    const policy = getInstitutionDocumentPolicy();
     const { rows } = await database.query(
       `SELECT expected.category, COUNT(d.id)::integer AS document_count
        FROM unnest($2::text[]) AS expected(category)
@@ -332,7 +345,7 @@ export function createInstitutionSubmissionRouter(
         AND d.category = expected.category
        GROUP BY expected.category
        ORDER BY array_position($2::text[], expected.category)`,
-      [submission.cycleId, INSTITUTION_DOCUMENT_CATEGORIES, submission.institutionId],
+      [submission.cycleId, ALL_DOCUMENT_CATEGORIES, submission.institutionId],
     );
     response.json({
       cycle: {
@@ -344,7 +357,9 @@ export function createInstitutionSubmissionRouter(
         name: row.category,
         documentCount: Number(row.document_count),
       })),
-      uploadEnabled: false,
+      uploadEnabled: policy.uploadEnabled,
+      maxBytes: policy.maxBytes,
+      allowedMediaTypes: policy.allowedMediaTypes,
       completenessPolicyEnabled: false,
     });
   }));
@@ -353,7 +368,7 @@ export function createInstitutionSubmissionRouter(
     const submission = submissionContext(request as SubmissionRequest);
     const { rows } = await database.query(
       `SELECT d.id AS document_id, d.category, v.id AS version_id, v.version_number,
-              v.detected_media_type, v.file_size_bytes, v.uploaded_at
+              v.original_filename, v.detected_media_type, v.file_size_bytes, v.uploaded_at
        FROM institution_documents d
        JOIN institution_document_versions v ON v.document_id = d.id
        WHERE d.institution_id = $1 AND d.submission_cycle_id = $2
@@ -363,11 +378,215 @@ export function createInstitutionSubmissionRouter(
     response.json({ documents: rows });
   }));
 
-  router.post('/documents', ...capabilityAccess, (_request, response) => {
-    response.status(503).json({
-      error: 'Document uploads are not enabled. Upload, file-type, size, and category-cardinality policies are not configured.',
-    });
-  });
+  router.post('/documents', ...capabilityAccess, asyncRoute(async (request, response) => {
+    const submission = submissionContext(request as SubmissionRequest);
+    const policy = getInstitutionDocumentPolicy();
+    if (!policy.uploadEnabled) {
+      response.status(503).json({
+        error: 'Document uploads are not enabled on this server. Set INSTITUTION_DOCUMENT_UPLOADS=enabled.',
+      });
+      return;
+    }
+    const category = request.query.category;
+    if (!isDocumentCategory(category)) {
+      response.status(400).json({ error: 'Choose a valid institution document category.' });
+      return;
+    }
+    if (String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/octet-stream') {
+      response.status(415).json({ error: 'Upload the file as application/octet-stream.' });
+      return;
+    }
+    const rawFilename = typeof request.query.filename === 'string' ? request.query.filename : '';
+    const safeFilename = (rawFilename || `${category}.bin`).replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 160);
+
+    let staged: Awaited<ReturnType<typeof stageUpload>> | undefined;
+    let finalPath: string | undefined;
+    let committed = false;
+    try {
+      staged = await stageUpload(request, policy);
+      if (isIdentityAsset(category) && staged.detectedMediaType === 'application/pdf') {
+        throw new DocumentHttpError(415, 'Institute Logo, Seal/Stamp, and Digital Signature must be JPG or PNG images.');
+      }
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows: existingDocs } = await client.query(
+          `SELECT id FROM institution_documents
+           WHERE institution_id = $1 AND category = $2
+           ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+          [submission.institutionId, category],
+        );
+        let documentId = existingDocs[0]?.id ? String(existingDocs[0].id) : '';
+        if (!documentId) {
+          documentId = randomUUID();
+          await client.query(
+            `INSERT INTO institution_documents (id, institution_id, category, submission_cycle_id)
+             VALUES ($1, $2, $3, $4)`,
+            [documentId, submission.institutionId, category, submission.cycleId],
+          );
+        }
+        const { rows: verRows } = await client.query(
+          `SELECT COALESCE(MAX(version_number), 0)::int AS latest_version
+           FROM institution_document_versions WHERE document_id = $1`,
+          [documentId],
+        );
+        const nextVersion = Number(verRows[0]?.latest_version ?? 0) + 1;
+        const versionId = randomUUID();
+        const storageKey = randomUUID();
+        finalPath = await finalizeStagedFile(staged.quarantinePath, storageKey);
+        await client.query(
+          `INSERT INTO institution_document_versions
+           (id, document_id, institution_id, category, version_number, storage_key,
+            detected_media_type, file_size_bytes, content_sha256, uploaded_by, original_filename)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            versionId,
+            documentId,
+            submission.institutionId,
+            category,
+            nextVersion,
+            storageKey,
+            staged.detectedMediaType,
+            staged.fileSizeBytes,
+            staged.contentSha256,
+            submission.institutionId,
+            safeFilename,
+          ],
+        );
+        await client.query(
+          `INSERT INTO institute_registration_activity
+           (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
+           VALUES ($1, $2, 'document_uploaded', $3, $4::jsonb, $2, 'center', NULL)`,
+          [
+            randomUUID(),
+            submission.institutionId,
+            `Uploaded ${category} (${safeFilename})`,
+            JSON.stringify({ category, versionId, filename: safeFilename, mediaType: staged.detectedMediaType, sizeBytes: staged.fileSizeBytes }),
+          ],
+        );
+        await client.query('COMMIT');
+        committed = true;
+        response.status(201).json({
+          documentId,
+          versionId,
+          category,
+          version: nextVersion,
+          originalFilename: safeFilename,
+          detectedMediaType: staged.detectedMediaType,
+          fileSizeBytes: staged.fileSizeBytes,
+        });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      if (error instanceof DocumentHttpError) {
+        response.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    } finally {
+      await cleanupUpload(staged, committed ? undefined : finalPath);
+    }
+  }));
+
+  router.post('/payment-receipt', ...capabilityAccess, asyncRoute(async (request, response) => {
+    const submission = submissionContext(request as SubmissionRequest);
+    const policy = getInstitutionDocumentPolicy();
+    if (!policy.uploadEnabled) {
+      response.status(503).json({
+        error: 'Receipt uploads are not enabled on this server. Set INSTITUTION_DOCUMENT_UPLOADS=enabled.',
+      });
+      return;
+    }
+    if (String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/octet-stream') {
+      response.status(415).json({ error: 'Upload the payment receipt as application/octet-stream.' });
+      return;
+    }
+    const rawFilename = typeof request.query.filename === 'string' ? request.query.filename : 'payment-receipt';
+    const safeFilename = rawFilename.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 140);
+    const maxReceiptBytes = Math.min(policy.maxBytes ?? 5 * 1024 * 1024, 5 * 1024 * 1024);
+
+    let staged: Awaited<ReturnType<typeof stageUpload>> | undefined;
+    let finalPath: string | undefined;
+    let committed = false;
+    try {
+      staged = await stageUpload(request, {
+        maxBytes: maxReceiptBytes,
+        allowedMediaTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+      });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows: payRows } = await client.query(
+          `SELECT id, payment_reference FROM subscription_payments
+           WHERE institute_id = $1
+           ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+          [submission.institutionId],
+        );
+        if (!payRows[0]) {
+          await client.query('ROLLBACK');
+          response.status(404).json({ error: 'No registration payment record found to attach this receipt to.' });
+          return;
+        }
+        const paymentId = String(payRows[0].id);
+        const receiptId = randomUUID();
+        const storageKey = randomUUID();
+        finalPath = await finalizeStagedFile(staged.quarantinePath, storageKey);
+        await client.query(
+          `INSERT INTO payment_receipts
+           (id, payment_id, institute_id, storage_key, original_filename, media_type, size_bytes, sha256, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $3)`,
+          [
+            receiptId,
+            paymentId,
+            submission.institutionId,
+            storageKey,
+            safeFilename,
+            staged.detectedMediaType,
+            staged.fileSizeBytes,
+            staged.contentSha256,
+          ],
+        );
+        await client.query(
+          `INSERT INTO institute_registration_activity
+           (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
+           VALUES ($1, $2, 'payment_receipt_uploaded', $3, $4::jsonb, $2, 'center', NULL)`,
+          [
+            randomUUID(),
+            submission.institutionId,
+            `Uploaded payment receipt (${safeFilename})`,
+            JSON.stringify({ paymentId, receiptId, filename: safeFilename, mediaType: staged.detectedMediaType }),
+          ],
+        );
+        await client.query('COMMIT');
+        committed = true;
+        response.status(201).json({
+          receiptId,
+          paymentId,
+          originalFilename: safeFilename,
+          mediaType: staged.detectedMediaType,
+          sizeBytes: staged.fileSizeBytes,
+        });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      if (error instanceof DocumentHttpError) {
+        response.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    } finally {
+      await cleanupUpload(staged, committed ? undefined : finalPath);
+    }
+  }));
+
   router.put('/documents/:documentId/versions', ...capabilityAccess, (_request, response) => {
     response.status(503).json({
       error: 'Document replacement is not enabled. Upload and replacement policies are not configured.',

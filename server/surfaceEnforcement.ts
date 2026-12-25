@@ -572,20 +572,33 @@ export function createSurfaceGate(options: SurfaceGateOptions = {}): SurfaceGate
       reject(response, 'untrusted_peer');
       return;
     }
-    const surface = surfaceForListenerAndHost(listener, originalHost, config.hostnames);
+    const customMarketingHost = (() => {
+      if (listener !== 'public') return null;
+      const parsed = parseOriginalHost(originalHost);
+      if (!parsed.ok) return null;
+      if (parsed.hostname === 'growindiango.org' || parsed.hostname === 'www.growindiango.org') {
+        return parsed.hostname;
+      }
+      return null;
+    })();
+    const surface = customMarketingHost ? 'marketing' : surfaceForListenerAndHost(listener, originalHost, config.hostnames);
     if (!surface) {
       reject(response, 'invalid_original_host');
       return;
     }
+    const expectedHostname = customMarketingHost ?? config.hostnames[surface];
     const forwardedHost = request.headers['x-forwarded-host'];
     if (forwardedHost !== undefined) {
       const parsed = parseOriginalHost(forwardedHost);
-      if (!parsed.ok || parsed.hostname !== config.hostnames[surface]) {
+      if (!parsed.ok || parsed.hostname !== expectedHostname) {
         reject(response, 'forwarded_host_mismatch');
         return;
       }
     }
-    setTrustedRequestSurface(request, surface, config.expectedOrigins[surface]);
+    const trustedOrigin = customMarketingHost
+      ? `https://${customMarketingHost}`
+      : config.expectedOrigins[surface];
+    setTrustedRequestSurface(request, surface, trustedOrigin);
     next();
   };
 
@@ -600,7 +613,21 @@ export function createSurfaceGate(options: SurfaceGateOptions = {}): SurfaceGate
       reject(response, runtime ? 'invalid_original_host' : 'not_configured');
       return;
     }
-    const decision = evaluateOriginAgainst({ surface, method: request.method, origin: request.headers.origin }, runtime.config.expectedOrigins);
+    let allowMarketingExactOrigin = false;
+    if (surface === 'marketing') {
+      const routeDecision = decideRequest('marketing', request.method, request.originalUrl ?? request.url);
+      allowMarketingExactOrigin = routeDecision.outcome === 'allow'
+        && routeDecision.category === 'api_route'
+        && routeDecision.auth === 'anonymous'
+        && (routeDecision.entry?.routeClass === 'public_content' || routeDecision.entry?.routeClass === 'auth');
+    }
+    const expectedOrigins = surface === 'marketing' && origin !== runtime.config.expectedOrigins.marketing
+      ? { ...runtime.config.expectedOrigins, marketing: origin }
+      : runtime.config.expectedOrigins;
+    const decision = evaluateOriginAgainst(
+      { surface, method: request.method, origin: request.headers.origin, allowMarketingExactOrigin },
+      expectedOrigins,
+    );
     if (!decision.allowed) {
       report('origin_rejected');
       response.status(403).json(ORIGIN_REJECTED);

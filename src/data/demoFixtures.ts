@@ -19,13 +19,13 @@ export const demoStudent = {
     { id: 'p3', correct: 4, total: 4, percentage: 100 },
   ],
   onlineExams: [
-    { code: 'DEMO-NAT', name: 'Sample National Aptitude Test', questions: 40, minutes: 60, status: 'Available: you can start this exam once.', tone: 'text-emerald-800' },
+    { code: 'DEMO-NAT', name: 'Sample National Aptitude Test', questions: 40, minutes: 60, status: 'Available: you can start this exam once.', tone: 'text-brand-800' },
     { code: 'DEMO-SCH', name: 'Sample Scholarship Test', questions: 30, minutes: 45, status: 'Submitted · Score 24 / 30 (sample)', tone: 'text-slate-600' },
   ],
 };
 
 export const demoInstitute = {
-  name: 'Sample Institute of Learning (Demo)',
+  name: 'Sample Organisation of Learning (Demo)',
   id: 'DEMO-CENTER-01',
   stats: { checkins: 3 },
   checkins: [

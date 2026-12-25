@@ -75,7 +75,8 @@ export class StaffNotFoundError extends Error {
 }
 
 export function isUndefinedTableError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: unknown }).code === '42P01';
+  const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code?: unknown }).code : undefined;
+  return code === '42P01' || code === '42703';
 }
 
 export function isUniqueViolation(error: unknown): boolean {

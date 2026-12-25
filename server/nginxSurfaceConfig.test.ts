@@ -126,11 +126,11 @@ const CONFIGS = {
 type ConfigName = keyof typeof CONFIGS;
 
 const EXPECTED_HOSTS: Record<ConfigName, string[]> = {
-  public: [PINNED_SURFACE_HOSTNAMES.marketing, PINNED_SURFACE_HOSTNAMES.exam, PINNED_SURFACE_HOSTNAMES.institution, 'www.eltnoy.com'],
+  public: [PINNED_SURFACE_HOSTNAMES.marketing, PINNED_SURFACE_HOSTNAMES.exam, PINNED_SURFACE_HOSTNAMES.institution, 'www.eltnoy.com', 'growindiango.org', 'www.growindiango.org'],
   admin: [PINNED_SURFACE_HOSTNAMES.admin],
 };
 const EXPECTED_PROXIED_HOSTS: Record<ConfigName, string[]> = {
-  public: [PINNED_SURFACE_HOSTNAMES.marketing, PINNED_SURFACE_HOSTNAMES.exam, PINNED_SURFACE_HOSTNAMES.institution],
+  public: [PINNED_SURFACE_HOSTNAMES.marketing, PINNED_SURFACE_HOSTNAMES.exam, PINNED_SURFACE_HOSTNAMES.institution, 'www.growindiango.org'],
   admin: [PINNED_SURFACE_HOSTNAMES.admin],
 };
 const EXPECTED_UPSTREAM: Record<ConfigName, { name: string; server: string }> = {
@@ -287,7 +287,7 @@ test('hosts: the original-host map is an exact, case-insensitive, port-free allo
       // Agrees with the P1-B gate's host parser.
       if (!(name === 'public' && host === 'www.eltnoy.com')) assert.deepEqual(parseOriginalHost(evaluateMap(name, host)), { ok: true, hostname: host });
       for (const bad of [`${host}:443`, `${host}:8443`, `${host}.`, ` ${host}`, `${host},${host}`, `x.${host}`, `${host}.evil.com`, `${host}x`]) {
-        if (name === 'public' && bad === 'www.eltnoy.com') continue;
+        if (name === 'public' && (bad === 'www.eltnoy.com' || bad === 'www.growindiango.org')) continue;
       assert.equal(evaluateMap(name, bad), '', `${name}: ${JSON.stringify(bad)} rejected`);
       }
     }
@@ -311,8 +311,8 @@ test('hosts: every hostname server rejects a Host that is not its own before any
       const firstLocation = server.block!.findIndex((directive) => directive.name === 'location');
       assert.ok(guardIndex < firstLocation, `${name} ${host}: guard precedes locations`);
       if (!isTls(server)) {
-        // HTTP servers only redirect, to a literal URL of their own hostname.
-        const redirectHost = host === 'www.eltnoy.com' ? 'eltnoy.com' : host;
+        // HTTP servers only redirect, to a literal URL of their own canonical hostname.
+        const redirectHost = host === 'www.eltnoy.com' ? 'eltnoy.com' : host === 'growindiango.org' ? 'www.growindiango.org' : host;
         assert.deepEqual(children(server, 'location').map((location) => [location.args.join(' '), ...children(location, 'return').flatMap((ret) => ret.args)]), [['/', '301', 'https://' + redirectHost + '$request_uri']]);
       }
     }

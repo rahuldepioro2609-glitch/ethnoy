@@ -3,35 +3,91 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
+import { PublicHome } from './components/PublicHome';
 import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
-import { HeroSection } from './components/HeroSection';
-import { MetricsBanner } from './components/MetricsBanner';
-import { ThreeColumnDataGrid } from './components/ThreeColumnDataGrid';
-import { FAQAccordion } from './components/FAQAccordion';
 import { FooterValueProp } from './components/FooterValueProp';
-import { AdmitCardModal } from './components/AdmitCardModal';
-import { CbtMockExamModal } from './components/CbtMockExamModal';
-import { GlobalSearchModal } from './components/GlobalSearchModal';
-import { CenterLocatorModal } from './components/CenterLocatorModal';
-import { NoticeDetailModal } from './components/NoticeDetailModal';
-import { ExamApplyModal } from './components/ExamApplyModal';
-import { CandidateResultModal } from './components/CandidateResultModal';
-import { AnswerKeyObjectionModal } from './components/AnswerKeyObjectionModal';
-import { FeedbackSlideOut } from './components/FeedbackSlideOut';
+import { VerifiedInstitutesStrip } from './components/VerifiedInstitutesStrip';
+import type { DirectApplyTarget } from './components/site/PublicDirectApplyModal';
 import { ExamItem, NoticeItem } from './data/portalData';
-import { CheckCircle2, BellRing, CalendarDays } from 'lucide-react';
+import { CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
-import { PortalRole, RoleDashboard, RoleLoginPage } from './components/RolePortal';
-import { InstituteSignOutPage } from './components/InstituteSignOutPage';
-import { PlatformStaffPortal } from './components/staff/PlatformStaffPortal';
+import type { PortalRole } from './components/RolePortal';
+
+const InstituteSitePage = lazy(() => import('./components/site/InstituteSitePage').then((m) => ({ default: m.InstituteSitePage })));
+const NgoVolunteerPortal = lazy(() => import('./components/ngo/NgoVolunteerPortal').then((m) => ({ default: m.NgoVolunteerPortal })));
+const NgoStaffPortal = lazy(() => import('./components/ngo/NgoStaffPortal').then((m) => ({ default: m.NgoStaffPortal })));
+const NgoPublicETestPortal = lazy(() => import('./components/ngo/NgoPublicETestPortal').then((m) => ({ default: m.NgoPublicETestPortal })));
+const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPage').then((m) => ({ default: m.CertificateCheckPage })));
+const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
+const DemoRatingPage = lazy(() => import('./components/DemoRatingPage').then((m) => ({ default: m.DemoRatingPage })));
+const ProductShowcasePage = lazy(() => import('./components/ProductShowcasePage').then((m) => ({ default: m.ProductShowcasePage })));
+const PricingPage = lazy(() => import('./components/PricingPage').then((m) => ({ default: m.PricingPage })));
+const StaffVerifyPage = lazy(() => import('./components/StaffVerifyPage').then((m) => ({ default: m.StaffVerifyPage })));
+const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
+const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
+const McqStudioPage = lazy(() => import('./modules/mcqStudio/McqStudioPage').then((m) => ({ default: m.McqStudioPage })));
+const PrivateTestPortalPage = lazy(() => import('./modules/mcqStudio/PrivateTestPortalPage').then((m) => ({ default: m.PrivateTestPortalPage })));
+const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
+const RoleDashboard = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleDashboard })));
+const RoleLoginPage = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleLoginPage })));
+const InstituteSignOutPage = lazy(() => import('./components/InstituteSignOutPage').then((m) => ({ default: m.InstituteSignOutPage })));
+const PlatformStaffPortal = lazy(() => import('./components/staff/PlatformStaffPortal').then((m) => ({ default: m.PlatformStaffPortal })));
+
+const AdmitCardModal = lazy(() => import('./components/AdmitCardModal').then((m) => ({ default: m.AdmitCardModal })));
+const CbtMockExamModal = lazy(() => import('./components/CbtMockExamModal').then((m) => ({ default: m.CbtMockExamModal })));
+const GlobalSearchModal = lazy(() => import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
+const CenterLocatorModal = lazy(() => import('./components/CenterLocatorModal').then((m) => ({ default: m.CenterLocatorModal })));
+const NoticeDetailModal = lazy(() => import('./components/NoticeDetailModal').then((m) => ({ default: m.NoticeDetailModal })));
+const ExamApplyModal = lazy(() => import('./components/ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
+const CandidateResultModal = lazy(() => import('./components/CandidateResultModal').then((m) => ({ default: m.CandidateResultModal })));
+const AnswerKeyObjectionModal = lazy(() => import('./components/AnswerKeyObjectionModal').then((m) => ({ default: m.AnswerKeyObjectionModal })));
+const FeedbackSlideOut = lazy(() => import('./components/FeedbackSlideOut').then((m) => ({ default: m.FeedbackSlideOut })));
+const PublicDirectApplyModal = lazy(() => import('./components/site/PublicDirectApplyModal').then((m) => ({ default: m.PublicDirectApplyModal })));
+const EltnoyAiChatbox = lazy(() => import('./components/ngo/EltnoyAiChatbox').then((m) => ({ default: m.EltnoyAiChatbox })));
+
+const RouteLoadingFallback = (
+  <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-10 text-center text-sm font-semibold text-slate-600">
+    Loading portal…
+  </main>
+);
 import { isPlatformStaffPath } from './utils/staffAccess';
 import { DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from './utils/examSchedule';
-import { LANGUAGE_LOCALES, Language } from './utils/languageLogic';
+import { LANGUAGE_LOCALES } from './utils/languageLogic';
 import { useLanguage } from './utils/languageContext';
-import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
-import { clearPortalHintInBrowser, readPortalHintFromBrowser, type PortalHint } from './utils/portalHint';
+import { ADMIN_HOME_PATH, customSiteSlugForHostname, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, studentSignOutViewState, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
+import { clearPortalHintInBrowser, readPortalHintFromBrowser, savePortalHintInBrowser, type PortalHint } from './utils/portalHint';
+import { CANDIDATE_REDIRECT_INTENT_KEY, parseCandidateRedirectIntentFromSearch } from './utils/candidateRedirect';
+
+const CANDIDATE_ORIGIN_SITE_KEY = 'eltnoy:candidate-origin-site';
+const LAST_ACTIVITY_STORAGE_KEY = 'eltnoy:last-activity-at';
+const ORIGIN_SITE_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+
+function readCandidateOriginSite(): string | null {
+  try {
+    const raw = window.localStorage.getItem(CANDIDATE_ORIGIN_SITE_KEY)?.trim().toLowerCase() ?? '';
+    return ORIGIN_SITE_RE.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCandidateOriginSite(slug: string): void {
+  const normalized = slug.trim().toLowerCase();
+  if (!ORIGIN_SITE_RE.test(normalized)) return;
+  try {
+    window.localStorage.setItem(CANDIDATE_ORIGIN_SITE_KEY, normalized);
+  } catch { /* ignore */ }
+}
+
+function clearCandidateOriginSite(): void {
+  try {
+    window.localStorage.removeItem(CANDIDATE_ORIGIN_SITE_KEY);
+  } catch { /* ignore */ }
+}
+const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
+const INACTIVITY_WARNING_MS = 14 * 60 * 1000;
 
 function mapPublishedExam(exam: Record<string, unknown>, locale: string): ExamItem {
   const examDate = String(exam.examDate).slice(0, 10);
@@ -53,6 +109,11 @@ function mapPublishedExam(exam: Record<string, unknown>, locale: string): ExamIt
     examDate,
     timeZone,
     fee: String(exam.fee),
+    feePaise: typeof exam.feePaise === 'number' ? exam.feePaise : undefined,
+    platformFeePaise: typeof exam.platformFeePaise === 'number' ? exam.platformFeePaise : undefined,
+    totalPayablePaise: typeof exam.totalPayablePaise === 'number' ? exam.totalPayablePaise : undefined,
+    upiId: typeof exam.upiId === 'string' ? exam.upiId : undefined,
+    upiPayeeName: typeof exam.upiPayeeName === 'string' ? exam.upiPayeeName : undefined,
     status: isButtonActive ? 'Apply Now' : 'Apply Soon',
     isButtonActive,
     duration: String(exam.duration),
@@ -91,6 +152,7 @@ export default function App() {
   const [isMockExamOpen, setIsMockExamOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCenterLocatorOpen, setIsCenterLocatorOpen] = useState(false);
+  const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isResultOpen, setIsResultOpen] = useState(false);
   const [isAnswerKeyOpen, setIsAnswerKeyOpen] = useState(false);
@@ -107,14 +169,39 @@ export default function App() {
   const [loggedInUser, setLoggedInUser] = useState<{ name: string; role: string; id: string; accountRole: PortalRole; isSuperAdmin: boolean } | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [systemAlert, setSystemAlert] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [inactivityWarning, setInactivityWarning] = useState(false);
+  const lastActivityRef = React.useRef<number>(Date.now());
+  const lastHintRefreshRef = React.useRef<number>(0);
   // GET /api/surface-hostnames: public surfaces omit the private Admin hostname.
   const [surfaceHostnames, setSurfaceHostnames] = useState<DisclosedSurfaceHostnames | null>(null);
   const [surfaceRoutingFailed, setSurfaceRoutingFailed] = useState(false);
-  // Display-only "signed in on the Institute site" hint (utils/portalHint.ts). Never a credential.
+  // Display-only "signed in on a sibling portal" hint (utils/portalHint.ts). Never a credential.
   const [portalHint, setPortalHint] = useState<PortalHint | null>(() => readPortalHintFromBrowser());
 
-  const navigate = (path: string) => {
-    window.history.pushState({}, '', path);
+  const navigate = (path: string, options?: { replace?: boolean }) => {
+    const cleanPath = path.split(/[?#]/, 1)[0] || '/';
+    if (surfaceHostnames) {
+      const targetSurface = cleanPath === '/'
+        ? (loggedInUser?.accountRole === 'candidate' ? 'exam' : 'marketing')
+        : requiredSurfaceForPath(cleanPath);
+      if (targetSurface && targetSurface !== 'admin') {
+        const targetUrl = urlForSurface(`${window.location.origin}${path}`, targetSurface, surfaceHostnames);
+        if (targetUrl) {
+          if (options?.replace) {
+            window.location.replace(targetUrl);
+          } else {
+            window.location.assign(targetUrl);
+          }
+          return;
+        }
+      }
+    }
+    if (options?.replace) {
+      window.history.replaceState({}, '', path);
+    } else {
+      window.history.pushState({}, '', path);
+    }
     setPathname(path);
     window.scrollTo({ top: 0 });
   };
@@ -124,6 +211,29 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [language]);
+
+  useEffect(() => {
+    if (!/^\/login\/candidate\/?$/.test(pathname)) return;
+    const params = new URLSearchParams(window.location.search);
+    const site = params.get('site')?.trim().toLowerCase() ?? '';
+    const intent = parseCandidateRedirectIntentFromSearch(window.location.search);
+    if (site && ORIGIN_SITE_RE.test(site)) {
+      saveCandidateOriginSite(site);
+    } else if (!intent) {
+      clearCandidateOriginSite();
+    }
+    try {
+      if (intent) {
+        window.sessionStorage.setItem(CANDIDATE_REDIRECT_INTENT_KEY, JSON.stringify(intent));
+      } else {
+        window.sessionStorage.removeItem(CANDIDATE_REDIRECT_INTENT_KEY);
+      }
+    } catch {
+      if (intent) {
+        setSystemAlert('Your requested portal destination could not be saved for sign-in. Please open it again after signing in.');
+      }
+    }
+  }, [pathname]);
 
   // Keyboard shortcut listener for Ctrl+K / Cmd+K
   useEffect(() => {
@@ -175,7 +285,7 @@ export default function App() {
         })
         .catch((error: unknown) => {
           if (active) {
-            setSystemAlert(error instanceof Error ? error.message : 'Could not load approved institute forms.');
+            setSystemAlert(error instanceof Error ? error.message : 'Could not load approved organisation forms.');
           }
         });
     };
@@ -243,24 +353,106 @@ export default function App() {
       .finally(() => setAuthLoading(false));
   }, []);
 
+  const navigateToCandidatePublicSite = (replace = false) => {
+    const originSite = readCandidateOriginSite();
+    const targetPath = originSite ? `/i/${encodeURIComponent(originSite)}` : '/';
+    if (surfaceHostnames) {
+      const marketingUrl = urlForSurface(`${window.location.origin}${targetPath}`, 'marketing', surfaceHostnames);
+      if (marketingUrl && new URL(marketingUrl).host !== window.location.host) {
+        if (replace) {
+          window.location.replace(marketingUrl);
+        } else {
+          window.location.assign(marketingUrl);
+        }
+        return;
+      }
+    }
+    navigate(targetPath, { replace });
+  };
+
   const handleLogout = async (returnToMarketing = false) => {
     try {
+      const originSite = loggedInUser?.accountRole === 'candidate' ? readCandidateOriginSite() : null;
       await apiRequest<void>('/api/auth/logout', { method: 'POST' });
       clearPortalHintInBrowser();
+      clearCandidateOriginSite();
       setPortalHint(null);
       setLoggedInUser(null);
-      if (returnToMarketing && surfaceHostnames) {
-        const marketingHome = urlForSurface(`${window.location.origin}/`, 'marketing', surfaceHostnames);
+      setInactivityWarning(false);
+      if ((returnToMarketing || originSite) && surfaceHostnames) {
+        const targetPath = originSite ? `/i/${encodeURIComponent(originSite)}` : '/';
+        const marketingHome = urlForSurface(`${window.location.origin}${targetPath}`, 'marketing', surfaceHostnames);
         if (marketingHome) {
-          window.location.assign(marketingHome);
+          window.location.replace(marketingHome);
           return;
         }
       }
-      navigate('/');
+      navigate(originSite ? `/i/${encodeURIComponent(originSite)}` : '/', { replace: true });
     } catch (error) {
       setSystemAlert(error instanceof Error ? error.message : 'Could not sign out. Please try again.');
     }
   };
+
+  // 15-minute inactivity auto-logout for all signed-in roles (synced across tabs on the same surface).
+  useEffect(() => {
+    if (!loggedInUser) {
+      setInactivityWarning(false);
+      return;
+    }
+    const activeRole = loggedInUser.accountRole;
+    const activeName = loggedInUser.name;
+    const now = Date.now();
+    lastActivityRef.current = now;
+    try { window.localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(now)); } catch { /* ignore */ }
+
+    const recordActivity = () => {
+      const ts = Date.now();
+      if (ts - lastActivityRef.current < 10_000) return;
+      lastActivityRef.current = ts;
+      setInactivityWarning(false);
+      try { window.localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(ts)); } catch { /* ignore */ }
+      if ((activeRole === 'center' || activeRole === 'candidate') && ts - lastHintRefreshRef.current >= 120_000) {
+        lastHintRefreshRef.current = ts;
+        savePortalHintInBrowser({ role: activeRole, name: activeName });
+      }
+    };
+
+    const checkInactivity = () => {
+      let latest = lastActivityRef.current;
+      try {
+        const stored = Number(window.localStorage.getItem(LAST_ACTIVITY_STORAGE_KEY));
+        if (Number.isFinite(stored) && stored > latest) {
+          latest = stored;
+          lastActivityRef.current = stored;
+        }
+      } catch { /* ignore */ }
+      const idleMs = Date.now() - latest;
+      if (idleMs >= INACTIVITY_TIMEOUT_MS) {
+        setInactivityWarning(false);
+        void apiRequest<void>('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+        clearPortalHintInBrowser();
+        clearCandidateOriginSite();
+        setPortalHint(null);
+        setLoggedInUser(null);
+        setSessionNotice('You were automatically signed out after 15 minutes of inactivity. Please sign in again.');
+        navigate(`/login/${activeRole}`, { replace: true });
+      } else if (idleMs >= INACTIVITY_WARNING_MS) {
+        setInactivityWarning(true);
+      } else {
+        setInactivityWarning(false);
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = ['mousedown', 'keydown', 'touchstart', 'scroll', 'click'];
+    for (const evt of events) window.addEventListener(evt, recordActivity, { passive: true });
+    document.addEventListener('visibilitychange', checkInactivity);
+    const interval = window.setInterval(checkInactivity, 15_000);
+    return () => {
+      for (const evt of events) window.removeEventListener(evt, recordActivity);
+      document.removeEventListener('visibilitychange', checkInactivity);
+      window.clearInterval(interval);
+    };
+  }, [loggedInUser]);
 
   const requireCandidateLogin = (action: () => void) => {
     if (loggedInUser?.accountRole === 'candidate') {
@@ -268,7 +460,12 @@ export default function App() {
       return;
     }
     if (loggedInUser) {
-      setSystemAlert('Please sign in with a student account to use this service.');
+      setSystemAlert('You are already signed in to another portal. Please sign out first to use Student services.');
+      return;
+    }
+    if (portalHint?.role === 'center') {
+      setSystemAlert(`You are currently signed in as an Organisation (${portalHint.name}). Please sign out first before signing in as a Student.`);
+      navigate('/login/candidate');
       return;
     }
     setPendingServiceAction(() => action);
@@ -281,46 +478,6 @@ export default function App() {
   const handleOpenResults = () => requireCandidateLogin(() => setIsResultOpen(true));
   const handleOpenCenterLocator = () => requireCandidateLogin(() => setIsCenterLocatorOpen(true));
 
-  const handleQuickLinkAction = (actionId: string) => {
-    switch (actionId) {
-      case 'apply':
-        {
-          const openExam = publishedExams.find((exam) => exam.isButtonActive);
-          if (openExam) handleOpenExamApply(openExam);
-          else setSystemAlert('No exam applications are currently open.');
-        }
-        break;
-      case 'login-student':
-        navigate('/login/candidate');
-        break;
-      case 'login-institute':
-      case 'institute-dashboard':
-        navigate('/login/center');
-        break;
-      case 'admit-card':
-        handleOpenAdmitCard();
-        break;
-      case 'cbt-mock':
-      case 'cbt-exam':
-        handleOpenMockExam();
-        break;
-      case 'answer-key':
-        handleOpenAnswerKey();
-        break;
-      case 'results':
-      case 'result':
-        handleOpenResults();
-        break;
-      case 'grievance':
-        handleOpenGrievance();
-        break;
-      case 'centers':
-        handleOpenCenterLocator();
-        break;
-      default:
-        break;
-    }
-  };
 
   const handleOpenExamApply = (exam: ExamItem) => {
     if (!exam.isButtonActive || !isRegistrationOpen(exam.regStart, exam.regEnd, exam.timeZone || DEFAULT_EXAM_TIME_ZONE)) {
@@ -328,7 +485,24 @@ export default function App() {
       window.setTimeout(() => setSystemAlert(null), 6000);
       return;
     }
-    requireCandidateLogin(() => setActiveApplyExam(exam));
+    if (loggedInUser?.accountRole === 'candidate') {
+      setActiveApplyExam(exam);
+    } else if (loggedInUser || portalHint?.role === 'center') {
+      requireCandidateLogin(() => setActiveApplyExam(exam));
+    } else {
+      setDirectApplyTarget({
+        kind: 'exam',
+        examCode: exam.code,
+        title: exam.name,
+        category: exam.category,
+        mode: exam.mode,
+        deadline: exam.regEnd,
+        feeRupees: exam.feePaise ? Math.round(exam.feePaise / 100) : 0,
+        feePaise: exam.feePaise,
+        upiId: exam.upiId,
+        upiPayeeName: exam.upiPayeeName,
+      });
+    }
   };
 
   const handleOpenGrievance = () => {
@@ -399,7 +573,7 @@ export default function App() {
   // keep the Admin host on Admin sign-in instead of public pages.
   useEffect(() => {
     if (!navigationPlan) return;
-    if (navigationPlan.action === 'redirect') window.location.assign(navigationPlan.url);
+    if (navigationPlan.action === 'redirect') window.location.replace(navigationPlan.url);
     else if (navigationPlan.action === 'admin_home') {
       window.history.replaceState({}, '', ADMIN_HOME_PATH);
       setPathname(ADMIN_HOME_PATH);
@@ -417,33 +591,40 @@ export default function App() {
   useEffect(() => {
     if (authLoading || platformStaffPage || !pathname.startsWith('/dashboard/')) return;
     if (!dashboardRole || !loggedInUser || loggedInUser.accountRole !== dashboardRole) {
-      navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : `/login/${dashboardRole ?? 'candidate'}`);
+      navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : `/login/${dashboardRole ?? 'candidate'}`, { replace: true });
     }
   }, [authLoading, dashboardRole, loggedInUser, pathname, platformStaffPage]);
 
   useEffect(() => {
     if (!authLoading && loggedInUser && !platformStaffPage && pathname.startsWith('/login')) {
-      navigate(`/dashboard/${loggedInUser.accountRole}`);
+      navigate(`/dashboard/${loggedInUser.accountRole}`, { replace: true });
     }
   }, [authLoading, loggedInUser, pathname, platformStaffPage]);
 
-  // Only the Institute site can see the Institute session. If it finds none (expired, signed out
-  // elsewhere), the public "back to dashboard" hint is stale: remove it.
+  // Only the owning portal site can see its own host-only session. If it finds none (expired or
+  // signed out elsewhere), the cross-subdomain hint for that role is stale: remove it.
   useEffect(() => {
-    if (authLoading || loggedInUser || !surfaceHostnames?.institution) return;
-    if (window.location.hostname !== surfaceHostnames.institution) return;
+    if (authLoading || loggedInUser || !surfaceHostnames || !portalHint) return;
+    const onOwningInstitution = portalHint.role === 'center' && window.location.hostname === surfaceHostnames.institution;
+    const onOwningExam = portalHint.role === 'candidate' && window.location.hostname === surfaceHostnames.exam;
+    if (!onOwningInstitution && !onOwningExam) return;
     clearPortalHintInBrowser();
     setPortalHint(null);
-  }, [authLoading, loggedInUser, surfaceHostnames]);
+  }, [authLoading, loggedInUser, surfaceHostnames, portalHint]);
 
-  // Public site: "<Institute> → dashboard" under the logo, linking to the Institute site (never to an
-  // address taken from the cookie). Not shown when someone is signed in on this site itself.
-  const instituteReturn = !loggedInUser && portalHint && surfaceHostnames?.institution
-    && window.location.hostname !== surfaceHostnames.institution
+  // Sibling-site active session hint (for Institute on institution.eltnoy.com or Student on exam.eltnoy.com).
+  const activeRemoteSession = !loggedInUser && portalHint && surfaceHostnames
     ? (() => {
-      const dashboardHref = urlForSurface(`${window.location.origin}/dashboard/center`, 'institution', surfaceHostnames);
-      const signOutHref = urlForSurface(`${window.location.origin}/sign-out/institute`, 'institution', surfaceHostnames);
-      return dashboardHref && signOutHref ? { name: portalHint.name, href: dashboardHref, signOutHref } : null;
+      const targetSurface = portalHint.role === 'center' ? 'institution' : 'exam';
+      const owningHost = surfaceHostnames[targetSurface];
+      if (!owningHost || window.location.hostname === owningHost) return null;
+      const dashboardPath = portalHint.role === 'center' ? '/dashboard/center' : '/dashboard/candidate';
+      const signOutPath = portalHint.role === 'center' ? '/sign-out/institute' : '/sign-out/student';
+      const dashboardHref = urlForSurface(`${window.location.origin}${dashboardPath}`, targetSurface, surfaceHostnames);
+      const signOutHref = urlForSurface(`${window.location.origin}${signOutPath}`, targetSurface, surfaceHostnames);
+      return dashboardHref && signOutHref
+        ? { name: portalHint.name, role: portalHint.role, href: dashboardHref, signOutHref }
+        : null;
     })()
     : null;
 
@@ -453,13 +634,18 @@ export default function App() {
       center: 'Test Center Admin',
       official: 'Assessment Official',
     };
+    setSessionNotice(null);
+    if (user.role === 'center' || user.role === 'candidate') {
+      savePortalHintInBrowser({ role: user.role, name: user.name });
+      setPortalHint({ role: user.role, name: user.name });
+    }
     setLoggedInUser({ ...user, accountRole: user.role, role: roleLabels[user.role] });
     if (user.role === 'candidate' && pendingServiceAction) {
-      navigate('/');
+      navigate('/', { replace: true });
       pendingServiceAction();
       setPendingServiceAction(null);
     } else {
-      navigate(`/dashboard/${user.role}`);
+      navigate(`/dashboard/${user.role}`, { replace: true });
     }
   };
 
@@ -468,91 +654,333 @@ export default function App() {
   if (requiredSurface === 'admin' && navigationPlan?.action !== 'stay') {
     if (surfaceRoutingFailed || navigationPlan?.action === 'not_found') {
       return (
-        <main className="min-h-screen bg-[#EEF6F1] p-10 text-center text-slate-700">
-          <h1 className="text-2xl font-black text-[#0B2E59]">Page not found</h1>
+        <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-700">
+          <h1 className="text-2xl font-black text-eltnoy-navy-800">Page not found</h1>
           <p className="mt-2 text-sm text-slate-600">This page is not available on this website.</p>
-          <button type="button" onClick={() => navigate('/')} className="mt-6 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-600">Go to the home page</button>
+          <button type="button" onClick={() => navigate('/')} className="mt-6 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-600">Go to the home page</button>
         </main>
       );
     }
-    return <main className="min-h-screen bg-[#EEF6F1] p-10 text-center text-slate-600">Checking secure connection…</main>;
+    return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure connection…</main>;
   }
 
   if (platformStaffPage) {
-    return <PlatformStaffPortal pathname={pathname} navigate={navigate} onHome={() => navigate('/')} />;
+    return <Suspense fallback={RouteLoadingFallback}><PlatformStaffPortal pathname={pathname} navigate={navigate} onHome={() => navigate('/')} /></Suspense>;
   }
 
-  if (pathname === '/sign-out/institute') {
-    const instituteSignOutState = instituteSignOutViewState({
-      authLoading,
-      hostnames: surfaceHostnames,
-      currentHostname: window.location.hostname,
-      accountRole: loggedInUser?.accountRole,
-    });
+  const customSiteSlug = customSiteSlugForHostname(window.location.hostname);
+  const sitePath = pathname.match(/^\/i\/([^/]+)\/?$/);
+  if (sitePath) {
+    return <Suspense fallback={RouteLoadingFallback}><InstituteSitePage username={decodeURIComponent(sitePath[1])} onHome={() => navigate('/')} /></Suspense>;
+  }
+  if (customSiteSlug && (pathname === '/' || pathname === '/index.html')) {
+    return <Suspense fallback={RouteLoadingFallback}><InstituteSitePage username={customSiteSlug} onHome={() => navigate('/')} /></Suspense>;
+  }
+
+  if (/^\/ngo\/volunteer\/?$/.test(pathname)) {
+    const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    const effectiveSiteSlug = ORIGIN_SITE_RE.test(siteParam) ? siteParam : (customSiteSlug || undefined);
+    const backPath = customSiteSlug ? '/' : (ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/');
+    return <Suspense fallback={RouteLoadingFallback}><NgoVolunteerPortal siteSlug={effectiveSiteSlug} onBack={() => navigate(backPath)} /></Suspense>;
+  }
+
+  if (/^\/ngo\/staff\/?$/.test(pathname)) {
+    const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    const effectiveSiteSlug = ORIGIN_SITE_RE.test(siteParam) ? siteParam : (customSiteSlug || undefined);
+    const backPath = customSiteSlug ? '/' : (ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/');
+    return <Suspense fallback={RouteLoadingFallback}><NgoStaffPortal siteSlug={effectiveSiteSlug} onBack={() => navigate(backPath)} /></Suspense>;
+  }
+
+  if (/^\/ngo\/etest\/?$/.test(pathname)) {
+    const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    const effectiveSiteSlug = ORIGIN_SITE_RE.test(siteParam) ? siteParam : (customSiteSlug || undefined);
+    const backPath = customSiteSlug ? '/' : (ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/');
+    return <Suspense fallback={RouteLoadingFallback}><NgoPublicETestPortal siteSlug={effectiveSiteSlug} onBack={() => navigate(backPath)} /></Suspense>;
+  }
+
+  if (/^\/verify-certificate\/?$/.test(pathname)) {
+    return <Suspense fallback={RouteLoadingFallback}><CertificateCheckPage initialCode={new URLSearchParams(window.location.search).get('code') ?? ''} onHome={() => navigate('/')} /></Suspense>;
+  }
+
+  if (/^\/visitor-enquiry\/?$/.test(pathname)) {
+    return <Suspense fallback={RouteLoadingFallback}><VisitorEnquiryPage onHome={() => navigate('/')} /></Suspense>;
+  }
+
+  if (/^\/demo-rating\/?$/.test(pathname)) {
+    return <Suspense fallback={RouteLoadingFallback}><DemoRatingPage onHome={() => navigate('/')} /></Suspense>;
+  }
+
+  const productMatch = pathname.match(/^\/products\/(ngo-erp|school-erp|lms|live-meet|online-exam)\/?$/);
+  if (productMatch) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <ProductShowcasePage
+          product={productMatch[1] as 'ngo-erp' | 'school-erp' | 'lms' | 'live-meet' | 'online-exam'}
+          onNavigate={navigate}
+          onBookDemo={() => navigate('/visitor-enquiry')}
+          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/pricing\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <PricingPage
+          onNavigate={navigate}
+          onBookDemo={() => navigate('/visitor-enquiry')}
+          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/(?:verify-staff|staff-id)\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <StaffVerifyPage onBackHome={() => navigate('/')} />
+      </Suspense>
+    );
+  }
+
+  if (/^\/live-meet\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <EltnoyLiveMeetPortal
+          onHome={() => navigate('/', { replace: true })}
+          onEnquiry={() => navigate('/visitor-enquiry')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/live-eclass\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <EltnoyLiveEClassPortal
+          onHome={() => navigate('/', { replace: true })}
+          onEnquiry={() => navigate('/visitor-enquiry')}
+          onInstituteLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
+        />
+      </Suspense>
+    );
+  }
+
+  const mcqStudioMatch = pathname.match(/^\/mcq-studio(?:\/channel\/([a-z0-9-]+))?\/?$/i);
+  if (mcqStudioMatch) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <McqStudioPage
+          initialChannelHandle={mcqStudioMatch[1] ? decodeURIComponent(mcqStudioMatch[1]).toLowerCase() : undefined}
+          onHome={() => navigate('/', { replace: true })}
+          onLogin={() => navigate('/login/candidate')}
+          onNavigate={navigate}
+          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
+        />
+      </Suspense>
+    );
+  }
+
+  // Direct academy-branded MCQ test share link: /<academy-slug>/<t-code> or /mcq-studio/<academy-slug>/<t-code>
+  const mcqTestLinkMatch =
+    pathname.match(/^\/mcq-studio\/([a-z0-9-]+)\/(t-[a-z0-9-]+|[a-z0-9-]+-[a-f0-9]{6})\/?$/i) ||
+    pathname.match(/^\/([a-z0-9-]+)\/(t-[a-z0-9-]+)\/?$/i);
+  if (
+    mcqTestLinkMatch &&
+    !['i', 'ngo', 'products', 'login', 'dashboard', 'sign-out', 'api'].includes(mcqTestLinkMatch[1].toLowerCase())
+  ) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <PrivateTestPortalPage
+          academyHandle={decodeURIComponent(mcqTestLinkMatch[1]).toLowerCase()}
+          testCode={decodeURIComponent(mcqTestLinkMatch[2])}
+          onHome={() => navigate('/', { replace: true })}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/utility\/?$/.test(pathname)) {
+    const initialTool = new URLSearchParams(window.location.search).get('tool') ?? undefined;
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <PublicDocUtilityPage
+          initialTool={initialTool}
+          isInstituteSignedIn={loggedInUser?.accountRole === 'center'}
+          onHome={() => navigate('/', { replace: true })}
+          onActivateLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
+          onOpenDashboard={() => navigate('/dashboard/center')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (pathname === '/sign-out/institute' || pathname === '/sign-out/student') {
+    const isStudentSignOut = pathname === '/sign-out/student';
+    const signOutState = isStudentSignOut
+      ? studentSignOutViewState({
+        authLoading,
+        hostnames: surfaceHostnames,
+        currentHostname: window.location.hostname,
+        accountRole: loggedInUser?.accountRole,
+      })
+      : instituteSignOutViewState({
+        authLoading,
+        hostnames: surfaceHostnames,
+        currentHostname: window.location.hostname,
+        accountRole: loggedInUser?.accountRole,
+      });
     const marketingHome = surfaceHostnames
       ? urlForSurface(`${window.location.origin}/`, 'marketing', surfaceHostnames) ?? '/'
       : '/';
     return (
-      <InstituteSignOutPage
-        state={instituteSignOutState}
-        accountName={loggedInUser?.name}
-        marketingHome={marketingHome}
-        onSignOut={() => void handleLogout(true)}
-        onCancel={() => navigate('/dashboard/center')}
-      />
+      <Suspense fallback={RouteLoadingFallback}>
+        <InstituteSignOutPage
+          role={isStudentSignOut ? 'candidate' : 'center'}
+          state={signOutState}
+          accountName={loggedInUser?.name}
+          marketingHome={marketingHome}
+          onSignOut={() => void handleLogout(true)}
+          onCancel={() => navigate(isStudentSignOut ? '/dashboard/candidate' : '/dashboard/center')}
+        />
+      </Suspense>
     );
   }
 
+  const awaitingSurfaceRedirect = Boolean(
+    requiredSurface
+    && requiredSurface !== 'marketing'
+    && (navigationPlan?.action === 'redirect' || (!surfaceHostnames && !surfaceRoutingFailed)),
+  );
+
   if (pathname.startsWith('/login')) {
-    if (authLoading) return <main className="min-h-screen bg-[#EEF6F1] p-10 text-center text-slate-600">Checking secure session…</main>;
-    if (loggedInUser) return <main className="min-h-screen bg-[#EEF6F1] p-10 text-center text-slate-600">Opening your dashboard…</main>;
-    return <RoleLoginPage role={loginRole} surfaceHostnames={surfaceHostnames} onBack={() => navigate('/')} onLogin={handlePortalLogin} />;
+    if (awaitingSurfaceRedirect) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
+    if (authLoading) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure session…</main>;
+    if (loggedInUser) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening your dashboard…</main>;
+    // Block opening Student or Institute sign-in when another portal session is already active in this browser.
+    if (activeRemoteSession && loginRole !== 'official') {
+      const activeRoleLabel = activeRemoteSession.role === 'center' ? 'Organisation' : 'Student';
+      const requestedRoleLabel = loginRole === 'candidate' ? 'Student' : loginRole === 'center' ? 'Organisation' : 'another portal';
+      return (
+        <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-6">
+          <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-100 text-amber-800">
+              <ShieldAlert className="h-6 w-6" />
+            </span>
+            <h1 className="mt-4 text-xl font-black text-eltnoy-navy-800">Already signed in as {activeRoleLabel}</h1>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              This browser is currently signed in as <strong>{activeRemoteSession.name}</strong> ({activeRoleLabel}).
+              Please sign out first before opening {requestedRoleLabel} sign-in.
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <a
+                href={activeRemoteSession.signOutHref}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700"
+              >
+                <LogOut className="h-4 w-4" /> Sign out first
+              </a>
+              <a
+                href={activeRemoteSession.href}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <LayoutDashboard className="h-4 w-4" /> Go to dashboard
+              </a>
+            </div>
+            <button type="button" onClick={() => navigate('/', { replace: true })} className="mt-4 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800 hover:underline">
+              Return to home page
+            </button>
+          </section>
+        </main>
+      );
+    }
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <RoleLoginPage
+          role={loginRole}
+          surfaceHostnames={surfaceHostnames}
+          initialNotice={sessionNotice}
+          onBack={() => (loginRole === 'candidate' ? navigateToCandidatePublicSite(true) : navigate('/', { replace: true }))}
+          onLogin={handlePortalLogin}
+        />
+      </Suspense>
+    );
   }
 
   if (pathname.startsWith('/dashboard/')) {
-    if (authLoading) return <main className="min-h-screen bg-[#EEF6F1] p-10 text-center text-slate-600">Checking secure session…</main>;
+    if (awaitingSurfaceRedirect) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
+    if (authLoading) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure session…</main>;
     if (!loggedInUser || !dashboardRole || loggedInUser.accountRole !== dashboardRole) {
-      return <main className="min-h-screen bg-[#EEF6F1] p-10 text-center text-slate-600">Redirecting to sign in…</main>;
+      return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Redirecting to sign in…</main>;
     }
     return (
-      <RoleDashboard
-        user={{
-          name: loggedInUser.name,
-          id: loggedInUser.id,
-          role: loggedInUser.accountRole,
-          isSuperAdmin: loggedInUser.isSuperAdmin,
-        }}
-        onLogout={handleLogout}
-        onHome={() => navigate('/')}
-        onOpenAdmitCard={() => {
-          navigate('/');
-          handleOpenAdmitCard();
-        }}
-        onOpenResults={() => {
-          navigate('/');
-          handleOpenResults();
-        }}
-      />
+      <>
+        {inactivityWarning && (
+          <div role="alert" className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-950 shadow-xs">
+            <Clock className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>You will be automatically signed out in less than 1 minute due to 15 minutes of inactivity.</span>
+            <button
+              type="button"
+              onClick={() => {
+                const ts = Date.now();
+                lastActivityRef.current = ts;
+                setInactivityWarning(false);
+                try { window.localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(ts)); } catch { /* ignore */ }
+              }}
+              className="rounded-md bg-amber-900 px-3 py-1 text-xs font-bold text-white hover:bg-amber-800"
+            >
+              Stay signed in
+            </button>
+          </div>
+        )}
+        <Suspense fallback={RouteLoadingFallback}>
+          <RoleDashboard
+            user={{
+              name: loggedInUser.name,
+              id: loggedInUser.id,
+              role: loggedInUser.accountRole,
+              isSuperAdmin: loggedInUser.isSuperAdmin,
+            }}
+            onLogout={handleLogout}
+            onHome={() => (loggedInUser.accountRole === 'candidate' ? navigateToCandidatePublicSite() : navigate('/'))}
+            onOpenAdmitCard={() => {
+              navigate('/');
+              handleOpenAdmitCard();
+            }}
+            onOpenResults={() => {
+              navigate('/');
+              handleOpenResults();
+            }}
+          />
+        </Suspense>
+      </>
     );
   }
 
   return (
     <div
       className={`min-h-screen flex flex-col transition-all ${getFontSizeClass()} ${
-        highContrast ? 'bg-black text-amber-300' : 'bg-[#F5F7FB] text-slate-900'
+        highContrast ? 'bg-black text-amber-300' : 'bg-eltnoy-surface-muted text-slate-900'
       }`}
     >
-      {/* Top Utility Bar (Dark Navy #0B2E59): Welcome | Helpdesk | Phone | Email | Language */}
+      {/* Top Utility Bar (Royal Purple): Phone | Email | 24x7 Support | Trusted Badge | Language | AI Assistant | Client Login */}
       <TopUtilityBar
         fontSizeLevel={fontSizeLevel}
         onFontSizeChange={setFontSizeLevel}
         highContrast={highContrast}
         onToggleHighContrast={() => setHighContrast((prev) => !prev)}
         onOpenGrievance={handleOpenGrievance}
+        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        onNavigate={navigate}
+        account={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole } : null}
+        authLoading={authLoading}
+        onSignOut={() => void handleLogout()}
+        instituteReturn={activeRemoteSession}
       />
 
-      {/* Sticky Navbar: ELTNOY Logo, navigation links, search, and account action */}
+      {/* Sticky Navbar: ELTNOY Logo, navigation links, search, and Request Demo CTA */}
       <StickyNavbar
+        onNavigate={navigate}
         onOpenSearch={() => setIsSearchOpen(true)}
         onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
         account={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole } : null}
@@ -562,55 +990,30 @@ export default function App() {
         onOpenMockExam={handleOpenMockExam}
         onOpenCenterLocator={handleOpenCenterLocator}
         onOpenNoticeCategory={handleNoticeCategoryFilter}
-        onSelectExamFilter={(examId) => setSelectedExamFilter(examId)}
+        onSelectExamFilter={(examId) => {
+          setSelectedExamFilter(examId);
+          if (examId) document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
+        }}
         onOpenResultsPortal={handleOpenResults}
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
-        instituteReturn={instituteReturn}
+        onOpenCandidateLogin={() => navigate('/login/candidate')}
+        onOpenPricing={() => navigate('/pricing')}
+        onRequestDemo={() => navigate('/visitor-enquiry')}
+        onOpenLiveMeet={() => navigate('/live-meet')}
+        onOpenLiveEClass={() => navigate('/live-eclass')}
+        onOpenMcqStudio={() => navigate('/mcq-studio')}
+        onOpenUtility={(tool) => navigate(tool ? `/utility?tool=${encodeURIComponent(tool)}` : '/utility')}
+        instituteReturn={activeRemoteSession}
         examinations={publishedExams}
         activeNavTab={activeNavTab}
         setActiveNavTab={setActiveNavTab}
       />
 
-      <div role="note" className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-medium text-amber-950">
-        {t('Preview environment: exam schedules, center details, and answer keys may contain sample content. Verify all information before accepting public applications.')}
-      </div>
-
-      <section aria-label="Latest portal updates" className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-[1440px] flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3 sm:px-6 lg:px-8">
-          <div className="flex shrink-0 items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-[#0B2E59]">
-            <BellRing className="h-4 w-4 text-amber-600" />
-            <span>{t('Latest updates')}</span>
-          </div>
-          <div className="min-w-0 flex-1 overflow-hidden">
-            {portalNotices.length ? <div className="portal-news-track flex w-max items-center gap-6 py-1">
-            {[...portalNotices, ...portalNotices].map((notice, index) => (
-              <button
-                key={`${notice.id}-${index}`}
-                type="button"
-                onClick={() => setActiveNotice(notice)}
-                className="max-w-[280px] truncate text-left text-xs font-semibold text-slate-700 transition hover:text-emerald-700 sm:max-w-[360px]"
-                aria-label={`Open ${notice.category} notice: ${notice.title}`}
-              >
-                <span className="mr-1.5 text-emerald-700">•</span>{notice.title}
-              </button>
-            ))}
-            </div> : <p role={noticeLoadError ? 'alert' : 'status'} className="py-1 text-xs text-slate-500">{noticeLoadError ? `Notices could not be loaded: ${noticeLoadError}` : t('No updates have been published yet.')}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
-            className="hidden shrink-0 items-center gap-1 text-xs font-bold text-emerald-800 hover:text-emerald-600 sm:inline-flex"
-          >
-            <CalendarDays className="h-4 w-4" /> {t('Exam calendar')}
-          </button>
-        </div>
-      </section>
-
       {/* System Toast Alert */}
       {systemAlert && (
-        <div className="bg-[#0B254E] text-white px-4 py-2.5 text-xs text-center border-b border-sky-800 shadow-md flex items-center justify-center gap-2 animate-in slide-in-from-top-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="bg-eltnoy-navy-900 text-white px-4 py-2.5 text-xs text-center border-b border-sky-800 shadow-md flex items-center justify-center gap-2 animate-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-brand-400 shrink-0" />
           <span>{systemAlert}</span>
           <button
             onClick={() => setSystemAlert(null)}
@@ -621,157 +1024,141 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Page Layout */}
+      {/* Main Page Layout — ELTNOY Technology Homepage */}
       <main className="flex-1">
-        {/* HERO SECTION: Exact ELTNOY layout with script text "Your Future Our Mission" & 5 Action Cards */}
-        <HeroSection
-          onOpenApply={() => {
-            const openExam = publishedExams.find((exam) => exam.isButtonActive);
-            if (openExam) handleOpenExamApply(openExam);
-            else setSystemAlert('No exam applications are currently open.');
-          }}
-          hasOpenExams={publishedExams.some((exam) => exam.isButtonActive)}
-          onOpenMockExam={handleOpenMockExam}
+        <PublicHome
+          examinations={publishedExams}
+          notices={portalNotices}
+          noticeLoadError={noticeLoadError}
+          instituteListings={publishedInstituteForms}
+          filterExamId={selectedExamFilter}
+          isAuthenticated={Boolean(loggedInUser)}
+          onOpenExamApply={handleOpenExamApply}
+          onOpenNotice={(notice) => setActiveNotice(notice)}
           onOpenAdmitCard={handleOpenAdmitCard}
           onOpenResults={handleOpenResults}
           onOpenAnswerKey={handleOpenAnswerKey}
-          onOpenInstituteDashboard={() => navigate('/login/center')}
-          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
-          isAuthenticated={Boolean(loggedInUser)}
-        />
-
-        {/* Portal capabilities */}
-        <MetricsBanner />
-
-        {/* THREE-COLUMN DATA GRID: Column 1 Notifications, Column 2 Upcoming Examinations, Column 3 Quick Links (6 tiles) */}
-        <ThreeColumnDataGrid
-          onOpenNotice={(notice) => setActiveNotice(notice)}
-          onOpenExamApply={handleOpenExamApply}
-          onQuickLinkAction={handleQuickLinkAction}
-          examinations={publishedExams}
-          notices={portalNotices}
-          filterExamId={selectedExamFilter}
-          isAuthenticated={Boolean(loggedInUser)}
-        />
-
-        <section aria-labelledby="institute-opportunities-heading" className="bg-white py-8">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
-            <div className="mb-4">
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-sky-800">Approved by ELTNOY Super Admin</p>
-              <h2 id="institute-opportunities-heading" className="mt-1 text-2xl font-black text-[#0B2E59]">Institute exam & teacher forms</h2>
-              <p className="mt-1 text-sm text-slate-600">These listings are published only after institute and form review. Applications are handled by the institute.</p>
-            </div>
-            {publishedInstituteForms.length ? (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {publishedInstituteForms.map((form) => (
-                  <article key={String(form.id)} className="rounded-xl border border-slate-200 bg-slate-50 p-5 shadow-sm">
-                    <span className="inline-flex rounded-full bg-sky-100 px-2.5 py-1 text-xs font-bold text-sky-800">{form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</span>
-                    <h3 className="mt-3 text-lg font-extrabold text-[#0B2E59]">{String(form.title)}</h3>
-                    <p className="mt-1 text-sm font-semibold text-slate-600">{String(form.institute_name)}</p>
-                    <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{String(form.description)}</p>
-                    <p className="mt-3 text-sm text-slate-600"><strong>Eligibility:</strong> {String(form.eligibility)}</p>
-                    {typeof form.application_deadline === 'string' && form.application_deadline && <p className="mt-2 text-sm text-slate-600"><strong>Deadline:</strong> {form.application_deadline.slice(0, 10)}</p>}
-                    {typeof form.external_url === 'string' && form.external_url ? (
-                      <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-sky-600">Apply on institute website</a>
-                    ) : typeof form.contact_email === 'string' && form.contact_email ? (
-                      <a href={`mailto:${form.contact_email}`} className="mt-4 inline-flex rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-sky-600">Contact institute</a>
-                    ) : (
-                      <p className="mt-4 text-xs text-slate-500">Contact the institute directly for application instructions.</p>
-                    )}
-                  </article>
-                ))}
-              </div>
-            ) : <p className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">No approved institute forms are currently available.</p>}
-          </div>
-        </section>
-
-        {/* FREQUENTLY ASKED QUESTIONS (FAQ) ACCORDION */}
-        <FAQAccordion
-          onOpenAdmitCard={handleOpenAdmitCard}
           onOpenMockExam={handleOpenMockExam}
-          onOpenExamApply={() => {
-            const openExam = publishedExams.find((exam) => exam.isButtonActive);
-            if (openExam) handleOpenExamApply(openExam);
-            else setSystemAlert('No exam applications are currently open.');
-          }}
           onOpenCenterLocator={handleOpenCenterLocator}
-          onOpenFeedback={handleOpenGrievance}
+          onOpenGrievance={handleOpenGrievance}
+          onCandidateEntry={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+          onInstituteEntry={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
+          onNavigate={navigate}
         />
       </main>
 
       {/* FOOTER VALUE PROP: "Why Choose ELTNOY?" 4-Item Horizontal Strip + Full Directory */}
+      <VerifiedInstitutesStrip />
       <FooterValueProp
         onOpenGrievance={handleOpenGrievance}
         onOpenAdmitCard={handleOpenAdmitCard}
         onOpenMockExam={handleOpenMockExam}
         onOpenCenterLocator={handleOpenCenterLocator}
         onOpenResults={handleOpenResults}
+        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        onOpenCandidate={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+        onOpenExams={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
       />
 
-      {/* Interactive Modals */}
-      <AdmitCardModal
-        isOpen={isAdmitCardOpen}
-        onClose={() => setIsAdmitCardOpen(false)}
-        publishedExams={publishedExams}
-      />
+      {/* Interactive Modals (lazy-loaded on demand) */}
+      <Suspense fallback={null}>
+        {isAdmitCardOpen && (
+          <AdmitCardModal
+            isOpen={isAdmitCardOpen}
+            onClose={() => setIsAdmitCardOpen(false)}
+            publishedExams={publishedExams}
+          />
+        )}
 
-      <CbtMockExamModal
-        isOpen={isMockExamOpen}
-        onClose={() => setIsMockExamOpen(false)}
-      />
+        {isMockExamOpen && (
+          <CbtMockExamModal
+            isOpen={isMockExamOpen}
+            onClose={() => setIsMockExamOpen(false)}
+          />
+        )}
 
-      <GlobalSearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onSelectExam={(exam) => {
-          setSelectedExamFilter(exam.id);
-          window.scrollTo({ top: 600, behavior: 'smooth' });
-        }}
-        onSelectNotice={(notice) => setActiveNotice(notice)}
-        onOpenAdmitCard={handleOpenAdmitCard}
-        onOpenMockExam={handleOpenMockExam}
-        examinations={publishedExams}
-        notices={portalNotices}
-      />
+        {isSearchOpen && (
+          <GlobalSearchModal
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onSelectExam={(exam) => {
+              setSelectedExamFilter(exam.id);
+              window.scrollTo({ top: 600, behavior: 'smooth' });
+            }}
+            onSelectNotice={(notice) => setActiveNotice(notice)}
+            onOpenAdmitCard={handleOpenAdmitCard}
+            onOpenMockExam={handleOpenMockExam}
+            examinations={publishedExams}
+            notices={portalNotices}
+          />
+        )}
 
-      <CenterLocatorModal
-        isOpen={isCenterLocatorOpen}
-        onClose={() => setIsCenterLocatorOpen(false)}
-      />
+        {isCenterLocatorOpen && (
+          <CenterLocatorModal
+            isOpen={isCenterLocatorOpen}
+            onClose={() => setIsCenterLocatorOpen(false)}
+          />
+        )}
 
-      <NoticeDetailModal
-        notice={activeNotice}
-        onClose={() => setActiveNotice(null)}
-      />
+        {activeNotice && (
+          <NoticeDetailModal
+            notice={activeNotice}
+            onClose={() => setActiveNotice(null)}
+          />
+        )}
 
-      <ExamApplyModal
-        exam={activeApplyExam}
-        onClose={() => setActiveApplyExam(null)}
-        onApplicationComplete={(appNo) => {
-          setSystemAlert(`Application registration successful! Generated Application No: ${appNo}`);
-        }}
-      />
+        {activeApplyExam && (
+          <ExamApplyModal
+            exam={activeApplyExam}
+            onClose={() => setActiveApplyExam(null)}
+            onApplicationComplete={(appNo) => {
+              setSystemAlert(`Application registration successful! Generated Application No: ${appNo}`);
+            }}
+          />
+        )}
 
-      {/* Candidate Result & Rank Card Portal */}
-      <CandidateResultModal
-        isOpen={isResultOpen}
-        onClose={() => setIsResultOpen(false)}
-        publishedExams={publishedExams}
-      />
+        {/* Candidate Result & Rank Card Portal */}
+        {isResultOpen && (
+          <CandidateResultModal
+            isOpen={isResultOpen}
+            onClose={() => setIsResultOpen(false)}
+            publishedExams={publishedExams}
+          />
+        )}
 
-      {/* Answer Key & Objection Tracker */}
-      <AnswerKeyObjectionModal
-        isOpen={isAnswerKeyOpen}
-        onClose={() => setIsAnswerKeyOpen(false)}
-      />
+        {/* Answer Key & Objection Tracker */}
+        {isAnswerKeyOpen && (
+          <AnswerKeyObjectionModal
+            isOpen={isAnswerKeyOpen}
+            onClose={() => setIsAnswerKeyOpen(false)}
+          />
+        )}
 
-      {/* Persistent Feedback & Bug Report Slide-out Panel */}
-      <FeedbackSlideOut
-        isOpen={isFeedbackOpen}
-        onOpen={handleOpenGrievance}
-        onClose={() => setIsFeedbackOpen(false)}
-        loggedInUser={loggedInUser}
-      />
+        {/* Persistent Feedback & Bug Report Slide-out Panel */}
+        <FeedbackSlideOut
+          isOpen={isFeedbackOpen}
+          onOpen={handleOpenGrievance}
+          onClose={() => setIsFeedbackOpen(false)}
+          loggedInUser={loggedInUser}
+        />
+
+        {directApplyTarget && (
+          <PublicDirectApplyModal
+            target={directApplyTarget}
+            organizationName="ELTNOY Technology"
+            studentLoginHref="/login/candidate"
+            onClose={() => setDirectApplyTarget(null)}
+          />
+        )}
+
+        {/* Floating ELTNOY AI Chatbox for main public website (eltnoy.com) */}
+        <EltnoyAiChatbox
+          mode="public-website"
+          instituteCode="public"
+          instituteName="ELTNOY Technology"
+          onNavigatePath={navigate}
+        />
+      </Suspense>
     </div>
   );
 }

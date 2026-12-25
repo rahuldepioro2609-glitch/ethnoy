@@ -62,6 +62,7 @@ export type ExamAnswers = Readonly<Record<string, OnlineExamOption>>;
 export interface ExamSessionState {
   loadState: ExamLoadState;
   loadError: string | null;
+  languageMedium: string | null;
   questions: OnlineExamStartData['questions'];
   attemptId: string | null;
   expiresAt: string | null;
@@ -196,6 +197,7 @@ export class OnlineExamSession {
     this.state = {
       loadState: 'loading',
       loadError: null,
+      languageMedium: null,
       questions: [],
       attemptId: null,
       expiresAt: null,
@@ -248,10 +250,11 @@ export class OnlineExamSession {
       const receivedAt = this.now();
       if (this.disposed) return;
       this.clock.recordDateHeader(response.serverDate, sentAt, receivedAt);
-      const { attempt, questions, responses } = response.data;
+      const { attempt, questions, responses, languageMedium } = response.data;
       const answers = { ...(responses ?? {}) };
       this.patch({
         loadState: 'ready',
+        languageMedium: typeof languageMedium === 'string' && languageMedium.trim() ? languageMedium.trim() : null,
         attemptId: attempt.id,
         expiresAt: attempt.expires_at,
         questions,

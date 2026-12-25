@@ -76,13 +76,13 @@ export const SUPER_ADMIN_ONLY_TEXT = {
   helpdesk: 'Helpdesk tickets are limited to Super Admins.',
   institutionDocuments: 'Document preview, download and review decisions are limited to Super Admins. You can see the document list.',
   makerChecker: 'You approved this withdrawal, so a different Super Admin must mark it paid.',
-  approverUnknown: 'No approver is recorded for this withdrawal, so it cannot be paid. Reject it and ask the institute to request it again.',
+  approverUnknown: 'No approver is recorded for this withdrawal, so it cannot be paid. Reject it and ask the organisation to request it again.',
 } as const;
 
 export const ADMIN_DASHBOARD_TABS = [
-  'overview', 'institutes', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
+  'overview', 'institute-hub', 'marketing-enquiries', 'demo-trials', 'eltnoy-wallet', 'mcqcast-ops', 'revenue-ads', 'launch-approvals', 'institutes', 'institute-wallet', 'subscription-payments', 'website-management', 'profile-requests', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
   'answer-keys', 'applications', 'feedback', 'attempts', 'results', 'data-export', 'platform-staff',
-  'institute-verification',
+  'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review', 'record-review',
 ] as const;
 
 export type AdminDashboardTab = (typeof ADMIN_DASHBOARD_TABS)[number];
@@ -90,12 +90,21 @@ export type AdminDashboardTab = (typeof ADMIN_DASHBOARD_TABS)[number];
 /** Whether an Official dashboard tab is shown. Hidden tabs are also never loaded. */
 export function canSeeAdminTab(user: PermissionSubject | null | undefined, tab: AdminDashboardTab): boolean {
   const permissions = adminPermissions(user);
+  if (tab === 'institute-hub' || tab === 'marketing-enquiries' || tab === 'demo-trials' || tab === 'eltnoy-wallet' || tab === 'mcqcast-ops' || tab === 'revenue-ads' || tab === 'launch-approvals' || tab === 'subscription-payments' || tab === 'website-management' || tab === 'profile-requests') return isSuperAdminOfficial(user);
   if (tab === 'feedback') return permissions.canAccessHelpdesk;
   if (tab === 'data-export') return permissions.canExportData;
   // SM-1: Platform Staff management and Organization Staff activation (Q115) are Super Admin only.
   if (tab === 'platform-staff') return isSuperAdminOfficial(user);
   // AUTH-1 / SM-2: institutional verification and suspension of Institutes are Super Admin only.
   if (tab === 'institute-verification') return isSuperAdminOfficial(user);
+  // A-12: reading the audit log is Super Admin only (the server enforces it too).
+  if (tab === 'audit-log') return isSuperAdminOfficial(user);
+  // Merit lists show marks, which ordinary Officials do not see (A-04): Super Admin only.
+  if (tab === 'merit-lists') return isSuperAdminOfficial(user);
+  // D-02: reviewing and publishing Institute-prepared work is Super Admin only (the server enforces it too).
+  if (tab === 'institute-reviews') return isSuperAdminOfficial(user);
+  if (tab === 'question-review') return isSuperAdminOfficial(user);
+  if (tab === 'record-review') return isSuperAdminOfficial(user);
   return true;
 }
 

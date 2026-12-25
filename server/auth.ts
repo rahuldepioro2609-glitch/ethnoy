@@ -27,7 +27,9 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export const SESSION_COOKIE = 'elt_session';
-export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+/** 15-minute sliding inactivity timeout (extended on active user requests). */
+export const SESSION_TTL_MS = 15 * 60 * 1000;
+const SESSION_SLIDING_REFRESH_THRESHOLD_MS = 13 * 60 * 1000;
 
 function getConfiguredOrigin(): string | undefined {
   const configuredOrigin = process.env.APP_ORIGIN;
@@ -185,7 +187,7 @@ export interface SessionVerification {
 export type SessionLookup =
   | { status: 'no_token' }
   | { status: 'not_found' }
-  | { status: 'found'; tokenHash: string; user: AuthenticatedUser; accountStatus: unknown; verification: SessionVerification };
+  | { status: 'found'; tokenHash: string; rawToken: string; expiresAt: Date | null; user: AuthenticatedUser; accountStatus: unknown; verification: SessionVerification };
 
 export type PortalVerificationDecision = { ok: true } | { ok: false; code: 'STUDENT_VERIFICATION_REQUIRED' | 'INSTITUTE_VERIFICATION_INCOMPLETE' | 'INSTITUTE_SUSPENDED' | 'ADMIN_MFA_REQUIRED'; message: string };
 
@@ -225,6 +227,7 @@ export function portalVerificationGate(
 }
 
 const SESSION_WITH_VERIFICATION_SQL = `SELECT u.id, u.login_id, u.display_name, u.role, u.account_status, u.is_super_admin,
+            s.expires_at AS session_expires_at,
             v.verified_at AS session_verified_at,
             iv.institution_id AS iv_institution_id, iv.mobile_verified_at AS iv_mobile_verified_at,
             iv.email_verified_at AS iv_email_verified_at, iv.institutional_status AS iv_institutional_status,
@@ -244,7 +247,8 @@ export function acceptedStudentSessionMethods(mode: MobileVerificationMode = mob
   return mode === 'off' ? ['sms_otp', 'email_otp', 'password'] : ['sms_otp'];
 }
 
-const SESSION_LEGACY_SQL = `SELECT u.id, u.login_id, u.display_name, u.role, u.account_status, u.is_super_admin
+const SESSION_LEGACY_SQL = `SELECT u.id, u.login_id, u.display_name, u.role, u.account_status, u.is_super_admin,
+            s.expires_at AS session_expires_at
        FROM auth_sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`;
@@ -317,9 +321,17 @@ export function loadSession(request: AuthenticatedRequest): Promise<SessionLooku
     if (!rows[0]) return { status: 'not_found' };
     const verification = verificationFromRow(rows[0]);
     if (rows[0].role === 'official') verification.officialMfaVerified = await officialMfaVerified(tokenHash);
+    const rawExpiresAt = rows[0].session_expires_at;
+    const expiresAt = rawExpiresAt instanceof Date
+      ? rawExpiresAt
+      : typeof rawExpiresAt === 'string' && !Number.isNaN(Date.parse(rawExpiresAt))
+        ? new Date(rawExpiresAt)
+        : null;
     return {
       status: 'found',
       tokenHash,
+      rawToken: token,
+      expiresAt,
       verification,
       accountStatus: rows[0].account_status,
       user: {
@@ -404,6 +416,20 @@ export async function authenticateRequest(
   if (!roleAllowed) {
     response.status(403).json({ error: FORBIDDEN });
     return false;
+  }
+  // Sliding 15-minute inactivity window: extend expiry on active user requests (skip passive polling).
+  const isPassivePoll = request.method === 'GET' && request.path === '/api/notifications';
+  if (!isPassivePoll && session.expiresAt) {
+    const remainingMs = session.expiresAt.getTime() - Date.now();
+    if (remainingMs > 0 && remainingMs < SESSION_SLIDING_REFRESH_THRESHOLD_MS) {
+      const nextExpiresAt = new Date(Date.now() + SESSION_TTL_MS);
+      session.expiresAt = nextExpiresAt;
+      void pool.query(
+        'UPDATE auth_sessions SET expires_at = $1 WHERE token_hash = $2 AND revoked_at IS NULL',
+        [nextExpiresAt, session.tokenHash],
+      ).catch(() => undefined);
+      setSessionCookie(response, session.rawToken);
+    }
   }
   request.user = user;
   request.sessionTokenHash = session.tokenHash;

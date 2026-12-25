@@ -42,7 +42,7 @@ export const CenterLocatorModal: React.FC<CenterLocatorModalProps> = ({ isOpen, 
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl overflow-hidden my-6 flex flex-col">
         {/* Header */}
-        <div className="bg-[#0F172A] text-white px-6 py-4 flex items-center justify-between">
+        <div className="bg-eltnoy-navy-950 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-purple-500/20 text-purple-400 rounded-lg">
               <MapPin className="w-5 h-5" />
@@ -100,7 +100,7 @@ export const CenterLocatorModal: React.FC<CenterLocatorModalProps> = ({ isOpen, 
         <div className="p-6 overflow-y-auto max-h-[60vh] space-y-4">
           <div className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
             <span>Sample center entries ({filteredCenters.length})</span>
-            <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
+            <span className="text-[11px] text-brand-600 font-semibold flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" /> Venue details must be confirmed on the admit card
             </span>
           </div>

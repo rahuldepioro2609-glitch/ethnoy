@@ -57,7 +57,7 @@ DECLARE
   i int;
   manifested text[] := ARRAY[]::text[]; -- all manifest rows, including optional legacy entries
   legacy_optional text[] := ARRAY[
-    'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'uploaded_files'
+    'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'institute_domains', 'uploaded_files'
   ]::text[];
   tbls text[] := ARRAY[]::text[];        -- existing tables to receive manifest privileges
   privs text[] := ARRAY[]::text[];       -- parallel arrays (no temporary objects: TEMPORARY is revoked)
@@ -118,13 +118,13 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
 ('admit_cards',                          'SELECT, INSERT',         ARRAY['roll_number', 'exam_date', 'reporting_time', 'gate_closing_time', 'exam_timing', 'center_code', 'center_name', 'center_address', 'published_at']::text[]),
     ('answer_key_questions',                 'SELECT, INSERT',         ARRAY['subject', 'question_text', 'options', 'official_key', 'explanation', 'is_published']),
-    ('applications',                         'SELECT, INSERT',         ARRAY['status', 'user_id', 'ownership_verified_at', 'ownership_verified_by', 'ownership_verification_method']),
+    ('applications',                         'SELECT, INSERT',         ARRAY['status', 'user_id', 'ownership_verified_at', 'ownership_verified_by', 'ownership_verification_method', 'receipt_emailed_at']),
     ('auth_sessions',                        'SELECT, INSERT',         ARRAY['revoked_at']),
     ('center_checkins',                      'SELECT, INSERT',         ARRAY['status', 'note', 'updated_by', 'updated_at']),
-    ('exams',                                'SELECT, INSERT',         ARRAY['is_published', 'updated_at']),
+    ('exams',                                'SELECT, INSERT',         ARRAY['name', 'category', 'target_audience', 'registration_start', 'registration_end', 'exam_date', 'time_zone', 'fee', 'duration', 'mode', 'shifts', 'is_published', 'updated_at']),
     ('feedback',                             'SELECT, INSERT',         ARRAY['status', 'resolution_note']),
     ('institute_forms',                      'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at']),
-    ('institute_profile_changes',            'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at']),
+    ('institute_profile_changes',            'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at', 'fields', 'current_values', 'requested_values', 'reason', 'rejection_reason', 'clarification_message', 'clarification_response', 'updated_at']),
     ('institute_resubmissions',              'SELECT, INSERT',         NULL),
     ('institute_status_history',             'SELECT, INSERT',         NULL),
     ('institute_wallet_entries',             'SELECT, INSERT',         NULL),
@@ -145,6 +145,11 @@ BEGIN
     ('account_contacts',                     'SELECT, INSERT',         ARRAY['destination', 'verified_at']),
     ('auth_session_verifications',           'SELECT, INSERT',         NULL),
     ('auth_verification_events',             'SELECT, INSERT',         NULL),
+    -- A-11 platform audit trail (auditEventsMigration.sql): append-only, so INSERT and SELECT only.
+    -- SELECT serves the Super Admin viewer; A-12 (Super Admin only) is enforced by the API routes.
+    ('audit_events',                         'SELECT, INSERT',         NULL),
+    -- Merit List Engine foundation (meritListMigration.sql): append-only draft versions.
+    ('merit_list_snapshots',                 'SELECT, INSERT',         NULL),
     ('google_identities',                    'SELECT, INSERT',         NULL),
     ('institute_verifications',              'SELECT, INSERT',         ARRAY['mobile_destination', 'mobile_verified_at', 'email_destination', 'email_verified_at', 'updated_at', 'institutional_status', 'institutional_decided_at', 'institutional_decided_by', 'suspended_at', 'suspended_by']),
     ('oauth_states',                         'SELECT, INSERT',         ARRAY['consumed_at']),
@@ -175,15 +180,211 @@ BEGIN
     -- SM-1 Organization Staff. Predefined role templates are migration-seeded and API read-only.
     -- SMS verification remains unavailable until an approved provider is configured.
     ('org_staff_role_templates',            'SELECT',                 NULL),
-    ('org_staff_members',                  'SELECT, INSERT',         ARRAY['password_hash', 'accepted_at', 'status', 'activated_at', 'activated_by']),
-    ('org_staff_invitations',              'SELECT, INSERT',         ARRAY['used_at']),
+    ('org_staff_members',                  'SELECT, INSERT',         ARRAY['password_hash', 'accepted_at', 'status', 'activated_at', 'activated_by', 'email', 'mobile', 'department_id', 'designation', 'status_reason', 'suspended_at', 'removed_at', 'version', 'updated_at']),
+    ('org_staff_invitations',              'SELECT, INSERT',         ARRAY['used_at', 'revoked_at']),
     ('org_staff_member_roles',             'SELECT, INSERT',         ARRAY['revoked_at', 'revoked_by']),
     ('org_staff_sessions',                 'SELECT, INSERT',         ARRAY['revoked_at']),
     ('org_staff_audit_events',             'SELECT, INSERT',         NULL),
+    ('org_staff_departments',              'SELECT, INSERT',         ARRAY['name', 'description', 'head_member_id', 'status', 'version', 'updated_at']),
+    ('org_staff_custom_roles',             'SELECT, INSERT',         ARRAY['name', 'description', 'permissions', 'status', 'version', 'updated_at']),
+    ('org_staff_member_custom_roles',      'SELECT, INSERT',         ARRAY['revoked_at', 'revoked_by']),
+    -- Institute Workspace (Sections 01-17).
+    ('institute_branches',                 'SELECT, INSERT',         ARRAY['status', 'coordinator_name', 'coordinator_email', 'updated_at']),
+    -- D-02 (2026-11-27): approval and publication columns (approved_by, release_status, released_at,
+    -- final_approved_by, published_at) are assigned only by the Super Admin review routes
+    -- (server/instituteWorkspaceAdmin.ts); Institute routes never write them.
+    ('institute_exams',                    'SELECT, INSERT',         ARRAY['lifecycle_status', 'status_reason', 'approved_by', 'updated_at', 'title', 'category', 'mode', 'eligibility', 'academic_year', 'app_open_date', 'app_close_date', 'exam_date', 'exam_time', 'duration_minutes', 'fee_paise', 'instructions', 'exam_config_json']),
+    ('institute_exam_broadcasts',          'SELECT, INSERT',         NULL),
+    ('institute_app_forms',                'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('institute_candidate_applications',   'SELECT, INSERT',         ARRAY['review_status', 'review_reason', 'reviewer_id', 'updated_at']),
+    ('institute_verification_logs',        'SELECT, INSERT',         NULL),
+    ('institute_fee_transactions',         'SELECT, INSERT',         NULL),
+    ('institute_fee_refunds',              'SELECT, INSERT',         ARRAY['status', 'approved_by', 'updated_at']),
+    ('institute_admit_card_templates',     'SELECT, INSERT',         NULL),
+    ('institute_hall_tickets',             'SELECT, INSERT',         ARRAY['release_status', 'released_at']),
+    ('institute_questions',                'SELECT, INSERT',         ARRAY['moderation_status', 'reviewed_by', 'updated_at', 'moderation_reason', 'subject', 'topic', 'difficulty', 'question_type', 'question_text', 'options_json', 'correct_answer', 'explanation', 'marks', 'negative_marks', 'tags', 'version']),
+    ('institute_question_events',          'SELECT, INSERT',         NULL),
+    ('institute_question_imports',         'SELECT, INSERT',         NULL),
+    ('institute_question_sets',            'SELECT, INSERT',         ARRAY['name', 'description', 'status', 'version', 'updated_at']),
+    ('institute_question_set_items',       'SELECT, INSERT',         ARRAY['position', 'added_at', 'removed_at']),
+    ('institute_section_papers',           'SELECT, INSERT',         ARRAY['exam_id', 'title', 'duration_minutes', 'instructions', 'sections_json', 'status', 'version', 'finalized_at', 'updated_at']),
+    ('institute_section_paper_builds',     'SELECT, INSERT',         ARRAY['status', 'finalized_at']),
+    ('institute_record_lists',             'SELECT, INSERT',         ARRAY['title', 'session_label', 'department', 'exam_id', 'eligibility_criteria', 'description', 'status', 'version', 'return_reason', 'submitted_merit_id', 'submitted_at', 'decided_at', 'decided_by', 'published_at', 'published_by', 'updated_at']),
+    ('institute_records',                  'SELECT, INSERT',         ARRAY['candidate_name', 'student_id', 'application_id', 'roll_number', 'department', 'category', 'outcome', 'remarks', 'marks', 'max_marks', 'percentage', 'score', 'grade', 'selection_priority', 'selection_category', 'amount', 'award_title', 'position_text', 'certificate_number', 'organization', 'result_date', 'version', 'removed_at', 'updated_at']),
+    ('institute_record_merit_lists',       'SELECT, INSERT',         NULL),
+    ('institute_record_list_events',       'SELECT, INSERT',         NULL),
+    ('institute_tenders',                  'SELECT, INSERT',         ARRAY['subject', 'question_type', 'required_count', 'easy_count', 'medium_count', 'hard_count', 'marks_per_question', 'negative_marks', 'deadline', 'topics', 'instructions', 'languages', 'setter_requirements', 'status', 'status_reason', 'updated_at']),
+    ('institute_tender_events',            'SELECT, INSERT',         NULL),
+    ('institute_paper_versions',           'SELECT, INSERT',         ARRAY['status', 'finalized_at']),
+    ('institute_paper_blueprints',         'SELECT, INSERT',         ARRAY['is_locked', 'locked_by', 'locked_at']),
+    ('institute_cbt_sessions',             'SELECT, INSERT',         NULL),
+    ('institute_cbt_incidents',            'SELECT, INSERT',         ARRAY['review_status', 'review_reason', 'reviewed_by']),
+    ('institute_exam_results',             'SELECT, INSERT',         ARRAY['candidate_name', 'raw_score', 'max_score', 'percentage', 'qualifying_status', 'evaluation_status', 'version', 'final_approved_by', 'published_at', 'updated_at']),
+    ('institute_result_appeals',           'SELECT, INSERT',         NULL),
+    ('institute_saved_reports',            'SELECT, INSERT',         NULL),
+    ('institute_attendance_logs',          'SELECT, INSERT',         NULL),
+    ('institute_interviews',               'SELECT, INSERT',         ARRAY['status', 'scheduled_date', 'start_time', 'end_time', 'panel_name', 'panelist_names', 'updated_at']),  -- cancel and reschedule
+    ('institute_interview_scorecards',     'SELECT, INSERT',         NULL),
+    ('institute_interview_changes',        'SELECT, INSERT',         NULL),  -- append-only history
+    ('institute_training_courses',         'SELECT, INSERT',         NULL),
+    ('institute_training_sessions',        'SELECT, INSERT',         NULL),
+    ('institute_training_enrollments',     'SELECT, INSERT',         NULL),  -- certificates refused until verifiable (R-13)
+    ('institute_support_tickets',          'SELECT, INSERT',         ARRAY['status', 'priority', 'updated_at']),  -- status set by ELTNOY support; an Institute reply reopens
+    ('institute_support_messages',         'SELECT, INSERT',         NULL),  -- append-only conversation and status history
+    ('institute_support_attachments',      'SELECT, INSERT',         NULL),
+    ('institute_verification_certificates', 'SELECT, INSERT',        ARRAY['status', 'revoked_at', 'revoked_by', 'revoke_reason']),  -- revoke only (trigger)
+    ('institute_compliance_records',       'SELECT, INSERT',         NULL),  -- append-only
+    ('institute_identity_profiles',        'SELECT, INSERT',         ARRAY['institute_type', 'recognition_authority', 'registration_date', 'authorized_person_name', 'authorized_person_designation', 'source_change_id', 'updated_at', 'affiliation_details', 'state', 'district', 'pin_code', 'official_phone', 'head_name', 'head_designation', 'authorized_person_email', 'authorized_person_phone']),
+    ('institute_profile_change_events',    'SELECT, INSERT',         NULL),  -- append-only request timeline
+    ('institute_profile_change_documents', 'SELECT, INSERT',         NULL),
+    ('portal_notifications',               'SELECT, INSERT',         ARRAY['read_at']),
+    ('institute_websites',                 'SELECT, INSERT',         ARRAY['slug', 'requested_slug', 'status', 'title', 'tagline', 'about', 'site_template', 'organization_type_code', 'template_family', 'publish_status', 'completion_percent', 'live_version', 'custom_domain', 'custom_domain_status', 'custom_domain_utr', 'branding_removed', 'branding_removal_status', 'branding_removal_utr', 'branding_removal_payer_name', 'branding_removal_payment_date', 'branding_removal_note', 'social_links', 'important_links', 'show_sections', 'status_reason', 'reviewed_by', 'reviewed_at', 'activated_at', 'version', 'updated_at']),
+    ('institute_website_media',            'SELECT, INSERT',         ARRAY['removed_at']),  -- soft removal only
+    ('institute_website_notices',          'SELECT, INSERT',         ARRAY['title', 'body', 'link_url', 'is_published', 'published_at', 'removed_at', 'updated_at']),
+    ('institute_website_events',           'SELECT, INSERT',         NULL),  -- append-only history
+    ('platform_support_settings',          'SELECT, INSERT',         ARRAY['support_email', 'support_phone', 'faq_url', 'guides_url', 'videos_url', 'updated_by', 'updated_at']),
+    -- Subscription & Payments module (subscriptionMigration.sql, 12 tables).
+    ('subscription_packages',              'SELECT, INSERT',         ARRAY['name', 'validity_years', 'base_fee_paise', 'badge_text', 'benefit_highlight', 'future_service_discount_percent', 'is_highlighted', 'is_active', 'updated_by', 'updated_at']),
+    ('subscription_settings',              'SELECT, INSERT',         ARRAY['upi_id', 'upi_payee_name', 'gst_rate_bps', 'domain_renewal_fee_paise', 'payment_instructions', 'is_active', 'qr_image_url', 'updated_by', 'updated_at']),
+    ('superadmin_payment_settings_history', 'SELECT, INSERT',        NULL),
+    ('examination_wizard_progress',        'SELECT, INSERT',         ARRAY['current_step', 'details_completed', 'form_completed', 'eligibility_completed', 'setup_completed', 'preview_completed', 'details_saved_at', 'form_saved_at', 'eligibility_saved_at', 'setup_saved_at', 'preview_saved_at', 'last_validated_at', 'updated_at']),
+    ('service_pricing',                    'SELECT, INSERT',         ARRAY['service_name', 'pricing_mode', 'percentage_bps', 'flat_amount_paise', 'gst_applicable', 'display_label', 'is_active', 'updated_by', 'updated_at']),
+    ('institute_subscriptions',            'SELECT, INSERT',         ARRAY['package_id', 'package_code', 'package_name', 'validity_years', 'status', 'starts_at', 'expires_at', 'latest_payment_id', 'verified_by', 'verified_at', 'future_service_discount_percent', 'updated_at']),
+    ('subscription_payments',              'SELECT, INSERT',         ARRAY['status', 'admin_note', 'rejection_reason', 'verified_by', 'verified_at', 'updated_at']),
+    ('payment_receipts',                   'SELECT, INSERT',         NULL),  -- append-only uploaded receipt metadata
+    ('payment_verifications',              'SELECT, INSERT',         NULL),  -- append-only Super Admin verification history
+    ('payment_transactions',               'SELECT, INSERT',         NULL),  -- append-only verified financial ledger
+    ('payment_audit_logs',                 'SELECT, INSERT',         NULL),  -- append-only payment audit trail
+    ('subscription_renewals',              'SELECT, INSERT',         NULL),  -- append-only activation & renewal history
+    ('domain_renewals',                    'SELECT, INSERT',         ARRAY['domain_label', 'next_renewal_due_at', 'annual_fee_paise', 'status', 'last_renewed_at', 'notes', 'updated_by', 'updated_at']),
+    ('institute_homepage_listings',        'SELECT, INSERT',         ARRAY['is_eligible', 'is_approved', 'is_visible', 'display_order', 'tagline_override', 'approved_by', 'approved_at', 'updated_by', 'updated_at']),
+    -- Single-use Form-Fee Coupons (clientFeaturesMigration.sql, separate from Institute Subscriptions).
+    ('form_fee_coupons',                   'SELECT, INSERT',         ARRAY['status', 'redeemed_at', 'redeemed_by_user_id', 'redeemed_application_id', 'updated_at']),
+    -- Multi-Organization Website Builder (websiteBuilderMigration.sql, 7 tables).
+    ('organization_types',                 'SELECT',                 ARRAY['next_sequence']),
+    ('institute_identifiers',              'SELECT, INSERT',         NULL),
+    ('website_templates',                  'SELECT',                 NULL),
+    ('website_content',                    'SELECT, INSERT',         ARRAY['draft_json', 'published_json', 'updated_at']),
+    ('website_domains',                    'SELECT, INSERT',         ARRAY['username', 'primary_domain', 'custom_domain', 'domain_status', 'valid_until', 'annual_renewal_fee_paise', 'updated_at']),
+    ('website_publish_requests',           'SELECT, INSERT',         ARRAY['status', 'completion_percent', 'missing_items', 'reviewer_id', 'review_note', 'requested_at', 'reviewed_at', 'published_at', 'updated_at']),
+    ('website_versions',                   'SELECT, INSERT',         NULL),
+    -- Institute Registration Review & Activity Log (registrationReviewMigration.sql, 2 tables).
+    ('institute_registration_reviews',     'SELECT, INSERT',         ARRAY['pan_number', 'gst_number', 'establishment_year', 'city', 'alternate_mobile', 'alternate_email', 'review_status', 'admin_remarks', 'requested_changes', 'reviewed_by', 'reviewed_at', 'updated_at']),
+    ('institute_registration_activity',    'SELECT, INSERT',         NULL),
+    -- NGO Portal Phase 1 (ngoPortalMigration.sql, 9 tables). Least-privilege column-only UPDATE grants.
+    ('ngo_user_documents',                 'SELECT, INSERT',         ARRAY['verified']),
+    ('student_profiles',                   'SELECT, INSERT',         ARRAY['institute_id', 'date_of_birth', 'gender', 'father_name', 'mother_name', 'mobile', 'alternate_mobile', 'aadhaar_last4', 'aadhaar_hash', 'category', 'referral_code', 'profile_photo_document_id', 'address', 'state', 'district', 'city', 'pin_code', 'education_level', 'class_or_course', 'institution_name', 'board_or_university', 'academic_year', 'previous_qualification', 'academic_score', 'profile_completion_pct', 'verification_status', 'updated_at']),
+    ('volunteer_profiles',                 'SELECT, INSERT',         ARRAY['institute_id', 'date_of_birth', 'gender', 'profile_photo_document_id', 'address', 'state', 'district', 'city', 'pin_code', 'qualification', 'occupation', 'skills', 'experience', 'interests', 'preferred_location', 'availability', 'verification_status', 'updated_at']),
+    ('ngo_memberships',                    'SELECT, INSERT',         ARRAY['category', 'fee_paise', 'utr_number', 'applicant_name', 'mobile', 'email', 'application_data', 'status', 'reviewed_by', 'issued_at', 'expires_at', 'is_lifetime', 'validity_label', 'date_of_birth', 'photo_data_url', 'password_hash', 'last_login_at', 'login_count', 'renewal_reminder_sent_at', 'renewal_reminder_for_expires_at', 'renewal_count', 'last_renewed_at', 'updated_at']),
+    ('ngo_member_sessions',                'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('ngo_program_applications',           'SELECT, INSERT',         ARRAY['status', 'review_notes', 'reviewed_by', 'updated_at']),
+    ('ngo_contact_enquiries',              'SELECT, INSERT',         ARRAY['status', 'admin_notes', 'updated_at']),
+    ('ngo_volunteer_assignments',          'SELECT, INSERT',         ARRAY['status', 'hours_logged', 'activity_notes', 'updated_at']),
+    ('ngo_certificates',                   'SELECT, INSERT',         NULL),
+    ('ngo_notifications',                  'SELECT, INSERT',         ARRAY['is_read']),
+    ('ngo_donations',                      'SELECT, INSERT',         ARRAY['status', 'utr_number', 'wallet_entry_id', 'verified_by', 'verified_at', 'review_notes', 'razorpay_payment_id', 'razorpay_signature', 'updated_at']),
+    ('ngo_scholarship_email_otps',         'SELECT, INSERT',         ARRAY['attempts', 'verified_at']),
+    ('eltnoy_platform_wallet_entries',     'SELECT, INSERT',         NULL),
+    ('ngo_team_members',                   'SELECT, INSERT',         ARRAY['full_name', 'designation', 'photo_url', 'bio', 'display_order', 'is_active', 'removed_at', 'updated_at']),
+    ('ngo_success_stories',                'SELECT, INSERT',         ARRAY['title', 'summary', 'student_name', 'image_url', 'video_url', 'display_order', 'is_published', 'published_at', 'removed_at', 'updated_at']),
+    ('ngo_latest_updates',                 'SELECT, INSERT',         ARRAY['title', 'category', 'summary', 'badge_text', 'link_url', 'published_date', 'is_published', 'removed_at', 'updated_at']),
+    ('ngo_staff_members',                  'SELECT, INSERT',         ARRAY['full_name', 'mobile', 'email', 'designation', 'department', 'location', 'role_label', 'password_hash', 'status', 'status_reason', 'last_login_at', 'login_count', 'approved_by', 'approved_at', 'updated_at']),
+    ('ngo_staff_sessions',                 'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('ngo_staff_reports',                  'SELECT, INSERT',         ARRAY['status', 'review_notes', 'reviewed_by', 'updated_at']),
+    ('marketing_enquiries',                'SELECT, INSERT',         ARRAY['visitor_name', 'phone', 'email', 'organization_type', 'plan_interest', 'start_timeline', 'address', 'city', 'state', 'pin_code', 'demo_date', 'demo_time', 'status', 'follow_up_date', 'next_follow_up_date', 'reminder_note', 'report_notes', 'updated_by', 'updated_at']),
+    ('ngo_live_meetings',                  'SELECT, INSERT',         ARRAY['title', 'description', 'host_name', 'allowed_roles', 'passcode', 'require_verified_id', 'status', 'scheduled_at', 'started_at', 'ended_at', 'updated_at']),
+    ('ngo_live_meeting_attendees',         'SELECT, INSERT',         ARRAY['left_at']),
+    ('ngo_crowdfunding_campaigns',         'SELECT, INSERT',         ARRAY['title', 'pillar', 'summary', 'story', 'image_url', 'goal_paise', 'raised_paise', 'supporters_count', 'suggested_amount_inr', 'beneficiary_info', 'end_date', 'status', 'is_featured', 'updated_at']),
+    -- Unified School (ET-001) & Academy (ET-005) ERP + LMS + Live E-Class (erpLmsMigration.sql, 5 tables).
+    ('institute_erp_lms_records',          'SELECT, INSERT',         ARRAY['col1', 'col2', 'col3', 'col4', 'col5', 'status', 'removed_at', 'updated_by', 'updated_at']),
+    ('institute_eclass_settings',          'SELECT, INSERT',         ARRAY['institute_name', 'center_code', 'city', 'batch_title', 'instructor_name', 'monthly_fee_inr', 'yearly_fee_inr', 'recording_credits', 'is_public', 'updated_by', 'updated_at']),
+    ('institute_eclass_sessions',          'SELECT, INSERT',         ARRAY['status', 'ended_at', 'updated_at']),
+    ('institute_eclass_credit_ledger',     'SELECT, INSERT',         NULL),
+    ('institute_eclass_enrollments',       'SELECT, INSERT',         NULL),
+    ('ngo_sidebar_promo_ads',              'SELECT, INSERT',         ARRAY['badge', 'tag', 'title', 'subtitle', 'cta_label', 'target_section_id', 'external_url', 'image_url', 'gradient', 'accent_cls', 'sponsor_name', 'monthly_rate_inr', 'display_order', 'is_active', 'clicks_count', 'starts_at', 'ends_at', 'updated_by', 'updated_at']),
+    ('ngo_revenue_orders',                 'SELECT, INSERT',         ARRAY['status', 'admin_notes', 'reviewed_by', 'reviewed_at', 'updated_at']),
+    -- Institute LMS Hub & server-verified storage payment lifecycle (lmsStoragePaymentsMigration.sql, 3 tables).
+    ('institute_lms_hub',                    'SELECT, INSERT',         ARRAY['state_json', 'updated_at']),
+    ('institute_lms_storage_orders',         'SELECT, INSERT',         ARRAY['status', 'gateway_payment_id', 'verification_source', 'failure_reason', 'refund_reason', 'verified_by', 'verified_at', 'fulfilled_at', 'refunded_at', 'expires_at', 'updated_at']),
+    ('institute_lms_storage_webhook_events', 'SELECT, INSERT',         NULL),
+    -- Hospital Management System ET-003 (hospitalMigration.sql, 8 tables).
+    ('hospital_doctors',                     'SELECT, INSERT',         ARRAY['full_name', 'department', 'specialization', 'assignment', 'duty_status', 'phone', 'email', 'updated_at', 'removed_at']),
+    ('hospital_wards',                       'SELECT, INSERT',         ARRAY['ward_name', 'ward_type', 'total_beds', 'occupied_beds', 'notes', 'updated_at', 'removed_at']),
+    ('hospital_patients',                    'SELECT, INSERT',         ARRAY['full_name', 'age', 'gender', 'phone', 'blood_group', 'address', 'updated_at', 'removed_at']),
+    ('hospital_opd_visits',                  'SELECT, INSERT',         ARRAY['doctor_id', 'department', 'visit_category', 'service_type', 'status', 'visit_at', 'notes', 'updated_at', 'removed_at']),
+    ('hospital_lab_orders',                  'SELECT, INSERT',         ARRAY['doctor_id', 'department', 'test_name', 'lab_category', 'priority', 'status', 'result_summary', 'updated_at', 'removed_at']),
+    ('hospital_admissions',                  'SELECT, INSERT',         ARRAY['ward_id', 'doctor_id', 'bed_number', 'diagnosis', 'status', 'discharged_at', 'discharge_summary', 'updated_at', 'removed_at']),
+    ('hospital_pharmacy_items',              'SELECT, INSERT',         ARRAY['medicine_name', 'category', 'batch_number', 'expiry_date', 'stock_qty', 'reorder_level', 'unit_price_paise', 'updated_at', 'removed_at']),
+    ('hospital_bills',                       'SELECT, INSERT',         ARRAY['bill_type', 'description', 'amount_paise', 'payment_mode', 'status', 'updated_at', 'removed_at']),
+    -- NGO ERP Phase 2 (ngoPortalMigration.sql, 4 tables).
+    ('ngo_beneficiaries',                    'SELECT, INSERT',         ARRAY['full_name', 'category', 'phone', 'gender', 'age', 'village_or_city', 'district', 'state', 'aadhaar_last4', 'family_size', 'support_status', 'notes', 'updated_at']),
+    ('ngo_relief_drives',                    'SELECT, INSERT',         ARRAY['title', 'drive_type', 'drive_date', 'location', 'lead_coordinator', 'volunteers_count', 'beneficiaries_served', 'units_distributed', 'unit_label', 'budget_paise', 'spent_paise', 'status', 'notes', 'updated_at']),
+    ('ngo_grants',                           'SELECT, INSERT',         ARRAY['title', 'funder_name', 'funder_type', 'sanctioned_paise', 'received_paise', 'utilized_paise', 'start_date', 'end_date', 'uc_status', 'status', 'notes', 'updated_at']),
+    ('ngo_finance_entries',                  'SELECT, INSERT',         NULL),
+    -- Dedicated School Mobile App (Classplus-style: Student, Parent, Teacher, School Admin; 7 tables).
+    ('school_app_accounts',                  'SELECT, INSERT',         ARRAY['full_name', 'mobile', 'email', 'password_hash', 'class_or_batch', 'roll_or_emp_code', 'linked_student_account_id', 'status', 'last_login_at', 'updated_at', 'removed_at']),
+    ('school_app_sessions',                  'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('school_app_attendance',                'SELECT, INSERT',         ARRAY['batch_name', 'status', 'remarks', 'marked_by_account_id', 'updated_at']),
+    ('school_app_homework',                  'SELECT, INSERT',         ARRAY['batch_name', 'subject', 'title', 'description', 'due_date', 'attachment_url', 'status', 'updated_at', 'removed_at']),
+    ('school_app_fees',                      'SELECT, INSERT',         ARRAY['fee_title', 'term_label', 'amount_inr', 'due_date', 'status', 'payment_mode', 'receipt_ref', 'paid_at', 'updated_at']),
+    ('school_app_notices',                   'SELECT, INSERT',         ARRAY['title', 'body', 'audience', 'priority', 'updated_at', 'removed_at']),
+    ('school_app_report_cards',              'SELECT, INSERT',         ARRAY['exam_title', 'subject', 'marks_obtained', 'max_marks', 'grade', 'remarks', 'updated_at']),
+    -- ELTNOY School Domain Foundation V2 (schoolDomainV2Migration.sql, 11 tables).
+    ('school_academic_years',                'SELECT, INSERT',         ARRAY['label', 'start_date', 'end_date', 'is_current', 'status', 'updated_at']),
+    ('school_class_sections',                'SELECT, INSERT',         ARRAY['academic_year_id', 'grade_name', 'section_name', 'room_label', 'class_teacher_account_id', 'status', 'updated_at']),
+    ('school_subjects',                      'SELECT, INSERT',         ARRAY['name', 'code', 'icon_key', 'accent_color', 'teacher_account_id', 'status', 'updated_at']),
+    ('school_enrollments',                   'SELECT, INSERT',         ARRAY['academic_year_id', 'class_section_id', 'roll_no', 'status', 'updated_at']),
+    ('school_parent_links',                  'SELECT, INSERT',         ARRAY['relationship', 'status', 'verified_by_account_id', 'verified_at', 'updated_at']),
+    ('school_timetable_entries',             'SELECT, INSERT',         ARRAY['class_section_id', 'class_label', 'subject_id', 'subject_name', 'teacher_account_id', 'teacher_name', 'day_of_week', 'start_time', 'end_time', 'room_label', 'entry_type', 'change_notice', 'status', 'updated_at']),
+    ('school_lessons',                       'SELECT, INSERT',         ARRAY['subject_id', 'class_section_id', 'subject_name', 'class_label', 'title', 'summary', 'chapter_order', 'video_url', 'duration_label', 'notes_url', 'teacher_name', 'status', 'updated_at']),
+    ('school_lesson_progress',               'SELECT, INSERT',         ARRAY['progress_pct', 'completed_at', 'updated_at']),
+    ('school_homework_submissions',          'SELECT, INSERT',         ARRAY['submission_text', 'attachment_url', 'status', 'marks_awarded', 'teacher_feedback', 'reviewed_by_account_id', 'reviewed_at', 'submitted_at', 'updated_at']),
+    ('school_test_attempts',                 'SELECT, INSERT',         ARRAY['answers_json', 'score', 'max_score', 'percentage', 'passed', 'status', 'submitted_at', 'updated_at']),
+    ('school_audit_events',                  'SELECT, INSERT',         NULL),
+    -- ELTNOY Demo Trial, Time-Slotted Demo Account & Follow-Up CRM (demoTrialsMigration.sql, 4 tables).
+    ('demo_trial_otps',                      'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
+    ('demo_trial_tickets',                   'SELECT, INSERT',         ARRAY['demo_status', 'deal_status', 'deal_amount_inr', 'deal_plan_name', 'deal_close_reason', 'deal_closed_at', 'next_followup_at', 'next_followup_note', 'rating_stars', 'rating_feedback', 'rated_at', 'brochure_sent_at', 'price_list_sent_at', 'completion_mail_sent_at', 'updated_at']),
+    ('demo_trial_followups',                 'SELECT, INSERT',         NULL),
+    ('demo_trial_mail_logs',                 'SELECT, INSERT',         NULL),
+    -- Live Demo Availability Schedule & Admin Notification Settings (demoAvailabilityMigration.sql, 2 tables).
+    ('demo_trial_availability_settings',     'SELECT, INSERT',         ARRAY['admin_notify_email', 'instant_demo_enabled', 'max_bookings_per_slot', 'disabled_weekdays', 'updated_by', 'updated_at']),
+    ('demo_trial_slot_blocks',               'SELECT, INSERT',         ARRAY['is_blocked', 'note', 'updated_by', 'updated_at']),
+    -- Persistent Live Meet Scheduled Meetings (liveMeetSchedulesMigration.sql).
+    ('live_meet_schedules',                  'SELECT, INSERT',         ARRAY['title', 'meeting_date', 'meeting_time', 'status', 'updated_at']),
+    -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
+    ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
+    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 19 tables).
+    ('mcq_studio_teachers',                  'SELECT, INSERT',         ARRAY['first_name', 'last_name', 'full_name', 'phone', 'channel_name', 'address', 'logo_url', 'subject', 'bio', 'aadhaar_last4', 'aadhaar_hash', 'aadhaar_name', 'kyc_consent_at', 'status', 'admin_note', 'approved_at', 'updated_at']),
+    ('mcq_studio_teacher_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
+    ('mcq_studio_teacher_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('mcq_studio_students',                  'SELECT, INSERT',         ARRAY['full_name', 'password_hash', 'email_verified', 'email_verified_at', 'free_tests_remaining', 'pass_expires_at', 'updated_at']),
+    ('mcq_studio_student_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
+    ('mcq_studio_student_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('mcq_studio_student_pass_orders',       'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('mcq_studio_student_test_ledger',       'SELECT, INSERT',         NULL),
+    ('mcq_studio_wallets',                   'SELECT, INSERT',         ARRAY['free_trials_remaining', 'credits_minutes', 'credits_seconds', 'earnings_paise', 'wallet2_test_paise', 'paid_out_paise', 'storage_quota_bytes', 'storage_used_bytes', 'total_sessions_completed', 'updated_at']),
+    ('mcq_studio_sessions',                  'SELECT, INSERT',         ARRAY['status', 'is_free_trial', 'max_duration_minutes', 'current_question_index', 'revealed_option_index', 'show_explanation', 'theme_key', 'ticker_text', 'timer_seconds', 'started_at', 'ended_at', 'updated_at']),
+    ('mcq_studio_questions',                 'SELECT, INSERT',         ARRAY['is_active']),
+    ('mcq_studio_test_series',               'SELECT, INSERT',         ARRAY['title', 'question_count', 'price_paise', 'duration_minutes', 'marks_per_question', 'negative_marks', 'is_published']),
+    ('mcq_studio_notes',                     'SELECT, INSERT',         NULL),
+    ('mcq_studio_recharge_orders',           'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('mcq_studio_storage_orders',            'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('mcq_studio_recordings',                'SELECT, INSERT',         ARRAY['title', 'subject', 'is_public', 'status', 'updated_at']),
+    ('mcq_studio_channels',                  'SELECT, INSERT',         ARRAY['handle', 'channel_name', 'logo_url', 'tagline', 'bio', 'youtube_channel_url', 'youtube_live_url', 'youtube_live_video_id', 'banner_tagline', 'accent_color', 'is_public', 'updated_at']),
+    ('mcq_studio_channel_followers',         'SELECT, INSERT',         ARRAY['status', 'updated_at']),
+    ('mcq_studio_payout_requests',           'SELECT, INSERT',         ARRAY['status', 'admin_note', 'updated_at']),
+    ('mcq_studio_question_folders',          'SELECT, INSERT, DELETE', ARRAY['name', 'subject', 'chapter_name', 'exam_level', 'language', 'visibility', 'is_free', 'price_paise', 'category', 'share_slug', 'shuffle_questions', 'shuffle_options', 'is_published', 'allow_pyq_purchase', 'description', 'target_question_count', 'duration_minutes', 'launch_at', 'test_mode', 'distribution_mode', 'b2b_share_percent', 'updated_at']),
+    ('mcq_studio_bank_questions',            'SELECT, INSERT, DELETE', ARRAY['folder_id', 'question_text', 'options_json', 'correct_index', 'explanation', 'question_image_url', 'option_images_json', 'difficulty', 'points', 'negative_marks', 'section_name']),
+    ('mcq_studio_pdf_mart',                  'SELECT, INSERT, DELETE', ARRAY['title', 'subject', 'description', 'file_url', 'default_price_paise', 'storage_key', 'original_size_bytes', 'compressed_size_bytes', 'compression_ratio_percent', 'is_active', 'updated_at']),
+    ('mcq_studio_teacher_taxonomy',          'SELECT, INSERT',         NULL),
+    ('mcq_studio_mart_folders',              'SELECT, INSERT, DELETE', ARRAY['parent_folder_id', 'name', 'description', 'icon_key', 'logo_url', 'sell_b2c', 'b2c_price_paise', 'sell_b2b', 'b2b_price_paise', 'is_published', 'sort_order', 'updated_at']),
+    ('mcq_studio_mart_folder_tests',         'SELECT, INSERT, DELETE', NULL),
+    ('mcq_studio_question_reports',          'SELECT, INSERT',         ARRAY['status', 'resolved_at', 'resolved_by']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
     ('auth_tokens',                         '',                       NULL),
+    ('institute_domains',                   '',                       NULL),
     ('uploaded_files',                      '',                       NULL)
   ) AS m(tbl, privileges, update_columns) LOOP
     IF r.tbl = ANY (manifested) THEN
@@ -246,6 +447,10 @@ BEGIN
     FROM PUBLIC, eltnoy_app, eltnoy_audit_writer, eltnoy_audit_reader, eltnoy_audit_verifier;
   GRANT EXECUTE ON FUNCTION public.confirm_admin_mfa_enrolment_factor(text, text, text, text, bigint)
     TO eltnoy_app;
+  GRANT EXECUTE ON FUNCTION public.reset_candidate_password_hash(text, text)
+    TO eltnoy_app;
+  GRANT EXECUTE ON FUNCTION public.reset_organization_password_hash(text, text)
+    TO eltnoy_app;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;
@@ -263,8 +468,8 @@ BEGIN
     IF privs[i] !~ '^(SELECT|INSERT|UPDATE|DELETE)(, (SELECT|INSERT|UPDATE|DELETE))*$' THEN
       RAISE EXCEPTION 'manifest privileges for % must be drawn from SELECT, INSERT, UPDATE (DELETE only on student_registration_claims): %', tbls[i], privs[i];
     END IF;
-    IF privs[i] ~ 'DELETE' AND tbls[i] <> 'student_registration_claims' THEN
-      RAISE EXCEPTION 'DELETE may be granted only on student_registration_claims, not on %', tbls[i];
+    IF privs[i] ~ 'DELETE' AND tbls[i] NOT IN ('student_registration_claims', 'mcq_studio_question_folders', 'mcq_studio_bank_questions', 'mcq_studio_pdf_mart', 'mcq_studio_mart_folders', 'mcq_studio_mart_folder_tests') THEN
+      RAISE EXCEPTION 'DELETE may be granted only on approved tables, not on %', tbls[i];
     END IF;
     EXECUTE format('GRANT %s ON TABLE public.%I TO eltnoy_app', privs[i], tbls[i]);
     IF colsets[i] <> '' THEN

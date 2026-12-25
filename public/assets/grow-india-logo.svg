@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 764" fill="none">
+  <!-- Three top green leaves -->
+  <g>
+    <!-- Top center leaf -->
+    <path d="M472 134 C462 94, 426 52, 384 6 C374 52, 386 98, 422 120 C442 132, 460 132, 472 134 Z" fill="#009A34" stroke="#6B00CC" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M472 134 C458 106, 434 78, 405 46" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <!-- Left leaf -->
+    <path d="M448 144 C414 106, 356 96, 306 122 C336 164, 390 176, 444 152 Z" fill="#009A34" stroke="#0000FF" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M446 146 C410 138, 376 134, 344 134" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <!-- Right leaf -->
+    <path d="M484 132 C486 86, 514 60, 562 52 C572 96, 548 130, 492 136 Z" fill="#009A34" stroke="#FF0000" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M488 132 C508 110, 526 92, 546 76" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+  </g>
+
+  <!-- Outer green circular arcs -->
+  <path d="M214 174 C122 246, 102 356, 146 426 L172 422 C136 350, 148 250, 214 174 Z" fill="#009A34"/>
+  <path d="M574 174 C666 246, 686 356, 642 426 L616 422 C652 350, 640 250, 574 174 Z" fill="#009A34"/>
+
+  <!-- Top inner red arcs -->
+  <path d="M180 236 C214 176, 260 144, 310 132 L316 146 C264 162, 218 192, 180 236 Z" fill="#FF0000"/>
+  <path d="M606 236 C572 176, 528 146, 482 136 L480 150 C528 164, 570 192, 606 236 Z" fill="#FF0000"/>
+
+  <!-- Center purple figure -->
+  <g fill="#6B00CC">
+    <!-- Head -->
+    <ellipse cx="372" cy="234" rx="40" ry="34"/>
+    <!-- Left leaf-like tuft -->
+    <path d="M332 216 C312 198, 284 202, 264 224 C288 236, 314 234, 332 216 Z"/>
+    <!-- Body & raised arms -->
+    <path d="M264 244 C308 278, 356 294, 408 264 C446 242, 464 208, 466 164 C478 206, 464 260, 430 296 C420 308, 426 350, 442 388 L394 414 L348 386 C370 356, 378 326, 362 308 C334 294, 294 274, 264 244 Z"/>
+  </g>
+
+  <!-- Left red child figure & left open book page -->
+  <g fill="#FF0000">
+    <!-- Child head -->
+    <ellipse cx="270" cy="316" rx="27" ry="22"/>
+    <!-- Child shoulders / small arc -->
+    <path d="M236 344 C258 340, 282 344, 298 352 C314 342, 334 328, 348 314 C332 340, 314 358, 296 364 C274 356, 254 350, 236 344 Z"/>
+    <!-- Left book page + left raised wing -->
+    <path d="M170 304 C188 334, 212 348, 248 356 C302 368, 350 388, 390 416 L390 498 C350 456, 298 424, 222 412 L222 364 C194 350, 178 330, 170 304 Z"/>
+  </g>
+
+  <!-- Right blue figure & right open book page -->
+  <g fill="#0000FF">
+    <!-- Right head -->
+    <ellipse cx="496" cy="302" rx="39" ry="33"/>
+    <!-- Right shoulder arc -->
+    <path d="M452 378 C460 352, 492 332, 544 338 L452 378 Z"/>
+    <!-- Right book page + right raised wing -->
+    <path d="M618 298 C608 328, 590 348, 568 362 L568 414 C494 422, 440 458, 398 504 L398 416 C444 384, 502 362, 562 346 C590 338, 608 322, 618 298 Z"/>
+  </g>
+
+  <!-- Bottom sweeping purple waves -->
+  <path d="M88 460 C190 414, 316 426, 390 558 C346 470, 222 436, 88 460 Z" fill="#6B00CC"/>
+  <path d="M698 460 C596 414, 470 426, 394 558 C438 470, 562 436, 698 460 Z" fill="#6B00CC"/>
+
+  <!-- Bottom blue & red petals -->
+  <path d="M170 468 C258 476, 336 504, 388 558 C310 564, 226 528, 170 468 Z" fill="#0000FF"/>
+  <path d="M616 468 C528 476, 450 504, 396 558 C474 564, 558 528, 616 468 Z" fill="#FF0000"/>
+
+  <!-- Wordmark: GROW INDIA -->
+  <g font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-size="112" letter-spacing="2">
+    <!-- GROW shadow (Red) + main (Green) -->
+    <text x="12" y="676" fill="#FF0000">GROW</text>
+    <text x="19" y="673" fill="#009A34">GROW</text>
+    <!-- INDIA shadow (Cyan) + main (Blue) -->
+    <text x="415" y="676" fill="#00B4F0">INDIA</text>
+    <text x="421" y="673" fill="#0000FF">INDIA</text>
+  </g>
+
+  <!-- Bottom Purple Banner with Yellow Inner Border -->
+  <rect x="10" y="694" width="780" height="62" rx="2" fill="#6B00CC"/>
+  <rect x="15" y="699" width="770" height="52" rx="1" fill="none" stroke="#FFE600" stroke-width="3"/>
+  <text x="400" y="736" text-anchor="middle" font-family="'Arial Narrow', 'Helvetica Neue', Arial, sans-serif" font-weight="800" font-size="31.5" letter-spacing="0.8" fill="#FFFFFF">EDUCATION AND SOCIAL WELFARE FOUNDATION</text>
+</svg>

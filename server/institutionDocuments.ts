@@ -7,7 +7,11 @@ import express, { type NextFunction, type Request, type RequestHandler, type Res
 import rateLimit from 'express-rate-limit';
 import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from './auth.js';
 import { pool } from './db.js';
-import { INSTITUTION_DOCUMENT_CATEGORIES, type InstitutionDocumentCategory } from '../src/utils/institutionDocuments.js';
+import { auditActor, recordAuditEvent } from './audit.js';
+import { ALL_DOCUMENT_CATEGORIES, type AnyDocumentCategory, isDocumentCategory, isIdentityAsset } from '../src/utils/institutionDocuments.js';
+import { allowedDocumentDecisions, istToday } from '../src/utils/instituteSettings.js';
+import { z } from 'zod';
+import { requireCenterPermission } from './centerRbac.js';
 
 export const SUPPORTED_DOCUMENT_MEDIA_TYPES = [
   'application/pdf',
@@ -15,7 +19,14 @@ export const SUPPORTED_DOCUMENT_MEDIA_TYPES = [
   'image/png',
 ] as const;
 
+export const SUPPORTED_WEBSITE_VIDEO_MEDIA_TYPES = [
+  'video/mp4',
+  'video/webm',
+] as const;
+
 type SupportedDocumentMediaType = typeof SUPPORTED_DOCUMENT_MEDIA_TYPES[number];
+type SupportedVideoMediaType = typeof SUPPORTED_WEBSITE_VIDEO_MEDIA_TYPES[number];
+export type SupportedMediaType = SupportedDocumentMediaType | SupportedVideoMediaType;
 type CategoryCardinality = 'single' | 'multiple';
 
 export interface InstitutionDocumentPolicy {
@@ -30,6 +41,8 @@ export interface InstitutionDocumentPolicy {
 }
 
 interface DocumentEnvironment {
+  /** Operator switch (Settings & Support, 2026-11-29): "enabled" turns uploads on with the defaults below. */
+  INSTITUTION_DOCUMENT_UPLOADS?: string;
   INSTITUTION_DOCUMENT_STORAGE_DIR?: string;
   INSTITUTION_DOCUMENT_MAX_BYTES?: string;
   INSTITUTION_DOCUMENT_ALLOWED_MIME_TYPES?: string;
@@ -40,11 +53,11 @@ interface DocumentEnvironment {
   INSTITUTION_DOCUMENT_REVIEW_DECISION_CODES?: string;
 }
 
-interface StagedDocument {
+export interface StagedDocument<T extends SupportedMediaType = SupportedDocumentMediaType> {
   quarantinePath: string;
   fileSizeBytes: number;
   contentSha256: string;
-  detectedMediaType: SupportedDocumentMediaType;
+  detectedMediaType: T;
 }
 
 interface DocumentPool {
@@ -55,7 +68,7 @@ interface DocumentPool {
   }>;
 }
 
-class DocumentHttpError extends Error {
+export class DocumentHttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
@@ -74,8 +87,15 @@ const uploadLimiter = rateLimit({
   message: { error: 'Too many document uploads. Try again later.' },
 });
 
+const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+const DEFAULT_MAX_VERSIONS = 20;
+
 function isSupportedMediaType(value: string): value is SupportedDocumentMediaType {
   return SUPPORTED_DOCUMENT_MEDIA_TYPES.includes(value as SupportedDocumentMediaType);
+}
+
+function isSupportedVideoMediaType(value: string): value is SupportedVideoMediaType {
+  return SUPPORTED_WEBSITE_VIDEO_MEDIA_TYPES.includes(value as SupportedVideoMediaType);
 }
 
 export function getInstitutionDocumentPolicy(
@@ -148,13 +168,31 @@ export function getInstitutionDocumentPolicy(
     throw new Error('INSTITUTION_DOCUMENT_STORAGE_DIR must be an absolute private path.');
   }
 
+  // Operator switch. Unset, empty or "disabled" keeps uploads off (the earlier behaviour). "enabled" turns them
+  // on only with private storage configured, using the approved defaults unless a variable above overrides one:
+  // 10 MB, PDF / JPEG / PNG, one document per category, re-upload as a new version (up to 20 versions).
+  const uploads = env.INSTITUTION_DOCUMENT_UPLOADS ?? '';
+  if (!['', 'enabled', 'disabled'].includes(uploads)) {
+    throw new Error('INSTITUTION_DOCUMENT_UPLOADS must be enabled or disabled.');
+  }
+  const switchedOn = uploads === 'enabled';
+  let effectiveCardinality = (cardinality as CategoryCardinality | undefined) ?? null;
+  if (switchedOn) {
+    maxBytes ??= DEFAULT_MAX_BYTES;
+    if (!allowedMediaTypes.length) allowedMediaTypes.push(...SUPPORTED_DOCUMENT_MEDIA_TYPES);
+    if (!effectiveCardinality) { effectiveCardinality = 'single'; maxDocumentsPerCategory = 1; }
+    maxVersionsPerDocument ??= DEFAULT_MAX_VERSIONS;
+  }
+  const replacementOn = switchedOn ? replacement !== 'false' : replacement === 'true';
+
   return {
-    uploadEnabled: false,
+    uploadEnabled: switchedOn && Boolean(storageDirectory) && maxBytes !== null
+      && allowedMediaTypes.length > 0 && maxDocumentsPerCategory !== null,
     maxBytes,
     maxDocumentsPerCategory,
     allowedMediaTypes: allowedMediaTypes as SupportedDocumentMediaType[],
-    categoryCardinality: cardinality as CategoryCardinality | undefined ?? null,
-    replacementEnabled: replacement === 'true' && maxVersionsPerDocument !== null,
+    categoryCardinality: effectiveCardinality,
+    replacementEnabled: replacementOn && maxVersionsPerDocument !== null,
     maxVersionsPerDocument,
     reviewDecisionCodes,
   };
@@ -184,6 +222,22 @@ export function detectDocumentMediaType(
     && end.lastIndexOf(Buffer.from([0xff, 0xd9])) >= 0
   ) {
     return 'image/jpeg';
+  }
+  return null;
+}
+
+function detectUploadMediaType(
+  prefix: Uint8Array,
+  tail: Uint8Array,
+): SupportedMediaType | null {
+  const documentType = detectDocumentMediaType(prefix, tail);
+  if (documentType) return documentType;
+  const start = Buffer.from(prefix);
+  if (start.length >= 8 && start.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return 'video/mp4';
+  }
+  if (start.length >= 4 && start.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) {
+    return 'video/webm';
   }
   return null;
 }
@@ -257,10 +311,10 @@ async function removeGeneratedFile(filePath: string): Promise<void> {
   }
 }
 
-async function stageUpload(
+export async function stageUpload<T extends SupportedMediaType = SupportedDocumentMediaType>(
   request: Request,
-  policy: InstitutionDocumentPolicy,
-): Promise<StagedDocument> {
+  policy: { maxBytes: number | null; allowedMediaTypes: readonly T[] },
+): Promise<StagedDocument<T>> {
   if (!policy.maxBytes || !policy.allowedMediaTypes.length || !process.env.INSTITUTION_DOCUMENT_STORAGE_DIR) {
     throw new DocumentHttpError(503, 'Document uploads are unavailable until the document policy is configured.');
   }
@@ -303,8 +357,8 @@ async function stageUpload(
     throw new DocumentHttpError(400, 'Choose a non-empty document to upload.');
   }
 
-  const detectedMediaType = detectDocumentMediaType(prefix, tail);
-  if (!detectedMediaType || !policy.allowedMediaTypes.includes(detectedMediaType)) {
+  const detectedMediaType = detectUploadMediaType(prefix, tail);
+  if (!detectedMediaType || !(policy.allowedMediaTypes as readonly string[]).includes(detectedMediaType)) {
     await removeGeneratedFile(quarantinePath);
     throw new DocumentHttpError(415, 'The document content is not a configured supported file type.');
   }
@@ -312,11 +366,11 @@ async function stageUpload(
     quarantinePath,
     fileSizeBytes: totalBytes,
     contentSha256: hash.digest('hex'),
-    detectedMediaType,
+    detectedMediaType: detectedMediaType as T,
   };
 }
 
-async function finalizeStagedFile(
+export async function finalizeStagedFile(
   quarantinePath: string,
   storageKey: string,
 ): Promise<string> {
@@ -334,7 +388,7 @@ async function finalizeStagedFile(
   return finalPath;
 }
 
-async function cleanupUpload(staged: StagedDocument | undefined, finalPath: string | undefined) {
+export async function cleanupUpload(staged: StagedDocument<SupportedMediaType> | undefined, finalPath: string | undefined) {
   if (staged) await removeGeneratedFile(staged.quarantinePath);
   if (finalPath) await removeGeneratedFile(finalPath);
 }
@@ -373,7 +427,7 @@ function asyncRoute(
 
 function policyResponse(policy: InstitutionDocumentPolicy) {
   return {
-    categories: INSTITUTION_DOCUMENT_CATEGORIES,
+    categories: ALL_DOCUMENT_CATEGORIES,
     uploadEnabled: policy.uploadEnabled,
     maxBytes: policy.maxBytes,
     maxDocumentsPerCategory: policy.maxDocumentsPerCategory,
@@ -407,7 +461,7 @@ async function loadVersions(
 
   const versionIds = rows.map((row) => String(row.version_id));
   const reviews = await database.query(
-    `SELECT h.id, h.version_id, h.decision_code, h.reviewer_remarks,
+    `SELECT h.id, h.version_id, h.decision_code, h.decision, h.valid_till, h.reviewer_remarks,
             h.reviewed_at, reviewer.display_name AS reviewer_name
      FROM institution_document_review_history h
      JOIN users reviewer ON reviewer.id = h.reviewer_user_id
@@ -457,9 +511,17 @@ async function sendDocumentContent(
     response.status(404).json({ error: 'Institution document version not found.' });
     return;
   }
-  const storageKey = String(row.storage_key);
-  const mediaType = String(row.detected_media_type);
-  if (!validOpaqueId(storageKey) || !isSupportedMediaType(mediaType)) {
+  await streamStoredObject(response, String(row.storage_key), String(row.detected_media_type));
+}
+
+/** Streams one private stored object (document version or support attachment) with locked-down headers. */
+export async function streamStoredObject(
+  response: Response,
+  storageKey: string,
+  mediaType: string,
+  range?: { start: number; end: number },
+): Promise<void> {
+  if (!validOpaqueId(storageKey) || (!isSupportedMediaType(mediaType) && !isSupportedVideoMediaType(mediaType))) {
     throw new Error('Stored institution document metadata is invalid.');
   }
   const storageDirectory = process.env.INSTITUTION_DOCUMENT_STORAGE_DIR;
@@ -480,7 +542,7 @@ async function sendDocumentContent(
     'Content-Type': mediaType,
     'Content-Disposition': 'inline',
   });
-  const stream = createReadStream(filePath);
+  const stream = createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined);
   stream.on('error', (error) => {
     console.error('Institution document retrieval failed:', error);
     if (!response.headersSent) {
@@ -495,7 +557,7 @@ function appendUploadVersion(
   options: {
     institutionId: string;
     documentId?: string;
-    category?: InstitutionDocumentCategory;
+    category?: AnyDocumentCategory;
     staged: StagedDocument;
     policy: InstitutionDocumentPolicy;
   },
@@ -557,25 +619,41 @@ function appendUploadVersion(
       let documentIdForVersion = documentId;
       if (!documentIdForVersion) {
         documentIdForVersion = randomUUID();
+        // Every new document belongs to a submission cycle (database rule). Workspace uploads come from an
+        // approved Institute, whose registration cycle is closed: they attach to its latest cycle. An Institute
+        // registered before cycles existed gets one closed "recovery" cycle for this (no submission is reopened).
+        const { rows: cycles } = await client.query(DOCUMENT_UPLOAD_SQL.latestCycle, [institutionId]);
+        let cycleId = cycles[0] ? String(cycles[0].id) : null;
+        if (!cycleId) {
+          cycleId = randomUUID();
+          await client.query(DOCUMENT_UPLOAD_SQL.recoveryCycle, [cycleId, institutionId]);
+        }
         await client.query(
-          `INSERT INTO institution_documents (id, institution_id, category)
-           VALUES ($1, $2, $3)`,
-          [documentIdForVersion, institutionId, selectedCategory],
+          `INSERT INTO institution_documents (id, institution_id, category, submission_cycle_id)
+           VALUES ($1, $2, $3, $4)`,
+          [documentIdForVersion, institutionId, selectedCategory, cycleId],
         );
       }
 
       const versionId = randomUUID();
       const storageKey = randomUUID();
+      const rawFilename = typeof request.query.filename === 'string' ? request.query.filename : '';
+      const safeFilename = rawFilename ? rawFilename.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 160) : null;
       finalPath = await finalizeStagedFile(staged.quarantinePath, storageKey);
       await client.query(
         `INSERT INTO institution_document_versions
          (id, document_id, institution_id, category, version_number, storage_key,
-          detected_media_type, file_size_bytes, content_sha256, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          detected_media_type, file_size_bytes, content_sha256, uploaded_by, original_filename)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [versionId, documentIdForVersion, institutionId, selectedCategory,
           Number(previousVersions[0]?.latest_version || 0) + 1, storageKey,
-          staged.detectedMediaType, staged.fileSizeBytes, staged.contentSha256, institutionId],
+          staged.detectedMediaType, staged.fileSizeBytes, staged.contentSha256, institutionId, safeFilename],
       );
+      // A-11 (Settings & Support): every upload and re-upload is recorded with the version in one transaction.
+      await recordAuditEvent(client as unknown as Parameters<typeof recordAuditEvent>[0], {
+        action: 'document.uploaded', actor: auditActor(request), organizationId: institutionId, resourceId: versionId,
+        metadata: { category: selectedCategory, version: Number(previousVersions[0]?.latest_version || 0) + 1, replaced: Boolean(documentId) },
+      });
       commitAttempted = true;
       await client.query('COMMIT');
       committed = true;
@@ -609,47 +687,47 @@ export function createInstitutionDocumentsRouter(
   // it is blocked pending a separately approved mechanism, and no alternative content path exists.
   const superAdminAccess = [requireAuth, requireRoles('official'), requireSuperAdmin];
 
-  router.get('/center/documents/policy', ...centerAccess, (_request, response) => {
+  router.get('/center/documents/policy', ...centerAccess, requireCenterPermission('documents:read'), (_request, response) => {
     response.set('Cache-Control', 'no-store').json(policyResponse(getInstitutionDocumentPolicy()));
   });
   router.get('/admin/institution-documents/policy', ...officialAccess, (_request, response) => {
     response.set('Cache-Control', 'no-store').json(policyResponse(getInstitutionDocumentPolicy()));
   });
 
-  router.get('/center/documents', ...centerAccess, asyncRoute(async (request, response) => {
+  router.get('/center/documents', ...centerAccess, requireCenterPermission('documents:read'), asyncRoute(async (request, response) => {
     const user = currentUser(request);
     response.set('Cache-Control', 'no-store').json({
       documents: await loadVersions(database, user.id),
     });
   }));
 
-  router.post('/center/documents', ...centerAccess, uploadLimiter, asyncRoute(async (request, response) => {
+  router.post('/center/documents', ...centerAccess, requireCenterPermission('documents:write'), uploadLimiter, asyncRoute(async (request, response) => {
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) {
       throw new DocumentHttpError(503, 'Document uploads are unavailable until storage, file, and category policies are configured.');
     }
     const category = request.query.category;
-    if (typeof category !== 'string'
-        || !INSTITUTION_DOCUMENT_CATEGORIES.includes(category as InstitutionDocumentCategory)) {
-      throw new DocumentHttpError(400, 'Choose one of the five configured institution document categories.');
+    if (!isDocumentCategory(category)) {
+      throw new DocumentHttpError(400, 'Choose one of the configured institution document categories.');
     }
     if (request.headers['content-type'] !== 'application/octet-stream') {
       throw new DocumentHttpError(415, 'Upload the file as application/octet-stream.');
     }
     const staged = await stageUpload(request, policy);
-    if (!policy.allowedMediaTypes.includes(staged.detectedMediaType)) {
+    if (!policy.allowedMediaTypes.includes(staged.detectedMediaType)
+        || (isIdentityAsset(category) && staged.detectedMediaType === 'application/pdf')) {
       await cleanupUpload(staged, undefined);
-      throw new DocumentHttpError(415, 'The detected document type is not allowed.');
+      throw new DocumentHttpError(415, isIdentityAsset(category) ? 'Logo, seal and signature must be PNG or JPG images.' : 'The detected document type is not allowed.');
     }
     await appendUploadVersion(database, {
       institutionId: currentUser(request).id,
-      category: category as InstitutionDocumentCategory,
+      category,
       staged,
       policy,
     })(request, response);
   }));
 
-  router.put('/center/documents/:documentId/versions', ...centerAccess, uploadLimiter, asyncRoute(async (request, response) => {
+  router.put('/center/documents/:documentId/versions', ...centerAccess, requireCenterPermission('documents:write'), uploadLimiter, asyncRoute(async (request, response) => {
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) {
       throw new DocumentHttpError(503, 'Document uploads are unavailable until storage, file, and category policies are configured.');
@@ -662,6 +740,13 @@ export function createInstitutionDocumentsRouter(
       throw new DocumentHttpError(400, 'A valid document ID and application/octet-stream body are required.');
     }
     const staged = await stageUpload(request, policy);
+    if (staged.detectedMediaType === 'application/pdf') {
+      const { rows: owned } = await database.query('SELECT category FROM institution_documents WHERE id = $1 AND institution_id = $2', [request.params.documentId, currentUser(request).id]);
+      if (owned[0] && isIdentityAsset(String(owned[0].category))) {
+        await cleanupUpload(staged, undefined);
+        throw new DocumentHttpError(415, 'Logo, seal and signature must be PNG or JPG images.');
+      }
+    }
     await appendUploadVersion(database, {
       institutionId: currentUser(request).id,
       documentId: request.params.documentId,
@@ -670,7 +755,7 @@ export function createInstitutionDocumentsRouter(
     })(request, response);
   }));
 
-  router.get('/center/documents/versions/:versionId/content', ...centerAccess, asyncRoute(async (request, response) => {
+  router.get('/center/documents/versions/:versionId/content', ...centerAccess, requireCenterPermission('documents:read'), asyncRoute(async (request, response) => {
     await sendDocumentContent(request, response, database, currentUser(request).id);
   }));
 
@@ -706,15 +791,37 @@ export function createInstitutionDocumentsRouter(
       response.status(404).json({ error: 'Institution document version not found.' });
       return;
     }
-    const { rows } = await database.query(
-      `INSERT INTO institution_document_review_history
-       (id, version_id, institution_id, reviewer_user_id, decision_code, reviewer_remarks)
-       SELECT $1, v.id, v.institution_id, $3, $4, $5
-       FROM institution_document_versions v WHERE v.id = $2
-       RETURNING id, version_id, decision_code, reviewer_remarks, reviewed_at`,
-      [randomUUID(), request.params.versionId, reviewer.id,
-        decisionCode ?? null, remarks],
-    );
+    // A-11: the review and its audit event commit together. Remarks stay in the review history only.
+    const client = await database.connect();
+    let rows: Record<string, unknown>[];
+    try {
+      await client.query('BEGIN');
+      ({ rows } = await client.query(
+        `INSERT INTO institution_document_review_history
+         (id, version_id, institution_id, reviewer_user_id, decision_code, reviewer_remarks)
+         SELECT $1, v.id, v.institution_id, $3, $4, $5
+         FROM institution_document_versions v WHERE v.id = $2
+         RETURNING id, version_id, decision_code, reviewer_remarks, reviewed_at, institution_id`,
+        [randomUUID(), request.params.versionId, reviewer.id,
+          decisionCode ?? null, remarks],
+      ));
+      if (rows[0]) {
+        await recordAuditEvent(client, {
+          action: 'document.review_recorded', actor: auditActor(request), organizationId: String(rows[0].institution_id),
+          resourceId: String(rows[0].version_id), metadata: typeof decisionCode === 'string' ? { decision_code: decisionCode } : {},
+        });
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+    if (rows[0]) {
+      const { institution_id: _institutionId, ...review } = rows[0];
+      rows = [review];
+    }
     if (!rows[0]) {
       response.status(404).json({ error: 'Institution document version not found.' });
       return;
@@ -722,5 +829,86 @@ export function createInstitutionDocumentsRouter(
     response.status(201).json({ review: rows[0] });
   }));
 
+  // Settings & Support: Super Admin decision on the latest version of a document (A-09). Under review, verified
+  // (optionally valid until a date) or rejected with a reason. Decisions are final per version; a re-upload starts
+  // a new version. Kept in the append-only review history with its audit event in one transaction.
+  router.post('/admin/institution-documents/versions/:versionId/decision', ...superAdminAccess, asyncRoute(async (request, response) => {
+    const parsed = DOCUMENT_DECISION_SCHEMA.safeParse(request.body);
+    if (!validOpaqueId(String(request.params.versionId)) || !parsed.success) {
+      throw new DocumentHttpError(400, parsed.success ? 'Institution document version not found.' : parsed.error.issues[0]?.message ?? 'Invalid decision.');
+    }
+    const { decision, reason, validTill } = parsed.data;
+    const today = istToday();
+    if (validTill && (validTill <= today || validTill > `${Number(today.slice(0, 4)) + 30}${today.slice(4)}`)) {
+      throw new DocumentHttpError(400, 'The valid-till date must be after today and within 30 years.');
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: found } = await client.query(DOCUMENT_DECISION_SQL.version, [request.params.versionId]);
+      const version = found[0];
+      if (!version) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Institution document version not found.' });
+        return;
+      }
+      await client.query(DOCUMENT_DECISION_SQL.lockDocument, [version.document_id, version.institution_id]);
+      const { rows: latest } = await client.query(DOCUMENT_DECISION_SQL.latestVersion, [version.document_id]);
+      if (String(latest[0]?.id) !== String(version.id)) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'A newer version of this document was uploaded. Decide on the latest version.', code: 'NOT_LATEST_VERSION' });
+        return;
+      }
+      const { rows: current } = await client.query(DOCUMENT_DECISION_SQL.currentDecision, [version.id]);
+      const currentDecision = current[0] ? String(current[0].decision) : null;
+      if (!allowedDocumentDecisions(currentDecision).includes(decision)) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: currentDecision === 'under_review' ? 'This version is already under review.' : 'This version already has a final decision. The institute must upload a new version.', code: 'INVALID_TRANSITION', current: currentDecision });
+        return;
+      }
+      const { rows } = await client.query(DOCUMENT_DECISION_SQL.insert,
+        [randomUUID(), version.id, version.institution_id, currentUser(request).id, reason, decision, decision === 'verified' ? validTill ?? null : null]);
+      await recordAuditEvent(client as unknown as Parameters<typeof recordAuditEvent>[0], {
+        action: 'document.decision_recorded', actor: auditActor(request), organizationId: String(version.institution_id), resourceId: String(version.id),
+        metadata: { decision, category: String(version.category), version: Number(version.version_number) },
+      });
+      await client.query('COMMIT');
+      response.status(201).json({ decision: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
   return router;
 }
+
+const DOCUMENT_DECISION_SCHEMA = z.object({
+  decision: z.enum(['under_review', 'verified', 'rejected']),
+  reason: z.string().trim().min(3, 'Give a reason of at least 3 characters.').max(2000),
+  validTill: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-03-31.').optional(),
+}).strict().superRefine((value, context) => {
+  if (value.decision === 'rejected' && value.reason.length < 10) context.addIssue({ code: 'custom', message: 'A rejection needs a reason of at least 10 characters.', path: ['reason'] });
+  if (value.decision !== 'verified' && value.validTill) context.addIssue({ code: 'custom', message: 'Only a verified document has a valid-till date.', path: ['validTill'] });
+});
+
+export const DOCUMENT_UPLOAD_SQL = Object.freeze({
+  latestCycle: 'SELECT id FROM institution_submission_cycles WHERE institution_id = $1 ORDER BY submission_version DESC LIMIT 1',
+  recoveryCycle: `INSERT INTO institution_submission_cycles (id, institution_id, submission_version, source_type, source_reference, status, closed_at)
+     VALUES ($1, $2, 1, 'recovery', 'institute_workspace_documents', 'closed', now())`,
+});
+
+export const DOCUMENT_DECISION_SQL = Object.freeze({
+  version: `SELECT v.id, v.document_id, v.institution_id, v.category, v.version_number
+     FROM institution_document_versions v WHERE v.id = $1`,
+  lockDocument: 'SELECT id FROM institution_documents WHERE id = $1 AND institution_id = $2 FOR UPDATE',
+  latestVersion: 'SELECT id FROM institution_document_versions WHERE document_id = $1 ORDER BY version_number DESC LIMIT 1',
+  currentDecision: `SELECT decision FROM institution_document_review_history
+     WHERE version_id = $1 AND decision IS NOT NULL ORDER BY reviewed_at DESC, id DESC LIMIT 1`,
+  insert: `INSERT INTO institution_document_review_history
+     (id, version_id, institution_id, reviewer_user_id, reviewer_remarks, decision, valid_till)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING id, version_id, decision, valid_till, reviewer_remarks, reviewed_at`,
+});

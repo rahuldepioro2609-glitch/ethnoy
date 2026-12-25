@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS org_staff_invitations (
   CONSTRAINT org_staff_invitations_expiry_check CHECK (expires_at > created_at)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS org_staff_invitations_code_hash_idx ON org_staff_invitations (code_hash);
-CREATE UNIQUE INDEX IF NOT EXISTS org_staff_invitations_one_live_idx ON org_staff_invitations (member_id) WHERE used_at IS NULL;
+-- One open invitation per member: defined below, after revoked_at exists (Staff & Roles upgrade, 2026-11-29).
 
 -- Role grants are never deleted (the API role has no DELETE): removing a role sets revoked_at.
 CREATE TABLE IF NOT EXISTS org_staff_member_roles (
@@ -134,3 +134,112 @@ DROP TRIGGER IF EXISTS org_staff_audit_events_no_truncate ON org_staff_audit_eve
 CREATE TRIGGER org_staff_audit_events_no_truncate
   BEFORE TRUNCATE ON org_staff_audit_events
   FOR EACH STATEMENT EXECUTE FUNCTION reject_org_staff_audit_mutation();
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Staff & Roles upgrade (2026-11-29). Product Owner decisions of 2026-11-29: the Owner may revoke and re-issue
+-- invitations (settles M-21 / SM2-P01 remainder); the Owner may suspend, reactivate and remove their own staff
+-- (Q115 gap); custom roles use a fixed permission catalogue (src/utils/staffPermissions.ts, D-08 catalogue); the
+-- Owner may read their own organization's staff-management events (C-03, for this module only). First activation
+-- stays Super Admin only (Q115). Additive: existing rows keep their values.
+CREATE TABLE IF NOT EXISTS org_staff_departments (
+  id text PRIMARY KEY,
+  organization_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  head_member_id text,
+  status text NOT NULL DEFAULT 'active',
+  version integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT org_staff_departments_id_org_key UNIQUE (id, organization_id),
+  CONSTRAINT org_staff_departments_name_check CHECK (char_length(btrim(name)) BETWEEN 2 AND 80),
+  CONSTRAINT org_staff_departments_description_check CHECK (char_length(description) <= 300),
+  CONSTRAINT org_staff_departments_status_check CHECK (status IN ('active', 'inactive')),
+  CONSTRAINT org_staff_departments_version_check CHECK (version >= 1),
+  CONSTRAINT org_staff_departments_head_fk FOREIGN KEY (head_member_id, organization_id) REFERENCES org_staff_members(id, organization_id) ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS org_staff_departments_name_idx ON org_staff_departments (organization_id, lower(btrim(name)));
+
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS mobile text NOT NULL DEFAULT '';
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS department_id text;
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS designation text NOT NULL DEFAULT '';
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS status_reason text NOT NULL DEFAULT '';
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS removed_at timestamptz;
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+ALTER TABLE org_staff_members ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'org_staff_members_department_fk') THEN
+    ALTER TABLE org_staff_members ADD CONSTRAINT org_staff_members_department_fk
+      FOREIGN KEY (department_id, organization_id) REFERENCES org_staff_departments(id, organization_id) ON DELETE RESTRICT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'org_staff_members_contact_check') THEN
+    ALTER TABLE org_staff_members ADD CONSTRAINT org_staff_members_contact_check CHECK (
+      (email = '' OR (char_length(email) <= 254 AND email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'))
+      AND (mobile = '' OR mobile ~ '^[6-9][0-9]{9}$')
+      AND char_length(designation) <= 80 AND char_length(status_reason) <= 300 AND version >= 1);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'org_staff_members_lifecycle_check') THEN
+    ALTER TABLE org_staff_members ADD CONSTRAINT org_staff_members_lifecycle_check CHECK (
+      (status = 'suspended') = (suspended_at IS NOT NULL) AND (status = 'removed') = (removed_at IS NOT NULL));
+  END IF;
+END
+$$;
+CREATE UNIQUE INDEX IF NOT EXISTS org_staff_members_email_idx ON org_staff_members (organization_id, lower(email)) WHERE email <> '' AND status <> 'removed';
+CREATE UNIQUE INDEX IF NOT EXISTS org_staff_members_mobile_idx ON org_staff_members (organization_id, mobile) WHERE mobile <> '' AND status <> 'removed';
+
+ALTER TABLE org_staff_invitations ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
+ALTER TABLE org_staff_invitations ADD COLUMN IF NOT EXISTS delivery text NOT NULL DEFAULT 'manual';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'org_staff_invitations_delivery_check') THEN
+    -- No email or SMS service is approved for staff invitations (P-18): the Owner hands the code over.
+    ALTER TABLE org_staff_invitations ADD CONSTRAINT org_staff_invitations_delivery_check CHECK (delivery IN ('manual'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'org_staff_invitations_closed_check') THEN
+    ALTER TABLE org_staff_invitations ADD CONSTRAINT org_staff_invitations_closed_check CHECK (used_at IS NULL OR revoked_at IS NULL);
+  END IF;
+END
+$$;
+DROP INDEX IF EXISTS org_staff_invitations_one_live_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS org_staff_invitations_open_idx ON org_staff_invitations (member_id) WHERE used_at IS NULL AND revoked_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS org_staff_custom_roles (
+  id text PRIMARY KEY,
+  organization_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  permissions text[] NOT NULL,
+  status text NOT NULL DEFAULT 'active',
+  version integer NOT NULL DEFAULT 1,
+  created_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT org_staff_custom_roles_id_org_key UNIQUE (id, organization_id),
+  CONSTRAINT org_staff_custom_roles_name_check CHECK (char_length(btrim(name)) BETWEEN 3 AND 60),
+  CONSTRAINT org_staff_custom_roles_description_check CHECK (char_length(description) <= 300),
+  CONSTRAINT org_staff_custom_roles_permissions_check CHECK (cardinality(permissions) BETWEEN 1 AND 40
+    AND array_to_string(permissions, ',') ~ '^[a-z_]+\.[a-z_]+(,[a-z_]+\.[a-z_]+)*$'),
+  CONSTRAINT org_staff_custom_roles_status_check CHECK (status IN ('active', 'archived')),
+  CONSTRAINT org_staff_custom_roles_version_check CHECK (version >= 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS org_staff_custom_roles_name_idx ON org_staff_custom_roles (organization_id, lower(btrim(name)));
+
+CREATE TABLE IF NOT EXISTS org_staff_member_custom_roles (
+  id text PRIMARY KEY,
+  member_id text NOT NULL,
+  organization_id text NOT NULL,
+  custom_role_id text NOT NULL,
+  granted_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  granted_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz,
+  revoked_by text REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT org_staff_member_custom_roles_member_fk FOREIGN KEY (member_id, organization_id)
+    REFERENCES org_staff_members(id, organization_id) ON DELETE RESTRICT,
+  CONSTRAINT org_staff_member_custom_roles_role_fk FOREIGN KEY (custom_role_id, organization_id)
+    REFERENCES org_staff_custom_roles(id, organization_id) ON DELETE RESTRICT,
+  CONSTRAINT org_staff_member_custom_roles_revocation_check CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS org_staff_member_custom_roles_active_idx ON org_staff_member_custom_roles (member_id, custom_role_id) WHERE revoked_at IS NULL;

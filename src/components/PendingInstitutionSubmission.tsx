@@ -68,7 +68,7 @@ export const PendingInstitutionSubmission: React.FC<PendingInstitutionSubmission
     try {
       await apiRequest<void>('/api/institution-document-submission/revoke', { method: 'POST' });
       setStatus(null);
-      setStatusError('Secure submission access was revoked. Reissue it with your existing institute credentials.');
+      setStatusError('Secure submission access was revoked. Reissue it with your existing organisation credentials.');
     } catch (error) {
       setStatusError(error instanceof Error ? error.message : 'Secure access could not be revoked.');
     } finally {
@@ -80,10 +80,10 @@ export const PendingInstitutionSubmission: React.FC<PendingInstitutionSubmission
 
   return (
     <div>
-      <button type="button" onClick={onReturnToLogin} className="mb-6 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#0B2E59]">
-        Return to institute sign in
+      <button type="button" onClick={onReturnToLogin} className="mb-6 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800">
+        Return to organisation sign in
       </button>
-      <h2 className="text-2xl font-extrabold text-[#0B2E59]">Pending institute document submission</h2>
+      <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">Pending organisation document submission</h2>
       <p role="status" className="mt-2 text-sm leading-6 text-slate-600">{message}</p>
       {status && (
         <>
@@ -118,14 +118,14 @@ export const PendingInstitutionSubmission: React.FC<PendingInstitutionSubmission
       <form onSubmit={(event) => void reissue(event)} className="mt-6 space-y-3 rounded-xl border border-slate-200 p-4">
         <h3 className="font-bold text-slate-900">Recover secure submission access</h3>
         <label className="block text-sm font-semibold text-slate-700">
-          Existing institute login ID
+          Existing organisation login ID
           <input required minLength={4} maxLength={50} pattern="[A-Za-z0-9._-]+" autoComplete="username" value={recoveryLoginId} onChange={(event) => setRecoveryLoginId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" />
         </label>
         <label className="block text-sm font-semibold text-slate-700">
           Password
           <input required maxLength={128} type="password" autoComplete="current-password" value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" />
         </label>
-        <button type="submit" disabled={busy} className="rounded-lg bg-[#0B2E59] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+        <button type="submit" disabled={busy} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
           {busy ? 'Please wait…' : 'Reissue secure access'}
         </button>
         {recoveryMessage && <p role="status" className="text-sm text-slate-600">{recoveryMessage}</p>}

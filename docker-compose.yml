@@ -71,6 +71,9 @@ services:
       ADMIN_BIND_ADDRESS: ${ADMIN_BIND_ADDRESS:?Set ADMIN_BIND_ADDRESS to the WireGuard wg0 interface address}
       WIREGUARD_INTERFACE_ADDRESS: ${WIREGUARD_INTERFACE_ADDRESS:?Set WIREGUARD_INTERFACE_ADDRESS to the address assigned to the host wg0 interface}
       INSTITUTION_DOCUMENT_STORAGE_DIR: /var/lib/eltnoy/documents
+      # Settings & Support (2026-11-29): empty or "disabled" keeps Institute document uploads and support
+      # attachments off; "enabled" turns them on (10 MB, PDF/JPEG/PNG, versioned re-upload). Any other value stops the API.
+      INSTITUTION_DOCUMENT_UPLOADS: ${INSTITUTION_DOCUMENT_UPLOADS:-}
       # Optional. Unset or empty keeps automatic online-exam recovery disabled. When set, it must be
       # an ISO-8601 time with an explicit offset (for example 2026-11-05T09:00:00Z); an invalid value
       # stops the API at startup. Attempts that expired before it are never scored automatically.
@@ -115,6 +118,16 @@ services:
       # Verification emails leave only through the TLS passthrough proxy (service resend_egress).
       RESEND_EGRESS_ADDRESS: resend-egress:8443
       AUTH_OTP_HMAC_KEY_FILE: /run/secrets/auth_otp_hmac_key
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:-}
+      RECAPTCHA_SECRET_KEY: ${RECAPTCHA_SECRET_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_AI_MENTOR_MODEL: ${GEMINI_AI_MENTOR_MODEL:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RAZORPAY_ALLOWED_SLUGS: ${RAZORPAY_ALLOWED_SLUGS:-growindiango,growindia}
     command:
       - sh
       - -ec
@@ -203,6 +216,12 @@ services:
       ADMIN_BIND_ADDRESS: ${ADMIN_BIND_ADDRESS:?Set ADMIN_BIND_ADDRESS to the WireGuard wg0 interface address}
       WIREGUARD_INTERFACE_ADDRESS: ${WIREGUARD_INTERFACE_ADDRESS:?Set WIREGUARD_INTERFACE_ADDRESS to the address assigned to the host wg0 interface}
       INSTITUTION_DOCUMENT_STORAGE_DIR: /var/lib/eltnoy/documents
+      # Settings & Support (2026-11-29): empty or "disabled" keeps Institute document uploads and support
+      # attachments off; "enabled" turns them on (10 MB, PDF/JPEG/PNG, versioned re-upload). Any other value stops the API.
+      INSTITUTION_DOCUMENT_UPLOADS: ${INSTITUTION_DOCUMENT_UPLOADS:-}
+      # Mandatory TOTP encryption key for Official / Super Admin sign-in (server/adminMfa.ts).
+      # Mounted read-only from ADMIN_MFA_ENCRYPTION_KEY_FILE (defaults to /dev/null which fails closed).
+      ADMIN_MFA_ENCRYPTION_KEY_FILE: /run/secrets/admin_mfa_encryption_key
     command:
       - sh
       - -ec
@@ -211,6 +230,7 @@ services:
       - eltnoy_app_password
     volumes:
       - ${POSTGRES_CA_FILE:?Set POSTGRES_CA_FILE in .env.production}:/run/postgresql-ca/ca.crt:ro
+      - ${ADMIN_MFA_ENCRYPTION_KEY_FILE:-/dev/null}:/run/secrets/admin_mfa_encryption_key:ro
       # Read-write for now: the Admin content path runs ensurePrivateDirectories(), whose recursive
       # mkdir on a read-only mount is not established statically (open hardening item, P1-F).
       - institution_documents:/var/lib/eltnoy/documents

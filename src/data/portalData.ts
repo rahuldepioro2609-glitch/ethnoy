@@ -18,6 +18,11 @@ export interface ExamItem {
   examDate: string;
   timeZone?: string;
   fee: string;
+  feePaise?: number;
+  platformFeePaise?: number;
+  totalPayablePaise?: number;
+  upiId?: string;
+  upiPayeeName?: string;
   status: 'Apply Now' | 'Apply Soon';
   isButtonActive: boolean;
   duration: string;
@@ -59,7 +64,7 @@ export const TEST_CENTERS: TestCenter[] = [
     name: 'ELTNOY Examination Complex - North Zone',
     state: 'Delhi NCR',
     city: 'New Delhi',
-    address: 'Plot 14-B, Institutional Area, Sector 62, New Delhi - 110001',
+    address: 'Plot 14-B, Organisational Area, Sector 62, New Delhi - 110001',
     capacity: 750,
     hasWheelchairAccess: true,
     biometricStations: 8,
@@ -274,7 +279,7 @@ Verification instructions:
     date: '01 Apr 2025',
     category: 'Circular',
     isNew: false,
-    summary: 'Due to requests from educational institutes, the application deadline has been extended by one week.',
+    summary: 'Due to requests from educational organisations, the application deadline has been extended by one week.',
     fullContent: `In order to accommodate candidates from rural testing districts, the Competent Authority has extended the closing date for online application submission.`,
     refNo: 'ELTNOY/NOT/2025/EXT-02',
   },
@@ -286,8 +291,8 @@ export const HERO_ACTION_RAIL: HeroActionRailItem[] = [
     title: 'Online Application',
     description: 'Apply in few simple steps',
     iconType: 'application',
-    iconColor: 'text-emerald-500',
-    iconBg: 'bg-emerald-50 border-emerald-100',
+    iconColor: 'text-brand-500',
+    iconBg: 'bg-brand-50 border-brand-100',
     actionId: 'apply',
   },
   {
@@ -319,7 +324,7 @@ export const HERO_ACTION_RAIL: HeroActionRailItem[] = [
   },
   {
     id: 'har-5',
-    title: 'Institute Dashboard',
+    title: 'Organisation Dashboard',
     description: 'Manage your examinations',
     iconType: 'institute-dashboard',
     iconColor: 'text-teal-600',
@@ -333,18 +338,18 @@ export const QUICK_LINKS_TILES: QuickLinkGridItem[] = [
     id: 'qg-1',
     title: 'New Registration',
     iconType: 'registration',
-    bgColor: 'bg-[#F2FAF4]',
-    borderColor: 'border-[#DCF0E2]',
+    bgColor: 'bg-eltnoy-surface-muted',
+    borderColor: 'border-brand-100',
     textColor: 'text-slate-800',
-    iconBg: 'bg-emerald-100 text-emerald-600',
+    iconBg: 'bg-brand-100 text-brand-600',
     actionId: 'apply',
   },
   {
     id: 'qg-2',
     title: 'Student Login',
     iconType: 'student-login',
-    bgColor: 'bg-[#F0F7FF]',
-    borderColor: 'border-[#DBECFE]',
+    bgColor: 'bg-brand-50',
+    borderColor: 'border-brand-100',
     textColor: 'text-slate-800',
     iconBg: 'bg-blue-100 text-blue-600',
     actionId: 'login-student',
@@ -381,10 +386,10 @@ export const QUICK_LINKS_TILES: QuickLinkGridItem[] = [
   },
   {
     id: 'qg-6',
-    title: 'Institute Login',
+    title: 'Organisation Login',
     iconType: 'institute-login',
-    bgColor: 'bg-[#F0FDFA]',
-    borderColor: 'border-[#CCFBF1]',
+    bgColor: 'bg-brand-50',
+    borderColor: 'border-brand-100',
     textColor: 'text-slate-800',
     iconBg: 'bg-teal-100 text-teal-600',
     actionId: 'login-institute',

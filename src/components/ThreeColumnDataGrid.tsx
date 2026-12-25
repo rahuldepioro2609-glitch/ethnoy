@@ -50,7 +50,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
       case 'registration':
         return <FileText className="w-5 h-5 text-emerald-600" />;
       case 'student-login':
-        return <User className="w-5 h-5 text-blue-600" />;
+        return <User className="w-5 h-5 text-purple-600" />;
       case 'admit-card':
         return <IdCard className="w-5 h-5 text-purple-600" />;
       case 'answer-key':
@@ -58,22 +58,22 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
       case 'result':
         return <BarChart2 className="w-5 h-5 text-amber-500" />;
       case 'institute-login':
-        return <Building2 className="w-5 h-5 text-teal-600" />;
+        return <Building2 className="w-5 h-5 text-purple-600" />;
       default:
         return <FileText className="w-5 h-5 text-slate-600" />;
     }
   };
 
   return (
-    <section id="exam-list" className="py-8 bg-[#EEF3FA]" aria-label="ELTNOY Information Center">
+    <section id="exam-directory" className="py-8 bg-[#EEF3FA]" aria-label="ELTNOY Information Center">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* COLUMN 1: Latest Notifications (approx 4 cols) */}
-          <div id="public-notices" className="scroll-mt-56 lg:col-span-4 bg-white rounded-xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
+          <div id="notices-archive" className="scroll-mt-56 lg:col-span-4 bg-white rounded-xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
             {/* Deep Navy Blue Header Bar */}
-            <div className="bg-[#0B2E59] text-white px-5 py-3.5 flex items-center justify-between">
+            <div className="bg-[#2A1B6B] text-white px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Bell className="w-4 h-4 text-sky-400" />
+                <Bell className="w-4 h-4 text-violet-400" />
                 <h3 className="text-sm font-bold tracking-tight">
                   Latest Notifications
                 </h3>
@@ -81,7 +81,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
               <button
                 onClick={() => notices[0] && onOpenNotice(notices[0])}
                 disabled={!notices.length}
-                className="text-xs text-sky-200 hover:text-white transition-colors"
+                className="text-xs text-violet-200 hover:text-white transition-colors"
               >
                 View All →
               </button>
@@ -98,7 +98,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
                   aria-label={`Read notice: ${notice.title}`}
                 >
                   {/* Date Badge: Stacked Blue Block */}
-                  <div className="w-11 h-11 rounded-lg bg-sky-50 border border-sky-100 text-[#0284C7] flex flex-col items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-lg bg-violet-50 border border-violet-100 text-[#7C3AED] flex flex-col items-center justify-center shrink-0">
                     <span className="text-sm font-black leading-none">{notice.day}</span>
                     <span className="text-[10px] font-bold uppercase tracking-wider">{notice.month}</span>
                   </div>
@@ -106,7 +106,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
                   {/* Title & Badge */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="text-xs font-semibold text-slate-800 group-hover:text-[#0284C7] transition-colors leading-snug line-clamp-2">
+                      <p className="text-xs font-semibold text-slate-800 group-hover:text-[#7C3AED] transition-colors leading-snug line-clamp-2">
                         {notice.title}
                       </p>
                       {notice.isNew && (
@@ -125,7 +125,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
           {/* COLUMN 2: Upcoming Examinations (5 cols) */}
           <div className="lg:col-span-5 bg-white rounded-xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
             {/* Rich Green Header Bar */}
-            <div className="bg-[#16A34A] text-white px-5 py-3.5 flex items-center justify-between">
+            <div className="bg-[#8B5CF6] text-white px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Calendar className="w-4 h-4 text-emerald-100" />
                 <h3 className="text-sm font-bold tracking-tight">
@@ -151,7 +151,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
                   {/* Left: Date block + Exam info */}
                   <div className="flex items-center gap-3 min-w-0">
                     {/* Date Block */}
-                    <div className="w-11 h-11 rounded-lg bg-blue-50 border border-blue-100 text-blue-700 flex flex-col items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-lg bg-purple-50 border border-purple-100 text-purple-700 flex flex-col items-center justify-center shrink-0">
                       <span className="text-sm font-black leading-none">{exam.day}</span>
                       <span className="text-[10px] font-bold uppercase tracking-wider">{exam.month}</span>
                     </div>
@@ -172,7 +172,7 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
                     {exam.isButtonActive ? (
                       <button
                         onClick={() => onOpenExamApply(exam)}
-                        className="px-3.5 py-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold rounded-md shadow-2xs transition-colors whitespace-nowrap"
+                        className="px-3.5 py-1.5 bg-[#8B5CF6] hover:bg-[#15803D] text-white text-xs font-bold rounded-md shadow-2xs transition-colors whitespace-nowrap"
                       >
                         Apply Now
                       </button>
@@ -195,8 +195,8 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
           {/* COLUMN 3: Quick Links (3 cols) */}
           <div className="lg:col-span-3 bg-white rounded-xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
             {/* Vibrant Cyan Header Bar */}
-            <div className="bg-[#0B2E59] text-white px-5 py-3.5 flex items-center gap-2.5">
-              <Link2 className="w-4 h-4 text-sky-100" />
+            <div className="bg-[#2A1B6B] text-white px-5 py-3.5 flex items-center gap-2.5">
+              <Link2 className="w-4 h-4 text-violet-100" />
               <h3 className="text-sm font-bold tracking-tight">
                 Quick Links
               </h3>
