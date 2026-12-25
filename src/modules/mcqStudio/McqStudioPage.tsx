@@ -5270,6 +5270,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     {channelSubTab === 'pdf-mart' && (
                       <PdfMartStudentStorefront
                         channelName={viewedChannel.channelName}
+                        channelHandle={viewedChannel.handle}
                         academyBannerUrl={viewedChannel.bannerUrl}
                         pdfMartItems={viewedChannelPdfMart}
                         sessionNotes={viewedChannelNotes}

@@ -29,6 +29,7 @@ import {
 
 export interface PdfMartStudentStorefrontProps {
   channelName: string;
+  channelHandle?: string;
   academyBannerUrl?: string;
   pdfMartItems: McqPdfMartItem[];
   sessionNotes: McqNoteItem[];
@@ -207,12 +208,15 @@ const StoreHorizontalShelf: React.FC<{
 
 export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   channelName,
+  channelHandle,
   academyBannerUrl,
   pdfMartItems,
   sessionNotes,
   storefrontSettings,
   onShare,
 }) => {
+  const [remoteSettings, setRemoteSettings] = useState<Partial<McqPdfStorefrontSettings> | undefined>(undefined);
+  const effectiveSettings = storefrontSettings ?? remoteSettings;
   const [activeTab, setActiveTab] = useState<StoreTab>('browse');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
@@ -255,6 +259,19 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   useEffect(() => {
     void loadStudentLibrary();
   }, [loadStudentLibrary]);
+
+  // Fetch live creator storefront settings when rendered on a public student channel
+  useEffect(() => {
+    if (storefrontSettings || !channelHandle) return;
+    let cancelled = false;
+    fetch(`/api/public/mcq-studio/pdf-mart/storefront/${encodeURIComponent(channelHandle)}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { settings?: Partial<McqPdfStorefrontSettings> } | null) => {
+        if (!cancelled && d?.settings) setRemoteSettings(d.settings);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [channelHandle, storefrontSettings]);
 
   const allBooks: UnifiedStudentBook[] = useMemo(() => {
     const seen = new Set<string>();
@@ -373,12 +390,12 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   );
 
   const featuredBook = useMemo(() => {
-    if (storefrontSettings?.featuredPdfId) {
-      const matched = allBooks.find((b) => b.rawPdfId === storefrontSettings.featuredPdfId);
+    if (effectiveSettings?.featuredPdfId) {
+      const matched = allBooks.find((b) => b.rawPdfId === effectiveSettings.featuredPdfId);
       if (matched) return matched;
     }
     return allBooks[0] ?? null;
-  }, [allBooks, storefrontSettings?.featuredPdfId]);
+  }, [allBooks, effectiveSettings?.featuredPdfId]);
 
   const handleToggleWishlist = async (book: UnifiedStudentBook) => {
     if (!book.rawPdfId) return;
@@ -511,10 +528,10 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
               <Sparkles className="h-3 w-3 text-amber-300" /> Digital Bookstore · {channelName}
             </span>
             <h2 className="mt-2 text-xl font-black tracking-tight sm:text-2xl">
-              {storefrontSettings?.headline?.trim() || `${channelName} PDF Mart`}
+              {effectiveSettings?.headline?.trim() || `${channelName} PDF Mart`}
             </h2>
             <p className="mt-1 text-xs text-purple-100/90">
-              {storefrontSettings?.subheadline?.trim() || 'Explore curated notes, formula books, and exam guides. Preview sample pages instantly and continue reading from where you left off.'}
+              {effectiveSettings?.subheadline?.trim() || 'Explore curated notes, formula books, and exam guides. Preview sample pages instantly and continue reading from where you left off.'}
             </p>
           </div>
 
@@ -678,7 +695,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
             />
           )}
 
-          {storefrontSettings?.showPopularShelf !== false && popularBooks.length > 0 && (
+          {effectiveSettings?.showPopularShelf !== false && popularBooks.length > 0 && (
             <StoreHorizontalShelf
               title="Popular Publications"
               subtitle="Most read by students"
@@ -701,7 +718,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
             onToggleWishlist={handleToggleWishlist}
           />
 
-          {storefrontSettings?.showFreeShelf !== false && freeBooks.length > 0 && (
+          {effectiveSettings?.showFreeShelf !== false && freeBooks.length > 0 && (
             <StoreHorizontalShelf
               title="Free Study Materials"
               books={freeBooks}

@@ -1486,11 +1486,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
     }
     const wantsDownload = String(request.query.download ?? '') === '1';
+    const isOwner = Boolean(actor && actor.id === String(row.teacher_id));
     if (!access.hasFullAccess) {
       throw new HttpError(403, 'Purchase this publication to access the full PDF.', 'PAYMENT_REQUIRED');
     }
-    if (wantsDownload && !access.canDownload) {
-      throw new HttpError(403, 'Download is disabled by the creator for this publication.', 'DOWNLOAD_DISABLED');
+    if (wantsDownload && !isOwner) {
+      throw new HttpError(403, 'Book download is disabled in ELTNOY PDF Mart.', 'DOWNLOAD_DISABLED');
     }
     const storageKey = path.basename(String(row.storage_key));
     const filePath = path.join(pdfMartDir(), storageKey);

@@ -139,6 +139,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const modalRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const progressTimerRef = useRef<number | null>(null);
+  const flipTimerRef = useRef<number | null>(null);
 
   const [loadingMeta, setLoadingMeta] = useState(Boolean(pdfId));
   const [loadError, setLoadError] = useState('');
@@ -326,8 +327,12 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         clamped -= 1;
       }
       if (dir && !reducedMotion && readerMode === 'flipbook') {
+        if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
         setFlipDir(dir);
-        window.setTimeout(() => setFlipDir(null), 620);
+        flipTimerRef.current = window.setTimeout(() => {
+          setFlipDir(null);
+          flipTimerRef.current = null;
+        }, 620);
       }
       if (dir && soundEnabled) {
         playPageTurnSound();
@@ -347,6 +352,13 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     if (currentPage + stepSize > pageCount) return;
     goToPage(currentPage + stepSize, 'next');
   }, [currentPage, goToPage, pageCount, stepSize]);
+
+  // Clear flip animation timer on unmount
+  useEffect(() => {
+    return () => {
+      if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
+    };
+  }, []);
 
   // Auto-flip timer
   useEffect(() => {
@@ -1093,12 +1105,12 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                 </button>
 
                 <div
-                  className={flipDir ? '' : 'eltnoy-book-float'}
-                  style={{ perspective: '2400px' }}
+                  style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center', perspective: '2400px' }}
+                  className="transition-transform duration-200"
                 >
+                <div className={flipDir ? '' : 'eltnoy-book-float'}>
                 <div
                   key={`${currentPage}-${effectiveSpread}`}
-                  style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center' }}
                   className={`relative flex items-stretch justify-center rounded-2xl border-2 p-2.5 sm:p-3.5 transition-all duration-300 ${activeBg.bookFrame} ${
                     flipDir === 'next' ? 'eltnoy-turn-next' : flipDir === 'prev' ? 'eltnoy-turn-prev' : ''
                   }`}
@@ -1130,13 +1142,17 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                     {flipDir === 'next' && (
                       <div
                         aria-hidden="true"
-                        className="eltnoy-leaf-next pointer-events-none absolute inset-y-0 right-0 z-40 w-1/2 bg-gradient-to-l from-amber-50/95 via-white/90 to-slate-300/80 shadow-[-16px_0_32px_rgba(0,0,0,0.28)]"
+                        className={`eltnoy-leaf-next pointer-events-none absolute inset-y-0 right-0 z-40 ${
+                          effectiveSpread === 'double' && rightPageNum ? 'w-1/2' : 'w-full'
+                        } bg-gradient-to-l from-amber-50/95 via-white/90 to-slate-300/80 shadow-[-16px_0_32px_rgba(0,0,0,0.28)]`}
                       />
                     )}
                     {flipDir === 'prev' && (
                       <div
                         aria-hidden="true"
-                        className="eltnoy-leaf-prev pointer-events-none absolute inset-y-0 left-0 z-40 w-1/2 bg-gradient-to-r from-amber-50/95 via-white/90 to-slate-300/80 shadow-[16px_0_32px_rgba(0,0,0,0.28)]"
+                        className={`eltnoy-leaf-prev pointer-events-none absolute inset-y-0 left-0 z-40 ${
+                          effectiveSpread === 'double' && rightPageNum ? 'w-1/2' : 'w-full'
+                        } bg-gradient-to-r from-amber-50/95 via-white/90 to-slate-300/80 shadow-[16px_0_32px_rgba(0,0,0,0.28)]`}
                       />
                     )}
 
@@ -1215,6 +1231,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                       </button>
                     )}
                   </div>
+                </div>
                 </div>
                 </div>
 

@@ -986,12 +986,13 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     const body = parseBody(purchaseOrderSchema, request);
 
     const { rows } = await database.query(
-      `SELECT id, teacher_id, title, default_price_paise, platform_commission_percent, is_active
+      `SELECT id, teacher_id, title, default_price_paise, platform_commission_percent, is_active,
+              COALESCE(visibility, 'public') AS visibility
          FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
       [id],
     );
     const pdf = rows[0];
-    if (!pdf || pdf.is_active === false) {
+    if (!pdf || pdf.is_active === false || String(pdf.visibility ?? 'public') === 'private') {
       throw new HttpError(404, 'Publication is unavailable for purchase.', 'NOT_FOUND');
     }
 
@@ -1028,6 +1029,23 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
       const utr = (body.utrNumber || '').trim();
       if (utr.length < 6) {
         throw new HttpError(400, 'Please enter a valid UPI UTR / Transaction reference (min 6 characters).', 'INVALID_UTR');
+      }
+      const existingPending = await database.query(
+        `SELECT id, utr_number FROM mcq_studio_pdf_purchases
+          WHERE student_id = $1 AND pdf_id = $2 AND status = 'pending_verification'
+          ORDER BY created_at DESC LIMIT 1`,
+        [user.id, id],
+      ).catch(() => ({ rows: [] }));
+      if (existingPending.rows[0]) {
+        response.status(200).json({
+          orderId: String(existingPending.rows[0].id),
+          status: 'pending_verification',
+          alreadyPending: true,
+          gateway: 'upi_utr',
+          amountPaise: payout.amountPaise,
+          message: 'Your payment reference is already submitted and awaiting creator verification.',
+        });
+        return;
       }
       await database.query(
         `INSERT INTO mcq_studio_pdf_purchases (
@@ -1263,7 +1281,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
         `SELECT p.*,
                 (SELECT COUNT(DISTINCT rp.student_id)::int FROM mcq_studio_pdf_reading_progress rp WHERE rp.pdf_id = p.id) AS reader_count
            FROM mcq_studio_pdf_mart p
-          WHERE p.teacher_id = $1 AND p.is_active = true AND COALESCE(p.visibility, 'public') <> 'private'
+          WHERE p.teacher_id = $1 AND p.is_active = true AND COALESCE(p.visibility, 'public') IN ('public', 'students_only')
           ORDER BY p.created_at DESC
           LIMIT 150`,
         [teacherId],
