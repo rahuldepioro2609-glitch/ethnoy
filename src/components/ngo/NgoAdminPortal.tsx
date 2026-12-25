@@ -69,11 +69,14 @@ interface AdminApplication {
   user_id: string;
   applicant_name: string;
   contact_email: string;
+  applicant_mobile?: string;
   program_type: 'scholarship' | 'free_education' | 'job';
   sub_category: string;
+  form_data?: Record<string, unknown> | null;
   status: string;
   review_notes: string;
   fee_paise: number;
+  utr_number?: string | null;
   created_at: string;
 }
 
@@ -271,6 +274,7 @@ type AdminNgoTab =
   | 'funding-engine'
   | 'social-manager'
   | 'e-test'
+  | 'jobs'
   | 'applications'
   | 'students'
   | 'volunteers'
@@ -893,6 +897,9 @@ export const NgoAdminPortal: React.FC = () => {
     }
   };
 
+  const jobApplicationsList = applications.filter((a) => a.program_type === 'job');
+  const totalJobFeePaise = jobApplicationsList.reduce((sum, a) => sum + Number(a.fee_paise || 0), 0);
+
   const filteredApps = programFilter === 'all'
     ? applications
     : applications.filter((a) => a.program_type === programFilter);
@@ -951,6 +958,7 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'funding-engine', label: 'Funding Engine & CSR', icon: QrCode },
           { id: 'social-manager', label: 'Social Media Manager', icon: Megaphone },
           { id: 'e-test', label: 'E-Test Portal', icon: GraduationCap },
+          { id: 'jobs', label: `Job Applications (${jobApplicationsList.length})`, icon: Briefcase },
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
@@ -1003,6 +1011,90 @@ export const NgoAdminPortal: React.FC = () => {
               <p className={`mt-2 text-2xl font-black ${card.tone}`}>{card.value}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* JOB APPLICATIONS */}
+      {activeTab === 'jobs' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#102B55]">Job Applications &amp; Fee Ledger</h3>
+              <p className="text-xs text-slate-500">All recruitment / job applications with applicant details, post, category, and verified fee payment IDs.</p>
+            </div>
+            <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-right">
+              <p className="text-[10px] font-bold uppercase text-sky-700">Total Job Fee Collected</p>
+              <p className="font-mono text-lg font-black text-[#102B55]">{formatInrFromPaise(totalJobFeePaise)}</p>
+            </div>
+          </div>
+          {jobApplicationsList.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No job applications submitted yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {jobApplicationsList.map((app) => {
+                const fd = (app.form_data ?? {}) as Record<string, unknown>;
+                const jobPost = String(fd.jobPost || app.sub_category || 'Job Application');
+                const category = String(fd.category || '');
+                const mobile = app.applicant_mobile || String(fd.mobile || '');
+                const location = [fd.block, fd.district, fd.state].map((v) => String(v || '').trim()).filter(Boolean).join(', ');
+                const qualification = String(fd.qualification || '');
+                const gateway = String(fd.paymentGateway || (app.utr_number?.startsWith('pay_') ? 'razorpay' : 'upi_qr'));
+                const paymentRef = String(fd.razorpayPaymentId || app.utr_number || '');
+                return (
+                  <article key={app.id} className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-black text-[#102B55]">{app.application_code}</span>
+                          <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-extrabold text-sky-800">
+                            {jobPost}{category ? ` (${category})` : ''}
+                          </span>
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-emerald-800">
+                            Fee: {app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-extrabold text-[#1E1B4B]">{app.applicant_name}</h4>
+                        <p className="text-xs text-slate-600">
+                          {[mobile, app.contact_email || 'No email', new Date(app.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}
+                        </p>
+                        {(location || qualification) && (
+                          <p className="text-[11px] text-slate-500">
+                            {[qualification ? `Qualification: ${qualification}` : '', location].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                        {paymentRef && (
+                          <p className="font-mono text-[11px] text-slate-600">
+                            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 uppercase">{gateway}</span>{' '}
+                            {paymentRef}
+                          </p>
+                        )}
+                      </div>
+                      <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${
+                        app.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : app.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {app.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <input
+                        value={reviewNotes[app.id] ?? app.review_notes ?? ''}
+                        onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                        placeholder="Optional review note…"
+                        className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                      />
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

@@ -198,7 +198,10 @@ async function computeLiveMetrics(
     ).catch(() => ({ rows: [] as Row[] })),
     db.query(
       `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(amount_paise), 0)::bigint AS total_paise
-       FROM ngo_donations WHERE institute_id = $1 AND status = 'verified'`,
+       FROM ngo_donations
+       WHERE institute_id = $1
+         AND status = 'verified'
+         AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
       [instituteId],
     ).catch(() => ({ rows: [{ cnt: 0, total_paise: 0 }] as Row[] })),
     db.query(

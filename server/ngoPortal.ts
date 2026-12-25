@@ -3745,7 +3745,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
                 COUNT(*)::int AS total_count
          FROM ngo_donations
          WHERE institute_id = $1
-           AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')`,
+           AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
+           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
         [instituteId],
       ),
       database.query(
@@ -3836,7 +3837,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               COALESCE(NULLIF(a.applicant_name, ''), u.display_name, '') AS applicant_name,
               COALESCE(NULLIF(a.applicant_email, ''), u.contact_email, '') AS contact_email,
               COALESCE(a.applicant_mobile, '') AS applicant_mobile,
-              a.program_type, a.sub_category, a.form_data, a.status, a.review_notes, a.fee_paise, a.created_at, a.updated_at
+              a.program_type, a.sub_category, a.form_data, a.status, a.review_notes, a.fee_paise, a.utr_number, a.created_at, a.updated_at
        FROM ngo_program_applications a
        LEFT JOIN users u ON u.id = a.user_id
        WHERE a.institute_id = $1 ${typeFilter}
@@ -4584,6 +4585,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
        FROM ngo_donations
        WHERE institute_id = $1
          AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
+         AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'
        ORDER BY created_at DESC
        LIMIT 200`,
       [instituteId],
@@ -5227,7 +5229,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       database.query(
         `SELECT COUNT(*)::int AS total_count, COALESCE(SUM(CASE WHEN status = 'verified' THEN amount_paise ELSE 0 END), 0)::bigint AS verified_paise
          FROM ngo_donations
-         WHERE institute_id = $1`,
+         WHERE institute_id = $1
+           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
         [staff.instituteId],
       ),
     ]);
@@ -7273,6 +7276,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
          FROM ngo_donations
          WHERE institute_id = $1
            AND status = 'verified'
+           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'
          ORDER BY created_at DESC
          LIMIT 16`,
         [institute.instituteId],
@@ -7285,7 +7289,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
            COALESCE(SUM(amount_paise) FILTER (WHERE status = 'verified'), 0)::bigint AS verified_paise
          FROM ngo_donations
          WHERE institute_id = $1
-           AND status = 'verified'`,
+           AND status = 'verified'
+           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
         [institute.instituteId],
       ),
     ]);
