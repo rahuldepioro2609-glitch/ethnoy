@@ -457,10 +457,13 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.font = 'bold 66px Georgia, "Times New Roman", serif';
       const nameText = (academyName || 'Academy').trim().slice(0, 40);
       const nameWidth = ctx.measureText(nameText).width;
+      const subtitle = (academyTagline || 'INSTITUTE OF COMPETITIVE LEARNING').toUpperCase().slice(0, 56);
+      ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+      const subtitleWidth = ctx.measureText(subtitle).width;
       const logoBoxSize = 112;
       const gap = 46;
-      const totalHeaderW = logoBoxSize + gap + nameWidth;
-      const startX = Math.max(150, (W - totalHeaderW) / 2);
+      const totalHeaderW = logoBoxSize + gap + Math.max(nameWidth, subtitleWidth);
+      const startX = Math.max(140, (W - totalHeaderW) / 2);
 
       if (logoImg) {
         ctx.save();
@@ -505,7 +508,6 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.textAlign = 'left';
       ctx.fillText(nameText, textX, headerY + 8);
 
-      const subtitle = (academyTagline || 'INSTITUTE OF COMPETITIVE LEARNING').toUpperCase().slice(0, 56);
       ctx.fillStyle = '#1E3A7A';
       ctx.font = '600 22px system-ui, -apple-system, sans-serif';
       ctx.fillText(subtitle, textX, headerY + 46);
@@ -550,22 +552,38 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.textAlign = 'center';
       ctx.fillText('T E S T   C O M P L E T I O N   C E R T I F I C A T E', W / 2, ribbonY + 58);
 
-      // Recipient Section
+      // Recipient Section with Golden Laurel Wreaths (matching reference sample & JSX preview)
       ctx.fillStyle = '#1E293B';
       ctx.font = 'italic 36px Georgia, "Times New Roman", serif';
       ctx.textAlign = 'center';
       ctx.fillText('This certifies that', W / 2, 405);
 
+      const recipientDisplay = studentName.trim().slice(0, 42);
       ctx.fillStyle = '#0B1E4A';
       ctx.font = 'bold 76px Georgia, "Times New Roman", serif';
-      ctx.fillText(studentName.trim().slice(0, 42), W / 2, 492);
+      const recipientW = ctx.measureText(recipientDisplay).width;
+      ctx.fillText(recipientDisplay, W / 2, 492);
+
+      // Left & Right Golden Laurel Wreaths
+      const laurelSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 84" width="92" height="168" fill="#B88928"><path d="M28 76 C14 63, 10 42, 18 14" fill="none" stroke="#B88928" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="12" cy="64" rx="5.5" ry="2.8" transform="rotate(-35 12 64)"/><ellipse cx="22" cy="68" rx="5.2" ry="2.6" transform="rotate(20 22 68)"/><ellipse cx="9" cy="51" rx="5.8" ry="2.8" transform="rotate(-25 9 51)"/><ellipse cx="19" cy="54" rx="5.2" ry="2.6" transform="rotate(30 19 54)"/><ellipse cx="8.5" cy="38" rx="5.8" ry="2.8" transform="rotate(-15 8.5 38)"/><ellipse cx="18.5" cy="40" rx="5.2" ry="2.6" transform="rotate(35 18.5 40)"/><ellipse cx="10.5" cy="25" rx="5.4" ry="2.6" transform="rotate(-5 10.5 25)"/><ellipse cx="20.5" cy="26" rx="4.8" ry="2.4" transform="rotate(42 20.5 26)"/><ellipse cx="16" cy="13" rx="4.8" ry="2.3" transform="rotate(15 16 13)"/></svg>`;
+      const laurelImg = await svgToImage(laurelSvg);
+      if (laurelImg) {
+        const wreathOffset = Math.max(365, Math.min(640, recipientW / 2 + 88));
+        ctx.drawImage(laurelImg, W / 2 - wreathOffset - 76, 376, 76, 146);
+        ctx.save();
+        ctx.translate(W / 2 + wreathOffset + 76, 376);
+        ctx.scale(-1, 1);
+        ctx.drawImage(laurelImg, 0, 0, 76, 146);
+        ctx.restore();
+      }
 
       // Gold underline under student name
+      const underlineHalf = Math.max(320, Math.min(540, recipientW / 2 + 40));
       ctx.strokeStyle = '#C4962E';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(W / 2 - 340, 514);
-      ctx.lineTo(W / 2 + 340, 514);
+      ctx.moveTo(W / 2 - underlineHalf, 514);
+      ctx.lineTo(W / 2 + underlineHalf, 514);
       ctx.stroke();
 
       // Class, Roll Number & Email line
@@ -797,17 +815,22 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.lineTo(1580, footerY + 78);
       ctx.stroke();
 
-      // Center Column (820..1580): Dead-Center Clean MCQCast Branding (Zero Seal Nearby)
+      // Center Column (820..1580): Pixel-Exact Dead-Center Clean MCQCast Branding (Zero Seal Nearby)
       const mcqMarkSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 36" width="64" height="48"><path d="M4 32 L13 6 C14 3.5 17 3.5 18.2 5.8 L24 18 L29.8 5.8 C31 3.5 34 3.5 35 6 L44 32 L36.5 32 L31.2 16.5 L25.6 28 C24.8 29.6 23.2 29.6 22.4 28 L16.8 16.5 L11.5 32 Z" fill="#1D4ED8"/><circle cx="39" cy="9" r="3.5" fill="#0D2254"/></svg>`;
       const mcqMarkImg = await svgToImage(mcqMarkSvg);
       const centerMidX = W / 2;
+      ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
+      const mcqTextW = ctx.measureText('MCQCast').width;
+      const mcqMarkW = 68;
+      const mcqGap = 16;
+      const mcqTotalW = mcqMarkW + mcqGap + mcqTextW;
+      const mcqStartX = centerMidX - mcqTotalW / 2;
       if (mcqMarkImg) {
-        ctx.drawImage(mcqMarkImg, centerMidX - 182, footerY - 40, 68, 52);
+        ctx.drawImage(mcqMarkImg, mcqStartX, footerY - 40, mcqMarkW, 52);
       }
       ctx.textAlign = 'left';
       ctx.fillStyle = '#0D2254';
-      ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
-      ctx.fillText('MCQCast', centerMidX - 98, footerY + 4);
+      ctx.fillText('MCQCast', mcqStartX + mcqMarkW + mcqGap, footerY + 4);
       ctx.strokeStyle = '#C4962E';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -913,7 +936,7 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       <div className="overflow-x-auto pb-2">
         <div
           ref={certContainerRef}
-          className="relative mx-auto min-w-[780px] max-w-[1060px] overflow-hidden bg-white p-3 shadow-xl ring-1 ring-slate-200"
+          className="relative mx-auto min-w-[860px] max-w-[1060px] overflow-hidden bg-white p-3 shadow-xl ring-1 ring-slate-200"
           style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
         >
           {/* Outer Navy Border */}
@@ -1199,14 +1222,14 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                 </div>
 
                 {/* Right: Auto Director Calligraphic Signature (left) + Far-Right Circular Academy Seal */}
-                <div className="col-span-4 flex items-center justify-end gap-2 pl-2 pr-1">
+                <div className="col-span-4 flex items-center justify-between gap-2.5 pl-3 pr-1">
                   <div className="flex min-w-0 flex-1 flex-col items-center justify-end text-center">
                     <div
                       className="-mb-2 flex items-center justify-center [&_svg]:h-11 [&_svg]:w-36 sm:[&_svg]:w-40"
                       dangerouslySetInnerHTML={{ __html: signatureSvgMarkup }}
                     />
-                    <div className="w-full max-w-[172px] border-t border-[#0B1E4A] pt-1">
-                      <p className="text-[11px] font-bold text-[#0B1E4A] whitespace-nowrap">
+                    <div className="w-full max-w-[176px] border-t border-[#0B1E4A] pt-1">
+                      <p className="text-[10.5px] font-bold text-[#0B1E4A] whitespace-nowrap">
                         Authorized Signature (Director)
                       </p>
                       <p
@@ -1218,7 +1241,7 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                     </div>
                   </div>
                   <div
-                    className="shrink-0 [&_svg]:h-[76px] [&_svg]:w-[76px] sm:[&_svg]:h-[84px] sm:[&_svg]:w-[84px]"
+                    className="shrink-0 [&_svg]:h-[78px] [&_svg]:w-[78px] sm:[&_svg]:h-[84px] sm:[&_svg]:w-[84px]"
                     dangerouslySetInnerHTML={{ __html: sealSvgMarkup }}
                   />
                 </div>
