@@ -81,6 +81,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [createdMember, setCreatedMember] = useState<NgoMemberRecord | null>(null);
+  const [showCreatedIdCard, setShowCreatedIdCard] = useState(false);
 
   // Verification / Search state
   const [searchCode, setSearchCode] = useState(initialSearchCode);
@@ -609,17 +610,19 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
             >
               <LogIn className="w-3.5 h-3.5" /> Member Login
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('verify')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors ${
-                activeTab === 'verify'
-                  ? 'bg-white text-[#0B2545] shadow-sm'
-                  : 'text-white hover:bg-white/10'
-              }`}
-            >
-              <QrCode className="w-3.5 h-3.5" /> Verify ID
-            </button>
+            {(mode === 'verify' || activeTab === 'verify' || Boolean(createdMember) || Boolean(loggedInMember)) && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('verify')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors ${
+                  activeTab === 'verify'
+                    ? 'bg-white text-[#0B2545] shadow-sm'
+                    : 'text-white hover:bg-white/10'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5" /> Verify ID
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -717,15 +720,26 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => setActiveTab('portal')}
-                    className="px-4 py-2 rounded-xl text-xs font-extrabold shadow-xs"
+                    onClick={() => setShowCreatedIdCard((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold shadow-xs"
                     style={{ backgroundColor: activeTheme.pillBg, color: activeTheme.pillText }}
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    {showCreatedIdCard ? 'Hide Member ID Card & Certificate' : 'View / Download Member ID Card & Certificate'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('portal')}
+                    className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-[#0B2545] hover:bg-slate-50"
                   >
                     Open Member Dashboard →
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCreatedMember(null)}
+                    onClick={() => {
+                      setCreatedMember(null);
+                      setShowCreatedIdCard(false);
+                    }}
                     className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-[#0B2545] hover:bg-slate-50"
                   >
                     Register Another Member
@@ -733,7 +747,9 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                 </div>
               </div>
 
-              <NgoMemberDocuments member={createdMember} org={org} defaultView="both" />
+              {showCreatedIdCard && (
+                <NgoMemberDocuments member={createdMember} org={org} defaultView="both" />
+              )}
             </div>
           ) : (
             <div
@@ -1181,36 +1197,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
             </div>
           )}
 
-          {!createdMember && (
-            <div
-              className="rounded-2xl bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4"
-              style={{ border: `1.5px solid ${activeTheme.innerBorder}` }}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: activeTheme.softBg, color: activeTheme.accentText }}
-                >
-                  <Award className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-[#0B2545]">
-                    Official Member ID Card &amp; Certificate — Issued After Registration
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Complete the registration form above to generate your verified <strong>{activeCategoryConfig.label}</strong> ({activeTheme.colorLabel}) ID Card and Membership Certificate with QR verification.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('portal')}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-extrabold text-[#0B2545]"
-              >
-                Already Registered? Member Login →
-              </button>
-            </div>
-          )}
+          {/* ID Card & Certificate option appears strictly after Member Registration is completed */}
         </div>
       )}
 
