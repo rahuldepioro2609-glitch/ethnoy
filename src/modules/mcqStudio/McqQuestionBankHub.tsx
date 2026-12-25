@@ -67,7 +67,7 @@ interface McqQuestionBankHubProps {
     },
   ) => Promise<void>;
   onDeleteFolder: (folderId: string) => Promise<void>;
-  onImportTests: (folderId: string, testIds: string[]) => Promise<void>;
+  onImportTests: (folderId: string, testIds: string[]) => Promise<boolean | void>;
   onImportFolders?: (targetFolderId: string, sourceFolderIds: string[], interconnected: boolean) => Promise<void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
   onUpdateTestPricing?: (
@@ -1836,7 +1836,8 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                                   if (!targetId) return;
                                   const targetFolder = folders.find((f) => f.id === targetId);
                                   void (async () => {
-                                    await onImportTests(targetId, [t.id]);
+                                    const imported = await onImportTests(targetId, [t.id]);
+                                    if (imported === false) return;
                                     await onRemoveTestFromFolder(activeFolder.id, t.id);
                                     notify('ok', `Moved "${t.name}" to "${targetFolder?.name || 'selected folder'}".`);
                                   })();

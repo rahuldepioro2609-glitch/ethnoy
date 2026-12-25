@@ -577,7 +577,7 @@ export function openOfflineQuestionPaperPdf(payload: OfflineQuestionPaperPayload
 <body>
   <div class="toolbar">
     <span><strong>${escapeHtml(payload.testTitle)}</strong> · ${totalQuestions} Qs + OMR Sheet + Answer Key</span>
-    <button onclick="window.print()">Print / Save as PDF</button>
+    <button type="button" class="eltnoy-print-trigger">Print / Save as PDF</button>
   </div>
   ${coverPageHtml}
   <section class="page">
@@ -615,5 +615,16 @@ export function openOfflineQuestionPaperPdf(payload: OfflineQuestionPaperPayload
     win.document.open();
     win.document.write(html);
     win.document.close();
+    const bindPrint = () => {
+      const btn = win.document.querySelector('.eltnoy-print-trigger');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          win.focus();
+          win.print();
+        });
+      }
+    };
+    bindPrint();
+    win.addEventListener('load', bindPrint);
   }
 }

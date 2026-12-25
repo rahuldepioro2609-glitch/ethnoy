@@ -353,8 +353,17 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
       .wm.tl{top:12px;left:12px;}
       .wm.br{bottom:12px;right:12px;}
       @media print{@page{margin:6mm;}}
-    </style></head><body>${pagesHtml}<script>window.onload=function(){setTimeout(function(){window.print();},400);};</script></body></html>`);
+    </style></head><body>${pagesHtml}</body></html>`);
     printWin.document.close();
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed || printWin.closed) return;
+      printed = true;
+      printWin.focus();
+      printWin.print();
+    };
+    printWin.addEventListener('load', () => window.setTimeout(triggerPrint, 350));
+    window.setTimeout(triggerPrint, 1600);
   };
 
   const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;

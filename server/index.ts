@@ -138,7 +138,7 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'"],
       styleSrcAttr: ["'unsafe-inline'"],
       scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com'],
-      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com', `https://${['www', 'youtube', 'com'].join('.')}`, `https://${['www', 'youtube-nocookie', 'com'].join('.')}`],
+      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://drive.google.com', 'https://docs.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com', `https://${['www', 'youtube', 'com'].join('.')}`, `https://${['www', 'youtube-nocookie', 'com'].join('.')}`],
       connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://lumberjack.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://cdn.razorpay.com', 'https://*.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com', `https://${['i', 'ytimg', 'com'].join('.')}`],
       workerSrc: ["'self'", 'blob:', 'https://5gvci.com', 'https://*.5gvci.com', 'https://quge5.com', 'https://*.quge5.com'],
@@ -157,7 +157,7 @@ const defaultJsonParser = express.json({
     }
   },
 });
-const largeUploadJsonParser = express.json({ limit: '10mb' });
+const largeUploadJsonParser = express.json({ limit: '15mb' });
 const LARGE_JSON_POST_PATH_RES = [
   /^\/api\/public\/(?:sites\/[a-z0-9-]+\/)?otr-register\/?$/i,
   /^\/api\/public\/sites\/[a-z0-9-]+\/apply-form\/?$/i,

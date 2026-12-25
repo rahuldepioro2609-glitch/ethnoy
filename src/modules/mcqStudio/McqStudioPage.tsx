@@ -2601,7 +2601,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleImportTestsToMartFolder = async (folderId: string, testIds: string[]) => {
+  const handleImportTestsToMartFolder = async (folderId: string, testIds: string[]): Promise<boolean> => {
     setMartFolderBusy(true);
     try {
       const res = await apiRequest<{ folders: McqMartFolderItem[]; erasedTestIds?: string[]; syncedFolderCount?: number }>(
@@ -2623,8 +2623,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           ? `${testIds.length} test(s) imported & auto-synced across ${synced} matching folders!`
           : `${testIds.length} test(s) imported into folder! Individual per-test cost auto-erased — folder price now applies.`,
       );
+      return true;
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not import tests.');
+      return false;
     } finally {
       setMartFolderBusy(false);
     }

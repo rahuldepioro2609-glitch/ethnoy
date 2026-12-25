@@ -4019,12 +4019,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }).strict();
 
   const bankQuestionItemSchema = z.object({
-    questionText: z.string().trim().min(1, 'Enter question text').max(2000),
+    questionText: z.string().trim().min(1, 'Enter question text').max(10_000),
     questionImageUrl: z.string().trim().max(350_000).optional().default(''),
     options: z.array(z.string().trim().max(600)).min(2).max(6),
     optionImages: z.array(z.string().trim().max(350_000)).max(6).optional().default([]),
     correctIndex: z.coerce.number().int().min(0).max(5),
-    explanation: z.string().trim().max(2000).optional().default(''),
+    explanation: z.string().trim().max(4000).optional().default(''),
     difficulty: z.string().trim().max(30).optional().default('Medium'),
     points: z.coerce.number().int().min(1).max(20).optional().default(1),
     negativeMarks: z.coerce.number().min(0).max(20).optional().default(0),
@@ -4706,6 +4706,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         compression: {
           originalBytes: receivedBytes,
           compressedBytes: comp.finalBytes,
+          originalSizeBytes: receivedBytes,
+          compressedSizeBytes: comp.finalBytes,
           savedPercent: comp.savedPercent,
           engine: comp.engine,
         },
@@ -7204,7 +7206,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     studentName: z.string().trim().min(1, 'Student name is required.').max(120),
     studentClass: z.string().trim().max(80).optional().default(''),
     studentEmail: z.string().trim().email('Valid student email ID is required.').max(160),
-    studentRollOrPhone: z.string().trim().max(60).optional().default(''),
+    studentRollOrPhone: z.string().trim().max(120).optional().default(''),
     answers: z.record(z.string(), z.number().int().min(0).max(10)).default({}),
     timeTakenSeconds: z.number().int().min(0).max(86400).optional().default(0),
   });

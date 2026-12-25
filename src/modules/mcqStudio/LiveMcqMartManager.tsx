@@ -491,7 +491,7 @@ export interface LiveMcqMartManagerProps {
     },
   ) => Promise<void>;
   onDeleteFolder: (folderId: string) => Promise<void>;
-  onImportTestsToFolder: (folderId: string, testIds: string[]) => Promise<void>;
+  onImportTestsToFolder: (folderId: string, testIds: string[]) => Promise<boolean | void>;
   onRemoveTestFromFolder: (folderId: string, testId: string) => Promise<void>;
   onOpenTestEditor: (testId: string) => void;
   notify: (kind: 'ok' | 'err', text: string) => void;
