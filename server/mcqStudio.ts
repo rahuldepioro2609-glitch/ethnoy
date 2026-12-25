@@ -1021,7 +1021,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.handle = $1 AND c.is_public = true LIMIT 1`, [handle]);
     if (!rows[0]) throw new HttpError(404, 'Channel not found.', 'NOT_FOUND');
     const channel = mapChannelRow(rows[0]);
-    const [sessionsRes, tsRes, notesRes, recordingsRes, mcqMartRes, pdfMartRes] = await Promise.all([
+    const [sessionsRes, tsRes, notesRes, recordingsRes, mcqMartRes, pdfMartRes, brandingRes] = await Promise.all([
       database.query(
         `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY CASE WHEN s.status = 'live' THEN 0 ELSE 1 END, s.updated_at DESC LIMIT 30`,
         [channel.userId],
@@ -1059,9 +1059,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT * FROM mcq_studio_pdf_mart WHERE teacher_id = $1 AND is_active = true ORDER BY updated_at DESC, created_at DESC LIMIT 60`,
         [channel.userId],
       ),
+      database.query(
+        `SELECT icon_key, logo_url, description
+           FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__')`,
+        [channel.userId],
+      ),
     ]);
+    const pubBannerRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_banner__');
+    const pubLogoRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_logo__');
+    const enrichedChannel = {
+      ...channel,
+      logoUrl: channel.logoUrl || String(pubLogoRow?.logo_url || pubLogoRow?.description || ''),
+      bannerUrl: String(pubBannerRow?.logo_url || pubBannerRow?.description || ''),
+    };
     response.set('Cache-Control', 'no-store').json({
-      channel,
+      channel: enrichedChannel,
       sessions: sessionsRes.rows.map(mapSessionRow),
       testSeries: tsRes.rows.map(mapTestSeriesRow),
       notes: notesRes.rows.map(mapNoteRow),
@@ -4829,6 +4842,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     b2cPriceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
     sellB2b: z.boolean().optional().default(false),
     b2bPriceInr: z.coerce.number().min(0).max(200_000).optional().default(0),
+    b2bSharePercent: z.coerce.number().min(0).max(90).optional(),
+    b2bDemoTestIds: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
     isPublished: z.boolean().optional().default(false),
   }).strict();
 
@@ -4841,6 +4856,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     b2cPriceInr: z.coerce.number().min(0).max(50_000).optional(),
     sellB2b: z.boolean().optional(),
     b2bPriceInr: z.coerce.number().min(0).max(200_000).optional(),
+    b2bSharePercent: z.coerce.number().min(0).max(90).optional(),
+    b2bDemoTestIds: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
     isPublished: z.boolean().optional(),
   }).strict();
 
@@ -4848,8 +4865,63 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     testIds: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
   }).strict();
 
+  type MartFolderB2bMeta = { b2bSharePercent: number; b2bDemoTestIds: string[] };
+  const parseB2bMetaRow = (raw: unknown): MartFolderB2bMeta => {
+    try {
+      const parsed = JSON.parse(String(raw ?? '{}')) as Record<string, unknown>;
+      const pct = Number(parsed.b2bSharePercent);
+      const demoIds = Array.isArray(parsed.b2bDemoTestIds)
+        ? parsed.b2bDemoTestIds.map((x) => String(x)).filter(Boolean).slice(0, 50)
+        : [];
+      return {
+        b2bSharePercent: Number.isFinite(pct) ? Math.max(0, Math.min(90, Math.round(pct))) : 40,
+        b2bDemoTestIds: demoIds,
+      };
+    } catch {
+      return { b2bSharePercent: 40, b2bDemoTestIds: [] };
+    }
+  };
+
+  const upsertMartFolderB2bMeta = async (
+    teacherId: string,
+    folderId: string,
+    patch: { b2bSharePercent?: number; b2bDemoTestIds?: string[] },
+  ) => {
+    const existing = await database.query(
+      `SELECT id, description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+        LIMIT 1`,
+      [teacherId, folderId],
+    );
+    const cur = existing.rows[0] ? parseB2bMetaRow(existing.rows[0].description) : { b2bSharePercent: 40, b2bDemoTestIds: [] };
+    const next: MartFolderB2bMeta = {
+      b2bSharePercent: patch.b2bSharePercent !== undefined
+        ? Math.max(0, Math.min(90, Math.round(patch.b2bSharePercent)))
+        : cur.b2bSharePercent,
+      b2bDemoTestIds: patch.b2bDemoTestIds !== undefined
+        ? Array.from(new Set(patch.b2bDemoTestIds.map((x) => String(x).trim()).filter(Boolean))).slice(0, 50)
+        : cur.b2bDemoTestIds,
+    };
+    const payload = JSON.stringify(next);
+    if (existing.rows[0]) {
+      await database.query(
+        'UPDATE mcq_studio_mart_folders SET description = $1, updated_at = now() WHERE id = $2',
+        [payload, String(existing.rows[0].id)],
+      );
+    } else {
+      const rowId = `mcqmf-b2b-${randomUUID().slice(0, 10)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (
+           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+         ) VALUES ($1,$2,NULL,$3,$4,'__b2b_meta__','',false,0,false,0,false)`,
+        [rowId, teacherId, folderId, payload],
+      );
+    }
+  };
+
   const loadTeacherMartFolders = async (teacherId: string) => {
-    const [foldersRes, linksRes] = await Promise.all([
+    const [foldersRes, linksRes, b2bMetaRes] = await Promise.all([
       database.query(
         `SELECT * FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
@@ -4868,7 +4940,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           ORDER BY l.sort_order ASC, l.created_at ASC`,
         [teacherId],
       ),
+      database.query(
+        `SELECT name, description FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__b2b_meta__'`,
+        [teacherId],
+      ),
     ]);
+
+    const b2bMetaByFolder = new Map<string, MartFolderB2bMeta>();
+    for (const row of b2bMetaRes.rows) {
+      b2bMetaByFolder.set(String(row.name), parseB2bMetaRow(row.description));
+    }
 
     const testsByFolder = new Map<string, Array<Record<string, unknown>>>();
     for (const row of linksRes.rows) {
@@ -4892,6 +4974,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return foldersRes.rows.map((r) => {
       const id = String(r.id);
       const tests = testsByFolder.get(id) ?? [];
+      const b2bMeta = b2bMetaByFolder.get(id) ?? { b2bSharePercent: 40, b2bDemoTestIds: [] };
       return {
         id,
         teacherId: String(r.teacher_id),
@@ -4904,6 +4987,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         b2cPricePaise: Number(r.b2c_price_paise ?? 0),
         sellB2b: Boolean(r.sell_b2b),
         b2bPricePaise: Number(r.b2b_price_paise ?? 0),
+        b2bSharePercent: b2bMeta.b2bSharePercent,
+        b2bDemoTestIds: b2bMeta.b2bDemoTestIds,
         isPublished: Boolean(r.is_published),
         sortOrder: Number(r.sort_order ?? 0),
         testIds: tests.map((t) => String(t.id)),
@@ -5043,6 +5128,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.isPublished,
       ],
     );
+    if (data.b2bSharePercent !== undefined || data.b2bDemoTestIds !== undefined) {
+      await upsertMartFolderB2bMeta(user.id, id, {
+        b2bSharePercent: data.b2bSharePercent,
+        b2bDemoTestIds: data.b2bDemoTestIds,
+      });
+    }
     const folders = await loadTeacherMartFolders(user.id);
     const folder = folders.find((f) => f.id === id) ?? null;
     response.status(201).json({ folder, folders });
@@ -5087,6 +5178,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         user.id,
       ],
     );
+    if (data.b2bSharePercent !== undefined || data.b2bDemoTestIds !== undefined) {
+      await upsertMartFolderB2bMeta(user.id, id, {
+        b2bSharePercent: data.b2bSharePercent,
+        b2bDemoTestIds: data.b2bDemoTestIds,
+      });
+    }
     const folders = await loadTeacherMartFolders(user.id);
     const folder = folders.find((f) => f.id === id) ?? null;
     response.json({ folder, folders });
@@ -5890,6 +5987,50 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
 
+    // Load B2B partnership metadata (share % + creator-marked demo tests) for published B2B folders
+    const b2bMetaMap = new Map<string, MartFolderB2bMeta>();
+    const subfolderCountByRoot = new Map<string, number>();
+    if (folderIds.length > 0) {
+      const sellerIds = Array.from(new Set(folderRows.map((r) => String(r.teacher_id))));
+      const [metaRes, subCountRes] = await Promise.all([
+        database.query(
+          `SELECT name, description FROM mcq_studio_mart_folders
+            WHERE teacher_id = ANY($1::text[]) AND icon_key = '__b2b_meta__'`,
+          [sellerIds],
+        ),
+        database.query(
+          `SELECT id, parent_folder_id FROM mcq_studio_mart_folders
+            WHERE teacher_id = ANY($1::text[]) AND LEFT(COALESCE(icon_key, ''), 2) <> '__'`,
+          [sellerIds],
+        ),
+      ]);
+      for (const mr of metaRes.rows) {
+        b2bMetaMap.set(String(mr.name), parseB2bMetaRow(mr.description));
+      }
+      const childrenMap = new Map<string, string[]>();
+      for (const s of subCountRes.rows) {
+        if (s.parent_folder_id) {
+          const p = String(s.parent_folder_id);
+          const arr = childrenMap.get(p) ?? [];
+          arr.push(String(s.id));
+          childrenMap.set(p, arr);
+        }
+      }
+      for (const rootId of folderIds) {
+        let count = 0;
+        const stack = [...(childrenMap.get(rootId) ?? [])];
+        const seen = new Set<string>();
+        while (stack.length > 0) {
+          const cur = stack.pop()!;
+          if (seen.has(cur)) continue;
+          seen.add(cur);
+          count += 1;
+          for (const ch of childrenMap.get(cur) ?? []) stack.push(ch);
+        }
+        subfolderCountByRoot.set(rootId, count);
+      }
+    }
+
     // 2) Published B2B Individual Tests / PYQs
     const { rows: testRows } = await database.query(
       `SELECT f.*,
@@ -5919,6 +6060,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           const id = String(r.id);
           const tests = folderTestsMap.get(id) ?? [];
           const totalQuestions = tests.reduce((sum, t) => sum + t.questionCount, 0);
+          const meta = b2bMetaMap.get(id) ?? { b2bSharePercent: 40, b2bDemoTestIds: [] };
+          const demoIdSet = new Set(meta.b2bDemoTestIds);
+          const demoTests = tests.filter((t) => demoIdSet.has(t.id));
           return {
             sourceType: 'folder' as const,
             id,
@@ -5927,9 +6071,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             subject: tests[0]?.subject || 'Multi-Subject Pack',
             examLevel: tests[0]?.examLevel || 'Course Batch',
             b2bPricePaise: Number(r.b2b_price_paise ?? 0),
+            b2bSharePercent: meta.b2bSharePercent,
+            subfolderCount: subfolderCountByRoot.get(id) ?? 0,
+            demoTestIds: meta.b2bDemoTestIds,
+            demoTestCount: demoTests.length,
             testCount: tests.length,
             questionCount: totalQuestions,
-            sampleTests: tests.slice(0, 5),
+            sampleTests: tests.slice(0, 5).map((t) => ({ ...t, isDemo: demoIdSet.has(t.id) })),
             academyName: String(r.academy_name ?? 'Academy'),
             academyLogoUrl: String(r.academy_logo_url ?? ''),
             channelHandle: String(r.channel_handle ?? ''),
@@ -5947,6 +6095,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         subject: String(r.subject ?? 'General'),
         examLevel: String(r.exam_level ?? 'Competitive Exam'),
         b2bPricePaise: Number(r.price_paise ?? 0),
+        b2bSharePercent: Number(r.b2b_share_percent ?? 40),
+        subfolderCount: 0,
+        demoTestIds: [String(r.id)],
+        demoTestCount: 1,
         testCount: 1,
         questionCount: Number(r.question_count ?? 0),
         sampleTests: [
@@ -5956,6 +6108,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             subject: String(r.subject ?? 'General'),
             examLevel: String(r.exam_level ?? ''),
             questionCount: Number(r.question_count ?? 0),
+            isDemo: true,
           },
         ],
         academyName: String(r.academy_name ?? 'Academy'),
@@ -5970,11 +6123,244 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.set('Cache-Control', 'no-store').json({ items });
   }));
 
+  // View Test Series details (folder structure, test counts, and creator-marked B2B Demo Test preview)
+  router.get('/mcq-studio/universe-mela/:sourceType/:sourceId/preview', requireMcqAuth, asyncRoute(async (request, response) => {
+    const sourceType = request.params.sourceType === 'folder' ? 'folder' : request.params.sourceType === 'test' ? 'test' : null;
+    const sourceId = String(request.params.sourceId ?? '').trim();
+    const requestedDemoTestId = typeof request.query.demoTestId === 'string' ? request.query.demoTestId.trim() : '';
+    if (!sourceType || !UUID_OR_ID.test(sourceId)) {
+      throw new HttpError(400, 'Invalid B2B test series preview request.', 'VALIDATION_ERROR');
+    }
+
+    if (sourceType === 'folder') {
+      const { rows } = await database.query(
+        `SELECT f.*,
+                COALESCE(ch.channel_name, t.full_name, 'Creator Academy') AS academy_name,
+                COALESCE(ch.logo_url, t.logo_url, '') AS academy_logo_url,
+                COALESCE(t.full_name, 'Educator') AS teacher_name
+           FROM mcq_studio_mart_folders f
+           LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+           LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+          WHERE f.id = $1 AND f.is_published = true AND f.sell_b2b = true
+          LIMIT 1`,
+        [sourceId],
+      );
+      const root = rows[0];
+      if (!root) throw new HttpError(404, 'B2B test series not found.', 'NOT_FOUND');
+      const sellerId = String(root.teacher_id);
+      const [allFoldersRes, metaRes] = await Promise.all([
+        database.query(
+          `SELECT id, parent_folder_id, name, description, sort_order
+             FROM mcq_studio_mart_folders
+            WHERE teacher_id = $1 AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
+            ORDER BY sort_order ASC, created_at ASC`,
+          [sellerId],
+        ),
+        database.query(
+          `SELECT description FROM mcq_studio_mart_folders
+            WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+            LIMIT 1`,
+          [sellerId, sourceId],
+        ),
+      ]);
+      const meta = metaRes.rows[0] ? parseB2bMetaRow(metaRes.rows[0].description) : { b2bSharePercent: 40, b2bDemoTestIds: [] };
+      const demoIdSet = new Set(meta.b2bDemoTestIds);
+      const byParent = new Map<string, Array<{ id: string; parentFolderId: string | null; name: string; description: string }>>();
+      const folderById = new Map<string, { id: string; parentFolderId: string | null; name: string; description: string }>();
+      for (const r of allFoldersRes.rows) {
+        const item = {
+          id: String(r.id),
+          parentFolderId: r.parent_folder_id ? String(r.parent_folder_id) : null,
+          name: String(r.name),
+          description: String(r.description ?? ''),
+        };
+        folderById.set(item.id, item);
+        if (item.parentFolderId) {
+          const list = byParent.get(item.parentFolderId) ?? [];
+          list.push(item);
+          byParent.set(item.parentFolderId, list);
+        }
+      }
+      const treeIds: string[] = [];
+      const orderedNodes: Array<{ id: string; parentFolderId: string | null; name: string; description: string; depth: number }> = [];
+      const walk = (fid: string, depth: number, visited: Set<string>) => {
+        if (visited.has(fid)) return;
+        visited.add(fid);
+        const node = folderById.get(fid);
+        if (!node) return;
+        treeIds.push(fid);
+        orderedNodes.push({ ...node, depth });
+        for (const ch of byParent.get(fid) ?? []) walk(ch.id, depth + 1, visited);
+      };
+      walk(sourceId, 0, new Set());
+
+      const { rows: linkRows } = await database.query(
+        `SELECT l.mart_folder_id, qf.id, qf.name, qf.subject, qf.exam_level, qf.duration_minutes, qf.language,
+                COALESCE(cnt.q_count, 0)::int AS question_count
+           FROM mcq_studio_mart_folder_tests l
+           JOIN mcq_studio_question_folders qf ON qf.id = l.test_folder_id
+           LEFT JOIN (
+             SELECT folder_id, COUNT(*)::int AS q_count
+               FROM mcq_studio_bank_questions
+              GROUP BY folder_id
+           ) cnt ON cnt.folder_id = qf.id
+          WHERE l.mart_folder_id = ANY($1::text[])
+          ORDER BY l.sort_order ASC, l.created_at ASC`,
+        [treeIds],
+      );
+      const testsByFolder = new Map<string, Array<{ id: string; name: string; subject: string; examLevel: string; language: string; durationMinutes: number; questionCount: number; isDemo: boolean }>>();
+      const validDemoTestIds = new Set<string>();
+      for (const lr of linkRows) {
+        const fid = String(lr.mart_folder_id);
+        const tid = String(lr.id);
+        const isDemo = demoIdSet.has(tid);
+        if (isDemo) validDemoTestIds.add(tid);
+        const list = testsByFolder.get(fid) ?? [];
+        list.push({
+          id: tid,
+          name: String(lr.name),
+          subject: String(lr.subject ?? 'General'),
+          examLevel: String(lr.exam_level ?? ''),
+          language: String(lr.language ?? 'English'),
+          durationMinutes: Number(lr.duration_minutes ?? 30),
+          questionCount: Number(lr.question_count ?? 0),
+          isDemo,
+        });
+        testsByFolder.set(fid, list);
+      }
+
+      let demoPreview: { testId: string; testName: string; questions: Array<Record<string, unknown>> } | null = null;
+      const targetDemoId = requestedDemoTestId && validDemoTestIds.has(requestedDemoTestId)
+        ? requestedDemoTestId
+        : Array.from(validDemoTestIds)[0] ?? '';
+      if (targetDemoId) {
+        const [tRes, qRes] = await Promise.all([
+          database.query('SELECT id, name FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1', [targetDemoId]),
+          database.query(
+            `SELECT id, question_text, question_image_url, options_json, correct_index, explanation, difficulty, section_name
+               FROM mcq_studio_bank_questions
+              WHERE folder_id = $1
+              ORDER BY created_at ASC
+              LIMIT 25`,
+            [targetDemoId],
+          ),
+        ]);
+        if (tRes.rows[0]) {
+          demoPreview = {
+            testId: String(tRes.rows[0].id),
+            testName: String(tRes.rows[0].name),
+            questions: qRes.rows.map((q) => ({
+              id: String(q.id),
+              questionText: String(q.question_text ?? ''),
+              questionImageUrl: String(q.question_image_url ?? ''),
+              options: Array.isArray(q.options_json) ? q.options_json.map(String) : [],
+              correctIndex: Number(q.correct_index ?? 0),
+              explanation: String(q.explanation ?? ''),
+              difficulty: String(q.difficulty ?? 'Medium'),
+              sectionName: String(q.section_name ?? 'Section A'),
+            })),
+          };
+        }
+      }
+
+      response.set('Cache-Control', 'no-store').json({
+        sourceType: 'folder',
+        id: sourceId,
+        title: String(root.name),
+        description: String(root.description ?? ''),
+        academyName: String(root.academy_name ?? 'Academy'),
+        academyLogoUrl: String(root.academy_logo_url ?? ''),
+        teacherName: String(root.teacher_name ?? 'Educator'),
+        b2bPricePaise: Number(root.b2b_price_paise ?? 0),
+        b2bSharePercent: meta.b2bSharePercent,
+        folders: orderedNodes.map((n) => ({
+          ...n,
+          tests: testsByFolder.get(n.id) ?? [],
+        })),
+        demoPreview,
+      });
+      return;
+    }
+
+    // Individual B2B Test preview (first 5 sample questions)
+    const { rows: tRows } = await database.query(
+      `SELECT f.*,
+              COALESCE(cnt.q_count, 0)::int AS question_count,
+              COALESCE(ch.channel_name, t.full_name, 'Creator Academy') AS academy_name,
+              COALESCE(ch.logo_url, t.logo_url, '') AS academy_logo_url,
+              COALESCE(t.full_name, 'Educator') AS teacher_name
+         FROM mcq_studio_question_folders f
+         LEFT JOIN (SELECT folder_id, COUNT(*)::int AS q_count FROM mcq_studio_bank_questions GROUP BY folder_id) cnt ON cnt.folder_id = f.id
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+        WHERE f.id = $1 AND f.is_published = true AND (f.distribution_mode = 'b2b' OR f.allow_pyq_purchase = true)
+        LIMIT 1`,
+      [sourceId],
+    );
+    const testRow = tRows[0];
+    if (!testRow) throw new HttpError(404, 'B2B test not found.', 'NOT_FOUND');
+    const { rows: qRows } = await database.query(
+      `SELECT id, question_text, question_image_url, options_json, correct_index, explanation, difficulty, section_name
+         FROM mcq_studio_bank_questions
+        WHERE folder_id = $1
+        ORDER BY created_at ASC
+        LIMIT 5`,
+      [sourceId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      sourceType: 'test',
+      id: sourceId,
+      title: String(testRow.name),
+      description: String(testRow.description ?? ''),
+      academyName: String(testRow.academy_name ?? 'Academy'),
+      academyLogoUrl: String(testRow.academy_logo_url ?? ''),
+      teacherName: String(testRow.teacher_name ?? 'Educator'),
+      b2bPricePaise: Number(testRow.price_paise ?? 0),
+      b2bSharePercent: Number(testRow.b2b_share_percent ?? 40),
+      folders: [
+        {
+          id: sourceId,
+          parentFolderId: null,
+          name: String(testRow.name),
+          description: String(testRow.description ?? ''),
+          depth: 0,
+          tests: [
+            {
+              id: sourceId,
+              name: String(testRow.name),
+              subject: String(testRow.subject ?? 'General'),
+              examLevel: String(testRow.exam_level ?? ''),
+              language: String(testRow.language ?? 'English'),
+              durationMinutes: Number(testRow.duration_minutes ?? 30),
+              questionCount: Number(testRow.question_count ?? 0),
+              isDemo: true,
+            },
+          ],
+        },
+      ],
+      demoPreview: {
+        testId: sourceId,
+        testName: String(testRow.name),
+        questions: qRows.map((q) => ({
+          id: String(q.id),
+          questionText: String(q.question_text ?? ''),
+          questionImageUrl: String(q.question_image_url ?? ''),
+          options: Array.isArray(q.options_json) ? q.options_json.map(String) : [],
+          correctIndex: Number(q.correct_index ?? 0),
+          explanation: String(q.explanation ?? ''),
+          difficulty: String(q.difficulty ?? 'Medium'),
+          sectionName: String(q.section_name ?? 'Section A'),
+        })),
+      },
+    });
+  }));
+
   router.post('/mcq-studio/universe-mela/purchase-import', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const body = (request.body ?? {}) as Record<string, unknown>;
     const sourceType = body.sourceType === 'folder' ? 'folder' : body.sourceType === 'test' ? 'test' : null;
     const sourceId = String(body.sourceId ?? '').trim();
+    const importMode = body.importMode === 'upfront' ? 'upfront' : 'partnership';
     const targetFolderId = typeof body.targetFolderId === 'string' && body.targetFolderId.trim()
       ? body.targetFolderId.trim()
       : null;
@@ -6056,8 +6442,31 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'No tests found inside this B2B pack.', 'VALIDATION_ERROR');
     }
 
-    // Wallet settlement for paid B2B packs (uses buyer's wallet2_test_paise earnings balance)
-    if (pricePaise > 0) {
+    // Resolve creator's B2B Partnership Split % (default 40% creator / 60% partner)
+    let creatorSharePercent = 40;
+    if (sourceType === 'folder') {
+      const metaRes = await database.query(
+        `SELECT description FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+          LIMIT 1`,
+        [sellerId, sourceId],
+      );
+      if (metaRes.rows[0]) {
+        creatorSharePercent = parseB2bMetaRow(metaRes.rows[0].description).b2bSharePercent;
+      }
+    } else {
+      const pctRes = await database.query(
+        'SELECT b2b_share_percent FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        [sourceId],
+      );
+      if (pctRes.rows[0]) {
+        creatorSharePercent = Math.max(0, Math.min(90, Number(pctRes.rows[0].b2b_share_percent ?? 40)));
+      }
+    }
+
+    // Wallet settlement ONLY for explicit upfront purchase mode when pricePaise > 0.
+    // Partnership Split mode imports with ₹0 upfront and records the creator split %.
+    if (importMode === 'upfront' && pricePaise > 0) {
       await ensureWallet(user.id);
       const { rows: debitRows } = await database.query(
         `UPDATE mcq_studio_wallets
@@ -6070,7 +6479,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       if (!debitRows[0]) {
         throw new HttpError(
           402,
-          `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Add balance or choose a Free B2B pack.`,
+          `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Choose Partnership Split Import (₹0 upfront) or recharge wallet.`,
           'INSUFFICIENT_BALANCE',
         );
       }
@@ -6103,18 +6512,21 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       );
       const newTid = `mcqf-${randomUUID().slice(0, 12)}`;
       const newSlug = `${String(src.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${randomUUID().slice(0, 6)}`;
+      const partnerLabel = importMode === 'partnership'
+        ? `Partner ${100 - creatorSharePercent}/${creatorSharePercent}`
+        : 'B2B';
       const { rows: insertedT } = await database.query(
         `INSERT INTO mcq_studio_question_folders (
            id, teacher_id, name, subject, chapter_name, exam_level, language,
            visibility, is_free, price_paise, category, share_slug,
            shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
-           target_question_count, duration_minutes, distribution_mode
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private')
+           target_question_count, duration_minutes, distribution_mode, b2b_share_percent
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private',$13)
          RETURNING *`,
         [
           newTid,
           user.id,
-          `${String(src.name)} (B2B)`,
+          `${String(src.name)} (${partnerLabel})`,
           String(src.subject ?? 'General'),
           String(src.chapter_name ?? ''),
           String(src.exam_level ?? 'Competitive Exam'),
@@ -6124,6 +6536,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           String(src.description ?? ''),
           Number(src.target_question_count ?? Math.max(1, qRows.length)),
           Number(src.duration_minutes ?? Math.max(1, qRows.length)),
+          importMode === 'partnership' ? creatorSharePercent : 0,
         ],
       );
       let qCount = 0;

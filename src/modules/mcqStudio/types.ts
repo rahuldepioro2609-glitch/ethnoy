@@ -212,6 +212,7 @@ export interface McqChannelProfile {
   bannerTagline: string;
   accentColor: string;
   logoUrl?: string;
+  bannerUrl?: string;
   isPublic: boolean;
   followerCount: number;
   isFollowing?: boolean;
@@ -490,6 +491,8 @@ export interface McqMartFolderItem {
   b2cPricePaise: number;
   sellB2b: boolean;
   b2bPricePaise: number;
+  b2bSharePercent?: number;
+  b2bDemoTestIds?: string[];
   isPublished: boolean;
   sortOrder: number;
   testIds: string[];

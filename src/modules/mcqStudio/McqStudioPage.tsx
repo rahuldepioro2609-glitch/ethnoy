@@ -2365,6 +2365,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       b2cPriceInr?: number;
       sellB2b?: boolean;
       b2bPriceInr?: number;
+      b2bSharePercent?: number;
+      b2bDemoTestIds?: string[];
       isPublished?: boolean;
     },
   ) => {
@@ -5084,6 +5086,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           <StudentChannelMartFolders
                             channelName={viewedChannel.channelName}
                             channelHandle={viewedChannel.handle}
+                            academyBannerUrl={viewedChannel.bannerUrl || ''}
+                            academyLogoUrl={viewedChannel.logoUrl || ''}
                             martFolders={viewedChannelMartFolders}
                             onAttemptTest={(testId) => void openMcqMartBankTest(testId)}
                             onShareFolder={(folderName) =>
@@ -6430,6 +6434,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'mcq-mart' && (
               <LiveMcqMartManager
                 channel={myChannel}
+                academyBannerUrl={academyBannerUrl}
                 martFolders={martFolders}
                 allTests={qbFolders}
                 busy={martFolderBusy}

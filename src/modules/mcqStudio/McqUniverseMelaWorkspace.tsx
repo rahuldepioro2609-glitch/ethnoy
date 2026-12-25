@@ -6,10 +6,15 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Folder,
+  FolderOpen,
   IndianRupee,
+  Layers,
   Loader2,
+  Percent,
+  Play,
   QrCode,
   RefreshCw,
   Search,
@@ -32,6 +37,10 @@ export interface UniverseMelaItem {
   subject: string;
   examLevel: string;
   b2bPricePaise: number;
+  b2bSharePercent?: number;
+  subfolderCount?: number;
+  demoTestIds?: string[];
+  demoTestCount?: number;
   testCount: number;
   questionCount: number;
   sampleTests: Array<{
@@ -40,6 +49,7 @@ export interface UniverseMelaItem {
     subject: string;
     examLevel: string;
     questionCount: number;
+    isDemo?: boolean;
   }>;
   academyName: string;
   academyLogoUrl: string;
@@ -47,6 +57,51 @@ export interface UniverseMelaItem {
   teacherName: string;
   isOwn: boolean;
   updatedAt: string | null;
+}
+
+interface PreviewDemoQuestion {
+  id: string;
+  questionText: string;
+  questionImageUrl: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  difficulty: string;
+  sectionName: string;
+}
+
+interface TestSeriesPreviewPayload {
+  sourceType: 'folder' | 'test';
+  id: string;
+  title: string;
+  description: string;
+  academyName: string;
+  academyLogoUrl: string;
+  teacherName: string;
+  b2bPricePaise: number;
+  b2bSharePercent: number;
+  folders: Array<{
+    id: string;
+    parentFolderId: string | null;
+    name: string;
+    description: string;
+    depth: number;
+    tests: Array<{
+      id: string;
+      name: string;
+      subject: string;
+      examLevel: string;
+      language: string;
+      durationMinutes: number;
+      questionCount: number;
+      isDemo: boolean;
+    }>;
+  }>;
+  demoPreview: {
+    testId: string;
+    testName: string;
+    questions: PreviewDemoQuestion[];
+  } | null;
 }
 
 interface McqUniverseMelaWorkspaceProps {
@@ -80,22 +135,31 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'folder' | 'test'>('all');
-  const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
+  const [priceFilter, setPriceFilter] = useState<'all' | 'partnership' | 'paid'>('all');
 
+  // View Test Series modal state
+  const [viewingItem, setViewingItem] = useState<UniverseMelaItem | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<TestSeriesPreviewPayload | null>(null);
+  const [demoAnswers, setDemoAnswers] = useState<Record<string, number>>({});
+  const [showDemoSolutions, setShowDemoSolutions] = useState(false);
+
+  // Import modal state
   const [buyingItem, setBuyingItem] = useState<UniverseMelaItem | null>(null);
+  const [importMode, setImportMode] = useState<'partnership' | 'upfront'>('partnership');
   const [selectedTargetFolderId, setSelectedTargetFolderId] = useState('');
   const [paymentMode, setPaymentMode] = useState<'wallet' | 'gateway'>('wallet');
   const [purchasing, setPurchasing] = useState(false);
 
   const buyingUpiUri = useMemo(() => {
-    if (!buyingItem || buyingItem.b2bPricePaise <= 0) return '';
+    if (!buyingItem || buyingItem.b2bPricePaise <= 0 || importMode !== 'upfront') return '';
     return buildUpiUri({
       upiId,
       payeeName: upiPayeeName,
       amountPaise: Math.max(100, Math.round(buyingItem.b2bPricePaise)),
       note: `ELTNOY B2B ${buyingItem.title}`.slice(0, 48),
     });
-  }, [buyingItem, upiId, upiPayeeName]);
+  }, [buyingItem, importMode, upiId, upiPayeeName]);
 
   const buyingQrSvg = useMemo(() => {
     if (!buyingUpiUri) return '';
@@ -125,13 +189,16 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
   };
 
   useEffect(() => {
-    if (!buyingItem) return;
+    if (!buyingItem && !viewingItem) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !purchasing) setBuyingItem(null);
+      if (e.key === 'Escape' && !purchasing) {
+        setBuyingItem(null);
+        setViewingItem(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [buyingItem, purchasing]);
+  }, [buyingItem, viewingItem, purchasing]);
 
   const loadMela = useCallback(async () => {
     setLoading(true);
@@ -148,6 +215,32 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
   useEffect(() => {
     void loadMela();
   }, [loadMela]);
+
+  const openViewSeries = async (item: UniverseMelaItem, demoTestId?: string) => {
+    setViewingItem(item);
+    setPreviewLoading(true);
+    setDemoAnswers({});
+    setShowDemoSolutions(false);
+    try {
+      const qs = demoTestId ? `?demoTestId=${encodeURIComponent(demoTestId)}` : '';
+      const res = await apiRequest<TestSeriesPreviewPayload>(
+        `/api/mcq-studio/universe-mela/${encodeURIComponent(item.sourceType)}/${encodeURIComponent(item.id)}/preview${qs}`,
+      );
+      setPreviewData(res);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not load Test Series preview.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const openImportModal = (item: UniverseMelaItem) => {
+    setViewingItem(null);
+    setBuyingItem(item);
+    setImportMode('partnership');
+    setSelectedTargetFolderId('');
+    setPaymentMode(item.b2bPricePaise > 0 && walletBalancePaise < item.b2bPricePaise ? 'gateway' : 'wallet');
+  };
 
   const folderPaths = useMemo(() => {
     const byId = new Map(myFolders.map((f) => [f.id, f]));
@@ -170,7 +263,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
       if (typeFilter !== 'all' && item.sourceType !== typeFilter) return false;
-      if (priceFilter === 'free' && item.b2bPricePaise > 0) return false;
+      if (priceFilter === 'partnership' && item.b2bPricePaise > 0) return false;
       if (priceFilter === 'paid' && item.b2bPricePaise <= 0) return false;
       if (!q) return true;
       return (
@@ -199,6 +292,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
         body: JSON.stringify({
           sourceType: buyingItem.sourceType,
           sourceId: buyingItem.id,
+          importMode,
           targetFolderId: selectedTargetFolderId || null,
         }),
       });
@@ -212,14 +306,19 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
       const destLabel = selectedTargetFolderId
         ? folderPaths.find((f) => f.id === selectedTargetFolderId)?.label || 'selected folder'
         : 'Test List';
+      const creatorPct = buyingItem.b2bSharePercent ?? 40;
+      const modeText =
+        importMode === 'partnership'
+          ? ` on ${100 - creatorPct}%/${creatorPct}% Partnership Split (₹0 upfront)`
+          : '';
       notify(
         'ok',
-        `Imported ${res.importedTestCount} test(s) (${res.importedQuestionCount} MCQs) into ${destLabel}!`,
+        `Imported ${res.importedTestCount} test(s) (${res.importedQuestionCount} MCQs) into ${destLabel}${modeText}!`,
       );
       setBuyingItem(null);
       setSelectedTargetFolderId('');
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Purchase & import failed.');
+      notify('err', err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setPurchasing(false);
     }
@@ -234,13 +333,13 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="max-w-2xl">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-[#0B1942]">
-              <Store className="h-3.5 w-3.5" /> B2B Creator Exchange
+              <Store className="h-3.5 w-3.5" /> B2B Creator Partnership Exchange
             </span>
             <h1 className="mt-2.5 text-2xl font-black tracking-tight sm:text-3xl">
               MCQ <span className="text-amber-300">Universe Mela</span>
             </h1>
             <p className="mt-1 text-xs font-medium text-blue-100/90 leading-relaxed">
-              Explore verified B2B MCQ Packs, Course Batches &amp; PYQ sets shared by educators across MCQCast. Purchase &amp; import any test directly into your own Course Folder in 1 click.
+              Inspect verified B2B Test Series folders, try creator-marked B2B Demo Tests before importing, and partner on a percentage revenue split with ₹0 upfront cost.
             </p>
           </div>
           <div className="flex flex-col items-end gap-2">
@@ -309,9 +408,9 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
             {(
               [
-                { id: 'all', label: 'Any Price' },
-                { id: 'free', label: 'Free B2B' },
-                { id: 'paid', label: 'Paid B2B' },
+                { id: 'all', label: 'All Terms' },
+                { id: 'partnership', label: '₹0 Split Only' },
+                { id: 'paid', label: 'Has Upfront Option' },
               ] as const
             ).map((opt) => (
               <button
@@ -345,13 +444,16 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
             No B2B MCQ Material Found
           </h2>
           <p className="mt-1 max-w-md text-xs font-medium text-slate-500">
-            Creators who enable <strong>Sell B2B</strong> on their Live MCQ Mart folders or tests appear here automatically so other academies can purchase &amp; import them.
+            Creators who enable <strong>B2B (Partner Academies)</strong> on their Live MCQ Mart folders or tests appear here automatically so other academies can preview Demo Tests and import on Partnership Split.
           </p>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredItems.map((item) => {
             const priceInr = Math.round(item.b2bPricePaise) / 100;
+            const creatorPct = item.b2bSharePercent ?? 40;
+            const partnerPct = Math.max(0, 100 - creatorPct);
+            const demoCount = item.demoTestCount ?? 0;
             return (
               <div
                 key={`${item.sourceType}-${item.id}`}
@@ -397,7 +499,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                             : 'bg-emerald-100 text-emerald-800'
                         }`}
                       >
-                        {item.sourceType === 'folder' ? 'B2B Folder Pack' : 'B2B Test'}
+                        {item.sourceType === 'folder' ? 'B2B Course Pack' : 'B2B Test'}
                       </span>
                     </div>
 
@@ -421,13 +523,33 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                       <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
                         {item.testCount} Test{item.testCount === 1 ? '' : 's'} · {item.questionCount} MCQs
                       </span>
+                      {(item.subfolderCount ?? 0) > 0 && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
+                          {item.subfolderCount} Folders
+                        </span>
+                      )}
+                      {demoCount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">
+                          <Eye className="h-3 w-3" /> {demoCount} Demo Test{demoCount === 1 ? '' : 's'}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Partnership Split Banner */}
+                    <div className="flex items-center justify-between rounded-2xl border border-purple-200 bg-purple-50/70 px-3 py-2">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-black text-purple-900">
+                        <Percent className="h-3.5 w-3.5 text-purple-600" /> Partnership Split
+                      </span>
+                      <span className="text-[11px] font-black text-[#6D28D9]">
+                        {partnerPct}% You / {creatorPct}% Creator
+                      </span>
                     </div>
 
                     {/* Sample Included Tests */}
                     {item.sampleTests.length > 0 && (
                       <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-2.5 space-y-1">
                         <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                          Included Preview
+                          Included Tests Preview
                         </p>
                         {item.sampleTests.slice(0, 3).map((st) => (
                           <div
@@ -437,6 +559,11 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                             <span className="inline-flex min-w-0 items-center gap-1.5">
                               <FileText className="h-3 w-3 shrink-0 text-[#7C3AED]" />
                               <span className="truncate">{st.name}</span>
+                              {st.isDemo && (
+                                <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.2 text-[9px] font-black text-emerald-800">
+                                  DEMO
+                                </span>
+                              )}
                             </span>
                             <span className="shrink-0 text-[10px] font-bold text-slate-500">
                               {st.questionCount} Qs
@@ -448,40 +575,36 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                   </div>
                 </div>
 
-                {/* Footer Price + Action */}
-                <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase text-slate-400">B2B License</p>
-                    <p className="inline-flex items-center text-base font-black text-[#0B1942]">
-                      {priceInr > 0 ? (
-                        <>
-                          <IndianRupee className="h-3.5 w-3.5" />
-                          {priceInr}
-                        </>
-                      ) : (
-                        <span className="text-emerald-600">FREE B2B</span>
-                      )}
-                    </p>
+                {/* Footer Terms + Actions */}
+                <div className="space-y-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-extrabold text-emerald-700">₹0 Upfront (Split)</span>
+                    {priceInr > 0 && (
+                      <span className="font-bold text-slate-500">or ₹{priceInr} one-time</span>
+                    )}
                   </div>
-
-                  {item.isOwn ? (
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-slate-200/80 px-3 py-2 text-[11px] font-black text-slate-600">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Your Listing
-                    </span>
-                  ) : (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setBuyingItem(item);
-                        setSelectedTargetFolderId('');
-                        setPaymentMode(item.b2bPricePaise > 0 && walletBalancePaise < item.b2bPricePaise ? 'gateway' : 'wallet');
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
+                      onClick={() => void openViewSeries(item)}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-extrabold text-[#6D28D9] hover:bg-purple-50 cursor-pointer"
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      {priceInr > 0 ? 'Buy & Import' : 'Import Free'}
+                      <Eye className="h-3.5 w-3.5" /> View Test Series
                     </button>
-                  )}
+                    {item.isOwn ? (
+                      <span className="inline-flex items-center gap-1 rounded-xl bg-slate-200/80 px-3 py-2 text-[11px] font-black text-slate-600">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Yours
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openImportModal(item)}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Import
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -489,7 +612,236 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
         </div>
       )}
 
-      {/* ================= PURCHASE & IMPORT TO FOLDER MODAL ================= */}
+      {/* ================= VIEW TEST SERIES & DEMO TEST PREVIEW MODAL ================= */}
+      {viewingItem && (
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setViewingItem(null); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#D8C7FF] bg-white shadow-2xl">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-[#FAF8FF] to-white px-6 py-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-purple-800">
+                    <Building2 className="h-3 w-3" /> {viewingItem.academyName}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
+                    <Percent className="h-3 w-3" /> {100 - (previewData?.b2bSharePercent ?? viewingItem.b2bSharePercent ?? 40)}% Partner / {previewData?.b2bSharePercent ?? viewingItem.b2bSharePercent ?? 40}% Creator Split
+                  </span>
+                </div>
+                <h2 className="mt-1.5 text-lg font-black text-[#0B1942]">{viewingItem.title}</h2>
+                <p className="text-xs text-slate-500">
+                  Inspect folder structure, test counts, and try creator-marked B2B Demo Tests before importing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6">
+              {previewLoading && !previewData ? (
+                <div className="flex min-h-[220px] items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                  <Loader2 className="h-5 w-5 animate-spin text-[#7C3AED]" /> Loading Test Series structure...
+                </div>
+              ) : previewData ? (
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                  {/* Left: Folder Tree & Tests List */}
+                  <div className="space-y-3 lg:col-span-5">
+                    <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-500">
+                      <Layers className="h-3.5 w-3.5 text-[#7C3AED]" /> Folder Structure &amp; Tests
+                    </h3>
+                    <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+                      {previewData.folders.map((folder) => (
+                        <div
+                          key={folder.id}
+                          style={{ marginLeft: `${Math.min(folder.depth, 3) * 12}px` }}
+                          className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
+                              <FolderOpen className="h-3.5 w-3.5 text-[#6D28D9]" />
+                              {folder.name}
+                            </span>
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              {folder.tests.length} test{folder.tests.length === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                          {folder.tests.length > 0 && (
+                            <div className="mt-2 space-y-1.5">
+                              {folder.tests.map((t) => {
+                                const isActiveDemo = previewData.demoPreview?.testId === t.id;
+                                return (
+                                  <div
+                                    key={t.id}
+                                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                                      isActiveDemo
+                                        ? 'border-purple-300 bg-purple-50'
+                                        : 'border-slate-200/80 bg-white'
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="truncate font-bold text-[#0B1942]">{t.name}</p>
+                                      <p className="text-[10px] text-slate-500">
+                                        {t.subject} · {t.questionCount} Qs · {t.durationMinutes} min
+                                      </p>
+                                    </div>
+                                    {t.isDemo ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => void openViewSeries(viewingItem, t.id)}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-black text-white hover:bg-emerald-700 cursor-pointer"
+                                      >
+                                        <Play className="h-2.5 w-2.5" /> {isActiveDemo ? 'Viewing' : 'Demo'}
+                                      </button>
+                                    ) : (
+                                      <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-0.5 text-[9.5px] font-bold text-slate-500">
+                                        Included
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Right: Creator-Marked B2B Demo Test Live Preview */}
+                  <div className="space-y-3 lg:col-span-7">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-500">
+                        <Eye className="h-3.5 w-3.5 text-emerald-600" />
+                        {previewData.demoPreview
+                          ? `B2B Demo Preview: ${previewData.demoPreview.testName}`
+                          : 'B2B Demo Test Preview'}
+                      </h3>
+                      {previewData.demoPreview && previewData.demoPreview.questions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowDemoSolutions((v) => !v)}
+                          className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-[10.5px] font-extrabold text-purple-800 hover:bg-purple-100 cursor-pointer"
+                        >
+                          {showDemoSolutions ? 'Hide Answer Key' : 'Show Answer Key'}
+                        </button>
+                      )}
+                    </div>
+
+                    {previewLoading ? (
+                      <div className="flex min-h-[200px] items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-500">
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#7C3AED]" /> Loading demo questions...
+                      </div>
+                    ) : previewData.demoPreview && previewData.demoPreview.questions.length > 0 ? (
+                      <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
+                        {previewData.demoPreview.questions.map((q, qIdx) => {
+                          const picked = demoAnswers[q.id];
+                          return (
+                            <div
+                              key={q.id}
+                              className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-black text-[#6D28D9]">
+                                  Q{qIdx + 1} · {q.sectionName || 'Section A'}
+                                </span>
+                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                  {q.difficulty}
+                                </span>
+                              </div>
+                              <p className="text-xs font-bold leading-relaxed text-[#0B1942] whitespace-pre-line">
+                                {q.questionText}
+                              </p>
+                              {q.questionImageUrl && (
+                                <img
+                                  src={q.questionImageUrl}
+                                  alt={`Question ${qIdx + 1}`}
+                                  className="max-h-40 rounded-xl border border-slate-200 object-contain"
+                                />
+                              )}
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                {q.options.map((opt, oIdx) => {
+                                  const isSelected = picked === oIdx;
+                                  const isCorrect = q.correctIndex === oIdx;
+                                  let cls = 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-300';
+                                  if (showDemoSolutions || picked !== undefined) {
+                                    if (isCorrect) cls = 'border-emerald-400 bg-emerald-50 text-emerald-900 font-black';
+                                    else if (isSelected) cls = 'border-rose-300 bg-rose-50 text-rose-800';
+                                  }
+                                  return (
+                                    <button
+                                      key={oIdx}
+                                      type="button"
+                                      onClick={() => setDemoAnswers((prev) => ({ ...prev, [q.id]: oIdx }))}
+                                      className={`flex items-start gap-2 rounded-xl border px-2.5 py-2 text-left text-[11px] font-semibold transition cursor-pointer ${cls}`}
+                                    >
+                                      <span className="font-black">{String.fromCharCode(65 + oIdx)}.</span>
+                                      <span>{opt}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {(showDemoSolutions || picked !== undefined) && q.explanation && (
+                                <div className="rounded-xl bg-blue-50/70 px-3 py-2 text-[11px] font-medium text-blue-950">
+                                  <strong>Explanation:</strong> {q.explanation}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex min-h-[200px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+                        <Eye className="h-8 w-8 text-slate-300" />
+                        <p className="mt-2 text-xs font-black text-[#0B1942]">
+                          No Demo Test Marked by Creator Yet
+                        </p>
+                        <p className="mt-1 max-w-xs text-[11px] text-slate-500">
+                          You can still review the full folder &amp; test structure on the left and import this series on a ₹0 upfront Partnership Split.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
+              <p className="text-[11px] font-bold text-slate-600">
+                Partnership Split: <span className="text-[#6D28D9]">{100 - (viewingItem.b2bSharePercent ?? 40)}% You / {viewingItem.b2bSharePercent ?? 40}% Creator</span> · ₹0 Upfront
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setViewingItem(null)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                {!viewingItem.isOwn && (
+                  <button
+                    type="button"
+                    onClick={() => openImportModal(viewingItem)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#1D5CE5] px-5 py-2 text-xs font-black text-white shadow-xs hover:brightness-110 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Import on Partnership Split
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= PARTNERSHIP SPLIT / PURCHASE & IMPORT TO FOLDER MODAL ================= */}
       {buyingItem && (
         <div
           onClick={(e) => { if (e.target === e.currentTarget && !purchasing) setBuyingItem(null); }}
@@ -499,7 +851,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-purple-800">
-                  <Building2 className="h-3 w-3" /> B2B Import
+                  <Building2 className="h-3 w-3" /> B2B Partnership Import
                 </span>
                 <h3 className="mt-1.5 text-base font-black text-[#0B1942]">
                   {buyingItem.title}
@@ -517,31 +869,74 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
               </button>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold text-slate-500">B2B Import Price</p>
-                <p className="text-lg font-black text-[#0B1942]">
-                  {buyingItem.b2bPricePaise > 0
-                    ? `₹${Math.round(buyingItem.b2bPricePaise) / 100}`
-                    : 'FREE'}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-[11px] font-bold text-slate-500">Your Wallet</p>
-                <p
-                  className={`text-sm font-black ${
-                    walletBalancePaise >= buyingItem.b2bPricePaise
-                      ? 'text-emerald-700'
-                      : 'text-rose-600'
+            {/* Import Mode Selector: Partnership Split (₹0 Upfront) vs Optional One-Time Buyout */}
+            <div className="space-y-2">
+              <div className={`grid gap-2 ${buyingItem.b2bPricePaise > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                <button
+                  type="button"
+                  onClick={() => setImportMode('partnership')}
+                  className={`rounded-2xl border p-3 text-left transition cursor-pointer ${
+                    importMode === 'partnership'
+                      ? 'border-[#7C3AED] bg-purple-50/70 ring-1 ring-[#7C3AED]'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  ₹{walletInr.toFixed(0)}
-                </p>
+                  <p className="inline-flex items-center gap-1 text-[10.5px] font-black text-[#6D28D9]">
+                    <Percent className="h-3 w-3" /> Partnership Split
+                  </p>
+                  <p className="mt-1 text-base font-black text-emerald-700">₹0 Upfront</p>
+                  <p className="mt-0.5 text-[10px] font-bold text-slate-600">
+                    {100 - (buyingItem.b2bSharePercent ?? 40)}% You / {buyingItem.b2bSharePercent ?? 40}% Creator
+                  </p>
+                </button>
+
+                {buyingItem.b2bPricePaise > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('upfront')}
+                    className={`rounded-2xl border p-3 text-left transition cursor-pointer ${
+                      importMode === 'upfront'
+                        ? 'border-[#1D5CE5] bg-blue-50/70 ring-1 ring-[#1D5CE5]'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="inline-flex items-center gap-1 text-[10.5px] font-black text-[#1D5CE5]">
+                      <IndianRupee className="h-3 w-3" /> One-Time License
+                    </p>
+                    <p className="mt-1 text-base font-black text-[#0B1942]">
+                      ₹{Math.round(buyingItem.b2bPricePaise) / 100}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-bold text-slate-600">
+                      100% Revenue Yours
+                    </p>
+                  </button>
+                )}
               </div>
             </div>
 
-            {buyingItem.b2bPricePaise > 0 && (
+            {importMode === 'upfront' && buyingItem.b2bPricePaise > 0 && (
               <div className="space-y-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-500">One-Time Price</p>
+                    <p className="text-base font-black text-[#0B1942]">
+                      ₹{Math.round(buyingItem.b2bPricePaise) / 100}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11px] font-bold text-slate-500">Your Wallet</p>
+                    <p
+                      className={`text-sm font-black ${
+                        walletBalancePaise >= buyingItem.b2bPricePaise
+                          ? 'text-emerald-700'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      ₹{walletInr.toFixed(0)}
+                    </p>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
                   <button
                     type="button"
@@ -647,7 +1042,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                 ))}
               </select>
               <p className="text-[10.5px] font-medium text-slate-500">
-                Imported tests are cloned into your account so you can edit questions, rename, or publish to your own students.
+                Imported tests are cloned into your account so you can publish them inside your own Student Live MCQ Mart.
               </p>
             </div>
 
@@ -659,7 +1054,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
               >
                 Cancel
               </button>
-              {paymentMode === 'gateway' && buyingItem.b2bPricePaise > 0 && walletBalancePaise < buyingItem.b2bPricePaise ? (
+              {importMode === 'upfront' && paymentMode === 'gateway' && buyingItem.b2bPricePaise > 0 && walletBalancePaise < buyingItem.b2bPricePaise ? (
                 onOpenRecharge && (
                   <button
                     type="button"
@@ -676,7 +1071,7 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
               ) : (
                 <button
                   type="button"
-                  disabled={purchasing || walletBalancePaise < buyingItem.b2bPricePaise}
+                  disabled={purchasing || (importMode === 'upfront' && walletBalancePaise < buyingItem.b2bPricePaise)}
                   onClick={() => void handleConfirmPurchase()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-black text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
                 >
@@ -687,7 +1082,11 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                   ) : (
                     <>
                       <Sparkles className="h-3.5 w-3.5" />
-                      {buyingItem.b2bPricePaise > 0 ? 'Confirm Buy & Import' : 'Import Now'}
+                      {importMode === 'partnership'
+                        ? 'Confirm Partnership Import (₹0)'
+                        : buyingItem.b2bPricePaise > 0
+                          ? 'Confirm Buy & Import'
+                          : 'Import Now'}
                     </>
                   )}
                 </button>
