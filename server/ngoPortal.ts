@@ -3754,7 +3754,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT program_type, status, COUNT(*)::int AS total,
                 COALESCE(SUM(fee_paise), 0)::bigint AS total_fee_paise,
                 COUNT(*) FILTER (WHERE fee_paise > 0)::int AS paid_count
-         FROM ngo_program_applications WHERE institute_id = $1
+         FROM ngo_program_applications WHERE institute_id = $1 AND status <> 'rejected'
          GROUP BY program_type, status`,
         [instituteId],
       ),
@@ -3770,6 +3770,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
                 COUNT(*)::int AS total_count
          FROM ngo_donations
          WHERE institute_id = $1
+           AND status <> 'rejected'
            AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
            AND ${PURE_DONATION_SQL_FILTER}`,
         [instituteId],
@@ -3891,7 +3892,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               a.program_type, a.sub_category, a.form_data, a.status, a.review_notes, a.fee_paise, a.utr_number, a.created_at, a.updated_at
        FROM ngo_program_applications a
        LEFT JOIN users u ON u.id = a.user_id
-       WHERE a.institute_id = $1 ${typeFilter}
+       WHERE a.institute_id = $1 AND a.status <> 'rejected' ${typeFilter}
        ORDER BY a.created_at DESC
        LIMIT 200`,
       values,
@@ -3940,6 +3941,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
       const prev = existing.rows[0];
+      if (String(prev.status) === 'approved') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Approved application is locked and cannot be reverted or modified.' });
+        return;
+      }
       const { rows } = await client.query(
         `UPDATE ngo_program_applications
          SET status = $3, review_notes = $4, reviewed_by = $2, updated_at = now()
@@ -4635,6 +4641,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               status, review_notes, verified_at, created_at
        FROM ngo_donations
        WHERE institute_id = $1
+         AND status <> 'rejected'
          AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
          AND ${PURE_DONATION_SQL_FILTER}
        ORDER BY created_at DESC

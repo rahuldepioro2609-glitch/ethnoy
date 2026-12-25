@@ -670,7 +670,9 @@ export const NgoAdminPortal: React.FC = () => {
         body: JSON.stringify({ status }),
       });
       setDonations((prev) => {
-        const next = prev.map((d) => (d.id === donationId ? { ...d, ...res.donation } : d));
+        const next = status === 'rejected'
+          ? prev.filter((d) => d.id !== donationId)
+          : prev.map((d) => (d.id === donationId ? { ...d, ...res.donation } : d));
         setTotalVerifiedDonationPaise(
           next.filter((d) => d.status === 'verified').reduce((sum, d) => sum + Number(d.amount_paise || 0), 0),
         );
@@ -811,7 +813,10 @@ export const NgoAdminPortal: React.FC = () => {
         method: 'PATCH',
         body: JSON.stringify({ status, reviewNotes: reviewNotes[id] ?? '' }),
       });
-      setNotice(`Application marked as ${status.replace(/_/g, ' ')}.`);
+      if (status === 'rejected') {
+        setSelectedAppForReview((prev) => (prev?.id === id ? null : prev));
+      }
+      setNotice(status === 'rejected' ? 'Application rejected and removed from active list.' : `Application marked as ${status.replace(/_/g, ' ')}.`);
       await loadAll();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update application status.');
@@ -1240,7 +1245,7 @@ export const NgoAdminPortal: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-extrabold text-[#102B55]">Job Applications &amp; Fee Ledger</h3>
-              <p className="text-xs text-slate-500">All recruitment / job applications with applicant details, post, category, and verified fee payment IDs.</p>
+              <p className="text-xs text-slate-500">Compact list of active recruitment applications. Approved records are locked with printable Approval Slip.</p>
             </div>
             <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-right">
               <p className="text-[10px] font-bold uppercase text-sky-700">Total Job Fee Collected</p>
@@ -1248,87 +1253,84 @@ export const NgoAdminPortal: React.FC = () => {
             </div>
           </div>
           {jobApplicationsList.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No job applications submitted yet.</p>
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No active job applications.</p>
           ) : (
-            <div className="space-y-3">
-              {jobApplicationsList.map((app) => {
-                const fd = (app.form_data ?? {}) as Record<string, unknown>;
-                const jobPost = String(fd.jobPost || app.sub_category || 'Job Application');
-                const category = String(fd.category || '');
-                const mobile = app.applicant_mobile || String(fd.mobile || '');
-                const location = [fd.block, fd.district, fd.state].map((v) => String(v || '').trim()).filter(Boolean).join(', ');
-                const qualification = String(fd.qualification || '');
-                const gateway = String(fd.paymentGateway || (app.utr_number?.startsWith('pay_') ? 'razorpay' : 'upi_qr'));
-                const paymentRef = String(fd.razorpayPaymentId || app.utr_number || '');
-                return (
-                  <article key={app.id} className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-black text-[#102B55]">{app.application_code}</span>
-                          <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-extrabold text-sky-800">
-                            {jobPost}{category ? ` (${category})` : ''}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Ref Code</th>
+                    <th className="px-3 py-2.5">Applicant</th>
+                    <th className="px-3 py-2.5">Post &amp; Category</th>
+                    <th className="px-3 py-2.5">Fee / Payment</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {jobApplicationsList.map((app) => {
+                    const fd = (app.form_data ?? {}) as Record<string, unknown>;
+                    const jobPost = String(fd.jobPost || app.sub_category || 'Job Application');
+                    const category = String(fd.category || '');
+                    const mobile = app.applicant_mobile || String(fd.mobile || '');
+                    const paymentRef = String(fd.razorpayPaymentId || app.utr_number || '');
+                    const isApproved = app.status === 'approved';
+                    return (
+                      <tr key={app.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-mono font-bold text-[#102B55]">
+                          {app.application_code}
+                          <p className="text-[10px] font-normal text-slate-400">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-bold text-slate-900">{app.applicant_name}</p>
+                          <p className="text-[11px] text-slate-500">{[mobile, app.contact_email].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700">
+                          <span className="font-semibold">{jobPost}</span>
+                          {category && <span className="ml-1 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">{category}</span>}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono">
+                          <span className="font-black text-[#087A35]">{app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}</span>
+                          {paymentRef && <p className="max-w-[160px] truncate text-[10px] text-slate-500" title={paymentRef}>{paymentRef}</p>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {app.status.replace(/_/g, ' ')}
                           </span>
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-emerald-800">
-                            Fee: {app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-extrabold text-[#1E1B4B]">{app.applicant_name}</h4>
-                        <p className="text-xs text-slate-600">
-                          {[mobile, app.contact_email || 'No email', new Date(app.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}
-                        </p>
-                        {(location || qualification) && (
-                          <p className="text-[11px] text-slate-500">
-                            {[qualification ? `Qualification: ${qualification}` : '', location].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
-                        {paymentRef && (
-                          <p className="font-mono text-[11px] text-slate-600">
-                            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 uppercase">{gateway}</span>{' '}
-                            {paymentRef}
-                          </p>
-                        )}
-                      </div>
-                      <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${
-                        app.status === 'approved'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : app.status === 'rejected'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {app.status.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <input
-                        value={reviewNotes[app.id] ?? app.review_notes ?? ''}
-                        onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                        placeholder="Optional review note…"
-                        className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAppForReview(app)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
-                      >
-                        <Eye className="h-3.5 w-3.5" /> Full Form &amp; Docs
-                      </button>
-                      {app.status === 'approved' && (
-                        <button
-                          type="button"
-                          onClick={() => openApprovalSlip(app)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                        >
-                          <Printer className="h-3.5 w-3.5" /> Approval Slip
-                        </button>
-                      )}
-                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
-                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
-                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
-                    </div>
-                  </article>
-                );
-              })}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppForReview(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <Eye className="h-3 w-3" /> Form
+                            </button>
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalSlip(app)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Printer className="h-3 w-3" /> Slip
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Review</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06622A]">Approve</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -1340,7 +1342,7 @@ export const NgoAdminPortal: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-extrabold text-[#5B21B6]">Scholarship Applications &amp; Fee Ledger</h3>
-              <p className="text-xs text-slate-500">Dedicated list of scholarship applications with registration code, class/scheme, exam details, and verified fee payment IDs.</p>
+              <p className="text-xs text-slate-500">Compact list of active scholarship applications. Approved records are locked with printable Approval Slip.</p>
             </div>
             <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-2 text-right">
               <p className="text-[10px] font-bold uppercase text-violet-700">Total Scholarship Fee</p>
@@ -1348,86 +1350,82 @@ export const NgoAdminPortal: React.FC = () => {
             </div>
           </div>
           {scholarshipApplicationsList.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No scholarship applications submitted yet.</p>
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No active scholarship applications.</p>
           ) : (
-            <div className="space-y-3">
-              {scholarshipApplicationsList.map((app) => {
-                const fd = (app.form_data ?? {}) as Record<string, unknown>;
-                const scheme = Array.isArray(fd.selectedClasses)
-                  ? (fd.selectedClasses as unknown[]).join(', ')
-                  : String(app.sub_category || 'Scholarship');
-                const mobile = app.applicant_mobile || String(fd.mobile || '');
-                const school = String(fd.schoolName || '');
-                const regNo = String(fd.registrationNumber || '');
-                const examMeta = [fd.testType, fd.examMedium, fd.examCentreFirst].map((v) => String(v || '').trim()).filter(Boolean).join(' · ');
-                const paymentRef = String(fd.razorpayPaymentId || app.utr_number || fd.paymentRef || '');
-                const gateway = String(fd.paymentMethod || (paymentRef.startsWith('pay_') ? 'razorpay' : 'upi_qr'));
-                return (
-                  <article key={app.id} className="rounded-xl border border-slate-200 bg-violet-50/20 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-black text-[#5B21B6]">{app.application_code}</span>
-                          {regNo && <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">Reg: {regNo}</span>}
-                          <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-extrabold text-violet-800">{scheme}</span>
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-emerald-800">
-                            Fee: {app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Ref Code</th>
+                    <th className="px-3 py-2.5">Student</th>
+                    <th className="px-3 py-2.5">Class / Scheme</th>
+                    <th className="px-3 py-2.5">Fee / Payment</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {scholarshipApplicationsList.map((app) => {
+                    const fd = (app.form_data ?? {}) as Record<string, unknown>;
+                    const scheme = Array.isArray(fd.selectedClasses)
+                      ? (fd.selectedClasses as unknown[]).join(', ')
+                      : String(app.sub_category || 'Scholarship');
+                    const mobile = app.applicant_mobile || String(fd.mobile || '');
+                    const paymentRef = String(fd.razorpayPaymentId || app.utr_number || fd.paymentRef || '');
+                    const isApproved = app.status === 'approved';
+                    return (
+                      <tr key={app.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-mono font-bold text-[#5B21B6]">
+                          {app.application_code}
+                          <p className="text-[10px] font-normal text-slate-400">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-bold text-slate-900">{app.applicant_name}</p>
+                          <p className="text-[11px] text-slate-500">{[mobile, app.contact_email].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700 font-semibold">{scheme}</td>
+                        <td className="px-3 py-2.5 font-mono">
+                          <span className="font-black text-[#087A35]">{app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}</span>
+                          {paymentRef && <p className="max-w-[160px] truncate text-[10px] text-slate-500" title={paymentRef}>{paymentRef}</p>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {app.status.replace(/_/g, ' ')}
                           </span>
-                        </div>
-                        <h4 className="text-sm font-extrabold text-[#1E1B4B]">{app.applicant_name}</h4>
-                        <p className="text-xs text-slate-600">
-                          {[mobile, app.contact_email || 'No email', new Date(app.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}
-                        </p>
-                        {(school || examMeta) && (
-                          <p className="text-[11px] text-slate-500">{[school, examMeta].filter(Boolean).join(' · ')}</p>
-                        )}
-                        {paymentRef && (
-                          <p className="font-mono text-[11px] text-slate-600">
-                            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 uppercase">{gateway}</span>{' '}
-                            {paymentRef}
-                          </p>
-                        )}
-                      </div>
-                      <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${
-                        app.status === 'approved'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : app.status === 'rejected'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {app.status.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <input
-                        value={reviewNotes[app.id] ?? app.review_notes ?? ''}
-                        onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                        placeholder="Optional review note…"
-                        className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAppForReview(app)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
-                      >
-                        <Eye className="h-3.5 w-3.5" /> Full Form &amp; Docs
-                      </button>
-                      {app.status === 'approved' && (
-                        <button
-                          type="button"
-                          onClick={() => openApprovalSlip(app)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                        >
-                          <Printer className="h-3.5 w-3.5" /> Approval Slip
-                        </button>
-                      )}
-                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
-                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
-                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
-                    </div>
-                  </article>
-                );
-              })}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppForReview(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <Eye className="h-3 w-3" /> Form
+                            </button>
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalSlip(app)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Printer className="h-3 w-3" /> Slip
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Review</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06622A]">Approve</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -1450,63 +1448,79 @@ export const NgoAdminPortal: React.FC = () => {
             </select>
           </div>
           {filteredApps.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No applications found.</p>
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No active applications found.</p>
           ) : (
-            <div className="space-y-3">
-              {filteredApps.map((app) => (
-                <article key={app.id} className="rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs font-bold uppercase text-[#5B21B6]">{app.program_type.replace(/_/g, ' ')} · {app.application_code}</p>
-                        {app.fee_paise > 0 && (
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-extrabold text-emerald-800">
-                            Fee: {formatInrFromPaise(app.fee_paise)}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Ref Code</th>
+                    <th className="px-3 py-2.5">Program</th>
+                    <th className="px-3 py-2.5">Applicant</th>
+                    <th className="px-3 py-2.5">Fee</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredApps.map((app) => {
+                    const isApproved = app.status === 'approved';
+                    return (
+                      <tr key={app.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-mono font-bold text-[#102B55]">
+                          {app.application_code}
+                          <p className="text-[10px] font-normal text-slate-400">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#5B21B6]">
+                            {app.program_type.replace(/_/g, ' ')}
                           </span>
-                        )}
-                      </div>
-                      <h4 className="text-sm font-extrabold text-[#1E1B4B]">{app.applicant_name}</h4>
-                      <p className="text-xs text-slate-500">
-                        {[app.applicant_mobile, app.contact_email || 'No email', new Date(app.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}
-                      </p>
-                    </div>
-                    <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${
-                      app.status === 'approved'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : app.status === 'rejected'
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-slate-100 text-slate-700'
-                    }`}>{app.status.replace(/_/g, ' ')}</span>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <input
-                      value={reviewNotes[app.id] ?? app.review_notes ?? ''}
-                      onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                      placeholder="Optional review note…"
-                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAppForReview(app)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
-                    >
-                      <Eye className="h-3.5 w-3.5" /> Full Form &amp; Docs
-                    </button>
-                    {app.status === 'approved' && (
-                      <button
-                        type="button"
-                        onClick={() => openApprovalSlip(app)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-                      >
-                        <Printer className="h-3.5 w-3.5" /> Approval Slip
-                      </button>
-                    )}
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
-                  </div>
-                </article>
-              ))}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-bold text-slate-900">{app.applicant_name}</p>
+                          <p className="text-[11px] text-slate-500">{[app.applicant_mobile, app.contact_email].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono font-black text-[#087A35]">
+                          {app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {app.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppForReview(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <Eye className="h-3 w-3" /> Form
+                            </button>
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalSlip(app)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Printer className="h-3 w-3" /> Slip
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Review</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06622A]">Approve</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -3160,26 +3174,34 @@ export const NgoAdminPortal: React.FC = () => {
 
               {/* Modal Action Footer */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
-                <input
-                  value={reviewNotes[app.id] ?? app.review_notes ?? ''}
-                  onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                  placeholder="Optional review note…"
-                  className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  {app.status === 'approved' && (
+                {app.status === 'approved' ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approved &amp; Locked
+                    </span>
                     <button
                       type="button"
                       onClick={() => openApprovalSlip(app)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#087A35] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]"
                     >
-                      <Printer className="h-3.5 w-3.5" /> Print / Download Slip
+                      <Printer className="h-3.5 w-3.5" /> Print / Download Approval Slip
                     </button>
-                  )}
-                  <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
-                  <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
-                  <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
-                </div>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      value={reviewNotes[app.id] ?? app.review_notes ?? ''}
+                      onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                      placeholder="Optional review note…"
+                      className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
