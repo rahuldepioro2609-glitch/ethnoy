@@ -488,16 +488,43 @@ function shuffleQuestionsPreservingPassages<T extends { questionText: string }>(
   return units.flat();
 }
 
-function parsePdfMetaRow(rawDesc: unknown): { isPrintable: boolean } {
+type PdfMartMeta = {
+  isPrintable: boolean;
+  authorName: string;
+  coverImageUrl: string;
+  batchName: string;
+};
+
+const DEFAULT_PDF_META: PdfMartMeta = {
+  isPrintable: false,
+  authorName: '',
+  coverImageUrl: '',
+  batchName: '',
+};
+
+function parsePdfMetaRow(rawDesc: unknown): PdfMartMeta {
   try {
-    const parsed = JSON.parse(String(rawDesc ?? '{}')) as { isPrintable?: unknown };
-    return { isPrintable: Boolean(parsed?.isPrintable) };
+    const parsed = JSON.parse(String(rawDesc ?? '{}')) as Record<string, unknown>;
+    return {
+      isPrintable: Boolean(parsed?.isPrintable),
+      authorName: typeof parsed?.authorName === 'string' ? parsed.authorName.trim().slice(0, 120) : '',
+      coverImageUrl: typeof parsed?.coverImageUrl === 'string' ? parsed.coverImageUrl.trim().slice(0, 450_000) : '',
+      batchName: typeof parsed?.batchName === 'string' ? parsed.batchName.trim().slice(0, 80) : '',
+    };
   } catch {
-    return { isPrintable: false };
+    return { ...DEFAULT_PDF_META };
   }
 }
 
-function mapPdfMartRow(r: Row, isPrintable = false) {
+function mapPdfMartRow(r: Row, metaOrPrintable: Partial<PdfMartMeta> | boolean = false) {
+  const meta: PdfMartMeta = typeof metaOrPrintable === 'boolean'
+    ? { ...DEFAULT_PDF_META, isPrintable: metaOrPrintable }
+    : {
+        isPrintable: Boolean(metaOrPrintable.isPrintable),
+        authorName: String(metaOrPrintable.authorName ?? ''),
+        coverImageUrl: String(metaOrPrintable.coverImageUrl ?? ''),
+        batchName: String(metaOrPrintable.batchName ?? ''),
+      };
   return {
     id: String(r.id),
     teacherId: String(r.teacher_id),
@@ -512,7 +539,10 @@ function mapPdfMartRow(r: Row, isPrintable = false) {
     compressedSizeBytes: Number(r.compressed_size_bytes ?? 0),
     compressionRatioPercent: Number(r.compression_ratio_percent ?? 0),
     isActive: Boolean(r.is_active),
-    isPrintable: Boolean(isPrintable),
+    isPrintable: meta.isPrintable,
+    authorName: meta.authorName,
+    coverImageUrl: meta.coverImageUrl,
+    batchName: meta.batchName,
     createdAt: iso(r.created_at) ?? '',
     updatedAt: iso(r.updated_at) ?? '',
   };
@@ -1169,7 +1199,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     ]);
     const pubBannerRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_banner__');
     const pubLogoRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_logo__');
-    const pubPdfMetaMap = new Map<string, { isPrintable: boolean }>();
+    const pubPdfMetaMap = new Map<string, PdfMartMeta>();
     for (const r of brandingRes.rows) {
       if (String(r.icon_key) === '__pdf_meta__') {
         pubPdfMetaMap.set(String(r.name), parsePdfMetaRow(r.description));
@@ -1214,7 +1244,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         createdAt: iso(r.created_at) ?? '',
         updatedAt: iso(r.updated_at) ?? '',
       })),
-      pdfMartItems: pdfMartRes.rows.map((r) => mapPdfMartRow(r, pubPdfMetaMap.get(String(r.id))?.isPrintable ?? false)),
+      pdfMartItems: pdfMartRes.rows.map((r) => mapPdfMartRow(r, pubPdfMetaMap.get(String(r.id)) ?? DEFAULT_PDF_META)),
       martFolders: await (async () => {
         const allFolders = await loadTeacherMartFolders(channel.userId);
         const byId = new Map(allFolders.map((f) => [f.id, f]));
@@ -4125,7 +4155,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     description: z.string().trim().max(600).optional().default(''),
     fileUrl: z.string().trim().min(4, 'Enter a valid PDF or Drive URL').max(1200),
     priceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
+    isActive: z.boolean().optional().default(true),
     isPrintable: z.boolean().optional().default(false),
+    authorName: z.string().trim().max(120).optional().default(''),
+    coverImageUrl: z.string().trim().max(450_000).optional().default(''),
+    batchName: z.string().trim().max(80).optional().default(''),
   }).strict();
 
   const pdfMartUpdateSchema = z.object({
@@ -4136,6 +4170,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     priceInr: z.coerce.number().min(0).max(50_000).optional(),
     isActive: z.boolean().optional(),
     isPrintable: z.boolean().optional(),
+    authorName: z.string().trim().max(120).optional(),
+    coverImageUrl: z.string().trim().max(450_000).optional(),
+    batchName: z.string().trim().max(80).optional(),
   }).strict();
 
   router.get('/mcq-studio/question-bank', requireMcqAuth, asyncRoute(async (request, response) => {
@@ -4540,27 +4577,38 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY + AUTO-COMPRESSOR, 90/10 SPLIT) =================
-  const loadPdfMetaMap = async (teacherId: string): Promise<Map<string, { isPrintable: boolean }>> => {
+  const loadPdfMetaMap = async (teacherId: string): Promise<Map<string, PdfMartMeta>> => {
     const metaRes = await database.query(
       `SELECT name, description FROM mcq_studio_mart_folders
         WHERE teacher_id = $1 AND icon_key = '__pdf_meta__'`,
       [teacherId],
     );
-    const map = new Map<string, { isPrintable: boolean }>();
+    const map = new Map<string, PdfMartMeta>();
     for (const r of metaRes.rows) {
       map.set(String(r.name), parsePdfMetaRow(r.description));
     }
     return map;
   };
 
-  const upsertPdfMeta = async (teacherId: string, pdfId: string, isPrintable: boolean) => {
-    const payload = JSON.stringify({ isPrintable: Boolean(isPrintable) });
+  const upsertPdfMeta = async (
+    teacherId: string,
+    pdfId: string,
+    patch: Partial<PdfMartMeta>,
+  ): Promise<PdfMartMeta> => {
     const existing = await database.query(
-      `SELECT id FROM mcq_studio_mart_folders
+      `SELECT id, description FROM mcq_studio_mart_folders
         WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2
         LIMIT 1`,
       [teacherId, pdfId],
     );
+    const cur = existing.rows[0] ? parsePdfMetaRow(existing.rows[0].description) : { ...DEFAULT_PDF_META };
+    const next: PdfMartMeta = {
+      isPrintable: patch.isPrintable !== undefined ? Boolean(patch.isPrintable) : cur.isPrintable,
+      authorName: patch.authorName !== undefined ? String(patch.authorName).trim().slice(0, 120) : cur.authorName,
+      coverImageUrl: patch.coverImageUrl !== undefined ? String(patch.coverImageUrl).trim().slice(0, 450_000) : cur.coverImageUrl,
+      batchName: patch.batchName !== undefined ? String(patch.batchName).trim().slice(0, 80) : cur.batchName,
+    };
+    const payload = JSON.stringify(next);
     if (existing.rows[0]) {
       await database.query(
         'UPDATE mcq_studio_mart_folders SET description = $1, updated_at = now() WHERE id = $2',
@@ -4576,6 +4624,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         [rowId, teacherId, pdfId, payload],
       );
     }
+    return next;
   };
 
   router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
@@ -4591,7 +4640,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       loadPdfMetaMap(user.id),
     ]);
     response.set('Cache-Control', 'no-store').json({
-      items: pdfRes.rows.map((r) => mapPdfMartRow(r, metaMap.get(String(r.id))?.isPrintable ?? false)),
+      items: pdfRes.rows.map((r) => mapPdfMartRow(r, metaMap.get(String(r.id)) ?? DEFAULT_PDF_META)),
     });
   }));
 
@@ -4602,16 +4651,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const pricePaise = Math.round(data.priceInr * 100);
     const { rows } = await database.query(
       `INSERT INTO mcq_studio_pdf_mart (
-         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent, is_active
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        RETURNING *`,
-      [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT],
+      [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT, data.isActive !== false],
     );
-    if (data.isPrintable) {
-      await upsertPdfMeta(user.id, id, true);
-    }
+    const meta = await upsertPdfMeta(user.id, id, {
+      isPrintable: Boolean(data.isPrintable),
+      authorName: data.authorName || '',
+      coverImageUrl: data.coverImageUrl || '',
+      batchName: data.batchName || '',
+    });
     response.status(201).json({
-      item: mapPdfMartRow(rows[0], Boolean(data.isPrintable)),
+      item: mapPdfMartRow(rows[0], meta),
     });
   }));
 
@@ -4631,6 +4683,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const qDesc = typeof request.query.description === 'string' ? request.query.description : undefined;
     const qPrice = typeof request.query.priceInr === 'string' ? request.query.priceInr : undefined;
     const qPrintable = typeof request.query.isPrintable === 'string' ? request.query.isPrintable : undefined;
+    const qAuthor = typeof request.query.authorName === 'string' ? request.query.authorName : undefined;
+    const qBatch = typeof request.query.batchName === 'string' ? request.query.batchName : undefined;
+    const qActive = typeof request.query.isActive === 'string' ? request.query.isActive : undefined;
     const hdrOrQuery = (hdr: unknown, q: string | undefined): string => {
       const h = typeof hdr === 'string' ? hdr.trim() : '';
       return h || (q ?? '');
@@ -4641,10 +4696,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
     const rawSubject = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-subject'], qSubject), 'General').trim().slice(0, 80) || 'General';
     const rawDesc = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-description'], qDesc), '').trim().slice(0, 500);
+    const rawAuthor = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-author'], qAuthor), '').trim().slice(0, 120);
+    const rawBatch = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-batch'], qBatch), '').trim().slice(0, 80);
     const priceInr = Math.max(0, Math.min(50_000, Number(hdrOrQuery(request.headers['x-pdf-price-inr'], qPrice) || 0) || 0));
     const pricePaise = Math.round(priceInr * 100);
     const rawPrintable = (hdrOrQuery(request.headers['x-pdf-printable'], qPrintable) || 'false').trim().toLowerCase();
     const isPrintable = rawPrintable === 'true' || rawPrintable === '1';
+    const rawActive = (hdrOrQuery(request.headers['x-pdf-active'], qActive) || 'true').trim().toLowerCase();
+    const isActiveUpload = rawActive !== 'false' && rawActive !== '0';
 
     const dir = pdfMartDir();
     await fs.mkdir(dir, { recursive: true });
@@ -4731,12 +4790,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         ],
       );
 
-      if (isPrintable) {
-        await upsertPdfMeta(user.id, id, true);
+      if (!isActiveUpload) {
+        await database.query('UPDATE mcq_studio_pdf_mart SET is_active = false WHERE id = $1 AND teacher_id = $2', [id, user.id]);
+        if (rows[0]) rows[0].is_active = false;
       }
+      const meta = await upsertPdfMeta(user.id, id, {
+        isPrintable,
+        authorName: rawAuthor,
+        batchName: rawBatch,
+      });
 
       response.status(201).json({
-        item: mapPdfMartRow(rows[0], isPrintable),
+        item: mapPdfMartRow(rows[0], meta),
         compression: {
           originalBytes: receivedBytes,
           compressedBytes: comp.finalBytes,
@@ -4788,16 +4853,25 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         user.id,
       ],
     );
-    let isPrintable = false;
-    if (typeof data.isPrintable === 'boolean') {
-      await upsertPdfMeta(user.id, id, data.isPrintable);
-      isPrintable = data.isPrintable;
+    let pdfMeta: PdfMartMeta;
+    if (
+      typeof data.isPrintable === 'boolean' ||
+      data.authorName !== undefined ||
+      data.coverImageUrl !== undefined ||
+      data.batchName !== undefined
+    ) {
+      pdfMeta = await upsertPdfMeta(user.id, id, {
+        ...(typeof data.isPrintable === 'boolean' ? { isPrintable: data.isPrintable } : {}),
+        ...(data.authorName !== undefined ? { authorName: data.authorName } : {}),
+        ...(data.coverImageUrl !== undefined ? { coverImageUrl: data.coverImageUrl } : {}),
+        ...(data.batchName !== undefined ? { batchName: data.batchName } : {}),
+      });
     } else {
       const metaMap = await loadPdfMetaMap(user.id);
-      isPrintable = metaMap.get(id)?.isPrintable ?? false;
+      pdfMeta = metaMap.get(id) ?? { ...DEFAULT_PDF_META };
     }
     response.json({
-      item: mapPdfMartRow(rows[0], isPrintable),
+      item: mapPdfMartRow(rows[0], pdfMeta),
     });
   }));
 

@@ -463,6 +463,9 @@ export interface McqPdfMartItem {
   compressionRatioPercent?: number;
   isActive: boolean;
   isPrintable?: boolean;
+  authorName?: string;
+  coverImageUrl?: string;
+  batchName?: string;
   createdAt: string;
   updatedAt: string;
 }

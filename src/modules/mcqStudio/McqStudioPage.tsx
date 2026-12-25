@@ -2080,7 +2080,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     notify('ok', `Imported ${mapped.length} MCQs from Question Bank into your test!`);
   };
 
-  const handleCreatePdfMartItem = async (): Promise<boolean> => {
+  const handleCreatePdfMartItem = async (extra?: {
+    authorName?: string;
+    coverImageUrl?: string;
+    batchName?: string;
+    isActive?: boolean;
+  }): Promise<boolean> => {
     if (!isSignedIn) {
       openTeacherAuth('login');
       return false;
@@ -2100,6 +2105,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           fileUrl: martUrl.trim(),
           priceInr: Math.max(0, Number(martPriceInr) || 0),
           isPrintable: martPrintable,
+          authorName: extra?.authorName?.trim() || '',
+          coverImageUrl: extra?.coverImageUrl || '',
+          batchName: extra?.batchName?.trim() || '',
+          isActive: extra?.isActive !== false,
         }),
       });
       setPdfMartItems((prev) => [res.item, ...prev]);
@@ -2117,7 +2126,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleUploadPdfToMart = async (): Promise<boolean> => {
+  const handleUploadPdfToMart = async (extra?: {
+    authorName?: string;
+    coverImageUrl?: string;
+    batchName?: string;
+    isActive?: boolean;
+  }): Promise<boolean> => {
     if (!isSignedIn) {
       openTeacherAuth('login');
       return false;
@@ -2143,6 +2157,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         description: martDesc.trim(),
         priceInr: String(Math.max(0, Number(martPriceInr) || 0)),
         isPrintable: martPrintable ? 'true' : 'false',
+        authorName: extra?.authorName?.trim() || '',
+        batchName: extra?.batchName?.trim() || '',
+        isActive: extra?.isActive === false ? 'false' : 'true',
       });
       const resp = await fetch(`/api/mcq-studio/pdf-mart/upload?${qs.toString()}`, {
         method: 'POST',
@@ -2152,8 +2169,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           'x-pdf-title': encodeURIComponent(martTitle.trim()),
           'x-pdf-subject': encodeURIComponent(martSubject.trim() || 'General'),
           'x-pdf-description': encodeURIComponent(martDesc.trim()),
+          'x-pdf-author': encodeURIComponent(extra?.authorName?.trim() || ''),
+          'x-pdf-batch': encodeURIComponent(extra?.batchName?.trim() || ''),
           'x-pdf-price-inr': String(Math.max(0, Number(martPriceInr) || 0)),
           'x-pdf-printable': martPrintable ? 'true' : 'false',
+          'x-pdf-active': extra?.isActive === false ? 'false' : 'true',
         },
         body: martSelectedFile,
       });
@@ -2169,19 +2189,34 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       if (!resp.ok || !data.item) {
         throw new Error(data.error || `PDF upload failed (${resp.status}).`);
       }
-      setPdfMartItems((prev) => [data.item!, ...prev]);
+      let finalItem = data.item;
+      if (extra?.coverImageUrl) {
+        try {
+          const patchRes = await apiRequest<{ item: McqPdfMartItem }>(
+            `/api/mcq-studio/pdf-mart/${encodeURIComponent(finalItem.id)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ coverImageUrl: extra.coverImageUrl }),
+            },
+          );
+          if (patchRes.item) finalItem = patchRes.item;
+        } catch {
+          // Keep uploaded PDF even if cover image patch fails
+        }
+      }
+      setPdfMartItems((prev) => [finalItem, ...prev]);
       setMartTitle('');
       setMartDesc('');
       setMartSelectedFile(null);
       setMartPrintable(false);
-      const savedPct = data.compression?.savedPercent ?? data.item.compressionRatioPercent ?? 0;
-      const origSize = formatStorageBytes(data.compression?.originalSizeBytes ?? data.item.originalSizeBytes ?? 0);
-      const compSize = formatStorageBytes(data.compression?.compressedSizeBytes ?? data.item.compressedSizeBytes ?? 0);
+      const savedPct = data.compression?.savedPercent ?? finalItem.compressionRatioPercent ?? 0;
+      const origSize = formatStorageBytes(data.compression?.originalSizeBytes ?? finalItem.originalSizeBytes ?? 0);
+      const compSize = formatStorageBytes(data.compression?.compressedSizeBytes ?? finalItem.compressedSizeBytes ?? 0);
       notify(
         'ok',
         savedPct > 0
-          ? `"${data.item.title}" auto-compressed from ${origSize} → ${compSize} (${savedPct}% space saved)!`
-          : `"${data.item.title}" uploaded & optimized (${compSize}) to PDF Mart!`,
+          ? `"${finalItem.title}" auto-compressed from ${origSize} → ${compSize} (${savedPct}% space saved)!`
+          : `"${finalItem.title}" uploaded & optimized (${compSize}) to PDF Mart!`,
       );
       return true;
     } catch (err) {
@@ -2203,6 +2238,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       priceInr?: number;
       isActive?: boolean;
       isPrintable?: boolean;
+      authorName?: string;
+      coverImageUrl?: string;
+      batchName?: string;
     },
   ): Promise<boolean> => {
     setMartBusy(true);
@@ -5232,6 +5270,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     {channelSubTab === 'pdf-mart' && (
                       <PdfMartStudentStorefront
                         channelName={viewedChannel.channelName}
+                        academyBannerUrl={viewedChannel.bannerUrl}
                         pdfMartItems={viewedChannelPdfMart}
                         sessionNotes={viewedChannelNotes}
                         onShare={shareLink}
@@ -6614,6 +6653,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <PdfMartTeacherWorkspace
                 items={pdfMartItems}
                 academyName={myChannel?.channelName || teacherAccount?.channelName || 'ELTNOY Academy'}
+                academyBannerUrl={academyBannerUrl}
                 martBusy={martBusy}
                 martMode={martMode}
                 setMartMode={setMartMode}

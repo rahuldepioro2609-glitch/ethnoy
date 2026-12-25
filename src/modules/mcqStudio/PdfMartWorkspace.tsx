@@ -5,6 +5,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Copy,
   Edit3,
   ExternalLink,
@@ -12,15 +14,20 @@ import {
   EyeOff,
   FileText,
   FileUp,
+  Folder,
   HardDrive,
+  ImagePlus,
   IndianRupee,
   LayoutGrid,
   List,
   Lock,
   Maximize2,
   Minimize2,
+  Pause,
+  Play,
   Plus,
   Printer,
+  RotateCw,
   Search,
   Share2,
   ShieldCheck,
@@ -28,10 +35,12 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  User,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { readImageFileAsDataUrl } from './mcqFormats';
 import {
   MCQ_PLATFORM_COMMISSION_PERCENT,
   type McqNoteItem,
@@ -58,34 +67,45 @@ function formatDateShort(iso: string): string {
   }
 }
 
-const SUBJECT_THEMES: Array<{ keywords: string[]; gradient: string; badge: string; accent: string }> = [
+const SUBJECT_THEMES: Array<{
+  keywords: string[];
+  gradient: string;
+  spine: string;
+  badge: string;
+  accent: string;
+}> = [
   {
     keywords: ['math', 'quant', 'aptitude', 'algebra', 'geometry'],
     gradient: 'from-[#0F172A] via-[#1E3A8A] to-[#2563EB]',
+    spine: '#0B1D4F',
     badge: 'bg-blue-50 text-blue-700 border-blue-200',
     accent: 'text-blue-200',
   },
   {
     keywords: ['science', 'physics', 'chem', 'bio', 'neet', 'jee'],
     gradient: 'from-[#064E3B] via-[#0F766E] to-[#0D9488]',
+    spine: '#04382B',
     badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     accent: 'text-emerald-200',
   },
   {
     keywords: ['gs', 'gk', 'history', 'polity', 'geo', 'upsc', 'psc', 'current'],
     gradient: 'from-[#451A03] via-[#92400E] to-[#B45309]',
+    spine: '#331202',
     badge: 'bg-amber-50 text-amber-800 border-amber-200',
     accent: 'text-amber-200',
   },
   {
     keywords: ['english', 'hindi', 'sanskrit', 'grammar', 'ctet', 'tet'],
     gradient: 'from-[#4C1D95] via-[#6D28D9] to-[#7C3AED]',
+    spine: '#35126B',
     badge: 'bg-purple-50 text-purple-700 border-purple-200',
     accent: 'text-purple-200',
   },
   {
     keywords: ['reason', 'computer', 'ssc', 'rail', 'bank'],
     gradient: 'from-[#1E1B4B] via-[#312E81] to-[#4338CA]',
+    spine: '#141136',
     badge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     accent: 'text-indigo-200',
   },
@@ -98,6 +118,7 @@ function getSubjectTheme(subject: string) {
   }
   return {
     gradient: 'from-[#0B1942] via-[#1E293B] to-[#334155]',
+    spine: '#07102B',
     badge: 'bg-slate-100 text-slate-700 border-slate-200',
     accent: 'text-slate-300',
   };
@@ -127,7 +148,8 @@ function toAbsoluteUrl(url: string): string {
 }
 
 /* ============================================================================
- * PROTECTED 3D BOOK-STYLE FLIPBOOK VIEWER (NO WEB DOWNLOAD, WATERMARK, AD SLOTS)
+ * PROTECTED 3D FLIPBUILDER-STYLE READABLE BOOK VIEWER
+ * (NO WEB DOWNLOAD, CREATOR-CONTROLLED PRINT, WATERMARK, AUTO-FLIP, AD SLOTS)
  * ========================================================================== */
 function toEmbeddableExternalUrl(rawUrl: string): string {
   const u = (rawUrl || '').trim();
@@ -143,6 +165,7 @@ function toEmbeddableExternalUrl(rawUrl: string): string {
 interface PdfFlipbookViewerProps {
   pdfId?: string;
   title: string;
+  authorName?: string;
   subject: string;
   description?: string;
   fileUrl: string;
@@ -157,6 +180,7 @@ interface PdfFlipbookViewerProps {
 const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
   pdfId,
   title,
+  authorName,
   subject,
   description,
   fileUrl,
@@ -179,6 +203,7 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [spreadMode, setSpreadMode] = useState<'double' | 'single'>('double');
   const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
+  const [autoFlip, setAutoFlip] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [notice, setNotice] = useState('');
   const [pageImgError, setPageImgError] = useState<Record<number, boolean>>({});
@@ -247,13 +272,25 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
       }
       if (dir) {
         setFlipDir(dir);
-        window.setTimeout(() => setFlipDir(null), 320);
+        window.setTimeout(() => setFlipDir(null), 340);
       }
       setCurrentPage(clamped);
       setPageInput(String(clamped));
     },
     [effectiveSpread, pageCount],
   );
+
+  const handleFirst = useCallback(() => {
+    if (currentPage <= 1) return;
+    setAutoFlip(false);
+    goToPage(1, 'prev');
+  }, [currentPage, goToPage]);
+
+  const handleLast = useCallback(() => {
+    if (pageCount <= 0 || currentPage + stepSize > pageCount) return;
+    setAutoFlip(false);
+    goToPage(pageCount, 'next');
+  }, [currentPage, goToPage, pageCount, stepSize]);
 
   const handlePrev = useCallback(() => {
     if (currentPage <= 1) return;
@@ -265,7 +302,20 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
     goToPage(currentPage + stepSize, 'next');
   }, [currentPage, goToPage, pageCount, stepSize]);
 
-  // Preload next 2 pages for smooth book flipping
+  // Auto-flip timer
+  useEffect(() => {
+    if (!autoFlip || !hasStoredPdf || pageCount <= 1) return;
+    const timer = window.setInterval(() => {
+      if (currentPage + stepSize > pageCount) {
+        setAutoFlip(false);
+      } else {
+        goToPage(currentPage + stepSize, 'next');
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [autoFlip, currentPage, goToPage, hasStoredPdf, pageCount, stepSize]);
+
+  // Preload next 3 pages for smooth book flipping
   useEffect(() => {
     if (!hasStoredPdf || !pdfId || pageCount <= 0) return;
     const preloadPages = [currentPage + 1, currentPage + 2, currentPage + 3].filter((p) => p <= pageCount);
@@ -299,9 +349,11 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
+        setAutoFlip(false);
         handleNext();
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
+        setAutoFlip(false);
         handlePrev();
       }
     };
@@ -379,27 +431,27 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
       aria-modal="true"
       aria-label={title}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed inset-0 z-50 flex flex-col bg-slate-950/92 text-white select-none backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex flex-col bg-[#080D1A]/96 text-white select-none backdrop-blur-xs"
     >
       <style>{`
         @keyframes eltnoyFlipNext {
-          0% { transform: perspective(1800px) rotateY(-12deg) scale(0.985); opacity: 0.72; }
-          100% { transform: perspective(1800px) rotateY(0deg) scale(1); opacity: 1; }
+          0% { transform: perspective(2000px) rotateY(-14deg) scale(0.985); opacity: 0.72; }
+          100% { transform: perspective(2000px) rotateY(0deg) scale(1); opacity: 1; }
         }
         @keyframes eltnoyFlipPrev {
-          0% { transform: perspective(1800px) rotateY(12deg) scale(0.985); opacity: 0.72; }
-          100% { transform: perspective(1800px) rotateY(0deg) scale(1); opacity: 1; }
+          0% { transform: perspective(2000px) rotateY(14deg) scale(0.985); opacity: 0.72; }
+          100% { transform: perspective(2000px) rotateY(0deg) scale(1); opacity: 1; }
         }
-        .eltnoy-flip-next { animation: eltnoyFlipNext 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
-        .eltnoy-flip-prev { animation: eltnoyFlipPrev 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+        .eltnoy-flip-next { animation: eltnoyFlipNext 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
+        .eltnoy-flip-prev { animation: eltnoyFlipPrev 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
       `}</style>
 
-      {/* Top Reader Toolbar */}
+      {/* Top FlipBuilder-Style Reader Toolbar */}
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0B1942] px-4 py-2.5 shadow-md">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-200">
-              <BookOpen className="h-3 w-3" /> Flipbook Reader
+            <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/30 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-100">
+              <BookOpen className="h-3 w-3 text-amber-300" /> ELTNOY Technology · FlipBook
             </span>
             <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-extrabold text-indigo-100">
               {subject || 'General'}
@@ -418,7 +470,14 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
               </span>
             )}
           </div>
-          <h3 className="mt-0.5 truncate text-xs font-black sm:text-sm">{title}</h3>
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+            <h3 className="truncate text-xs font-black sm:text-sm">{title}</h3>
+            {authorName && (
+              <span className="truncate text-[11px] font-semibold text-indigo-200/85">
+                by {authorName}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -489,12 +548,12 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
         </div>
       )}
 
-      {/* Centered 3D Book-Style Flipbook Stage */}
-      <main className="relative flex flex-1 flex-col items-center justify-center overflow-auto px-3 py-3 sm:px-6">
+      {/* Centered Realistic 3D Book-Style Flipbook Stage */}
+      <main className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-[radial-gradient(ellipse_at_center,rgba(49,46,129,0.28)_0%,rgba(8,13,26,0.98)_75%)] px-3 py-3 sm:px-6">
         {loadingMeta ? (
           <div className="flex flex-col items-center justify-center gap-3 text-center">
             <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-400/30 border-t-indigo-400" />
-            <p className="text-xs font-bold text-indigo-100">Opening protected flipbook pages…</p>
+            <p className="text-xs font-bold text-indigo-100">Opening protected 3D flipbook pages…</p>
           </div>
         ) : hasStoredPdf && pdfId && pageCount > 0 ? (
           <div className="relative flex w-full max-w-6xl items-center justify-center gap-2 sm:gap-4">
@@ -502,35 +561,58 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
             <button
               type="button"
               disabled={!canPrev}
-              onClick={handlePrev}
+              onClick={() => {
+                setAutoFlip(false);
+                handlePrev();
+              }}
               aria-label="Previous page"
-              className="z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xs transition hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+              className="z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-25 cursor-pointer"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
 
-            {/* Book Spread Container */}
+            {/* Realistic 3D Hardcover Book Frame with Stacked Outer Page Edges */}
             <div
               key={`${currentPage}-${effectiveSpread}`}
               style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center' }}
-              className={`relative flex items-stretch justify-center rounded-2xl bg-slate-900/70 p-2 sm:p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/15 transition-transform duration-200 ${
+              className={`relative flex items-stretch justify-center rounded-2xl border border-amber-200/15 bg-gradient-to-b from-[#231914] via-[#1A1310] to-[#120D0B] p-2 sm:p-3 shadow-[0_28px_70px_rgba(0,0,0,0.78)] transition-transform duration-200 ${
                 flipDir === 'next' ? 'eltnoy-flip-next' : flipDir === 'prev' ? 'eltnoy-flip-prev' : ''
               }`}
             >
-              <div className={`grid gap-0 overflow-hidden rounded-xl bg-white shadow-inner ${effectiveSpread === 'double' && rightPageNum ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {/* Left stacked page edge */}
+              {effectiveSpread === 'double' && (
+                <div
+                  aria-hidden="true"
+                  className="hidden sm:block w-2 shrink-0 rounded-l-md bg-[repeating-linear-gradient(90deg,#e2e8f0_0px,#cbd5e1_1px,#f8fafc_2px)] shadow-inner"
+                />
+              )}
+
+              <div
+                className={`relative grid gap-0 overflow-hidden rounded-lg bg-white shadow-inner ${
+                  effectiveSpread === 'double' && rightPageNum ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                {/* Center Book Spine Crease */}
+                {effectiveSpread === 'double' && rightPageNum && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-1/2 z-30 w-6 -translate-x-1/2 bg-gradient-to-r from-transparent via-slate-900/22 to-transparent"
+                  />
+                )}
+
                 {visiblePages.map((pNum, idx) => (
                   <div
                     key={pNum}
                     className={`relative flex items-center justify-center bg-white ${
                       effectiveSpread === 'double' && idx === 0 && rightPageNum
-                        ? 'border-r border-slate-300 shadow-[inset_-14px_0_24px_-14px_rgba(15,23,42,0.28)]'
+                        ? 'border-r border-slate-300/80 shadow-[inset_-16px_0_26px_-14px_rgba(15,23,42,0.32)]'
                         : effectiveSpread === 'double' && idx === 1
-                          ? 'shadow-[inset_14px_0_24px_-14px_rgba(15,23,42,0.28)]'
+                          ? 'shadow-[inset_16px_0_26px_-14px_rgba(15,23,42,0.32)]'
                           : ''
                     }`}
                   >
                     {pageImgError[pNum] ? (
-                      <div className="flex h-[56vh] w-[38vw] max-w-[440px] flex-col items-center justify-center p-6 text-center text-slate-500">
+                      <div className="flex h-[54vh] w-[38vw] max-w-[440px] flex-col items-center justify-center p-6 text-center text-slate-500">
                         <FileText className="h-8 w-8 text-slate-300" />
                         <p className="mt-2 text-xs font-bold">Page {pNum} could not be rendered.</p>
                       </div>
@@ -540,7 +622,7 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
                         alt={`${title} — Page ${pNum}`}
                         draggable={false}
                         onError={() => setPageImgError((prev) => ({ ...prev, [pNum]: true }))}
-                        className="pointer-events-none block max-h-[60vh] w-auto max-w-[82vw] sm:max-w-[44vw] object-contain select-none"
+                        className="pointer-events-none block max-h-[58vh] w-auto max-w-[82vw] sm:max-w-[43vw] object-contain select-none"
                       />
                     )}
 
@@ -563,22 +645,33 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
                   </div>
                 ))}
               </div>
+
+              {/* Right stacked page edge */}
+              {effectiveSpread === 'double' && (
+                <div
+                  aria-hidden="true"
+                  className="hidden sm:block w-2 shrink-0 rounded-r-md bg-[repeating-linear-gradient(90deg,#f8fafc_0px,#cbd5e1_1px,#e2e8f0_2px)] shadow-inner"
+                />
+              )}
             </div>
 
             {/* Next Page Arrow */}
             <button
               type="button"
               disabled={!canNext}
-              onClick={handleNext}
+              onClick={() => {
+                setAutoFlip(false);
+                handleNext();
+              }}
               aria-label="Next page"
-              className="z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xs transition hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+              className="z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xs transition hover:bg-white/25 disabled:opacity-25 cursor-pointer"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
           </div>
         ) : (
           /* Protected Centered Fallback Frame for External PDF / Drive Links */
-          <div className="relative flex h-[62vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl">
+          <div className="relative flex h-[60vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl">
             <iframe
               src={embedUrl}
               title={title}
@@ -601,98 +694,160 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
         )}
       </main>
 
-      {/* Bottom Flipbook Controls Bar */}
+      {/* Bottom FlipBuilder-Style Controls Bar (First/Prev/Jump/Scrubber/Next/Last/Auto-Flip/Zoom/Spread) */}
       {hasStoredPdf && pageCount > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-3 border-t border-white/10 bg-[#0B1942]/95 px-4 py-2 text-xs">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={!canPrev}
-              onClick={handlePrev}
-              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-extrabold hover:bg-white/20 disabled:opacity-35 cursor-pointer"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" /> Prev
-            </button>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const parsed = parseInt(pageInput, 10);
-                if (Number.isFinite(parsed)) goToPage(parsed);
-              }}
-              className="flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1"
-            >
-              <span className="text-[11px] text-slate-300">Page</span>
+        <div className="flex flex-col gap-2 border-t border-white/10 bg-[#0B1942]/95 px-4 py-2 text-xs">
+          {/* Interactive Page Scrubber */}
+          {pageCount > 1 && (
+            <div className="mx-auto flex w-full max-w-2xl items-center gap-3">
+              <span className="text-[10px] font-bold text-indigo-200/80">1</span>
               <input
-                type="number"
+                type="range"
                 min={1}
                 max={pageCount}
-                value={pageInput}
-                onChange={(e) => setPageInput(e.target.value)}
-                onBlur={() => {
+                value={currentPage}
+                onChange={(e) => {
+                  setAutoFlip(false);
+                  goToPage(Number(e.target.value));
+                }}
+                aria-label="Flipbook page scrubber"
+                className="h-1.5 flex-1 cursor-pointer accent-purple-400"
+              />
+              <span className="text-[10px] font-bold text-indigo-200/80">{pageCount}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={!canPrev}
+                onClick={handleFirst}
+                title="First page"
+                className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronsLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canPrev}
+                onClick={() => {
+                  setAutoFlip(false);
+                  handlePrev();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-extrabold hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Prev
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setAutoFlip(false);
                   const parsed = parseInt(pageInput, 10);
                   if (Number.isFinite(parsed)) goToPage(parsed);
-                  else setPageInput(String(currentPage));
                 }}
-                className="w-11 rounded bg-slate-900/80 px-1.5 py-0.5 text-center text-[11px] font-black text-white focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-300">
-                {rightPageNum ? `–${rightPageNum}` : ''} / {pageCount}
-              </span>
-            </form>
-            <button
-              type="button"
-              disabled={!canNext}
-              onClick={handleNext}
-              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-extrabold hover:bg-white/20 disabled:opacity-35 cursor-pointer"
-            >
-              Next <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+                className="flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1"
+              >
+                <span className="text-[11px] text-slate-300">Page</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={pageCount}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseInt(pageInput, 10);
+                    if (Number.isFinite(parsed)) goToPage(parsed);
+                    else setPageInput(String(currentPage));
+                  }}
+                  className="w-11 rounded bg-slate-900/80 px-1.5 py-0.5 text-center text-[11px] font-black text-white focus:outline-none"
+                />
+                <span className="text-[11px] text-slate-300">
+                  {rightPageNum ? `–${rightPageNum}` : ''} / {pageCount}
+                </span>
+              </form>
+              <button
+                type="button"
+                disabled={!canNext}
+                onClick={() => {
+                  setAutoFlip(false);
+                  handleNext();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-extrabold hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+              >
+                Next <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canNext}
+                onClick={handleLast}
+                title="Last page"
+                className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronsRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-white/10 p-0.5">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(75, z - 15))}
-              title="Zoom out"
-              className="rounded-md p-1 hover:bg-white/15 cursor-pointer"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(100)}
-              className="px-1.5 text-[11px] font-extrabold text-indigo-100 cursor-pointer"
-            >
-              {zoom}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(175, z + 15))}
-              title="Zoom in"
-              className="rounded-md p-1 hover:bg-white/15 cursor-pointer"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-          </div>
+            {pageCount > 1 && (
+              <button
+                type="button"
+                onClick={() => setAutoFlip((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                  autoFlip
+                    ? 'border-amber-400/50 bg-amber-400/20 text-amber-200'
+                    : 'border-white/15 bg-white/10 text-indigo-100 hover:bg-white/20'
+                }`}
+              >
+                {autoFlip ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                {autoFlip ? 'Auto-Flip On' : 'Auto-Flip'}
+              </button>
+            )}
 
-          {!isMobile && pageCount > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                setSpreadMode((m) => {
-                  const next = m === 'double' ? 'single' : 'double';
-                  if (next === 'double' && currentPage % 2 === 0 && currentPage > 1) {
-                    setCurrentPage(currentPage - 1);
-                    setPageInput(String(currentPage - 1));
-                  }
-                  return next;
-                });
-              }}
-              className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-indigo-100 hover:bg-white/20 cursor-pointer"
-            >
-              {effectiveSpread === 'double' ? '2-Page Book' : '1-Page View'}
-            </button>
-          )}
+            <div className="flex items-center gap-1 rounded-lg bg-white/10 p-0.5">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(75, z - 15))}
+                title="Zoom out"
+                className="rounded-md p-1 hover:bg-white/15 cursor-pointer"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(100)}
+                className="px-1.5 text-[11px] font-extrabold text-indigo-100 cursor-pointer"
+              >
+                {zoom}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(175, z + 15))}
+                title="Zoom in"
+                className="rounded-md p-1 hover:bg-white/15 cursor-pointer"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {!isMobile && pageCount > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSpreadMode((m) => {
+                    const next = m === 'double' ? 'single' : 'double';
+                    if (next === 'double' && currentPage % 2 === 0 && currentPage > 1) {
+                      setCurrentPage(currentPage - 1);
+                      setPageInput(String(currentPage - 1));
+                    }
+                    return next;
+                  });
+                }}
+                className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-indigo-100 hover:bg-white/20 cursor-pointer"
+              >
+                {effectiveSpread === 'double' ? '2-Page Book' : '1-Page View'}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -719,9 +874,17 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
 /* ============================================================================
  * 1. TEACHER STUDIO — PDF MART WORKSPACE
  * ========================================================================== */
+export interface PdfMartExtraPayload {
+  authorName?: string;
+  coverImageUrl?: string;
+  batchName?: string;
+  isActive?: boolean;
+}
+
 export interface PdfMartTeacherWorkspaceProps {
   items: McqPdfMartItem[];
   academyName?: string;
+  academyBannerUrl?: string;
   martBusy: boolean;
   martMode: 'upload' | 'link';
   setMartMode: (mode: 'upload' | 'link') => void;
@@ -740,8 +903,8 @@ export interface PdfMartTeacherWorkspaceProps {
   martSelectedFile: File | null;
   setMartSelectedFile: (file: File | null) => void;
   martUploadStatus: string;
-  onUploadPdf: () => Promise<boolean>;
-  onCreateLink: () => Promise<boolean>;
+  onUploadPdf: (extra?: PdfMartExtraPayload) => Promise<boolean>;
+  onCreateLink: (extra?: PdfMartExtraPayload) => Promise<boolean>;
   onUpdateItem: (
     itemId: string,
     payload: {
@@ -752,6 +915,9 @@ export interface PdfMartTeacherWorkspaceProps {
       priceInr?: number;
       isActive?: boolean;
       isPrintable?: boolean;
+      authorName?: string;
+      coverImageUrl?: string;
+      batchName?: string;
     },
   ) => Promise<boolean>;
   onDeleteItem: (itemId: string) => Promise<void>;
@@ -761,6 +927,7 @@ export interface PdfMartTeacherWorkspaceProps {
 export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = ({
   items,
   academyName,
+  academyBannerUrl,
   martBusy,
   martMode,
   setMartMode,
@@ -787,17 +954,27 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
+  const [batchFilter, setBatchFilter] = useState('ALL');
   const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'price-asc' | 'price-desc' | 'title'>('newest');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [previewStorefront, setPreviewStorefront] = useState(false);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addAuthorName, setAddAuthorName] = useState('');
+  const [addBatchName, setAddBatchName] = useState('');
+  const [addCoverImageUrl, setAddCoverImageUrl] = useState('');
+  const [addIsActive, setAddIsActive] = useState(true);
+
   const [dragActive, setDragActive] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<McqPdfMartItem | null>(null);
 
   const [editingItem, setEditingItem] = useState<McqPdfMartItem | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [editAuthorName, setEditAuthorName] = useState('');
+  const [editBatchName, setEditBatchName] = useState('');
+  const [editCoverImageUrl, setEditCoverImageUrl] = useState('');
   const [editSubject, setEditSubject] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editPriceInr, setEditPriceInr] = useState('0');
@@ -807,6 +984,11 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
 
   const subjects = useMemo(
     () => Array.from(new Set(items.map((i) => i.subject || 'General').filter(Boolean))),
+    [items],
+  );
+
+  const batches = useMemo(
+    () => Array.from(new Set(items.map((i) => (i.batchName || '').trim()).filter(Boolean))),
     [items],
   );
 
@@ -830,11 +1012,14 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
     const q = searchQuery.trim().toLowerCase();
     const list = items.filter((it) => {
       if (subjectFilter !== 'ALL' && (it.subject || 'General') !== subjectFilter) return false;
+      if (batchFilter !== 'ALL' && (it.batchName || '').trim() !== batchFilter) return false;
       if (priceFilter === 'free' && it.defaultPricePaise > 0) return false;
       if (priceFilter === 'paid' && it.defaultPricePaise <= 0) return false;
       if (!q) return true;
       return (
         it.title.toLowerCase().includes(q) ||
+        (it.authorName || '').toLowerCase().includes(q) ||
+        (it.batchName || '').toLowerCase().includes(q) ||
         (it.subject || '').toLowerCase().includes(q) ||
         (it.description || '').toLowerCase().includes(q)
       );
@@ -851,11 +1036,35 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
       sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     return sorted;
-  }, [items, searchQuery, subjectFilter, priceFilter, sortBy]);
+  }, [items, searchQuery, subjectFilter, batchFilter, priceFilter, sortBy]);
+
+  const handlePickCoverImage = async (
+    file: File | null,
+    setter: (dataUrl: string) => void,
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify('err', 'Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      onNotify('err', 'Cover image must be under 4 MB.');
+      return;
+    }
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file);
+      setter(dataUrl);
+    } catch {
+      onNotify('err', 'Could not read cover image file.');
+    }
+  };
 
   const openEditModal = (item: McqPdfMartItem) => {
     setEditingItem(item);
     setEditTitle(item.title);
+    setEditAuthorName(item.authorName || '');
+    setEditBatchName(item.batchName || '');
+    setEditCoverImageUrl(item.coverImageUrl || '');
     setEditSubject(item.subject || 'General');
     setEditDesc(item.description || '');
     setEditPriceInr(String(Math.round(item.defaultPricePaise) / 100));
@@ -872,6 +1081,9 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
     }
     const ok = await onUpdateItem(editingItem.id, {
       title: editTitle.trim(),
+      authorName: editAuthorName.trim(),
+      batchName: editBatchName.trim(),
+      coverImageUrl: editCoverImageUrl,
       subject: editSubject.trim() || 'General',
       description: editDesc.trim(),
       priceInr: Math.max(0, Number(editPriceInr) || 0),
@@ -922,13 +1134,56 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
   };
 
   const handleSubmitAdd = async () => {
-    const ok = martMode === 'upload' ? await onUploadPdf() : await onCreateLink();
-    if (ok) setAddModalOpen(false);
+    const extra: PdfMartExtraPayload = {
+      authorName: addAuthorName.trim() || undefined,
+      batchName: addBatchName.trim() || undefined,
+      coverImageUrl: addCoverImageUrl || undefined,
+      isActive: addIsActive,
+    };
+    const ok = martMode === 'upload' ? await onUploadPdf(extra) : await onCreateLink(extra);
+    if (ok) {
+      setAddAuthorName('');
+      setAddBatchName('');
+      setAddCoverImageUrl('');
+      setAddIsActive(true);
+      setAddModalOpen(false);
+    }
   };
 
   const priceNum = Math.max(0, Number(martPriceInr) || 0);
   const feeNum = Math.round(priceNum * (MCQ_PLATFORM_COMMISSION_PERCENT / 100) * 100) / 100;
   const teacherShareNum = Math.round((priceNum - feeNum) * 100) / 100;
+
+  if (previewStorefront) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0B1942] px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+              <Eye className="h-3 w-3 text-emerald-300" /> Student 3D Bookshelf Preview
+            </span>
+            <p className="text-xs font-semibold text-slate-700">
+              Only Published (Live) books appear to students on the 3D Bookshelf.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPreviewStorefront(false)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-[#1A2D66] cursor-pointer"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" /> Back to Teacher Studio
+          </button>
+        </div>
+
+        <PdfMartStudentStorefront
+          channelName={academyName || 'ELTNOY Academy'}
+          academyBannerUrl={academyBannerUrl}
+          pdfMartItems={items}
+          sessionNotes={[]}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -938,28 +1193,37 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="max-w-xl">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-100">
-              <Sparkles className="h-3 w-3 text-emerald-300" /> Digital Notes &amp; PDF Storefront
+              <Sparkles className="h-3 w-3 text-emerald-300" /> Digital Books &amp; 3D PDF Storefront
             </span>
             <h1 className="mt-2 text-2xl font-black tracking-tight">PDF Mart Library</h1>
             <p className="mt-1 text-xs leading-relaxed text-indigo-100/90">
-              Publish formula sheets, chapter notes, and PYQ booklets with automatic server-side PDF compression and a transparent 90% creator payout.
+              Upload books with custom covers, Author Name &amp; PDF Batches. Students browse your 3D Bookshelf and read inside the protected FlipBook Viewer (90% creator payout).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setAddModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-xs font-black text-[#0B1942] shadow-md transition hover:bg-purple-50 cursor-pointer"
-          >
-            <Plus className="h-4 w-4 text-[#6D28D9]" /> Add PDF Material
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPreviewStorefront(true)}
+              className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-4 py-3 text-xs font-black text-white backdrop-blur-xs transition hover:bg-white/20 cursor-pointer"
+            >
+              <BookOpen className="h-4 w-4 text-amber-300" /> Preview 3D Bookshelf
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-xs font-black text-[#0B1942] shadow-md transition hover:bg-purple-50 cursor-pointer"
+            >
+              <Plus className="h-4 w-4 text-[#6D28D9]" /> Add PDF Material
+            </button>
+          </div>
         </div>
 
         {/* 4 Clean KPI Cards */}
         <div className="relative mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-xs">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Total Materials</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Total Books</p>
             <p className="mt-1 text-xl font-black">{items.length}</p>
-            <p className="text-[10px] text-emerald-200">{stats.activeCount} live on channel</p>
+            <p className="text-[10px] text-emerald-200">{stats.activeCount} published live</p>
           </div>
           <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-xs">
             <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Catalog Split</p>
@@ -967,7 +1231,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
               {stats.freeCount} <span className="text-xs font-bold text-indigo-200">Free</span> · {stats.paidCount}{' '}
               <span className="text-xs font-bold text-indigo-200">Paid</span>
             </p>
-            <p className="text-[10px] text-indigo-200">Reusable across live classes</p>
+            <p className="text-[10px] text-indigo-200">{batches.length} PDF batches / shelves</p>
           </div>
           <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-xs">
             <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Space Saved</p>
@@ -993,7 +1257,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search PDFs by title, subject, or topic..."
+              placeholder="Search books by title, author, batch, or subject..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#6D28D9] focus:bg-white focus:outline-none"
             />
           </div>
@@ -1056,9 +1320,40 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           </div>
         </div>
 
-        {/* Subject Pills */}
-        {subjects.length > 0 && (
+        {/* Batch & Subject Pills */}
+        {(batches.length > 0 || subjects.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+            {batches.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setBatchFilter('ALL')}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                    batchFilter === 'ALL'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  }`}
+                >
+                  <Folder className="h-3 w-3" /> All Batches
+                </button>
+                {batches.map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setBatchFilter(b)}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                      batchFilter === b
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    }`}
+                  >
+                    <Folder className="h-3 w-3" /> {b}
+                  </button>
+                ))}
+                <span className="mx-1 h-4 w-px bg-slate-200" />
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => setSubjectFilter('ALL')}
@@ -1094,27 +1389,28 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-purple-50 text-[#6D28D9]">
             <ShoppingBag className="h-8 w-8" />
           </div>
-          <h2 className="mt-4 text-base font-black text-[#0B1942]">Launch Your PDF Mart</h2>
+          <h2 className="mt-4 text-base font-black text-[#0B1942]">Launch Your 3D PDF Mart</h2>
           <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
-            Upload your coaching notes, formula sheets, or solved PYQ PDFs (up to 150 MB). Large PDFs are auto-compressed on our server and instantly appear on your public channel storefront.
+            Upload your coaching books, formula sheets, or solved PYQ PDFs (up to 150 MB) with custom cover images, author name, and batch folders.
           </p>
           <button
             type="button"
             onClick={() => setAddModalOpen(true)}
             className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-[#6D28D9] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#5B21B6] cursor-pointer"
           >
-            <Upload className="h-4 w-4" /> Upload Your First PDF
+            <Upload className="h-4 w-4" /> Upload Your First PDF Book
           </button>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
           <p className="text-sm font-black text-[#0B1942]">No matching PDFs found</p>
-          <p className="mt-1 text-xs text-slate-500">Try clearing your search or changing the subject/price filter.</p>
+          <p className="mt-1 text-xs text-slate-500">Try clearing your search or changing the batch/subject/price filter.</p>
           <button
             type="button"
             onClick={() => {
               setSearchQuery('');
               setSubjectFilter('ALL');
+              setBatchFilter('ALL');
               setPriceFilter('all');
             }}
             className="mt-3 rounded-xl bg-slate-100 px-3.5 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-200 cursor-pointer"
@@ -1139,33 +1435,57 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                   isActive ? 'border-slate-200' : 'border-slate-200/80 opacity-80'
                 }`}
               >
-                {/* Visual Document Cover Header */}
-                <div className={`relative bg-gradient-to-br ${theme.gradient} p-4 text-white`}>
+                {/* Visual Book Cover Header (Custom Cover Image or Gradient Hardcover) */}
+                <div
+                  className={`relative overflow-hidden bg-gradient-to-br ${theme.gradient} p-4 text-white`}
+                  style={
+                    item.coverImageUrl
+                      ? {
+                          backgroundImage: `linear-gradient(180deg, rgba(11,25,66,0.52) 0%, rgba(11,25,66,0.88) 100%), url(${item.coverImageUrl})`,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                        }
+                      : undefined
+                  }
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider backdrop-blur-xs">
-                      <FileText className="h-3 w-3" /> {item.subject || 'General'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider backdrop-blur-xs">
+                        <FileText className="h-3 w-3" /> {item.subject || 'General'}
+                      </span>
+                      {item.batchName && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400/25 px-2 py-0.5 text-[10px] font-black text-amber-100 backdrop-blur-xs">
+                          <Folder className="h-3 w-3" /> {item.batchName}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       disabled={martBusy}
                       onClick={() => void onUpdateItem(item.id, { isActive: !isActive })}
-                      title={isActive ? 'Visible on channel — click to hide' : 'Hidden from channel — click to publish'}
+                      title={isActive ? 'Published on 3D Bookshelf — click to switch to Draft' : 'Draft (Hidden) — click to Publish'}
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black backdrop-blur-xs transition cursor-pointer ${
                         isActive
                           ? 'bg-emerald-400/25 text-emerald-100 hover:bg-emerald-400/35'
-                          : 'bg-slate-950/50 text-slate-200 hover:bg-slate-950/70'
+                          : 'bg-slate-950/60 text-slate-200 hover:bg-slate-950/80'
                       }`}
                     >
                       {isActive ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                      {isActive ? 'Live' : 'Hidden'}
+                      {isActive ? 'Published' : 'Draft'}
                     </button>
                   </div>
 
-                  <div className="mt-4 flex items-end justify-between gap-2">
+                  <div className="mt-5 flex items-end justify-between gap-2">
                     <div className="min-w-0">
-                      <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.accent}`}>
-                        PDF Study Material
-                      </p>
+                      {item.authorName ? (
+                        <p className="inline-flex items-center gap-1 text-[10.5px] font-bold text-indigo-100/95">
+                          <User className="h-3 w-3 text-amber-300" /> {item.authorName}
+                        </p>
+                      ) : (
+                        <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.accent}`}>
+                          PDF Study Book
+                        </p>
+                      )}
                       <h3 className="mt-0.5 line-clamp-2 text-sm font-black leading-snug text-white">
                         {item.title}
                       </h3>
@@ -1231,7 +1551,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                       onClick={() => setPreviewItem(item)}
                       className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] px-3 py-2 text-[11px] font-extrabold text-white transition hover:bg-[#1A2D66] cursor-pointer"
                     >
-                      <Eye className="h-3.5 w-3.5" /> Preview
+                      <BookOpen className="h-3.5 w-3.5" /> FlipBook
                     </button>
                     <button
                       type="button"
@@ -1271,11 +1591,11 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
       ) : (
         /* Clean Table / List View */
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
-          <table className="w-full min-w-[700px] text-left text-xs">
+          <table className="w-full min-w-[740px] text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10.5px] font-black uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-4 py-3">Document</th>
-                <th className="px-4 py-3">Subject</th>
+                <th className="px-4 py-3">Book / Author</th>
+                <th className="px-4 py-3">Batch / Subject</th>
                 <th className="px-4 py-3">Size</th>
                 <th className="px-4 py-3">Price / Share</th>
                 <th className="px-4 py-3">Status</th>
@@ -1293,19 +1613,36 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                   <tr key={item.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${theme.gradient} text-white`}>
-                          <FileText className="h-4 w-4" />
-                        </div>
+                        {item.coverImageUrl ? (
+                          <img
+                            src={item.coverImageUrl}
+                            alt={item.title}
+                            className="h-11 w-9 shrink-0 rounded-lg object-cover ring-1 ring-slate-200"
+                          />
+                        ) : (
+                          <div className={`grid h-11 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br ${theme.gradient} text-white`}>
+                            <FileText className="h-4 w-4" />
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <p className="truncate font-black text-[#0B1942]">{item.title}</p>
-                          <p className="truncate text-[11px] text-slate-500">{item.description || 'PDF study material'}</p>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {item.authorName ? `by ${item.authorName}` : item.description || 'PDF study book'}
+                          </p>
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${theme.badge}`}>
-                        {item.subject || 'General'}
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className={`inline-block w-fit rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${theme.badge}`}>
+                          {item.subject || 'General'}
+                        </span>
+                        {item.batchName && (
+                          <span className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            <Folder className="h-2.5 w-2.5" /> {item.batchName}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-[11px] font-semibold text-slate-600">
                       {item.compressedSizeBytes ? (
@@ -1333,7 +1670,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                             isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          {isActive ? 'Live' : 'Hidden'}
+                          {isActive ? 'Published' : 'Draft'}
                         </button>
                         <button
                           type="button"
@@ -1356,7 +1693,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                           onClick={() => setPreviewItem(item)}
                           className="rounded-lg bg-[#0B1942] px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#1A2D66] cursor-pointer"
                         >
-                          Preview
+                          FlipBook
                         </button>
                         <button
                           type="button"
@@ -1407,16 +1744,16 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           onClick={() => !martBusy && setAddModalOpen(false)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-black text-[#0B1942]">
-                  <ShoppingBag className="h-4.5 w-4.5 text-[#6D28D9]" /> Add Material to PDF Mart
+                  <ShoppingBag className="h-4.5 w-4.5 text-[#6D28D9]" /> Add Book to PDF Mart
                 </h2>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  Auto-compressed PDF upload (up to 150 MB) or external Drive link.
+                  Auto-compressed PDF upload (up to 150 MB) or external Drive link with 3D cover.
                 </p>
               </div>
               <button
@@ -1496,7 +1833,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     </div>
                   ) : (
                     <p className="mt-2.5 text-[11px] text-slate-500">
-                      Supports PDFs up to 150 MB. Automatically compressed for fast mobile downloads.
+                      Supports PDFs up to 150 MB. Automatically compressed &amp; rendered in 3D FlipBook.
                     </p>
                   )}
                   {martUploadStatus && (
@@ -1515,16 +1852,109 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                 </div>
               )}
 
-              {/* Title & Subject */}
+              {/* Title, Author, Batch, Cover */}
               <div className="space-y-3">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600">Material Title *</label>
+                  <label className="text-[11px] font-bold text-slate-600">Book / Material Title *</label>
                   <input
                     value={martTitle}
                     onChange={(e) => setMartTitle(e.target.value)}
-                    placeholder="e.g., Complete Physics Formula Sheet 2026"
+                    placeholder="e.g., Complete Physics Formula Book 2026"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-semibold focus:border-[#6D28D9] focus:outline-none"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Author Name</label>
+                    <input
+                      value={addAuthorName}
+                      onChange={(e) => setAddAuthorName(e.target.value)}
+                      placeholder={academyName || 'e.g., Dr. R.K. Sharma'}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#6D28D9] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">PDF Batch / Shelf Folder</label>
+                    <input
+                      value={addBatchName}
+                      onChange={(e) => setAddBatchName(e.target.value)}
+                      placeholder="e.g., RMS Class 6, Sainik 2026"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#6D28D9] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {batches.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] font-bold text-slate-400 mr-1">Batches:</span>
+                    {batches.map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => setAddBatchName(b)}
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                          addBatchName === b
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Front Cover Image Upload */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {addCoverImageUrl ? (
+                        <img
+                          src={addCoverImageUrl}
+                          alt="Book front cover preview"
+                          className="h-14 w-11 shrink-0 rounded-lg object-cover shadow-xs ring-1 ring-slate-300"
+                        />
+                      ) : (
+                        <div className="grid h-14 w-11 shrink-0 place-items-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+                          <ImagePlus className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-black text-[#0B1942]">Front Cover Image (Optional)</p>
+                        <p className="text-[10px] text-slate-500">Shown on the 3D Wooden Bookshelf &amp; zoomed cover preview.</p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <input
+                        id="pdf-mart-add-cover"
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          void handlePickCoverImage(file, setAddCoverImageUrl);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                      <label
+                        htmlFor="pdf-mart-add-cover"
+                        className="rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#6D28D9] hover:bg-purple-50 cursor-pointer"
+                      >
+                        {addCoverImageUrl ? 'Change' : 'Upload Cover'}
+                      </label>
+                      {addCoverImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setAddCoverImageUrl('')}
+                          className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:text-rose-600 cursor-pointer"
+                          title="Remove cover"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -1559,7 +1989,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     rows={2}
                     value={martDesc}
                     onChange={(e) => setMartDesc(e.target.value)}
-                    placeholder="What chapters or exam topics does this PDF cover?"
+                    placeholder="What chapters or exam topics does this book cover?"
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs focus:border-[#6D28D9] focus:outline-none"
                   />
                 </div>
@@ -1592,26 +2022,46 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-black focus:border-[#6D28D9] focus:outline-none"
                   />
                 </div>
-                {/* Per-PDF Print Permission Toggle (Web Download Always Disabled) */}
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-black text-[#0B1942]">Allow Students to Print</p>
-                    <p className="text-[10px] text-slate-500">
-                      Web downloads are always disabled in Flipbook Reader. Enable only if students may print this PDF.
-                    </p>
+
+                {/* Published vs Draft + Allow Print Toggles */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-black text-[#0B1942]">Visibility</p>
+                      <p className="text-[10px] text-slate-500">Show on 3D Shelf</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAddIsActive((v) => !v)}
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer ${
+                        addIsActive
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-300 bg-white text-slate-600'
+                      }`}
+                    >
+                      {addIsActive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      {addIsActive ? 'Published' : 'Draft'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setMartPrintable(!martPrintable)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
-                      martPrintable
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                        : 'border-amber-200 bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    {martPrintable ? <Printer className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                    {martPrintable ? 'Printable' : 'Locked'}
-                  </button>
+
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-black text-[#0B1942]">Student Print</p>
+                      <p className="text-[10px] text-slate-500">Download always off</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMartPrintable(!martPrintable)}
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer ${
+                        martPrintable
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                          : 'border-amber-200 bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      {martPrintable ? <Printer className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                      {martPrintable ? 'Printable' : 'Locked'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1638,8 +2088,12 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     ? 'Uploading & Compressing PDF...'
                     : 'Saving...'
                   : martMode === 'upload'
-                    ? 'Upload & Publish to PDF Mart'
-                    : 'Save & Publish Link'}
+                    ? addIsActive
+                      ? 'Upload & Publish to 3D PDF Mart'
+                      : 'Upload as Draft'
+                    : addIsActive
+                      ? 'Save & Publish Link'
+                      : 'Save Link as Draft'}
               </button>
             </div>
           </div>
@@ -1656,11 +2110,11 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           onClick={() => !martBusy && setEditingItem(null)}
         >
           <div
-            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white shadow-2xl"
+            className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-              <h2 className="text-sm font-black text-[#0B1942]">Edit PDF Details</h2>
+              <h2 className="text-sm font-black text-[#0B1942]">Edit PDF Book Details</h2>
               <button
                 type="button"
                 onClick={() => setEditingItem(null)}
@@ -1678,6 +2132,97 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Author Name</label>
+                  <input
+                    value={editAuthorName}
+                    onChange={(e) => setEditAuthorName(e.target.value)}
+                    placeholder={academyName || 'Author'}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">PDF Batch / Folder</label>
+                  <input
+                    value={editBatchName}
+                    onChange={(e) => setEditBatchName(e.target.value)}
+                    placeholder="e.g., RMS Class 6"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              {batches.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {batches.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setEditBatchName(b)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                        editBatchName === b
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      }`}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Cover Image Editor */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {editCoverImageUrl ? (
+                    <img
+                      src={editCoverImageUrl}
+                      alt="Cover preview"
+                      className="h-12 w-9 shrink-0 rounded-md object-cover ring-1 ring-slate-300"
+                    />
+                  ) : (
+                    <div className="grid h-12 w-9 shrink-0 place-items-center rounded-md border border-dashed border-slate-300 bg-white text-slate-400">
+                      <ImagePlus className="h-4 w-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-black text-[#0B1942]">Front Cover Image</p>
+                    <p className="text-[10px] text-slate-500">3D Bookshelf &amp; Cover Preview</p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <input
+                    id="pdf-mart-edit-cover"
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      void handlePickCoverImage(file, setEditCoverImageUrl);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                  <label
+                    htmlFor="pdf-mart-edit-cover"
+                    className="rounded-lg border border-purple-200 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-[#6D28D9] hover:bg-purple-50 cursor-pointer"
+                  >
+                    {editCoverImageUrl ? 'Change' : 'Upload'}
+                  </label>
+                  {editCoverImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditCoverImageUrl('')}
+                      className="rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
+                      title="Remove cover"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="text-[11px] font-bold text-slate-600">Subject</label>
                 <input
@@ -1728,7 +2273,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     }`}
                   >
                     {editActive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                    {editActive ? 'Live on Channel' : 'Hidden'}
+                    {editActive ? 'Published' : 'Draft'}
                   </button>
                 </div>
               </div>
@@ -1777,6 +2322,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
         <PdfFlipbookViewer
           pdfId={previewItem.id}
           title={previewItem.title}
+          authorName={previewItem.authorName}
           subject={previewItem.subject || 'General'}
           description={previewItem.description}
           fileUrl={previewItem.fileUrl}
@@ -1793,10 +2339,11 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
 };
 
 /* ============================================================================
- * 2. STUDENT-FACING CHANNEL — PDF MART STOREFRONT
+ * 2. STUDENT-FACING CHANNEL — 3D WOODEN BOOKSHELF PDF MART STOREFRONT
  * ========================================================================== */
 export interface PdfMartStudentStorefrontProps {
   channelName: string;
+  academyBannerUrl?: string;
   pdfMartItems: McqPdfMartItem[];
   sessionNotes: McqNoteItem[];
   onShare?: (label: string, path: string, text: string) => void;
@@ -1806,6 +2353,9 @@ interface UnifiedStudentPdf {
   id: string;
   rawPdfId?: string;
   title: string;
+  authorName: string;
+  coverImageUrl?: string;
+  batchName?: string;
   subject: string;
   description: string;
   fileUrl: string;
@@ -1817,16 +2367,116 @@ interface UnifiedStudentPdf {
   source: 'mart' | 'note';
 }
 
+/* Reusable 3D Hardcover Book Visual (Front Cover + Spine + Stacked Paper Edge) */
+const BookCover3D: React.FC<{
+  book: UnifiedStudentPdf;
+  size?: 'sm' | 'md' | 'lg';
+  active?: boolean;
+}> = ({ book, size = 'md', active = false }) => {
+  const theme = getSubjectTheme(book.subject);
+  const dims =
+    size === 'lg'
+      ? 'h-72 w-52 sm:h-80 sm:w-56'
+      : size === 'sm'
+        ? 'h-48 w-36'
+        : 'h-56 w-40 sm:h-64 sm:w-44';
+
+  return (
+    <div className={`relative ${dims} select-none`} style={{ transformStyle: 'preserve-3d' }}>
+      {/* Left 3D Hardcover Spine */}
+      <div
+        aria-hidden="true"
+        style={{ backgroundColor: theme.spine }}
+        className="absolute inset-y-0 left-0 w-3.5 rounded-l-md shadow-[inset_-3px_0_6px_rgba(0,0,0,0.45)]"
+      />
+
+      {/* Right Stacked Paper Page Edge */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-y-1.5 -right-2 w-2.5 rounded-r-xs bg-[repeating-linear-gradient(90deg,#f8fafc_0px,#cbd5e1_1px,#e2e8f0_2px)] shadow-[2px_4px_10px_rgba(0,0,0,0.35)]"
+      />
+
+      {/* Main Front Cover */}
+      <div
+        className={`relative ml-3 flex h-full flex-col justify-between overflow-hidden rounded-r-xl rounded-l-xs bg-gradient-to-br ${theme.gradient} p-3.5 text-white transition-shadow ${
+          active
+            ? 'shadow-[0_22px_44px_rgba(0,0,0,0.55)] ring-2 ring-amber-300/75'
+            : 'shadow-[0_14px_28px_rgba(0,0,0,0.42)] ring-1 ring-white/20'
+        }`}
+        style={
+          book.coverImageUrl
+            ? {
+                backgroundImage: `linear-gradient(180deg, rgba(11,25,66,0.28) 0%, rgba(11,25,66,0.12) 45%, rgba(11,25,66,0.88) 100%), url(${book.coverImageUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined
+        }
+      >
+        {/* Subtle book hinge highlight */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/30 via-white/20 to-transparent"
+        />
+
+        {/* Top badges */}
+        <div className="relative z-10 flex items-start justify-between gap-1.5">
+          <span className="max-w-[68%] truncate rounded-md bg-black/35 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white/95 backdrop-blur-xs">
+            {book.subject}
+          </span>
+          <span className="shrink-0 rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-black text-[#0B1942] shadow-xs">
+            {book.priceInr > 0 ? `₹${book.priceInr}` : 'FREE'}
+          </span>
+        </div>
+
+        {/* Center decorative emblem when no custom cover image */}
+        {!book.coverImageUrl && (
+          <div className="relative z-10 my-auto flex flex-col items-center text-center opacity-90">
+            <div className="grid h-10 w-10 place-items-center rounded-xl border border-white/20 bg-white/10 backdrop-blur-xs">
+              <BookOpen className="h-5 w-5 text-amber-200" />
+            </div>
+            {book.batchName && (
+              <span className="mt-2 rounded-full bg-amber-400/20 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                {book.batchName}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Bottom Title & Author on Cover */}
+        <div className="relative z-10 text-left">
+          <p className="line-clamp-2 text-xs font-black leading-snug text-white drop-shadow-xs">
+            {book.title}
+          </p>
+          <p className="mt-0.5 truncate text-[10px] font-semibold text-indigo-100/90">
+            {book.authorName}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   channelName,
+  academyBannerUrl,
   pdfMartItems,
   sessionNotes,
   onShare,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [batchFilter, setBatchFilter] = useState('ALL');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
   const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
-  const [previewPdf, setPreviewPdf] = useState<UnifiedStudentPdf | null>(null);
+  const [shelfView, setShelfView] = useState<'3d' | 'grid'>('3d');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [hoverPaused, setHoverPaused] = useState(false);
+
+  // Clicking any book opens the Zoomed 3D Front Cover Preview Modal first;
+  // "Enter the Book" launches PdfFlipbookViewer.
+  const [selectedBook, setSelectedBook] = useState<UnifiedStudentPdf | null>(null);
+  const [readingBook, setReadingBook] = useState<UnifiedStudentPdf | null>(null);
 
   const allPdfs: UnifiedStudentPdf[] = useMemo(() => {
     const seenUrls = new Set<string>();
@@ -1839,6 +2489,9 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
         id: `mart-${pdf.id}`,
         rawPdfId: pdf.id,
         title: pdf.title,
+        authorName: (pdf.authorName || '').trim() || channelName,
+        coverImageUrl: pdf.coverImageUrl,
+        batchName: (pdf.batchName || '').trim() || undefined,
         subject: pdf.subject || 'General',
         description: pdf.description || '',
         fileUrl: pdf.fileUrl,
@@ -1856,6 +2509,7 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
       out.push({
         id: `note-${note.id}`,
         title: note.title,
+        authorName: channelName,
         subject: 'Class Notes',
         description: note.description || '',
         fileUrl: note.fileUrl,
@@ -1867,7 +2521,12 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
     }
 
     return out;
-  }, [pdfMartItems, sessionNotes]);
+  }, [pdfMartItems, sessionNotes, channelName]);
+
+  const batches = useMemo(
+    () => Array.from(new Set(allPdfs.map((p) => p.batchName).filter(Boolean) as string[])),
+    [allPdfs],
+  );
 
   const subjects = useMemo(
     () => Array.from(new Set(allPdfs.map((p) => p.subject).filter(Boolean))),
@@ -1877,200 +2536,685 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allPdfs.filter((p) => {
+      if (batchFilter !== 'ALL' && p.batchName !== batchFilter) return false;
       if (subjectFilter !== 'ALL' && p.subject !== subjectFilter) return false;
       if (priceFilter === 'free' && p.priceInr > 0) return false;
       if (priceFilter === 'paid' && p.priceInr <= 0) return false;
       if (!q) return true;
       return (
         p.title.toLowerCase().includes(q) ||
+        p.authorName.toLowerCase().includes(q) ||
+        (p.batchName || '').toLowerCase().includes(q) ||
         p.subject.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q)
       );
     });
-  }, [allPdfs, searchQuery, subjectFilter, priceFilter]);
+  }, [allPdfs, searchQuery, batchFilter, subjectFilter, priceFilter]);
+
+  // Keep activeIndex in bounds when filters change
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [batchFilter, subjectFilter, priceFilter, searchQuery]);
+
+  const safeActiveIndex = filtered.length > 0 ? activeIndex % filtered.length : 0;
+
+  const stepCarousel = useCallback(
+    (delta: number) => {
+      if (filtered.length <= 1) return;
+      setActiveIndex((prev) => (prev + delta + filtered.length) % filtered.length);
+    },
+    [filtered.length],
+  );
+
+  // Auto-Rotate 3D Bookshelf every 4s (pauses on hover or open modal)
+  useEffect(() => {
+    if (!autoRotate || hoverPaused || shelfView !== '3d' || filtered.length <= 1 || selectedBook || readingBook) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % filtered.length);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [autoRotate, hoverPaused, shelfView, filtered.length, selectedBook, readingBook]);
+
+  // Compute visible 3D stack slots around safeActiveIndex (-2, -1, 0, +1, +2)
+  const carouselSlots = useMemo(() => {
+    const n = filtered.length;
+    if (n === 0) return [];
+    const offsets =
+      n === 1 ? [0] : n === 2 ? [0, 1] : n === 3 ? [-1, 0, 1] : n === 4 ? [-1, 0, 1, 2] : [-2, -1, 0, 1, 2];
+    const seen = new Set<number>();
+    const slots: Array<{ book: UnifiedStudentPdf; idx: number; offset: number }> = [];
+    for (const off of offsets) {
+      const idx = (safeActiveIndex + off + n) % n;
+      if (seen.has(idx)) continue;
+      seen.add(idx);
+      slots.push({ book: filtered[idx], idx, offset: off });
+    }
+    return slots;
+  }, [filtered, safeActiveIndex]);
+
+  // Split filtered books into wooden shelf rows of 4
+  const shelfRows = useMemo(() => {
+    const rows: UnifiedStudentPdf[][] = [];
+    for (let i = 0; i < filtered.length; i += 4) {
+      rows.push(filtered.slice(i, i + 4));
+    }
+    return rows;
+  }, [filtered]);
 
   return (
     <section className="space-y-5">
-      {/* Clean Storefront Header */}
-      <div className="rounded-3xl border border-slate-200 bg-gradient-to-r from-[#0B1942] via-[#172554] to-[#312E81] p-5 text-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-200">
-              <BookOpen className="h-3 w-3" /> Protected Flipbook Library
+      {/* Top Academy Banner */}
+      <div
+        className="relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-r from-[#0B1942] via-[#1E1B4B] to-[#3B1764] p-6 text-white shadow-sm"
+        style={
+          academyBannerUrl
+            ? {
+                backgroundImage: `linear-gradient(95deg, rgba(11,25,66,0.92) 0%, rgba(30,27,75,0.82) 55%, rgba(59,23,100,0.75) 100%), url(${academyBannerUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined
+        }
+      >
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+              <BookOpen className="h-3 w-3" /> ELTNOY Technology · 3D PDF Bookshelf
             </span>
-            <h2 className="mt-1.5 text-lg font-black">{channelName} — PDF Mart</h2>
-            <p className="mt-0.5 text-xs text-indigo-100/90">
-              Read official notes, formula sheets &amp; solved booklets in our book-style 3D Flipbook Reader.
+            <h2 className="mt-2 text-xl font-black tracking-tight sm:text-2xl">
+              {channelName} — PDF Mart
+            </h2>
+            <p className="mt-1 text-xs text-indigo-100/90">
+              Browse books on our 3D wooden bookshelf, zoom into any cover, and click <strong className="text-white">Enter the Book</strong> to read in the protected FlipBook Viewer.
             </p>
           </div>
-          <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2 text-right backdrop-blur-xs">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Library</p>
-            <p className="text-base font-black text-emerald-300">{allPdfs.length} Books</p>
+
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Books</p>
+              <p className="text-lg font-black text-emerald-300">{allPdfs.length}</p>
+            </div>
+            {batches.length > 0 && (
+              <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Batches</p>
+                <p className="text-lg font-black text-amber-300">{batches.length}</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Search & Filters */}
-      {allPdfs.length > 0 && (
-        <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="relative min-w-[200px] flex-1 max-w-md">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search study notes or chapters..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
-              {(['all', 'free', 'paid'] as const).map((pf) => (
-                <button
-                  key={pf}
-                  type="button"
-                  onClick={() => setPriceFilter(pf)}
-                  className={`rounded-lg px-3 py-1 text-[11px] font-extrabold capitalize cursor-pointer ${
-                    priceFilter === pf ? 'bg-white text-[#0B1942] shadow-2xs' : 'text-slate-600'
-                  }`}
-                >
-                  {pf}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {subjects.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
-              <button
-                type="button"
-                onClick={() => setSubjectFilter('ALL')}
-                className={`rounded-full px-3 py-1 text-[11px] font-extrabold cursor-pointer ${
-                  subjectFilter === 'ALL' ? 'bg-[#0B1942] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                All ({allPdfs.length})
-              </button>
-              {subjects.map((subj) => (
-                <button
-                  key={subj}
-                  type="button"
-                  onClick={() => setSubjectFilter(subj)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-extrabold cursor-pointer ${
-                    subjectFilter === subj ? 'bg-[#6D28D9] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {subj}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* PDF Cards Grid */}
+      {/* Main Split: Left Side Icon / Batch / Subject Rail + Right 3D Bookshelf / Grid */}
       {allPdfs.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-12 text-center">
-          <FileText className="mx-auto h-10 w-10 text-slate-300" />
-          <p className="mt-3 text-sm font-black text-[#0B1942]">No Study PDFs Published Yet</p>
-          <p className="mt-1 text-xs text-slate-500">Check back soon for notes and study booklets from {channelName}.</p>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-          No PDFs match your current search or filter.
+          <BookOpen className="mx-auto h-10 w-10 text-slate-300" />
+          <p className="mt-3 text-sm font-black text-[#0B1942]">No Study Books Published Yet</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Check back soon for notes and study booklets from {channelName}.
+          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((pdf) => {
-            const theme = getSubjectTheme(pdf.subject);
-            return (
-              <article
-                key={pdf.id}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <div className={`bg-gradient-to-br ${theme.gradient} p-4 text-white`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
-                      <FileText className="h-3 w-3" /> {pdf.subject}
-                    </span>
-                    <span className="rounded-lg bg-white/95 px-2.5 py-0.5 text-xs font-black text-[#0B1942]">
-                      {pdf.priceInr > 0 ? `₹${pdf.priceInr}` : 'FREE'}
-                    </span>
-                  </div>
-                  <h3 className="mt-3 line-clamp-2 text-sm font-black leading-snug">{pdf.title}</h3>
-                </div>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[235px_minmax(0,1fr)]">
+          {/* Left Side Icon / Batch / Category Rail */}
+          <aside className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-2xs h-fit">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Library Menu</p>
+              <div className="mt-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchFilter('ALL');
+                    setSubjectFilter('ALL');
+                    setPriceFilter('all');
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                    batchFilter === 'ALL' && subjectFilter === 'ALL' && priceFilter === 'all'
+                      ? 'bg-[#0B1942] text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <BookOpen className="h-3.5 w-3.5" /> All Books
+                  </span>
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px]">{allPdfs.length}</span>
+                </button>
 
-                <div className="flex flex-1 flex-col justify-between p-4">
-                  <div>
-                    {pdf.description ? (
-                      <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">{pdf.description}</p>
-                    ) : (
-                      <p className="text-[11px] text-slate-400">Official study material by {channelName}</p>
-                    )}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[10.5px]">
-                      {Boolean(pdf.sizeBytes) && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
-                          <HardDrive className="h-3 w-3" /> {formatBytes(pdf.sizeBytes || 0)}
-                        </span>
-                      )}
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-bold ${
-                          pdf.isPrintable ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
+                <div className="grid grid-cols-3 gap-1 pt-1">
+                  {(['all', 'free', 'paid'] as const).map((pf) => (
+                    <button
+                      key={pf}
+                      type="button"
+                      onClick={() => setPriceFilter(pf)}
+                      className={`rounded-lg py-1.5 text-[10.5px] font-extrabold capitalize transition cursor-pointer ${
+                        priceFilter === pf
+                          ? 'bg-[#6D28D9] text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {pf}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {batches.length > 0 && (
+              <div className="border-t border-slate-100 pt-3">
+                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">PDF Batches</p>
+                <div className="mt-2 space-y-1">
+                  {batches.map((b) => {
+                    const count = allPdfs.filter((p) => p.batchName === b).length;
+                    const isSel = batchFilter === b;
+                    return (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => setBatchFilter(isSel ? 'ALL' : b)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                          isSel
+                            ? 'bg-amber-500 text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-amber-50 hover:text-amber-900'
                         }`}
                       >
-                        {pdf.isPrintable ? <Printer className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
-                        {pdf.isPrintable ? 'Flipbook · Printable' : 'Protected Flipbook'}
-                      </span>
-                      {pdf.createdAt && (
-                        <span className="font-semibold text-slate-400">{formatDateShort(pdf.createdAt)}</span>
-                      )}
-                    </div>
+                        <span className="inline-flex items-center gap-2 truncate">
+                          <Folder className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{b}</span>
+                        </span>
+                        <span className={`shrink-0 text-[10px] font-black ${isSel ? 'text-white' : 'text-slate-400'}`}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {subjects.length > 0 && (
+              <div className="border-t border-slate-100 pt-3">
+                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Subjects</p>
+                <div className="mt-2 space-y-1">
+                  {subjects.map((subj) => {
+                    const count = allPdfs.filter((p) => p.subject === subj).length;
+                    const isSel = subjectFilter === subj;
+                    return (
+                      <button
+                        key={subj}
+                        type="button"
+                        onClick={() => setSubjectFilter(isSel ? 'ALL' : subj)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                          isSel
+                            ? 'bg-[#6D28D9] text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-purple-50 hover:text-[#6D28D9]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 truncate">
+                          <FileText className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{subj}</span>
+                        </span>
+                        <span className={`shrink-0 text-[10px] font-black ${isSel ? 'text-white' : 'text-slate-400'}`}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </aside>
+
+          {/* Right Main Showcase Area */}
+          <div className="space-y-5 min-w-0">
+            {/* Search & View Switch Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
+              <div className="relative min-w-[200px] flex-1 max-w-md">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search book title, author, or batch..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {shelfView === '3d' && filtered.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setAutoRotate((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                      autoRotate
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <RotateCw className={`h-3.5 w-3.5 ${autoRotate && !hoverPaused ? 'animate-spin' : ''}`} style={{ animationDuration: '6s' }} />
+                    {autoRotate ? 'Auto-Rotate On' : 'Auto-Rotate Off'}
+                  </button>
+                )}
+
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShelfView('3d')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer ${
+                      shelfView === '3d' ? 'bg-[#0B1942] text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" /> 3D Bookshelf
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShelfView('grid')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer ${
+                      shelfView === 'grid' ? 'bg-[#0B1942] text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" /> Grid
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {filtered.length === 0 ? (
+              <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
+                <p className="text-sm font-black text-[#0B1942]">No books match your filter</p>
+                <p className="mt-1 text-xs text-slate-500">Try clearing search or choosing All Books in the left menu.</p>
+              </div>
+            ) : shelfView === '3d' ? (
+              <div className="space-y-6">
+                {/* HERO 3D WOODEN BOOKSHELF STACK CAROUSEL */}
+                <div
+                  onMouseEnter={() => setHoverPaused(true)}
+                  onMouseLeave={() => setHoverPaused(false)}
+                  className="relative overflow-hidden rounded-3xl border border-amber-900/25 bg-gradient-to-b from-[#1E1410] via-[#2B1D16] to-[#1A110D] px-4 pt-6 pb-5 text-white shadow-lg"
+                >
+                  {/* Warm spotlight glow */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-[radial-gradient(ellipse_at_top,rgba(251,191,36,0.18)_0%,transparent_72%)]" />
+
+                  <div className="relative flex items-center justify-between gap-2 mb-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                      <Sparkles className="h-3 w-3" /> 3D Showcase Shelf · {safeActiveIndex + 1} / {filtered.length}
+                    </span>
+                    <span className="text-[11px] font-semibold text-amber-100/75">
+                      Click any book to zoom cover &amp; enter
+                    </span>
                   </div>
 
-                  <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewPdf(pdf)}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#1A2D66] cursor-pointer"
-                    >
-                      <BookOpen className="h-3.5 w-3.5" /> Open Flipbook
-                    </button>
-                    {onShare && (
+                  {/* 3D Perspective Stage */}
+                  <div className="relative flex min-h-[300px] sm:min-h-[340px] items-center justify-center">
+                    {filtered.length > 1 && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onShare(
-                            'PDF Study Material',
-                            window.location.pathname + window.location.search,
-                            `Read "${pdf.title}" by ${channelName} in ELTNOY PDF Mart Flipbook:`,
-                          )
-                        }
-                        title="Share Flipbook"
-                        className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-purple-300 hover:text-[#6D28D9] cursor-pointer"
+                        onClick={() => stepCarousel(-1)}
+                        aria-label="Previous book on shelf"
+                        className="absolute left-0 sm:left-2 z-30 grid h-10 w-10 place-items-center rounded-full border border-amber-200/25 bg-black/45 text-white shadow-lg backdrop-blur-xs transition hover:bg-amber-500/80 cursor-pointer"
                       >
-                        <Share2 className="h-4 w-4" />
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                    )}
+
+                    <div
+                      className="relative flex w-full items-center justify-center py-4"
+                      style={{ perspective: '1400px' }}
+                    >
+                      <div className="relative flex items-center justify-center gap-2 sm:gap-4">
+                        {carouselSlots.map(({ book, idx, offset }) => {
+                          const absOff = Math.abs(offset);
+                          const isCenter = offset === 0;
+                          const rotateY = offset === 0 ? 0 : offset < 0 ? 28 : -28;
+                          const scale = isCenter ? 1.04 : absOff === 1 ? 0.86 : 0.72;
+                          const opacity = isCenter ? 1 : absOff === 1 ? 0.88 : 0.55;
+                          const zIndex = 20 - absOff * 5;
+
+                          return (
+                            <button
+                              key={`${book.id}-${offset}`}
+                              type="button"
+                              onClick={() => {
+                                if (isCenter) {
+                                  setSelectedBook(book);
+                                } else {
+                                  setActiveIndex(idx);
+                                }
+                              }}
+                              style={{
+                                transform: `scale(${scale}) rotateY(${rotateY}deg)`,
+                                opacity,
+                                zIndex,
+                              }}
+                              className={`group flex flex-col items-center transition-all duration-500 ease-out cursor-pointer focus:outline-none ${
+                                absOff === 2 ? 'hidden md:flex' : absOff === 1 ? 'hidden sm:flex' : 'flex'
+                              }`}
+                            >
+                              <BookCover3D book={book} size="md" active={isCenter} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {filtered.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => stepCarousel(1)}
+                        aria-label="Next book on shelf"
+                        className="absolute right-0 sm:right-2 z-30 grid h-10 w-10 place-items-center rounded-full border border-amber-200/25 bg-black/45 text-white shadow-lg backdrop-blur-xs transition hover:bg-amber-500/80 cursor-pointer"
+                      >
+                        <ChevronRight className="h-5 w-5" />
                       </button>
                     )}
                   </div>
+
+                  {/* Realistic 3D Wooden Shelf Plank */}
+                  <div className="relative mx-auto -mt-3 h-4 w-full max-w-4xl rounded-md bg-gradient-to-b from-[#9A6338] via-[#784824] to-[#4A2A12] shadow-[0_12px_24px_rgba(0,0,0,0.65)] ring-1 ring-amber-200/20" />
+                  <div className="mx-auto h-2 w-[96%] max-w-3xl rounded-b-lg bg-[#2C180A]/90 shadow-inner" />
+
+                  {/* Active Featured Book Name + Author + Quick Enter */}
+                  {filtered[safeActiveIndex] && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 px-4 py-3 backdrop-blur-xs">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-black text-white sm:text-base">
+                          {filtered[safeActiveIndex].title}
+                        </h3>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-amber-200/90">
+                          <span className="inline-flex items-center gap-1 font-bold">
+                            <User className="h-3.5 w-3.5" /> {filtered[safeActiveIndex].authorName}
+                          </span>
+                          {filtered[safeActiveIndex].batchName && (
+                            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+                              {filtered[safeActiveIndex].batchName}
+                            </span>
+                          )}
+                          <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-black text-emerald-200">
+                            {filtered[safeActiveIndex].priceInr > 0 ? `₹${filtered[safeActiveIndex].priceInr}` : 'FREE'}
+                          </span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBook(filtered[safeActiveIndex])}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-[#1E1410] shadow-md transition hover:bg-amber-300 cursor-pointer"
+                      >
+                        <BookOpen className="h-3.5 w-3.5" /> Preview &amp; Enter Book
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </article>
-            );
-          })}
+
+                {/* FULL LIBRARY ON WOODEN SHELF ROWS */}
+                <div className="space-y-5">
+                  {shelfRows.map((row, rowIdx) => (
+                    <div
+                      key={rowIdx}
+                      className="rounded-3xl border border-amber-900/15 bg-gradient-to-b from-[#FBF7F2] to-[#F3EAE0] px-4 pt-6 pb-4 shadow-2xs"
+                    >
+                      <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 justify-items-center">
+                        {row.map((book) => (
+                          <button
+                            key={book.id}
+                            type="button"
+                            onClick={() => setSelectedBook(book)}
+                            className="group flex flex-col items-center text-center transition hover:-translate-y-1.5 cursor-pointer focus:outline-none"
+                          >
+                            <BookCover3D book={book} size="sm" />
+                            <div className="mt-3 w-36">
+                              <p className="line-clamp-1 text-xs font-black text-[#0B1942] group-hover:text-[#6D28D9]">
+                                {book.title}
+                              </p>
+                              <p className="mt-0.5 truncate text-[10.5px] font-semibold text-slate-500">
+                                {book.authorName}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                      {/* Wooden Shelf Plank */}
+                      <div className="mt-4 h-3.5 w-full rounded-md bg-gradient-to-b from-[#B47849] via-[#8B562D] to-[#5B3518] shadow-[0_8px_16px_rgba(74,42,18,0.32)]" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* Clean Grid View */
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {filtered.map((pdf) => {
+                  const theme = getSubjectTheme(pdf.subject);
+                  return (
+                    <article
+                      key={pdf.id}
+                      onClick={() => setSelectedBook(pdf)}
+                      className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md cursor-pointer"
+                    >
+                      <div
+                        className={`bg-gradient-to-br ${theme.gradient} p-4 text-white`}
+                        style={
+                          pdf.coverImageUrl
+                            ? {
+                                backgroundImage: `linear-gradient(180deg, rgba(11,25,66,0.45) 0%, rgba(11,25,66,0.88) 100%), url(${pdf.coverImageUrl})`,
+                                backgroundSize: 'cover',
+                                backgroundPosition: 'center',
+                              }
+                            : undefined
+                        }
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
+                            <FileText className="h-3 w-3" /> {pdf.subject}
+                          </span>
+                          <span className="rounded-lg bg-white/95 px-2.5 py-0.5 text-xs font-black text-[#0B1942]">
+                            {pdf.priceInr > 0 ? `₹${pdf.priceInr}` : 'FREE'}
+                          </span>
+                        </div>
+                        <h3 className="mt-3 line-clamp-2 text-sm font-black leading-snug">{pdf.title}</h3>
+                        <p className="mt-0.5 truncate text-[11px] font-semibold text-indigo-100/90">
+                          by {pdf.authorName}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-1 flex-col justify-between p-4">
+                        <div>
+                          {pdf.description ? (
+                            <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">{pdf.description}</p>
+                          ) : (
+                            <p className="text-[11px] text-slate-400">Official study book by {pdf.authorName}</p>
+                          )}
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[10.5px]">
+                            {pdf.batchName && (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 font-bold text-amber-800">
+                                <Folder className="h-3 w-3" /> {pdf.batchName}
+                              </span>
+                            )}
+                            {Boolean(pdf.sizeBytes) && (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+                                <HardDrive className="h-3 w-3" /> {formatBytes(pdf.sizeBytes || 0)}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-bold ${
+                                pdf.isPrintable ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {pdf.isPrintable ? <Printer className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
+                              {pdf.isPrintable ? 'Printable' : 'Protected'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedBook(pdf);
+                            }}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#1A2D66] cursor-pointer"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" /> Zoom &amp; Enter Book
+                          </button>
+                          {onShare && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onShare(
+                                  'PDF Study Book',
+                                  window.location.pathname + window.location.search,
+                                  `Read "${pdf.title}" by ${pdf.authorName} in ELTNOY PDF Mart FlipBook:`,
+                                );
+                              }}
+                              title="Share FlipBook"
+                              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-purple-300 hover:text-[#6D28D9] cursor-pointer"
+                            >
+                              <Share2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {previewPdf && (
+      {/* ==================== ZOOMED 3D FRONT COVER PREVIEW MODAL ==================== */}
+      {selectedBook && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${selectedBook.title}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
+          onClick={() => setSelectedBook(null)}
+        >
+          <div
+            className="relative grid w-full max-w-2xl grid-cols-1 overflow-hidden rounded-3xl border border-white/15 bg-white shadow-2xl sm:grid-cols-[260px_minmax(0,1fr)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedBook(null)}
+              aria-label="Close cover preview"
+              className="absolute right-3 top-3 z-20 rounded-xl bg-slate-100 p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800 cursor-pointer"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+
+            {/* Left 3D Zoomed Front Cover Stage */}
+            <div
+              className="flex items-center justify-center bg-gradient-to-br from-[#1E1410] via-[#2B1D16] to-[#0B1942] p-6"
+              style={{ perspective: '1200px' }}
+            >
+              <div style={{ transform: 'rotateY(-12deg) scale(1.02)' }} className="transition-transform duration-300 hover:scale-105">
+                <BookCover3D book={selectedBook} size="lg" active />
+              </div>
+            </div>
+
+            {/* Right Book Info + "Enter the Book" CTA */}
+            <div className="flex flex-col justify-between p-6">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5 pr-7">
+                  <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#6D28D9]">
+                    {selectedBook.subject}
+                  </span>
+                  {selectedBook.batchName && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-800">
+                      <Folder className="h-3 w-3" /> {selectedBook.batchName}
+                    </span>
+                  )}
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
+                    {selectedBook.priceInr > 0 ? `₹${selectedBook.priceInr}` : 'FREE'}
+                  </span>
+                </div>
+
+                <div>
+                  <h3 className="text-lg font-black leading-snug text-[#0B1942]">
+                    {selectedBook.title}
+                  </h3>
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                    <User className="h-3.5 w-3.5 text-[#6D28D9]" /> {selectedBook.authorName}
+                  </p>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-600">
+                  {selectedBook.description ||
+                    `Official protected FlipBook study material published by ${channelName} on ELTNOY Technology.`}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Web Download Disabled
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-bold ${
+                      selectedBook.isPrintable
+                        ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                        : 'border-amber-200 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {selectedBook.isPrintable ? <Printer className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                    {selectedBook.isPrintable ? 'Print Allowed' : 'Print Locked'}
+                  </span>
+                  {Boolean(selectedBook.sizeBytes) && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
+                      <HardDrive className="h-3.5 w-3.5" /> {formatBytes(selectedBook.sizeBytes || 0)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-6 flex items-center gap-2.5 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const bookToRead = selectedBook;
+                    setSelectedBook(null);
+                    setReadingBook(bookToRead);
+                  }}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#0B1942] via-[#312E81] to-[#6D28D9] px-5 py-3 text-xs font-black text-white shadow-md transition hover:brightness-110 cursor-pointer"
+                >
+                  <BookOpen className="h-4 w-4 text-amber-300" /> Enter the Book
+                </button>
+                {onShare && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onShare(
+                        'PDF Study Book',
+                        window.location.pathname + window.location.search,
+                        `Read "${selectedBook.title}" by ${selectedBook.authorName} in ELTNOY PDF Mart FlipBook:`,
+                      )
+                    }
+                    title="Share Book"
+                    className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-3 text-slate-700 hover:border-purple-300 hover:text-[#6D28D9] cursor-pointer"
+                  >
+                    <Share2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== PROTECTED 3D FLIPBOOK READER ==================== */}
+      {readingBook && (
         <PdfFlipbookViewer
-          pdfId={previewPdf.rawPdfId}
-          title={previewPdf.title}
-          subject={previewPdf.subject}
-          description={previewPdf.description}
-          fileUrl={previewPdf.fileUrl}
-          priceInr={previewPdf.priceInr}
-          sizeBytes={previewPdf.sizeBytes}
+          pdfId={readingBook.rawPdfId}
+          title={readingBook.title}
+          authorName={readingBook.authorName}
+          subject={readingBook.subject}
+          description={readingBook.description}
+          fileUrl={readingBook.fileUrl}
+          priceInr={readingBook.priceInr}
+          sizeBytes={readingBook.sizeBytes}
           academyName={channelName}
-          isPrintable={previewPdf.isPrintable}
-          onClose={() => setPreviewPdf(null)}
+          isPrintable={readingBook.isPrintable}
+          onClose={() => setReadingBook(null)}
         />
       )}
     </section>
