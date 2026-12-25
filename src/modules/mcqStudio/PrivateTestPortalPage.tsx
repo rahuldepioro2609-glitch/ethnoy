@@ -2,19 +2,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Award,
+  BookOpen,
   Bookmark,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Download,
+  FileCheck2,
   FileText,
   GraduationCap,
   Calendar,
   IndianRupee,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
+  Megaphone,
   Play,
   RotateCcw,
   Send,
@@ -24,6 +28,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { TestCompletionCertificate, type CertificateSectionRow } from './TestCompletionCertificate';
+import { RewardedAdGateModal, type RewardedAdPurpose } from './RewardedAdGateModal';
+import { downloadSolutionSheet } from './solutionSheetExport';
 
 interface PrivateTestPortalPageProps {
   academyHandle: string;
@@ -125,11 +131,22 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
 
   const [phase, setPhase] = useState<'entry' | 'running' | 'result'>('entry');
   const [studentName, setStudentName] = useState('');
+  const [studentClass, setStudentClass] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
   const [studentRollOrPhone, setStudentRollOrPhone] = useState('');
   const [entryError, setEntryError] = useState<string | null>(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [lockedEmailInfo, setLockedEmailInfo] = useState<{ email: string; submittedAt?: string } | null>(null);
+
+  // ELTNOY Email OTP verification state
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpVerifiedEmail, setOtpVerifiedEmail] = useState<string | null>(null);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [otpError, setOtpError] = useState<string | null>(null);
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -142,6 +159,12 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [showReview, setShowReview] = useState(false);
   const [showCertificate, setShowCertificate] = useState(false);
+
+  // 30-second Rewarded Ad Gate state for Certificate & Solution Sheet
+  const [adGateOpen, setAdGateOpen] = useState(false);
+  const [adGatePurpose, setAdGatePurpose] = useState<RewardedAdPurpose>('certificate');
+  const [certificateUnlocked, setCertificateUnlocked] = useState(false);
+  const [solutionUnlocked, setSolutionUnlocked] = useState(false);
 
   const loadTest = useCallback(async () => {
     setLoading(true);
@@ -214,6 +237,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
             credentials: 'same-origin',
             body: JSON.stringify({
               studentName: studentName.trim(),
+              studentClass: studentClass.trim(),
               studentEmail: cleanEmail,
               studentRollOrPhone: studentRollOrPhone.trim(),
               answers,
@@ -268,7 +292,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         setSubmitting(false);
       }
     },
-    [answers, phase, questions.length, studentEmail, studentName, studentRollOrPhone, submitting, testCode, testSeries?.id],
+    [answers, phase, questions.length, studentClass, studentEmail, studentName, studentRollOrPhone, submitting, testCode, testSeries?.id],
   );
 
   const autoSubmitTriggeredRef = useRef(false);
@@ -292,15 +316,110 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     }
   }, [phase, remainingSeconds]);
 
+  // OTP resend cooldown countdown
+  useEffect(() => {
+    if (otpCooldown <= 0) return undefined;
+    const t = window.setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [otpCooldown]);
+
+  const handleSendOtp = async () => {
+    const cleanEmail = studentEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setOtpError('Please enter a valid Email ID first.');
+      return;
+    }
+    setOtpSending(true);
+    setOtpError(null);
+    setOtpNotice(null);
+    setEntryError(null);
+    try {
+      const res = await fetch(
+        `/api/public/mcq-studio/mcq-mart/${encodeURIComponent(testCode)}/private-otp/send`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email: cleanEmail, studentName: studentName.trim() }),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 410 || data?.code === 'LINK_EXPIRED') {
+          setIsExpiredLink(true);
+          setErrorMsg(data?.message || 'This private test link has expired.');
+          return;
+        }
+        if (res.status === 409 || data?.code === 'ALREADY_ATTEMPTED') {
+          setLockedEmailInfo({ email: cleanEmail });
+          return;
+        }
+        throw new Error(data?.message || data?.error || 'Could not send OTP.');
+      }
+      setOtpSent(true);
+      setOtpCode('');
+      setOtpCooldown(30);
+      setOtpNotice(data?.message || `6-digit ELTNOY OTP sent to ${cleanEmail}.`);
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : 'Failed to send OTP. Please try again.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const cleanEmail = studentEmail.trim().toLowerCase();
+    const cleanOtp = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setOtpError('Enter the 6-digit OTP received in your email.');
+      return;
+    }
+    setOtpVerifying(true);
+    setOtpError(null);
+    try {
+      const res = await fetch(
+        `/api/public/mcq-studio/mcq-mart/${encodeURIComponent(testCode)}/private-otp/verify`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.verified) {
+        throw new Error(data?.message || data?.error || 'Invalid OTP. Please check and retry.');
+      }
+      setOtpVerifiedEmail(cleanEmail);
+      setOtpNotice('Email verified via ELTNOY OTP!');
+      setOtpError(null);
+      setEntryError(null);
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : 'OTP verification failed.');
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
   const handleStartTest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentName.trim()) {
       setEntryError('Please enter your full name to start the test.');
       return;
     }
+    if (!studentClass.trim()) {
+      setEntryError('Please enter your Class / Batch to start the test.');
+      return;
+    }
     const cleanEmail = studentEmail.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setEntryError('Please enter a valid Email ID to start the test.');
+      return;
+    }
+    if (otpVerifiedEmail !== cleanEmail) {
+      setEntryError('Please verify your Email ID with the 6-digit ELTNOY OTP before starting the test.');
       return;
     }
     if (questions.length === 0) {
@@ -435,6 +554,96 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
 
   const priceRupees = testSeries ? Math.round((testSeries.pricePaise || 0) / 100) : 0;
   const isPaid = testSeries ? testSeries.isFree === false && priceRupees > 0 : false;
+  const isCurrentEmailVerified = Boolean(
+    otpVerifiedEmail && otpVerifiedEmail === studentEmail.trim().toLowerCase(),
+  );
+
+  const triggerSolutionDownload = useCallback(() => {
+    if (!result || !testSeries) return;
+    downloadSolutionSheet({
+      academyName,
+      academyTagline: branding?.tagline,
+      academyLogoUrl: branding?.logoUrl,
+      testTitle: testSeries.title,
+      subject: testSeries.subject || 'General',
+      studentName: studentName.trim(),
+      studentClass: studentClass.trim() || undefined,
+      studentEmail: studentEmail.trim().toLowerCase(),
+      studentRollOrPhone: studentRollOrPhone.trim() || undefined,
+      marksObtained: result.marksObtained,
+      maxMarks: result.maxMarks,
+      percentage: result.percentage,
+      accuracy: result.accuracy,
+      correctCount: result.correctCount,
+      wrongCount: result.wrongCount,
+      skippedCount: result.skippedCount,
+      timeTakenFormatted: formatDurationClock(result.timeTakenSeconds),
+      questions: questions.map((q) => {
+        const b = breakdownByQId.get(q.id);
+        const sel = b?.selectedIndex ?? null;
+        const corr = b?.correctIndex ?? q.correctIndex ?? 0;
+        return {
+          id: q.id,
+          questionText: q.questionText,
+          questionImageUrl: q.questionImageUrl,
+          options: q.options,
+          optionImages: q.optionImages,
+          sectionName: q.sectionName,
+          points: q.points,
+          negativeMarks: q.negativeMarks,
+          selectedIndex: sel,
+          correctIndex: corr,
+          isCorrect: b ? b.isCorrect : sel === corr,
+          explanation: b?.explanation || q.explanation || '',
+        };
+      }),
+    });
+  }, [
+    academyName,
+    branding?.logoUrl,
+    branding?.tagline,
+    breakdownByQId,
+    questions,
+    result,
+    studentClass,
+    studentEmail,
+    studentName,
+    studentRollOrPhone,
+    testSeries,
+  ]);
+
+  const handleCertificateClick = () => {
+    if (showCertificate) {
+      setShowCertificate(false);
+      return;
+    }
+    if (certificateUnlocked) {
+      setShowCertificate(true);
+      return;
+    }
+    setAdGatePurpose('certificate');
+    setAdGateOpen(true);
+  };
+
+  const handleSolutionClick = () => {
+    if (solutionUnlocked) {
+      triggerSolutionDownload();
+      return;
+    }
+    setAdGatePurpose('solution');
+    setAdGateOpen(true);
+  };
+
+  const handleRewardedAdUnlocked = () => {
+    setAdGateOpen(false);
+    if (adGatePurpose === 'certificate') {
+      setCertificateUnlocked(true);
+      setShowCertificate(true);
+    } else {
+      setSolutionUnlocked(true);
+      triggerSolutionDownload();
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F6F5FA] text-slate-900">
@@ -479,7 +688,44 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-7 space-y-6">
+      <div className="mx-auto flex w-full max-w-[1480px] items-start justify-center gap-4 px-2 sm:px-4">
+        {/* Left Sticky Desktop Google Ads Rail (Creator Revenue Sharing) */}
+        <aside
+          aria-label="Sponsored Advertisement Left"
+          data-ad-slot="mcqcast-side-left-rail"
+          className="hidden xl:flex w-[180px] 2xl:w-[210px] shrink-0 sticky top-20 py-7 flex-col gap-4"
+        >
+          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-1.5">
+              <span className="inline-flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-slate-500">
+                <Megaphone className="h-3 w-3 text-violet-600" />
+                Ad • Google Ads
+              </span>
+              <span className="text-[9px] font-bold text-slate-400">160×600</span>
+            </div>
+            <div className="p-3.5 space-y-3">
+              <div className="rounded-xl bg-gradient-to-br from-[#0D2254] to-[#2563EB] p-3.5 text-white">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Sponsored</p>
+                <p className="mt-1 text-xs font-black leading-snug">All-India Free Mock Test Series 2026</p>
+                <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85">
+                  Practice SSC, Banking, Defence &amp; Board exams with instant rank analysis.
+                </p>
+                <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-[#0D2254]">
+                  Explore Now
+                </div>
+              </div>
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center">
+                <p className="text-[10px] font-extrabold text-slate-600">Google AdSense Slot</p>
+                <p className="mt-0.5 text-[9.5px] text-slate-400">Demo Ad • Replace with AdSense unit</p>
+              </div>
+            </div>
+            <div className="border-t border-slate-100 bg-emerald-50/70 px-3 py-2 text-center text-[9.5px] font-bold text-emerald-800">
+              Ad revenue shared with {academyName}
+            </div>
+          </div>
+        </aside>
+
+      <main className="min-w-0 flex-1 max-w-5xl px-2 py-5 sm:px-4 sm:py-7 space-y-6">
         {loading ? (
           <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-200 bg-white py-20 shadow-sm">
             <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
@@ -665,21 +911,114 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
 
                     <div>
                       <label className="block text-xs font-extrabold text-slate-700">
-                        Student Email ID <span className="text-rose-500">*</span>
+                        Class / Batch <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative mt-1.5">
-                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <BookOpen className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <input
-                          type="email"
+                          type="text"
                           required
-                          value={studentEmail}
-                          onChange={(e) => setStudentEmail(e.target.value)}
-                          placeholder="e.g. aarav@gmail.com"
+                          value={studentClass}
+                          onChange={(e) => setStudentClass(e.target.value)}
+                          placeholder="e.g. Class 10, 12th Science, SSC Batch A"
                           className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
                         />
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        Student Email ID (ELTNOY OTP Verified) <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="mt-1.5 flex gap-2">
+                        <div className="relative flex-1">
+                          <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="email"
+                            required
+                            value={studentEmail}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setStudentEmail(next);
+                              if (otpVerifiedEmail && otpVerifiedEmail !== next.trim().toLowerCase()) {
+                                setOtpVerifiedEmail(null);
+                                setOtpSent(false);
+                                setOtpCode('');
+                                setOtpNotice(null);
+                              }
+                            }}
+                            placeholder="e.g. aarav@gmail.com"
+                            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={otpSending || otpCooldown > 0 || isCurrentEmailVerified}
+                          onClick={() => void handleSendOtp()}
+                          className={`shrink-0 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition ${(
+                            isCurrentEmailVerified
+                              ? 'border border-emerald-300 bg-emerald-50 text-emerald-700 cursor-default'
+                              : 'bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50 cursor-pointer'
+                          )}`}
+                        >
+                          {isCurrentEmailVerified ? (
+                            <span className="inline-flex items-center gap-1">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Verified
+                            </span>
+                          ) : otpSending ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : otpCooldown > 0 ? (
+                            `Resend (${otpCooldown}s)`
+                          ) : otpSent ? (
+                            'Resend OTP'
+                          ) : (
+                            'Send OTP'
+                          )}
+                        </button>
+                      </div>
+
+                      {otpSent && !isCurrentEmailVerified && (
+                        <div className="mt-2.5 rounded-xl border border-violet-200 bg-violet-50/70 p-3 space-y-2">
+                          <label className="block text-[11px] font-extrabold text-violet-900">
+                            Enter 6-digit ELTNOY OTP sent to {studentEmail.trim().toLowerCase()}
+                          </label>
+                          <div className="flex gap-2">
+                            <div className="relative flex-1">
+                              <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-violet-500" />
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={6}
+                                value={otpCode}
+                                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                placeholder="6-digit OTP"
+                                className="w-full rounded-xl border border-violet-300 bg-white py-2 pl-9 pr-3 text-sm font-black tracking-[0.25em] text-slate-900 outline-none focus:border-violet-600 focus:ring-2 focus:ring-violet-200"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={otpVerifying || otpCode.length !== 6}
+                              onClick={() => void handleVerifyOtp()}
+                              className="shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              {otpVerifying ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Verify OTP'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {otpNotice && (
+                        <p className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          {otpNotice}
+                        </p>
+                      )}
+                      {otpError && (
+                        <p className="mt-1.5 text-[11px] font-bold text-rose-600">{otpError}</p>
+                      )}
                       <p className="mt-1 text-[11px] font-medium text-slate-500">
-                        One attempt allowed per Email ID. After submission, this link will lock for your email.
+                        Verify via ELTNOY Email OTP. One attempt allowed per Email ID; link locks after submission.
                       </p>
                     </div>
 
@@ -704,11 +1043,15 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
 
                     <button
                       type="submit"
-                      disabled={questions.length === 0 || checkingEmail}
+                      disabled={questions.length === 0 || checkingEmail || !isCurrentEmailVerified}
                       className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#6D28D9] to-[#4F46E5] px-5 py-3.5 text-sm font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
                     >
                       {checkingEmail ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
-                      {checkingEmail ? 'Verifying Email...' : 'Start Test Now'}
+                      {checkingEmail
+                        ? 'Verifying Email...'
+                        : isCurrentEmailVerified
+                          ? 'Start Test Now'
+                          : 'Verify Email OTP to Start Test'}
                     </button>
                   </form>
                 )}
@@ -952,6 +1295,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                         </p>
                         <h2 className="text-xl font-black text-slate-900">
                           {studentName}
+                          {studentClass ? ` • ${studentClass}` : ''}
                           {studentRollOrPhone ? ` (${studentRollOrPhone})` : ''}
                         </h2>
                       </div>
@@ -964,11 +1308,19 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setShowCertificate((prev) => !prev)}
+                        onClick={handleCertificateClick}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0D2254] to-[#1A3E86] px-4 py-2 text-xs font-extrabold text-white shadow-sm ring-1 ring-[#C4962E]/70 hover:brightness-110 cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5 text-[#F6D365]" />
                         {showCertificate ? 'Hide Certificate' : 'Download Certificate'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSolutionClick}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        Download Solution
                       </button>
                       <button
                         type="button"
@@ -1025,6 +1377,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                     academyLogoUrl={branding?.logoUrl}
                     directorName={branding?.directorName || testSeries.teacherName}
                     studentName={studentName}
+                    studentClass={studentClass}
                     studentEmail={studentEmail}
                     studentRollOrPhone={studentRollOrPhone}
                     testTitle={testSeries.title}
@@ -1112,6 +1465,52 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
           </>
         )}
       </main>
+
+        {/* Right Sticky Desktop Google Ads Rail (Creator Revenue Sharing) */}
+        <aside
+          aria-label="Sponsored Advertisement Right"
+          data-ad-slot="mcqcast-side-right-rail"
+          className="hidden xl:flex w-[180px] 2xl:w-[210px] shrink-0 sticky top-20 py-7 flex-col gap-4"
+        >
+          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-1.5">
+              <span className="inline-flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-slate-500">
+                <Megaphone className="h-3 w-3 text-emerald-600" />
+                Ad • Google Ads
+              </span>
+              <span className="text-[9px] font-bold text-slate-400">160×600</span>
+            </div>
+            <div className="p-3.5 space-y-3">
+              <div className="rounded-xl bg-gradient-to-br from-[#064E3B] to-[#0F766E] p-3.5 text-white">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-200">Sponsored</p>
+                <p className="mt-1 text-xs font-black leading-snug">Download Chapter-wise PDF Notes</p>
+                <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/85">
+                  Verified educator formula sheets, solved PYQs &amp; quick revision guides.
+                </p>
+                <div className="mt-3 rounded-lg bg-white/95 py-1.5 text-center text-[10.5px] font-black text-emerald-900">
+                  View Notes
+                </div>
+              </div>
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-3 text-center">
+                <p className="text-[10px] font-extrabold text-slate-600">Google AdSense Slot</p>
+                <p className="mt-0.5 text-[9.5px] text-slate-400">Demo Ad • Replace with AdSense unit</p>
+              </div>
+            </div>
+            <div className="border-t border-slate-100 bg-emerald-50/70 px-3 py-2 text-center text-[9.5px] font-bold text-emerald-800">
+              Supports free academy tests
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <RewardedAdGateModal
+        open={adGateOpen}
+        purpose={adGatePurpose}
+        academyName={academyName}
+        durationSeconds={30}
+        onUnlock={handleRewardedAdUnlocked}
+        onClose={() => setAdGateOpen(false)}
+      />
     </div>
   );
 };

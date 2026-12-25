@@ -30,6 +30,7 @@ export interface TestCompletionCertificateProps {
   academyLogoUrl?: string;
   directorName?: string;
   studentName: string;
+  studentClass?: string;
   studentEmail?: string;
   studentRollOrPhone?: string;
   testTitle: string;
@@ -110,7 +111,7 @@ function buildCircularSealSvg(academyName: string, year: number): string {
     .join('') || 'AC';
 
   return `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="126" height="126" role="img" aria-label="${escapeXml(academyName)} Official Seal">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="104" height="104" role="img" aria-label="${escapeXml(academyName)} Official Seal">
       <defs>
         <path id="sealTopArc" d="M 24,90 A 66,66 0 1,1 156,90" />
         <path id="sealBottomArc" d="M 156,90 A 66,66 0 1,1 24,90" />
@@ -217,12 +218,23 @@ const DefaultAcademyCrestSvg: React.FC = () => (
   </svg>
 );
 
+const McqCastMarkSvg: React.FC<{ className?: string }> = ({ className = 'h-7 w-8 shrink-0' }) => (
+  <svg viewBox="0 0 48 36" className={className} aria-hidden="true">
+    <path
+      d="M4 32 L13 6 C14 3.5 17 3.5 18.2 5.8 L24 18 L29.8 5.8 C31 3.5 34 3.5 35 6 L44 32 L36.5 32 L31.2 16.5 L25.6 28 C24.8 29.6 23.2 29.6 22.4 28 L16.8 16.5 L11.5 32 Z"
+      fill="#1D4ED8"
+    />
+    <circle cx="39" cy="9" r="3.5" fill="#0D2254" />
+  </svg>
+);
+
 export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps> = ({
   academyName,
   academyTagline,
   academyLogoUrl,
   directorName,
   studentName,
+  studentClass,
   studentEmail,
   studentRollOrPhone,
   testTitle,
@@ -422,6 +434,26 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       // Header: Academy Logo + Divider + Academy Name + Tagline
       const headerY = 152;
       const logoImg = academyLogoUrl ? await loadImage(academyLogoUrl) : null;
+
+      // Centered Academy Logo Watermark behind certificate content
+      ctx.save();
+      ctx.globalAlpha = 0.068;
+      if (logoImg) {
+        const wmSize = 720;
+        ctx.drawImage(logoImg, (W - wmSize) / 2, (H - wmSize) / 2 + 20, wmSize, wmSize);
+      } else {
+        ctx.strokeStyle = '#0D2254';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(W / 2, H / 2 + 20, 290, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#0D2254';
+        ctx.font = 'bold 210px Georgia, serif';
+        ctx.textAlign = 'center';
+        const wmInit = (academyName || 'AC').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'AC';
+        ctx.fillText(wmInit, W / 2, H / 2 + 90);
+      }
+      ctx.restore();
       ctx.font = 'bold 66px Georgia, "Times New Roman", serif';
       const nameText = (academyName || 'Academy').trim().slice(0, 40);
       const nameWidth = ctx.measureText(nameText).width;
@@ -536,8 +568,9 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.lineTo(W / 2 + 340, 514);
       ctx.stroke();
 
-      // Roll Number & Email line
+      // Class, Roll Number & Email line
       const studentMetaParts = [
+        studentClass?.trim() ? `Class: ${studentClass.trim()}` : '',
         studentRollOrPhone?.trim() ? `Roll No. / ID: ${studentRollOrPhone.trim()}` : '',
         studentEmail?.trim() ? `Email: ${studentEmail.trim().toLowerCase()}` : '',
       ].filter(Boolean);
@@ -739,7 +772,7 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
         ctx.fillText(txt, cx, sumY + 46);
       });
 
-      // Footer (3 Columns): Verification ID | Circular Academy Seal + MCQCast | Director Auto-Signature
+      // Footer (3 Balanced Columns): Verification ID | Clean MCQCast Branding | Circular Academy Seal + Director Auto-Signature
       const footerY = 1495;
 
       // Left: Verification ID
@@ -754,48 +787,64 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
       ctx.font = '600 20px system-ui, -apple-system, sans-serif';
       ctx.fillText(`Issued on ${formattedDate}`, 120, footerY + 58);
 
-      // Dividers
+      // Vertical Gold Dividers
       ctx.strokeStyle = '#C4962E';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(770, footerY - 45);
-      ctx.lineTo(770, footerY + 75);
-      ctx.moveTo(1630, footerY - 45);
-      ctx.lineTo(1630, footerY + 75);
+      ctx.moveTo(760, footerY - 45);
+      ctx.lineTo(760, footerY + 78);
+      ctx.moveTo(1530, footerY - 45);
+      ctx.lineTo(1530, footerY + 78);
       ctx.stroke();
 
-      // Center: Circular Seal + MCQCast Branding
-      const sealImg = await svgToImage(sealSvgMarkup);
-      if (sealImg) {
-        ctx.drawImage(sealImg, 825, footerY - 68, 162, 162);
+      // Center: Clean MCQCast Mark + Attribution (No Seal Overlap)
+      const mcqMarkSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 36" width="64" height="48"><path d="M4 32 L13 6 C14 3.5 17 3.5 18.2 5.8 L24 18 L29.8 5.8 C31 3.5 34 3.5 35 6 L44 32 L36.5 32 L31.2 16.5 L25.6 28 C24.8 29.6 23.2 29.6 22.4 28 L16.8 16.5 L11.5 32 Z" fill="#1D4ED8"/><circle cx="39" cy="9" r="3.5" fill="#0D2254"/></svg>`;
+      const mcqMarkImg = await svgToImage(mcqMarkSvg);
+      const centerMidX = 1145;
+      if (mcqMarkImg) {
+        ctx.drawImage(mcqMarkImg, centerMidX - 185, footerY - 40, 68, 52);
       }
       ctx.textAlign = 'left';
       ctx.fillStyle = '#0D2254';
-      ctx.font = 'bold 52px system-ui, -apple-system, sans-serif';
-      ctx.fillText('MCQCast', 1020, footerY + 12);
+      ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
+      ctx.fillText('MCQCast', centerMidX - 102, footerY + 4);
+      ctx.strokeStyle = '#C4962E';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(centerMidX - 245, footerY + 42);
+      ctx.lineTo(centerMidX - 195, footerY + 42);
+      ctx.moveTo(centerMidX + 195, footerY + 42);
+      ctx.lineTo(centerMidX + 245, footerY + 42);
+      ctx.stroke();
+      ctx.textAlign = 'center';
       ctx.fillStyle = '#334155';
       ctx.font = '600 24px system-ui, -apple-system, sans-serif';
-      ctx.fillText('Powered by ELTNOY Technology', 1020, footerY + 50);
+      ctx.fillText('Powered by ELTNOY Technology', centerMidX, footerY + 50);
 
-      // Right: Director Calligraphic Auto-Signature
+      // Right: Circular Academy Seal beside Authorized Director Signature
+      const sealImg = await svgToImage(sealSvgMarkup);
+      if (sealImg) {
+        ctx.drawImage(sealImg, 1565, footerY - 62, 152, 152);
+      }
+      const sigCenterX = 1995;
       const sigImg = await svgToImage(signatureSvgMarkup);
       if (sigImg) {
-        ctx.drawImage(sigImg, 1745, footerY - 78, 420, 108);
+        ctx.drawImage(sigImg, sigCenterX - 195, footerY - 78, 390, 100);
       }
       ctx.strokeStyle = '#0B1E4A';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(1710, footerY + 22);
-      ctx.lineTo(2220, footerY + 22);
+      ctx.moveTo(sigCenterX - 235, footerY + 22);
+      ctx.lineTo(sigCenterX + 235, footerY + 22);
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#0B1E4A';
-      ctx.font = 'bold 24px Georgia, serif';
-      ctx.fillText('Authorized Signature (Director)', 1965, footerY + 56);
+      ctx.font = 'bold 23px Georgia, serif';
+      ctx.fillText('Authorized Signature (Director)', sigCenterX, footerY + 54);
       ctx.fillStyle = '#475569';
-      ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`${resolvedDirector} • ${academyName.slice(0, 26)}`, 1965, footerY + 86);
+      ctx.font = '600 19px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${resolvedDirector} • ${academyName.slice(0, 24)}`, sigCenterX, footerY + 84);
 
       const safeFile = `${studentName}-${testTitle}`
         .toLowerCase()
@@ -868,21 +917,40 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
           {/* Outer Navy Border */}
           <div className="relative border-[7px] border-[#0D2254] p-1.5">
             {/* Inner Gold Border */}
-            <div className="relative border-[2px] border-[#C4962E] bg-gradient-to-b from-white via-[#FEFEFF] to-[#F9FAFD] px-7 py-6 sm:px-10 sm:py-7">
+            <div className="relative overflow-hidden border-[2px] border-[#C4962E] bg-gradient-to-b from-white via-[#FEFEFF] to-[#F9FAFD] px-7 py-6 sm:px-10 sm:py-7">
+              {/* Centered Academy Logo Watermark */}
+              <div className="pointer-events-none select-none absolute inset-0 z-0 flex items-center justify-center">
+                {academyLogoUrl ? (
+                  <img
+                    src={academyLogoUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="h-[340px] w-[340px] object-contain opacity-[0.07]"
+                  />
+                ) : (
+                  <div className="flex h-[280px] w-[280px] items-center justify-center rounded-full border-[6px] border-[#0D2254] opacity-[0.06]">
+                    <span className="text-8xl font-black text-[#0D2254]">
+                      {(academyName || 'AC').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'AC'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
               {/* 4 Corner Navy & Gold Accents */}
-              <div className="pointer-events-none absolute left-0 top-0 h-14 w-14 border-l-[5px] border-t-[5px] border-[#C4962E]">
+              <div className="pointer-events-none absolute left-0 top-0 z-10 h-14 w-14 border-l-[5px] border-t-[5px] border-[#C4962E]">
                 <div className="h-0 w-0 border-r-[36px] border-t-[36px] border-r-transparent border-t-[#0D2254]" />
               </div>
-              <div className="pointer-events-none absolute right-0 top-0 h-14 w-14 border-r-[5px] border-t-[5px] border-[#C4962E]">
+              <div className="pointer-events-none absolute right-0 top-0 z-10 h-14 w-14 border-r-[5px] border-t-[5px] border-[#C4962E]">
                 <div className="ml-auto h-0 w-0 border-l-[36px] border-t-[36px] border-l-transparent border-t-[#0D2254]" />
               </div>
-              <div className="pointer-events-none absolute bottom-0 left-0 h-14 w-14 border-b-[5px] border-l-[5px] border-[#C4962E]">
+              <div className="pointer-events-none absolute bottom-0 left-0 z-10 h-14 w-14 border-b-[5px] border-l-[5px] border-[#C4962E]">
                 <div className="mt-[18px] h-0 w-0 border-b-[36px] border-r-[36px] border-b-[#0D2254] border-r-transparent" />
               </div>
-              <div className="pointer-events-none absolute bottom-0 right-0 h-14 w-14 border-b-[5px] border-r-[5px] border-[#C4962E]">
+              <div className="pointer-events-none absolute bottom-0 right-0 z-10 h-14 w-14 border-b-[5px] border-r-[5px] border-[#C4962E]">
                 <div className="ml-auto mt-[18px] h-0 w-0 border-b-[36px] border-l-[36px] border-b-[#0D2254] border-l-transparent" />
               </div>
 
+              <div className="relative z-10">
               {/* 1. ACADEMY HEADER */}
               <div className="flex items-center justify-center gap-4 pt-1">
                 {academyLogoUrl ? (
@@ -938,14 +1006,18 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                       {studentName}
                     </h2>
                     <div className="mx-auto mt-1.5 h-[1.5px] w-64 bg-gradient-to-r from-transparent via-[#C4962E] to-transparent" />
-                    {(studentRollOrPhone || studentEmail) && (
+                    {(studentClass || studentRollOrPhone || studentEmail) && (
                       <p
                         className="mt-1.5 text-xs font-semibold text-slate-600"
                         style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
                       >
-                        {studentRollOrPhone ? `Roll No. / ID: ${studentRollOrPhone}` : ''}
-                        {studentRollOrPhone && studentEmail ? '  •  ' : ''}
-                        {studentEmail ? studentEmail.toLowerCase() : ''}
+                        {[
+                          studentClass?.trim() ? `Class: ${studentClass.trim()}` : '',
+                          studentRollOrPhone?.trim() ? `Roll No. / ID: ${studentRollOrPhone.trim()}` : '',
+                          studentEmail?.trim() ? studentEmail.trim().toLowerCase() : '',
+                        ]
+                          .filter(Boolean)
+                          .join('  •  ')}
                       </p>
                     )}
                   </div>
@@ -1085,7 +1157,7 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                 </span>
               </div>
 
-              {/* 7. OFFICIAL 3-COLUMN FOOTER: VERIFICATION ID | CIRCULAR ACADEMY SEAL + MCQCAST | DIRECTOR SIGNATURE */}
+              {/* 7. OFFICIAL 3-COLUMN FOOTER: VERIFICATION ID | CLEAN MCQCAST BRANDING | ACADEMY SEAL + DIRECTOR SIGNATURE */}
               <div className="mt-5 grid grid-cols-12 items-center gap-3 pt-1">
                 {/* Left: Verification ID */}
                 <div className="col-span-4 border-r border-[#C4962E]/70 pr-3 text-left">
@@ -1100,41 +1172,49 @@ export const TestCompletionCertificate: React.FC<TestCompletionCertificateProps>
                   </p>
                 </div>
 
-                {/* Center: Auto Circular Academy Seal + MCQCast Attribution */}
-                <div className="col-span-4 flex items-center justify-center gap-2.5 border-r border-[#C4962E]/70 px-2">
+                {/* Center: Clean MCQCast Attribution (No Seal Overlap) */}
+                <div
+                  className="col-span-3 flex flex-col items-center justify-center border-r border-[#C4962E]/70 px-2 text-center"
+                  style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <McqCastMarkSvg className="h-6 w-7 shrink-0" />
+                    <span className="text-lg font-black tracking-tight text-[#0D2254]">MCQCast</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-center gap-1.5">
+                    <span className="h-[1px] w-4 bg-[#C4962E]" />
+                    <p className="text-[9.5px] font-bold text-slate-600 whitespace-nowrap">
+                      Powered by ELTNOY Technology
+                    </p>
+                    <span className="h-[1px] w-4 bg-[#C4962E]" />
+                  </div>
+                </div>
+
+                {/* Right: Circular Academy Seal + Auto Director Calligraphic Signature */}
+                <div className="col-span-5 flex items-center justify-center gap-2 pl-1">
                   <div
                     className="shrink-0"
                     dangerouslySetInnerHTML={{ __html: sealSvgMarkup }}
                   />
-                  <div
-                    className="text-left leading-tight"
-                    style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
-                  >
-                    <p className="text-base font-black tracking-tight text-[#0D2254]">MCQCast</p>
-                    <p className="mt-0.5 text-[10px] font-bold text-slate-600">
-                      Powered by ELTNOY Technology
-                    </p>
+                  <div className="flex flex-col items-center justify-end text-center">
+                    <div
+                      className="-mb-2 flex items-center justify-center"
+                      dangerouslySetInnerHTML={{ __html: signatureSvgMarkup }}
+                    />
+                    <div className="w-44 border-t border-[#0B1E4A] pt-1">
+                      <p className="text-[11.5px] font-bold text-[#0B1E4A]">
+                        Authorized Signature (Director)
+                      </p>
+                      <p
+                        className="text-[10px] font-semibold text-slate-600 truncate max-w-[185px]"
+                        style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
+                      >
+                        {resolvedDirector} · {academyName}
+                      </p>
+                    </div>
                   </div>
                 </div>
-
-                {/* Right: Auto Director Calligraphic Signature */}
-                <div className="col-span-4 flex flex-col items-center justify-end pl-2 text-center">
-                  <div
-                    className="-mb-2 flex items-center justify-center"
-                    dangerouslySetInnerHTML={{ __html: signatureSvgMarkup }}
-                  />
-                  <div className="w-48 border-t border-[#0B1E4A] pt-1">
-                    <p className="text-xs font-bold text-[#0B1E4A]">
-                      Authorized Signature (Director)
-                    </p>
-                    <p
-                      className="text-[10px] font-semibold text-slate-600 truncate max-w-[200px]"
-                      style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
-                    >
-                      {resolvedDirector} · {academyName}
-                    </p>
-                  </div>
-                </div>
+              </div>
               </div>
             </div>
           </div>

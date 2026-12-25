@@ -6081,9 +6081,141 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  // Public Private-Share-Link Attempt Submission (1 attempt per student email ID)
+  // Public: ELTNOY Email OTP Verification for Private Test Student Registration
+  const privateOtpSendSchema = z.object({
+    email: z.string().trim().toLowerCase().email('Please enter a valid email address.').max(160),
+    studentName: z.string().trim().max(120).optional().default(''),
+  });
+
+  const privateOtpVerifySchema = z.object({
+    email: z.string().trim().toLowerCase().email('Please enter a valid email address.').max(160),
+    otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.'),
+  });
+
+  router.post('/public/mcq-studio/mcq-mart/:id/private-otp/send', writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    const data = parseBody(privateOtpSendSchema, request);
+    const normalizedEmail = data.email.toLowerCase();
+
+    const { rows: folderRows } = await database.query(
+      `SELECT f.id, f.name
+         FROM mcq_studio_question_folders f
+        WHERE (LOWER(f.id) = LOWER($1) OR LOWER(f.id) = LOWER(regexp_replace($1, '^t-', '', 'i')) OR LOWER(f.share_slug) = LOWER($1) OR LOWER(f.share_slug) = LOWER(regexp_replace($1, '^t-', '', 'i')))
+          AND (
+            f.is_published = true
+            OR f.visibility = 'private'
+            OR f.distribution_mode = 'private'
+            OR EXISTS (SELECT 1 FROM mcq_studio_mart_folder_tests l WHERE l.test_folder_id = f.id)
+          )
+        LIMIT 1`,
+      [id],
+    );
+    const folder = folderRows[0];
+    if (!folder) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    await assertPrivateLinkNotExpired(String(folder.id));
+
+    const { rows: existingAttempt } = await database.query(
+      `SELECT id, created_at
+         FROM mcq_studio_student_test_ledger
+        WHERE test_series_id = $1 AND LOWER(student_id) = LOWER($2)
+        LIMIT 1`,
+      [String(folder.id), `email:${normalizedEmail}`],
+    );
+    if (existingAttempt[0]) {
+      throw new HttpError(
+        409,
+        'This test has already been submitted with this email ID. You cannot attempt it again.',
+        'ALREADY_ATTEMPTED',
+      );
+    }
+
+    const recent = await database.query(
+      `SELECT created_at FROM mcq_studio_student_email_otps WHERE LOWER(email) = $1 ORDER BY created_at DESC LIMIT 1`,
+      [normalizedEmail],
+    );
+    if (recent.rows[0]?.created_at) {
+      const ageMs = Date.now() - new Date(String(recent.rows[0].created_at)).getTime();
+      if (ageMs < 30_000) {
+        throw new HttpError(429, 'Please wait 30 seconds before requesting another OTP.', 'OTP_COOLDOWN');
+      }
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const otpHash = hashTeacherToken(`${normalizedEmail}:${otp}`);
+    const otpId = `mcqpo-${randomUUID().slice(0, 12)}`;
+    const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
+    await database.query(
+      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, normalizedEmail, otpHash, expiresAt],
+    );
+
+    const greetingName = data.studentName ? ` ${data.studentName}` : '';
+    const testTitle = String(folder.name || 'Private Test');
+    const mailRes = await sendMcqCastEmail({
+      to: [normalizedEmail],
+      subject: `${otp} is your ELTNOY Verification OTP for ${testTitle}`,
+      text: `Hi${greetingName},\n\nYour 6-digit ELTNOY Email Verification OTP to start "${testTitle}" is: ${otp}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n\nMCQCast · Powered by ELTNOY Technology`,
+      html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;color:#0f172a;padding:8px">
+        <h2 style="margin:0 0 8px;color:#0b1942">ELTNOY Email Verification OTP</h2>
+        <p style="margin:0 0 14px;color:#475569;font-size:14px">Hi${escapeHtml(greetingName)}, enter this 6-digit OTP to verify your email and begin <strong>${escapeHtml(testTitle)}</strong>:</p>
+        <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:14px;padding:18px;text-align:center;font-size:30px;font-weight:900;letter-spacing:10px;color:#4f46e5;font-family:monospace">${otp}</div>
+        <p style="margin:14px 0 0;color:#64748b;font-size:12px">Valid for 10 minutes. Never share this OTP with anyone.<br/>MCQCast &middot; Powered by ELTNOY Technology</p>
+      </div>`,
+    });
+    if (!mailRes.sent) {
+      console.error('[mcqcast:private-otp] email delivery failed:', mailRes.reason);
+      throw new HttpError(
+        503,
+        `Could not deliver OTP email right now (${mailRes.reason || 'mail_error'}). Please check your email address or try again shortly.`,
+        'OTP_DELIVERY_FAILED',
+      );
+    }
+    response.json({
+      ok: true,
+      expiresInSeconds: Math.round(MCQ_OTP_TTL_MS / 1000),
+      message: `6-digit ELTNOY OTP sent to ${normalizedEmail}. Check your inbox or spam folder.`,
+    });
+  }));
+
+  router.post('/public/mcq-studio/mcq-mart/:id/private-otp/verify', writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!id || id.length > 100) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
+    const data = parseBody(privateOtpVerifySchema, request);
+    const normalizedEmail = data.email.toLowerCase();
+
+    const { rows } = await database.query(
+      `SELECT * FROM mcq_studio_student_email_otps
+        WHERE LOWER(email) = $1 AND verified_at IS NULL AND expires_at > NOW()
+        ORDER BY created_at DESC LIMIT 1`,
+      [normalizedEmail],
+    );
+    const otpRow = rows[0];
+    if (!otpRow) {
+      throw new HttpError(400, 'OTP expired or not found. Please request a new 6-digit OTP.', 'OTP_EXPIRED');
+    }
+    if (Number(otpRow.attempts ?? 0) >= 5) {
+      throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
+    }
+    const expectedHash = hashTeacherToken(`${normalizedEmail}:${data.otp}`);
+    if (expectedHash !== String(otpRow.otp_hash)) {
+      await database.query('UPDATE mcq_studio_student_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(otpRow.id)]);
+      throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
+    }
+    await database.query('UPDATE mcq_studio_student_email_otps SET verified_at = NOW() WHERE id = $1', [String(otpRow.id)]);
+    response.json({
+      ok: true,
+      verified: true,
+      email: normalizedEmail,
+      message: 'Email verified via ELTNOY OTP!',
+    });
+  }));
+
+  // Public Private-Share-Link Attempt Submission (1 attempt per verified student email ID)
   const privateAttemptSchema = z.object({
     studentName: z.string().trim().min(1, 'Student name is required.').max(120),
+    studentClass: z.string().trim().max(80).optional().default(''),
     studentEmail: z.string().trim().email('Valid student email ID is required.').max(160),
     studentRollOrPhone: z.string().trim().max(60).optional().default(''),
     answers: z.record(z.string(), z.number().int().min(0).max(10)).default({}),
@@ -6140,6 +6272,24 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       );
     }
 
+    // Require ELTNOY Email OTP verification within the last 6 hours
+    const { rows: verifiedOtpRows } = await database.query(
+      `SELECT id FROM mcq_studio_student_email_otps
+        WHERE LOWER(email) = $1
+          AND verified_at IS NOT NULL
+          AND verified_at > NOW() - INTERVAL '6 hours'
+        ORDER BY verified_at DESC
+        LIMIT 1`,
+      [normalizedEmail],
+    );
+    if (!verifiedOtpRows[0]) {
+      throw new HttpError(
+        403,
+        'Please verify your Email ID with the 6-digit ELTNOY OTP before submitting the test.',
+        'EMAIL_NOT_VERIFIED',
+      );
+    }
+
     const { rows: qRows } = await database.query(
       `SELECT id, correct_index, explanation, points, negative_marks
          FROM mcq_studio_bank_questions
@@ -6191,8 +6341,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const attemptedCount = correctCount + wrongCount;
     const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
     const timeTakenSeconds = Number(data.timeTakenSeconds ?? 0);
-    const displayStudentName = data.studentRollOrPhone
-      ? `${data.studentName} (${data.studentRollOrPhone})`
+    const studentMetaParts = [data.studentClass, data.studentRollOrPhone]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const displayStudentName = studentMetaParts.length > 0
+      ? `${data.studentName} (${studentMetaParts.join(' · ')})`
       : data.studentName;
     const isFreeTest = folder.is_free !== false;
     const revenuePaise = isFreeTest ? 0 : Math.max(0, Number(folder.price_paise ?? 0));
