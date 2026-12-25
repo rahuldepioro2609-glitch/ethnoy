@@ -669,6 +669,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [martDesc, setMartDesc] = useState('');
   const [martUrl, setMartUrl] = useState('');
   const [martPriceInr, setMartPriceInr] = useState('49');
+  const [martPrintable, setMartPrintable] = useState(false);
   const [martBusy, setMartBusy] = useState(false);
   const [selectedMartIdForSession, setSelectedMartIdForSession] = useState('');
 
@@ -2098,12 +2099,14 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           description: martDesc.trim(),
           fileUrl: martUrl.trim(),
           priceInr: Math.max(0, Number(martPriceInr) || 0),
+          isPrintable: martPrintable,
         }),
       });
       setPdfMartItems((prev) => [res.item, ...prev]);
       setMartTitle('');
       setMartDesc('');
       setMartUrl('');
+      setMartPrintable(false);
       notify('ok', `"${res.item.title}" saved to PDF Mart! You earn ${100 - MCQ_PLATFORM_COMMISSION_PERCENT}% per sale.`);
       return true;
     } catch (err) {
@@ -2139,12 +2142,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         subject: martSubject.trim() || 'General',
         description: martDesc.trim(),
         priceInr: String(Math.max(0, Number(martPriceInr) || 0)),
+        isPrintable: martPrintable ? 'true' : 'false',
       });
       const resp = await fetch(`/api/mcq-studio/pdf-mart/upload?${qs.toString()}`, {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/pdf',
+          'x-pdf-title': encodeURIComponent(martTitle.trim()),
+          'x-pdf-subject': encodeURIComponent(martSubject.trim() || 'General'),
+          'x-pdf-description': encodeURIComponent(martDesc.trim()),
+          'x-pdf-price-inr': String(Math.max(0, Number(martPriceInr) || 0)),
+          'x-pdf-printable': martPrintable ? 'true' : 'false',
         },
         body: martSelectedFile,
       });
@@ -2164,6 +2173,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setMartTitle('');
       setMartDesc('');
       setMartSelectedFile(null);
+      setMartPrintable(false);
       const savedPct = data.compression?.savedPercent ?? data.item.compressionRatioPercent ?? 0;
       const origSize = formatStorageBytes(data.compression?.originalSizeBytes ?? data.item.originalSizeBytes ?? 0);
       const compSize = formatStorageBytes(data.compression?.compressedSizeBytes ?? data.item.compressedSizeBytes ?? 0);
@@ -2192,6 +2202,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       fileUrl?: string;
       priceInr?: number;
       isActive?: boolean;
+      isPrintable?: boolean;
     },
   ): Promise<boolean> => {
     setMartBusy(true);
@@ -6598,6 +6609,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'pdf-mart' && (
               <PdfMartTeacherWorkspace
                 items={pdfMartItems}
+                academyName={myChannel?.channelName || teacherAccount?.channelName || 'ELTNOY Academy'}
                 martBusy={martBusy}
                 martMode={martMode}
                 setMartMode={setMartMode}
@@ -6611,6 +6623,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 setMartUrl={setMartUrl}
                 martPriceInr={martPriceInr}
                 setMartPriceInr={setMartPriceInr}
+                martPrintable={martPrintable}
+                setMartPrintable={setMartPrintable}
                 martSelectedFile={martSelectedFile}
                 setMartSelectedFile={setMartSelectedFile}
                 martUploadStatus={martUploadStatus}

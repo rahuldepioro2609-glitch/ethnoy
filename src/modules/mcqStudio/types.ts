@@ -462,6 +462,7 @@ export interface McqPdfMartItem {
   compressedSizeBytes?: number;
   compressionRatioPercent?: number;
   isActive: boolean;
+  isPrintable?: boolean;
   createdAt: string;
   updatedAt: string;
 }

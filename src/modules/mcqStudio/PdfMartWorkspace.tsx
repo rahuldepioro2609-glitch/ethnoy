@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
-  Download,
   Edit3,
   ExternalLink,
   Eye,
@@ -15,14 +16,21 @@ import {
   IndianRupee,
   LayoutGrid,
   List,
+  Lock,
+  Maximize2,
+  Minimize2,
   Plus,
+  Printer,
   Search,
   Share2,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Trash2,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   MCQ_PLATFORM_COMMISSION_PERCENT,
@@ -119,123 +127,573 @@ function toAbsoluteUrl(url: string): string {
 }
 
 /* ============================================================================
- * SHARED IN-APP PDF PREVIEW MODAL
+ * PROTECTED 3D BOOK-STYLE FLIPBOOK VIEWER (NO WEB DOWNLOAD, WATERMARK, AD SLOTS)
  * ========================================================================== */
-interface PdfPreviewModalProps {
+function toEmbeddableExternalUrl(rawUrl: string): string {
+  const u = (rawUrl || '').trim();
+  if (!u) return '';
+  const driveMatch = u.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i);
+  if (driveMatch?.[1]) {
+    return `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+  }
+  const base = u.split('#')[0];
+  return `${base}#toolbar=0&navpanes=0&scrollbar=0`;
+}
+
+interface PdfFlipbookViewerProps {
+  pdfId?: string;
   title: string;
   subject: string;
   description?: string;
   fileUrl: string;
   priceInr: number;
   sizeBytes?: number;
+  academyName: string;
+  isPrintable: boolean;
+  isTeacherPreview?: boolean;
   onClose: () => void;
 }
 
-const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
+const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
+  pdfId,
   title,
   subject,
   description,
   fileUrl,
   priceInr,
   sizeBytes,
+  academyName,
+  isPrintable,
+  isTeacherPreview,
   onClose,
 }) => {
-  const isDirectPdf =
-    fileUrl.includes('/pdf-mart/') ||
-    /\.pdf(\?|#|$)/i.test(fileUrl);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const [loadingMeta, setLoadingMeta] = useState(Boolean(pdfId));
+  const [hasStoredPdf, setHasStoredPdf] = useState(false);
+  const [pageCount, setPageCount] = useState(0);
+  const [resolvedAcademy, setResolvedAcademy] = useState(academyName || 'ELTNOY Academy');
+  const [resolvedPrintable, setResolvedPrintable] = useState(Boolean(isPrintable));
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('1');
+  const [zoom, setZoom] = useState(100);
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
+  const [spreadMode, setSpreadMode] = useState<'double' | 'single'>('double');
+  const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [pageImgError, setPageImgError] = useState<Record<number, boolean>>({});
+
+  const effectiveSpread = !isMobile && spreadMode === 'double' && pageCount > 1 ? 'double' : 'single';
+  const stepSize = effectiveSpread === 'double' ? 2 : 1;
+  const watermarkText = `ELTNOY Technology · ${resolvedAcademy || 'ELTNOY Academy'}`;
+
+  const showTempNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((cur) => (cur === msg ? '' : cur));
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!pdfId) {
+      setLoadingMeta(false);
+      setHasStoredPdf(false);
+      return;
+    }
+    setLoadingMeta(true);
+    fetch(`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/pages`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { hasStoredPdf?: boolean; pageCount?: number; academyName?: string; isPrintable?: boolean } | null) => {
+        if (cancelled) return;
+        if (data) {
+          setHasStoredPdf(Boolean(data.hasStoredPdf && (data.pageCount ?? 0) > 0));
+          setPageCount(Math.max(0, Number(data.pageCount ?? 0)));
+          if (data.academyName) setResolvedAcademy(data.academyName);
+          if (typeof data.isPrintable === 'boolean') setResolvedPrintable(data.isPrintable);
+        } else {
+          setHasStoredPdf(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setHasStoredPdf(false);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMeta(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfId]);
+
+  const goToPage = useCallback(
+    (target: number, dir?: 'next' | 'prev') => {
+      if (pageCount <= 0) return;
+      let clamped = Math.max(1, Math.min(pageCount, Math.floor(target)));
+      if (effectiveSpread === 'double' && clamped % 2 === 0 && clamped > 1) {
+        clamped -= 1;
+      }
+      if (dir) {
+        setFlipDir(dir);
+        window.setTimeout(() => setFlipDir(null), 320);
+      }
+      setCurrentPage(clamped);
+      setPageInput(String(clamped));
+    },
+    [effectiveSpread, pageCount],
+  );
+
+  const handlePrev = useCallback(() => {
+    if (currentPage <= 1) return;
+    goToPage(currentPage - stepSize, 'prev');
+  }, [currentPage, goToPage, stepSize]);
+
+  const handleNext = useCallback(() => {
+    if (currentPage + stepSize > pageCount) return;
+    goToPage(currentPage + stepSize, 'next');
+  }, [currentPage, goToPage, pageCount, stepSize]);
+
+  // Preload next 2 pages for smooth book flipping
+  useEffect(() => {
+    if (!hasStoredPdf || !pdfId || pageCount <= 0) return;
+    const preloadPages = [currentPage + 1, currentPage + 2, currentPage + 3].filter((p) => p <= pageCount);
+    preloadPages.forEach((p) => {
+      const img = new Image();
+      img.src = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}`;
+    });
+  }, [currentPage, hasStoredPdf, pageCount, pdfId]);
+
+  // Keyboard navigation + anti-save / anti-print shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 's') {
+        e.preventDefault();
+        showTempNotice('Web download is disabled for protected PDF Mart books.');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'p') {
+        if (!resolvedPrintable) {
+          e.preventDefault();
+          showTempNotice('Printing is locked by the creator for this PDF.');
+        }
+        return;
+      }
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        onClose();
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        e.preventDefault();
+        handleNext();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        handlePrev();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleNext, handlePrev, onClose, resolvedPrintable, showTempNotice]);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && modalRef.current?.requestFullscreen) {
+        await modalRef.current.requestFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePrintFlipbook = () => {
+    if (!resolvedPrintable) {
+      showTempNotice('Printing is locked by the creator for this PDF.');
+      return;
+    }
+    if (!hasStoredPdf || !pdfId || pageCount <= 0) {
+      window.print();
+      return;
+    }
+    const printWin = window.open('', '_blank', 'width=900,height=1100');
+    if (!printWin) {
+      showTempNotice('Allow pop-ups briefly to open the printable book sheet.');
+      return;
+    }
+    const esc = (s: string) => s.replace(/[<>&"]/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch] || ch));
+    const safeTitle = esc(title);
+    const safeWm = esc(watermarkText);
+    const pagesHtml = Array.from({ length: pageCount }, (_, i) => {
+      const p = i + 1;
+      const src = `${window.location.origin}/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}`;
+      return `<div class="sheet"><img src="${src}" alt="Page ${p}" /><div class="wm tl">${safeWm}</div><div class="wm br">${safeWm} · Page ${p}/${pageCount}</div></div>`;
+    }).join('');
+    printWin.document.write(`<!doctype html><html><head><title>${safeTitle} — ELTNOY Technology</title><style>
+      *{box-sizing:border-box;margin:0;padding:0;}
+      body{background:#fff;font-family:system-ui,-apple-system,sans-serif;}
+      .sheet{position:relative;page-break-after:always;display:flex;align-items:center;justify-content:center;width:100%;min-height:98vh;padding:8px;}
+      .sheet:last-child{page-break-after:auto;}
+      .sheet img{max-width:100%;max-height:96vh;object-fit:contain;}
+      .wm{position:absolute;font-size:10px;font-weight:700;color:rgba(15,23,42,0.45);background:rgba(255,255,255,0.72);padding:3px 8px;border-radius:6px;letter-spacing:0.03em;}
+      .wm.tl{top:12px;left:12px;}
+      .wm.br{bottom:12px;right:12px;}
+      @media print{@page{margin:6mm;}}
+    </style></head><body>${pagesHtml}<script>window.onload=function(){setTimeout(function(){window.print();},400);};</script></body></html>`);
+    printWin.document.close();
+  };
+
+  const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;
+  const visiblePages = rightPageNum ? [currentPage, rightPageNum] : [currentPage];
+  const canPrev = currentPage > 1;
+  const canNext = currentPage + stepSize <= pageCount;
+  const embedUrl = toEmbeddableExternalUrl(fileUrl);
 
   return (
     <div
+      ref={modalRef}
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 sm:p-6 backdrop-blur-xs"
-      onClick={onClose}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed inset-0 z-50 flex flex-col bg-slate-950/92 text-white select-none backdrop-blur-xs"
     >
-      <div
-        className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#0B1942] px-5 py-3.5 text-white">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-100">
-                {subject || 'General'}
+      <style>{`
+        @keyframes eltnoyFlipNext {
+          0% { transform: perspective(1800px) rotateY(-12deg) scale(0.985); opacity: 0.72; }
+          100% { transform: perspective(1800px) rotateY(0deg) scale(1); opacity: 1; }
+        }
+        @keyframes eltnoyFlipPrev {
+          0% { transform: perspective(1800px) rotateY(12deg) scale(0.985); opacity: 0.72; }
+          100% { transform: perspective(1800px) rotateY(0deg) scale(1); opacity: 1; }
+        }
+        .eltnoy-flip-next { animation: eltnoyFlipNext 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+        .eltnoy-flip-prev { animation: eltnoyFlipPrev 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+      `}</style>
+
+      {/* Top Reader Toolbar */}
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0B1942] px-4 py-2.5 shadow-md">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-200">
+              <BookOpen className="h-3 w-3" /> Flipbook Reader
+            </span>
+            <span className="rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-extrabold text-indigo-100">
+              {subject || 'General'}
+            </span>
+            <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-black text-emerald-200">
+              {priceInr > 0 ? `₹${priceInr}` : 'FREE'}
+            </span>
+            {Boolean(sizeBytes) && (
+              <span className="hidden sm:inline text-[10px] font-semibold text-slate-300">
+                {formatBytes(sizeBytes || 0)}
               </span>
-              <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-black text-emerald-200">
-                {priceInr > 0 ? `₹${priceInr}` : 'FREE'}
+            )}
+            {isTeacherPreview && (
+              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                Creator Preview
               </span>
-              {Boolean(sizeBytes) && (
-                <span className="text-[10px] font-semibold text-slate-300">
-                  {formatBytes(sizeBytes || 0)}
-                </span>
-              )}
-            </div>
-            <h3 className="mt-1 truncate text-sm font-black sm:text-base">{title}</h3>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <a
-              href={fileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-white/25"
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> New Tab
-            </a>
-            <a
-              href={fileUrl}
-              download
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-600"
-            >
-              <Download className="h-3.5 w-3.5" /> Download
-            </a>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close preview"
-              className="rounded-xl p-1.5 text-slate-300 hover:bg-white/15 hover:text-white cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+          <h3 className="mt-0.5 truncate text-xs font-black sm:text-sm">{title}</h3>
         </div>
 
-        {description && (
-          <div className="border-b border-slate-100 bg-slate-50 px-5 py-2 text-xs text-slate-600">
-            {description}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            title="Direct web downloads are disabled on ELTNOY PDF Mart"
+            className="hidden md:inline-flex items-center gap-1 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1.5 text-[10px] font-extrabold text-emerald-200"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" /> Download Disabled
+          </span>
+
+          {resolvedPrintable ? (
+            <button
+              type="button"
+              onClick={handlePrintFlipbook}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-600 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
+          ) : (
+            <span
+              title="Printing is disabled by the creator for this PDF"
+              className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-300"
+            >
+              <Lock className="h-3 w-3 text-amber-300" /> Print Locked
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            className="rounded-xl border border-white/15 bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close flipbook"
+            className="rounded-xl bg-white/10 p-1.5 text-slate-200 hover:bg-rose-500/80 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Top Ad Slot Banner */}
+      <div className="flex items-center justify-center border-b border-white/10 bg-slate-900/90 px-3 py-1.5">
+        <div className="flex w-full max-w-3xl items-center justify-between gap-3 rounded-xl border border-dashed border-indigo-400/35 bg-gradient-to-r from-indigo-950/80 via-[#1E1B4B]/80 to-purple-950/80 px-4 py-1.5 text-[11px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
+              Ad
+            </span>
+            <span className="truncate font-semibold text-indigo-100/90">
+              ELTNOY Technology · Top Reader Banner Slot (728×90)
+            </span>
+          </div>
+          <span className="hidden sm:inline shrink-0 text-[10px] font-bold text-indigo-300/80">
+            Sponsored Placement
+          </span>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="mx-auto mt-2 rounded-full border border-amber-400/40 bg-amber-500/20 px-4 py-1 text-[11px] font-extrabold text-amber-200">
+          {notice}
+        </div>
+      )}
+
+      {/* Centered 3D Book-Style Flipbook Stage */}
+      <main className="relative flex flex-1 flex-col items-center justify-center overflow-auto px-3 py-3 sm:px-6">
+        {loadingMeta ? (
+          <div className="flex flex-col items-center justify-center gap-3 text-center">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-400/30 border-t-indigo-400" />
+            <p className="text-xs font-bold text-indigo-100">Opening protected flipbook pages…</p>
+          </div>
+        ) : hasStoredPdf && pdfId && pageCount > 0 ? (
+          <div className="relative flex w-full max-w-6xl items-center justify-center gap-2 sm:gap-4">
+            {/* Prev Page Arrow */}
+            <button
+              type="button"
+              disabled={!canPrev}
+              onClick={handlePrev}
+              aria-label="Previous page"
+              className="z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xs transition hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+
+            {/* Book Spread Container */}
+            <div
+              key={`${currentPage}-${effectiveSpread}`}
+              style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center' }}
+              className={`relative flex items-stretch justify-center rounded-2xl bg-slate-900/70 p-2 sm:p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/15 transition-transform duration-200 ${
+                flipDir === 'next' ? 'eltnoy-flip-next' : flipDir === 'prev' ? 'eltnoy-flip-prev' : ''
+              }`}
+            >
+              <div className={`grid gap-0 overflow-hidden rounded-xl bg-white shadow-inner ${effectiveSpread === 'double' && rightPageNum ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {visiblePages.map((pNum, idx) => (
+                  <div
+                    key={pNum}
+                    className={`relative flex items-center justify-center bg-white ${
+                      effectiveSpread === 'double' && idx === 0 && rightPageNum
+                        ? 'border-r border-slate-300 shadow-[inset_-14px_0_24px_-14px_rgba(15,23,42,0.28)]'
+                        : effectiveSpread === 'double' && idx === 1
+                          ? 'shadow-[inset_14px_0_24px_-14px_rgba(15,23,42,0.28)]'
+                          : ''
+                    }`}
+                  >
+                    {pageImgError[pNum] ? (
+                      <div className="flex h-[56vh] w-[38vw] max-w-[440px] flex-col items-center justify-center p-6 text-center text-slate-500">
+                        <FileText className="h-8 w-8 text-slate-300" />
+                        <p className="mt-2 text-xs font-bold">Page {pNum} could not be rendered.</p>
+                      </div>
+                    ) : (
+                      <img
+                        src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}`}
+                        alt={`${title} — Page ${pNum}`}
+                        draggable={false}
+                        onError={() => setPageImgError((prev) => ({ ...prev, [pNum]: true }))}
+                        className="pointer-events-none block max-h-[60vh] w-auto max-w-[82vw] sm:max-w-[44vw] object-contain select-none"
+                      />
+                    )}
+
+                    {/* Transparent anti-drag / anti-save shield */}
+                    <div
+                      className="absolute inset-0 z-10"
+                      onContextMenu={(e) => e.preventDefault()}
+                      onDragStart={(e) => e.preventDefault()}
+                    />
+
+                    {/* Top-Left Corner Watermark */}
+                    <div className="pointer-events-none absolute left-2 top-2 z-20 rounded-md bg-slate-900/55 px-2 py-0.5 text-[9px] font-extrabold tracking-wide text-white/90 backdrop-blur-[1px]">
+                      {watermarkText}
+                    </div>
+
+                    {/* Bottom-Right Corner Watermark + Page Number */}
+                    <div className="pointer-events-none absolute bottom-2 right-2 z-20 rounded-md bg-slate-900/55 px-2 py-0.5 text-[9px] font-extrabold tracking-wide text-white/90 backdrop-blur-[1px]">
+                      {watermarkText} · p.{pNum}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Next Page Arrow */}
+            <button
+              type="button"
+              disabled={!canNext}
+              onClick={handleNext}
+              aria-label="Next page"
+              className="z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xs transition hover:bg-white/20 disabled:opacity-25 cursor-pointer"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+        ) : (
+          /* Protected Centered Fallback Frame for External PDF / Drive Links */
+          <div className="relative flex h-[62vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl">
+            <iframe
+              src={embedUrl}
+              title={title}
+              sandbox="allow-scripts allow-same-origin"
+              className="h-full w-full border-0"
+            />
+            <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-md bg-slate-900/65 px-2.5 py-1 text-[10px] font-extrabold text-white/95">
+              {watermarkText}
+            </div>
+            <div className="pointer-events-none absolute bottom-3 right-3 z-20 rounded-md bg-slate-900/65 px-2.5 py-1 text-[10px] font-extrabold text-white/95">
+              {watermarkText} · Protected View
+            </div>
           </div>
         )}
 
-        <div className="relative flex-1 bg-slate-100">
-          {isDirectPdf ? (
-            <iframe
-              src={fileUrl}
-              title={title}
-              className="h-full w-full border-0"
-            />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-              <div className="grid h-16 w-16 place-items-center rounded-2xl bg-purple-100 text-[#6D28D9]">
-                <FileText className="h-8 w-8" />
-              </div>
-              <p className="mt-4 text-sm font-black text-[#0B1942]">External Document Link</p>
-              <p className="mt-1 max-w-md text-xs text-slate-500">
-                This study material is hosted externally (Google Drive or external URL). Open it directly in a new tab to read or download.
-              </p>
-              <a
-                href={fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#6D28D9] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#5B21B6]"
-              >
-                <ExternalLink className="h-4 w-4" /> Open Study Material
-              </a>
-            </div>
+        {description && (
+          <p className="mt-2 max-w-2xl truncate text-center text-[11px] text-slate-300/90">
+            {description}
+          </p>
+        )}
+      </main>
+
+      {/* Bottom Flipbook Controls Bar */}
+      {hasStoredPdf && pageCount > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-t border-white/10 bg-[#0B1942]/95 px-4 py-2 text-xs">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canPrev}
+              onClick={handlePrev}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-extrabold hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" /> Prev
+            </button>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = parseInt(pageInput, 10);
+                if (Number.isFinite(parsed)) goToPage(parsed);
+              }}
+              className="flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1"
+            >
+              <span className="text-[11px] text-slate-300">Page</span>
+              <input
+                type="number"
+                min={1}
+                max={pageCount}
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                onBlur={() => {
+                  const parsed = parseInt(pageInput, 10);
+                  if (Number.isFinite(parsed)) goToPage(parsed);
+                  else setPageInput(String(currentPage));
+                }}
+                className="w-11 rounded bg-slate-900/80 px-1.5 py-0.5 text-center text-[11px] font-black text-white focus:outline-none"
+              />
+              <span className="text-[11px] text-slate-300">
+                {rightPageNum ? `–${rightPageNum}` : ''} / {pageCount}
+              </span>
+            </form>
+            <button
+              type="button"
+              disabled={!canNext}
+              onClick={handleNext}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-extrabold hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+            >
+              Next <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg bg-white/10 p-0.5">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(75, z - 15))}
+              title="Zoom out"
+              className="rounded-md p-1 hover:bg-white/15 cursor-pointer"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(100)}
+              className="px-1.5 text-[11px] font-extrabold text-indigo-100 cursor-pointer"
+            >
+              {zoom}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(175, z + 15))}
+              title="Zoom in"
+              className="rounded-md p-1 hover:bg-white/15 cursor-pointer"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {!isMobile && pageCount > 1 && (
+            <button
+              type="button"
+              onClick={() => setSpreadMode((m) => (m === 'double' ? 'single' : 'double'))}
+              className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-indigo-100 hover:bg-white/20 cursor-pointer"
+            >
+              {effectiveSpread === 'double' ? '2-Page Book' : '1-Page View'}
+            </button>
           )}
         </div>
-      </div>
+      )}
+
+      {/* Bottom Ad Slot Banner */}
+      <footer className="flex items-center justify-center border-t border-white/10 bg-slate-900/95 px-3 py-1.5">
+        <div className="flex w-full max-w-3xl items-center justify-between gap-3 rounded-xl border border-dashed border-purple-400/35 bg-gradient-to-r from-purple-950/80 via-[#1E1B4B]/80 to-slate-900/80 px-4 py-1.5 text-[11px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
+              Ad
+            </span>
+            <span className="truncate font-semibold text-purple-100/90">
+              ELTNOY Technology · Bottom Reader Banner Slot (728×90)
+            </span>
+          </div>
+          <span className="hidden sm:inline shrink-0 text-[10px] font-bold text-purple-300/80">
+            Protected Flipbook
+          </span>
+        </div>
+      </footer>
     </div>
   );
 };
@@ -245,6 +703,7 @@ const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
  * ========================================================================== */
 export interface PdfMartTeacherWorkspaceProps {
   items: McqPdfMartItem[];
+  academyName?: string;
   martBusy: boolean;
   martMode: 'upload' | 'link';
   setMartMode: (mode: 'upload' | 'link') => void;
@@ -258,6 +717,8 @@ export interface PdfMartTeacherWorkspaceProps {
   setMartUrl: (v: string) => void;
   martPriceInr: string;
   setMartPriceInr: (v: string) => void;
+  martPrintable: boolean;
+  setMartPrintable: (v: boolean) => void;
   martSelectedFile: File | null;
   setMartSelectedFile: (file: File | null) => void;
   martUploadStatus: string;
@@ -272,6 +733,7 @@ export interface PdfMartTeacherWorkspaceProps {
       fileUrl?: string;
       priceInr?: number;
       isActive?: boolean;
+      isPrintable?: boolean;
     },
   ) => Promise<boolean>;
   onDeleteItem: (itemId: string) => Promise<void>;
@@ -280,6 +742,7 @@ export interface PdfMartTeacherWorkspaceProps {
 
 export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = ({
   items,
+  academyName,
   martBusy,
   martMode,
   setMartMode,
@@ -293,6 +756,8 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
   setMartUrl,
   martPriceInr,
   setMartPriceInr,
+  martPrintable,
+  setMartPrintable,
   martSelectedFile,
   setMartSelectedFile,
   martUploadStatus,
@@ -320,6 +785,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
   const [editPriceInr, setEditPriceInr] = useState('0');
   const [editFileUrl, setEditFileUrl] = useState('');
   const [editActive, setEditActive] = useState(true);
+  const [editPrintable, setEditPrintable] = useState(false);
 
   const subjects = useMemo(
     () => Array.from(new Set(items.map((i) => i.subject || 'General').filter(Boolean))),
@@ -377,6 +843,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
     setEditPriceInr(String(Math.round(item.defaultPricePaise) / 100));
     setEditFileUrl(item.fileUrl);
     setEditActive(item.isActive !== false);
+    setEditPrintable(Boolean(item.isPrintable));
   };
 
   const handleSaveEdit = async () => {
@@ -392,6 +859,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
       priceInr: Math.max(0, Number(editPriceInr) || 0),
       fileUrl: editingItem.storageKey ? undefined : editFileUrl.trim() || editingItem.fileUrl,
       isActive: editActive,
+      isPrintable: editPrintable,
     });
     if (ok) setEditingItem(null);
   };
@@ -717,6 +1185,24 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                       {item.createdAt && (
                         <span className="text-slate-400 font-semibold">{formatDateShort(item.createdAt)}</span>
                       )}
+                      <button
+                        type="button"
+                        disabled={martBusy}
+                        onClick={() => void onUpdateItem(item.id, { isPrintable: !item.isPrintable })}
+                        title={
+                          item.isPrintable
+                            ? 'Students can print this PDF — click to lock printing'
+                            : 'Printing is locked for students — click to allow printing'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-bold transition cursor-pointer ${
+                          item.isPrintable
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        {item.isPrintable ? <Printer className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                        {item.isPrintable ? 'Print Allowed' : 'Print Locked'}
+                      </button>
                     </div>
                   </div>
 
@@ -820,16 +1306,30 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                       {priceInr > 0 && <p className="text-[10px] text-slate-500">You get ₹{teacherShare}</p>}
                     </td>
                     <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        disabled={martBusy}
-                        onClick={() => void onUpdateItem(item.id, { isActive: !isActive })}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black cursor-pointer ${
-                          isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {isActive ? 'Live' : 'Hidden'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={martBusy}
+                          onClick={() => void onUpdateItem(item.id, { isActive: !isActive })}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black cursor-pointer ${
+                            isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {isActive ? 'Live' : 'Hidden'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={martBusy}
+                          onClick={() => void onUpdateItem(item.id, { isPrintable: !item.isPrintable })}
+                          title={item.isPrintable ? 'Click to lock printing' : 'Click to allow student printing'}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black cursor-pointer ${
+                            item.isPrintable ? 'bg-indigo-50 text-indigo-700' : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {item.isPrintable ? <Printer className="h-2.5 w-2.5" /> : <Lock className="h-2.5 w-2.5" />}
+                          {item.isPrintable ? 'Print' : 'Locked'}
+                        </button>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -1074,6 +1574,27 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-black focus:border-[#6D28D9] focus:outline-none"
                   />
                 </div>
+                {/* Per-PDF Print Permission Toggle (Web Download Always Disabled) */}
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-black text-[#0B1942]">Allow Students to Print</p>
+                    <p className="text-[10px] text-slate-500">
+                      Web downloads are always disabled in Flipbook Reader. Enable only if students may print this PDF.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMartPrintable(!martPrintable)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                      martPrintable
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                        : 'border-amber-200 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {martPrintable ? <Printer className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                    {martPrintable ? 'Printable' : 'Locked'}
+                  </button>
+                </div>
               </div>
 
               {/* Revenue Split Box */}
@@ -1193,6 +1714,24 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                   </button>
                 </div>
               </div>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                <div>
+                  <p className="text-[11px] font-black text-[#0B1942]">Student Print Access</p>
+                  <p className="text-[10px] text-slate-500">Web download stays disabled; toggle Print button.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditPrintable((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold cursor-pointer ${
+                    editPrintable
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                      : 'border-amber-200 bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  {editPrintable ? <Printer className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                  {editPrintable ? 'Allow Print' : 'Print Locked'}
+                </button>
+              </div>
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1215,15 +1754,19 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
         </div>
       )}
 
-      {/* ==================== IN-APP PDF PREVIEW MODAL ==================== */}
+      {/* ==================== IN-APP PROTECTED FLIPBOOK VIEWER ==================== */}
       {previewItem && (
-        <PdfPreviewModal
+        <PdfFlipbookViewer
+          pdfId={previewItem.id}
           title={previewItem.title}
           subject={previewItem.subject || 'General'}
           description={previewItem.description}
           fileUrl={previewItem.fileUrl}
           priceInr={Math.round(previewItem.defaultPricePaise) / 100}
           sizeBytes={previewItem.compressedSizeBytes}
+          academyName={academyName || 'ELTNOY Academy'}
+          isPrintable={Boolean(previewItem.isPrintable)}
+          isTeacherPreview
           onClose={() => setPreviewItem(null)}
         />
       )}
@@ -1243,6 +1786,7 @@ export interface PdfMartStudentStorefrontProps {
 
 interface UnifiedStudentPdf {
   id: string;
+  rawPdfId?: string;
   title: string;
   subject: string;
   description: string;
@@ -1250,6 +1794,7 @@ interface UnifiedStudentPdf {
   priceInr: number;
   sizeBytes?: number;
   savedPercent?: number;
+  isPrintable: boolean;
   createdAt: string;
   source: 'mart' | 'note';
 }
@@ -1274,6 +1819,7 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
       seenUrls.add(pdf.fileUrl);
       out.push({
         id: `mart-${pdf.id}`,
+        rawPdfId: pdf.id,
         title: pdf.title,
         subject: pdf.subject || 'General',
         description: pdf.description || '',
@@ -1281,6 +1827,7 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
         priceInr: Math.round(pdf.defaultPricePaise) / 100,
         sizeBytes: pdf.compressedSizeBytes,
         savedPercent: pdf.compressionRatioPercent,
+        isPrintable: Boolean(pdf.isPrintable),
         createdAt: pdf.createdAt,
         source: 'mart',
       });
@@ -1295,6 +1842,7 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
         description: note.description || '',
         fileUrl: note.fileUrl,
         priceInr: Math.round(note.pricePaise) / 100,
+        isPrintable: false,
         createdAt: note.createdAt,
         source: 'note',
       });
@@ -1330,16 +1878,16 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-200">
-              <BookOpen className="h-3 w-3" /> Study Material &amp; Notes
+              <BookOpen className="h-3 w-3" /> Protected Flipbook Library
             </span>
             <h2 className="mt-1.5 text-lg font-black">{channelName} — PDF Mart</h2>
             <p className="mt-0.5 text-xs text-indigo-100/90">
-              Fast-loading, compressed PDF notes, formula sheets &amp; solved booklets published by this academy.
+              Read official notes, formula sheets &amp; solved booklets in our book-style 3D Flipbook Reader.
             </p>
           </div>
           <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2 text-right backdrop-blur-xs">
             <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Library</p>
-            <p className="text-base font-black text-emerald-300">{allPdfs.length} PDFs</p>
+            <p className="text-base font-black text-emerald-300">{allPdfs.length} Books</p>
           </div>
         </div>
       </div>
@@ -1407,7 +1955,7 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
         <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-12 text-center">
           <FileText className="mx-auto h-10 w-10 text-slate-300" />
           <p className="mt-3 text-sm font-black text-[#0B1942]">No Study PDFs Published Yet</p>
-          <p className="mt-1 text-xs text-slate-500">Check back soon for notes and downloadable PDFs from {channelName}.</p>
+          <p className="mt-1 text-xs text-slate-500">Check back soon for notes and study booklets from {channelName}.</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
@@ -1447,6 +1995,14 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
                           <HardDrive className="h-3 w-3" /> {formatBytes(pdf.sizeBytes || 0)}
                         </span>
                       )}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-bold ${
+                          pdf.isPrintable ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {pdf.isPrintable ? <Printer className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
+                        {pdf.isPrintable ? 'Flipbook · Printable' : 'Protected Flipbook'}
+                      </span>
                       {pdf.createdAt && (
                         <span className="font-semibold text-slate-400">{formatDateShort(pdf.createdAt)}</span>
                       )}
@@ -1459,29 +2015,19 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
                       onClick={() => setPreviewPdf(pdf)}
                       className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#1A2D66] cursor-pointer"
                     >
-                      <Eye className="h-3.5 w-3.5" /> Read PDF
+                      <BookOpen className="h-3.5 w-3.5" /> Open Flipbook
                     </button>
-                    <a
-                      href={pdf.fileUrl}
-                      download
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Download PDF"
-                      className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-emerald-300 hover:text-emerald-700"
-                    >
-                      <Download className="h-4 w-4" />
-                    </a>
                     {onShare && (
                       <button
                         type="button"
                         onClick={() =>
                           onShare(
                             'PDF Study Material',
-                            pdf.fileUrl,
-                            `Check out "${pdf.title}" by ${channelName} on MCQCast PDF Mart:`,
+                            window.location.pathname + window.location.search,
+                            `Read "${pdf.title}" by ${channelName} in ELTNOY PDF Mart Flipbook:`,
                           )
                         }
-                        title="Share PDF"
+                        title="Share Flipbook"
                         className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-purple-300 hover:text-[#6D28D9] cursor-pointer"
                       >
                         <Share2 className="h-4 w-4" />
@@ -1496,13 +2042,16 @@ export const PdfMartStudentStorefront: React.FC<PdfMartStudentStorefrontProps> =
       )}
 
       {previewPdf && (
-        <PdfPreviewModal
+        <PdfFlipbookViewer
+          pdfId={previewPdf.rawPdfId}
           title={previewPdf.title}
           subject={previewPdf.subject}
           description={previewPdf.description}
           fileUrl={previewPdf.fileUrl}
           priceInr={previewPdf.priceInr}
           sizeBytes={previewPdf.sizeBytes}
+          academyName={channelName}
+          isPrintable={previewPdf.isPrintable}
           onClose={() => setPreviewPdf(null)}
         />
       )}

@@ -460,7 +460,16 @@ function pdfMartDir(): string {
   return path.join(baseDir, 'mcqcast-pdfs');
 }
 
-function mapPdfMartRow(r: Row) {
+function parsePdfMetaRow(rawDesc: unknown): { isPrintable: boolean } {
+  try {
+    const parsed = JSON.parse(String(rawDesc ?? '{}')) as { isPrintable?: unknown };
+    return { isPrintable: Boolean(parsed?.isPrintable) };
+  } catch {
+    return { isPrintable: false };
+  }
+}
+
+function mapPdfMartRow(r: Row, isPrintable = false) {
   return {
     id: String(r.id),
     teacherId: String(r.teacher_id),
@@ -475,6 +484,7 @@ function mapPdfMartRow(r: Row) {
     compressedSizeBytes: Number(r.compressed_size_bytes ?? 0),
     compressionRatioPercent: Number(r.compression_ratio_percent ?? 0),
     isActive: Boolean(r.is_active),
+    isPrintable: Boolean(isPrintable),
     createdAt: iso(r.created_at) ?? '',
     updatedAt: iso(r.updated_at) ?? '',
   };
@@ -531,6 +541,69 @@ async function compressPdfWithGhostscript(
     await fs.unlink(outputPath).catch(() => undefined);
     await fs.rename(inputPath, outputPath);
     return { finalBytes: originalBytes, savedPercent: 0, engine: 'passthrough' };
+  }
+}
+
+async function getPdfPageCount(pdfPath: string): Promise<number> {
+  try {
+    const escaped = pdfPath.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const { stdout } = await execFileAsync(
+      'gs',
+      ['-q', '-dNODISPLAY', '-dNOSAFER', '-c', `(${escaped}) (r) file runpdfbegin pdfpagecount = quit`],
+      { timeout: 20_000, maxBuffer: 512 * 1024 },
+    );
+    const n = parseInt(String(stdout ?? '').trim(), 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 2000) return n;
+  } catch {
+    // Fallback to raw PDF buffer inspection if Ghostscript is unavailable.
+  }
+  try {
+    const buf = await fs.readFile(pdfPath);
+    const text = buf.toString('latin1');
+    const matches = text.match(/\/Type\s*\/Page[^s]/g);
+    if (matches && matches.length > 0) return Math.min(2000, matches.length);
+  } catch {
+    // ignore
+  }
+  return 1;
+}
+
+async function renderPdfPageJpeg(pdfPath: string, pdfId: string, pageNum: number): Promise<string> {
+  const pageDir = path.join(pdfMartDir(), 'pages', path.basename(pdfId));
+  const outPath = path.join(pageDir, `p-${pageNum}.jpg`);
+  try {
+    const st = await fs.stat(outPath);
+    if (st.size > 0) return outPath;
+  } catch {
+    // cache miss
+  }
+  await fs.mkdir(pageDir, { recursive: true });
+  const tmpPath = path.join(pageDir, `.tmp-p-${pageNum}-${randomUUID().slice(0, 6)}.jpg`);
+  try {
+    await execFileAsync(
+      'gs',
+      [
+        '-dSAFER',
+        '-dBATCH',
+        '-dNOPAUSE',
+        '-dQUIET',
+        '-sDEVICE=jpeg',
+        '-dJPEGQ=85',
+        '-r135',
+        `-dFirstPage=${pageNum}`,
+        `-dLastPage=${pageNum}`,
+        `-sOutputFile=${tmpPath}`,
+        pdfPath,
+      ],
+      { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 },
+    );
+    const st = await fs.stat(tmpPath);
+    if (st.size <= 0) throw new Error('Empty rendered page');
+    await fs.rename(tmpPath, outPath);
+    return outPath;
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -1060,14 +1133,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         [channel.userId],
       ),
       database.query(
-        `SELECT icon_key, logo_url, description
+        `SELECT icon_key, name, logo_url, description
            FROM mcq_studio_mart_folders
-          WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__')`,
+          WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__', '__pdf_meta__')`,
         [channel.userId],
       ),
     ]);
     const pubBannerRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_banner__');
     const pubLogoRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_logo__');
+    const pubPdfMetaMap = new Map<string, { isPrintable: boolean }>();
+    for (const r of brandingRes.rows) {
+      if (String(r.icon_key) === '__pdf_meta__') {
+        pubPdfMetaMap.set(String(r.name), parsePdfMetaRow(r.description));
+      }
+    }
     const enrichedChannel = {
       ...channel,
       logoUrl: channel.logoUrl || String(pubLogoRow?.logo_url || pubLogoRow?.description || ''),
@@ -1107,7 +1186,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         createdAt: iso(r.created_at) ?? '',
         updatedAt: iso(r.updated_at) ?? '',
       })),
-      pdfMartItems: pdfMartRes.rows.map(mapPdfMartRow),
+      pdfMartItems: pdfMartRes.rows.map((r) => mapPdfMartRow(r, pubPdfMetaMap.get(String(r.id))?.isPrintable ?? false)),
       martFolders: await (async () => {
         const allFolders = await loadTeacherMartFolders(channel.userId);
         const byId = new Map(allFolders.map((f) => [f.id, f]));
@@ -1322,6 +1401,107 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.setHeader('Content-Disposition', `inline; filename="${safeName}.pdf"`);
     response.setHeader('Cache-Control', row.is_active ? 'public, max-age=3600' : 'private, no-store');
     const stream = createReadStream(filePath);
+    response.on('close', () => {
+      if (!stream.destroyed) stream.destroy();
+    });
+    stream.on('error', () => {
+      if (!response.headersSent) response.status(404).end();
+      else response.end();
+    });
+    stream.pipe(response);
+  }));
+
+  // Public Flipbook Metadata (page count, academy watermark name, printable permission)
+  router.get('/public/mcq-studio/pdf-mart/:id/pages', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    const { rows } = await database.query(
+      `SELECT p.id, p.teacher_id, p.title, p.storage_key, p.is_active,
+              COALESCE(c.channel_name, u.full_name, 'ELTNOY Academy') AS academy_name
+         FROM mcq_studio_pdf_mart p
+         LEFT JOIN mcq_studio_channels c ON c.user_id = p.teacher_id
+         LEFT JOIN mcq_studio_users u ON u.id = p.teacher_id
+        WHERE p.id = $1
+        LIMIT 1`,
+      [id],
+    );
+    const row = rows[0];
+    if (!row) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    if (!row.is_active) {
+      const teacher = await loadTeacherFromCookie(request).catch(() => null);
+      if (!teacher || teacher.id !== String(row.teacher_id)) {
+        throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+      }
+    }
+    const metaRes = await database.query(
+      `SELECT description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2
+        LIMIT 1`,
+      [String(row.teacher_id), id],
+    );
+    const isPrintable = metaRes.rows[0] ? parsePdfMetaRow(metaRes.rows[0].description).isPrintable : false;
+    let hasStoredPdf = false;
+    let pageCount = 0;
+    if (row.storage_key) {
+      const filePath = path.join(pdfMartDir(), path.basename(String(row.storage_key)));
+      try {
+        const st = await fs.stat(filePath);
+        if (st.size > 0) {
+          hasStoredPdf = true;
+          pageCount = await getPdfPageCount(filePath);
+        }
+      } catch {
+        hasStoredPdf = false;
+      }
+    }
+    response.set('Cache-Control', row.is_active ? 'public, max-age=300' : 'private, no-store').json({
+      id: String(row.id),
+      title: String(row.title),
+      academyName: String(row.academy_name || 'ELTNOY Academy'),
+      isPrintable,
+      hasStoredPdf,
+      pageCount,
+    });
+  }));
+
+  // Public Flipbook Rendered Page Image (JPEG cached on disk — students never get raw PDF binary)
+  router.get('/public/mcq-studio/pdf-mart/:id/page/:pageNum', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    const pageNum = parseInt(String(request.params.pageNum ?? ''), 10);
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    if (!Number.isFinite(pageNum) || pageNum < 1 || pageNum > 500) {
+      throw new HttpError(400, 'Invalid page number.', 'INVALID_PAGE');
+    }
+    const { rows } = await database.query(
+      `SELECT id, teacher_id, storage_key, is_active FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    const row = rows[0];
+    if (!row || !row.storage_key) throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
+    if (!row.is_active) {
+      const teacher = await loadTeacherFromCookie(request).catch(() => null);
+      if (!teacher || teacher.id !== String(row.teacher_id)) {
+        throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
+      }
+    }
+    const pdfPath = path.join(pdfMartDir(), path.basename(String(row.storage_key)));
+    try {
+      await fs.stat(pdfPath);
+    } catch {
+      throw new HttpError(404, 'PDF file missing on server.', 'NOT_FOUND');
+    }
+    let imgPath: string;
+    try {
+      imgPath = await renderPdfPageJpeg(pdfPath, id, pageNum);
+    } catch {
+      throw new HttpError(503, 'Could not render PDF page.', 'RENDER_FAILED');
+    }
+    const stat = await fs.stat(imgPath);
+    response.setHeader('Content-Type', 'image/jpeg');
+    response.setHeader('Content-Length', String(stat.size));
+    response.setHeader('Content-Disposition', 'inline');
+    response.setHeader('Cache-Control', row.is_active ? 'public, max-age=86400' : 'private, no-store');
+    const stream = createReadStream(imgPath);
     response.on('close', () => {
       if (!stream.destroyed) stream.destroy();
     });
@@ -3915,6 +4095,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     description: z.string().trim().max(600).optional().default(''),
     fileUrl: z.string().trim().min(4, 'Enter a valid PDF or Drive URL').max(1200),
     priceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
+    isPrintable: z.boolean().optional().default(false),
   }).strict();
 
   const pdfMartUpdateSchema = z.object({
@@ -3924,6 +4105,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     fileUrl: z.string().trim().min(4).max(1200).optional(),
     priceInr: z.coerce.number().min(0).max(50_000).optional(),
     isActive: z.boolean().optional(),
+    isPrintable: z.boolean().optional(),
   }).strict();
 
   router.get('/mcq-studio/question-bank', requireMcqAuth, asyncRoute(async (request, response) => {
@@ -4328,17 +4510,58 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY + AUTO-COMPRESSOR, 90/10 SPLIT) =================
+  const loadPdfMetaMap = async (teacherId: string): Promise<Map<string, { isPrintable: boolean }>> => {
+    const metaRes = await database.query(
+      `SELECT name, description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__'`,
+      [teacherId],
+    );
+    const map = new Map<string, { isPrintable: boolean }>();
+    for (const r of metaRes.rows) {
+      map.set(String(r.name), parsePdfMetaRow(r.description));
+    }
+    return map;
+  };
+
+  const upsertPdfMeta = async (teacherId: string, pdfId: string, isPrintable: boolean) => {
+    const payload = JSON.stringify({ isPrintable: Boolean(isPrintable) });
+    const existing = await database.query(
+      `SELECT id FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2
+        LIMIT 1`,
+      [teacherId, pdfId],
+    );
+    if (existing.rows[0]) {
+      await database.query(
+        'UPDATE mcq_studio_mart_folders SET description = $1, updated_at = now() WHERE id = $2',
+        [payload, String(existing.rows[0].id)],
+      );
+    } else {
+      const rowId = `mcqmf-pdf-${randomUUID().slice(0, 10)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (
+           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+         ) VALUES ($1,$2,NULL,$3,$4,'__pdf_meta__','',false,0,false,0,false)`,
+        [rowId, teacherId, pdfId, payload],
+      );
+    }
+  };
+
   router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
-    const { rows } = await database.query(
-      `SELECT * FROM mcq_studio_pdf_mart
-        WHERE teacher_id = $1
-        ORDER BY updated_at DESC, created_at DESC
-        LIMIT 200`,
-      [user.id],
-    );
+    const [pdfRes, metaMap] = await Promise.all([
+      database.query(
+        `SELECT * FROM mcq_studio_pdf_mart
+          WHERE teacher_id = $1
+          ORDER BY updated_at DESC, created_at DESC
+          LIMIT 200`,
+        [user.id],
+      ),
+      loadPdfMetaMap(user.id),
+    ]);
     response.set('Cache-Control', 'no-store').json({
-      items: rows.map(mapPdfMartRow),
+      items: pdfRes.rows.map((r) => mapPdfMartRow(r, metaMap.get(String(r.id))?.isPrintable ?? false)),
     });
   }));
 
@@ -4354,8 +4577,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
        RETURNING *`,
       [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT],
     );
+    if (data.isPrintable) {
+      await upsertPdfMeta(user.id, id, true);
+    }
     response.status(201).json({
-      item: mapPdfMartRow(rows[0]),
+      item: mapPdfMartRow(rows[0], Boolean(data.isPrintable)),
     });
   }));
 
@@ -4370,14 +4596,21 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         return raw;
       }
     };
-    const rawTitle = safeDecodePdfHeader(request.headers['x-pdf-title'], '').trim().slice(0, 160);
+    const qTitle = typeof request.query.title === 'string' ? request.query.title : undefined;
+    const qSubject = typeof request.query.subject === 'string' ? request.query.subject : undefined;
+    const qDesc = typeof request.query.description === 'string' ? request.query.description : undefined;
+    const qPrice = typeof request.query.priceInr === 'string' ? request.query.priceInr : undefined;
+    const qPrintable = typeof request.query.isPrintable === 'string' ? request.query.isPrintable : undefined;
+    const rawTitle = safeDecodePdfHeader(request.headers['x-pdf-title'] ?? qTitle, '').trim().slice(0, 160);
     if (rawTitle.length < 2) {
       throw new HttpError(400, 'Enter a valid PDF title (min 2 chars).', 'INVALID_TITLE');
     }
-    const rawSubject = safeDecodePdfHeader(request.headers['x-pdf-subject'], 'General').trim().slice(0, 80) || 'General';
-    const rawDesc = safeDecodePdfHeader(request.headers['x-pdf-description'], '').trim().slice(0, 500);
-    const priceInr = Math.max(0, Math.min(50_000, Number(request.headers['x-pdf-price-inr'] ?? 0) || 0));
+    const rawSubject = safeDecodePdfHeader(request.headers['x-pdf-subject'] ?? qSubject, 'General').trim().slice(0, 80) || 'General';
+    const rawDesc = safeDecodePdfHeader(request.headers['x-pdf-description'] ?? qDesc, '').trim().slice(0, 500);
+    const priceInr = Math.max(0, Math.min(50_000, Number(request.headers['x-pdf-price-inr'] ?? qPrice ?? 0) || 0));
     const pricePaise = Math.round(priceInr * 100);
+    const rawPrintable = String(request.headers['x-pdf-printable'] ?? qPrintable ?? 'false').trim().toLowerCase();
+    const isPrintable = rawPrintable === 'true' || rawPrintable === '1';
 
     const dir = pdfMartDir();
     await fs.mkdir(dir, { recursive: true });
@@ -4464,8 +4697,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         ],
       );
 
+      if (isPrintable) {
+        await upsertPdfMeta(user.id, id, true);
+      }
+
       response.status(201).json({
-        item: mapPdfMartRow(rows[0]),
+        item: mapPdfMartRow(rows[0], isPrintable),
         compression: {
           originalBytes: receivedBytes,
           compressedBytes: comp.finalBytes,
@@ -4515,8 +4752,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         user.id,
       ],
     );
+    let isPrintable = false;
+    if (typeof data.isPrintable === 'boolean') {
+      await upsertPdfMeta(user.id, id, data.isPrintable);
+      isPrintable = data.isPrintable;
+    } else {
+      const metaMap = await loadPdfMetaMap(user.id);
+      isPrintable = metaMap.get(id)?.isPrintable ?? false;
+    }
     response.json({
-      item: mapPdfMartRow(rows[0]),
+      item: mapPdfMartRow(rows[0], isPrintable),
     });
   }));
 
@@ -4529,10 +4774,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [id, user.id],
     );
     if (!del.rows[0]) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    await database.query(
+      `DELETE FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2`,
+      [user.id, id],
+    );
     if (del.rows[0].storage_key) {
       const filePath = path.join(pdfMartDir(), path.basename(String(del.rows[0].storage_key)));
       await fs.unlink(filePath).catch(() => undefined);
     }
+    await fs.rm(path.join(pdfMartDir(), 'pages', path.basename(id)), { recursive: true, force: true }).catch(() => undefined);
     response.json({ ok: true, id });
   }));
 
