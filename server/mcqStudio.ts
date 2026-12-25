@@ -19,7 +19,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { authenticateRequest, requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
-import { parseEgressAddress, postThroughEgress } from './egressTransport.js';
+import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
@@ -176,14 +176,15 @@ async function sendMcqCastEmail(payload: {
 }): Promise<{ sent: boolean; reason?: string }> {
   const recipients = Array.from(new Set(payload.to.map((e) => e.trim().toLowerCase()).filter((e) => /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(e))));
   if (recipients.length === 0) return { sent: false, reason: 'no_recipients' };
-  const from = (process.env.RESEND_FROM_EMAIL ?? '').trim();
+  const from = (process.env.RESEND_FROM_EMAIL ?? process.env.RESEND_FROM ?? '').trim();
   if (!from) return { sent: false, reason: 'missing_from_email' };
   let apiKey = (process.env.RESEND_API_KEY ?? '').trim();
   const keyFile = (process.env.RESEND_API_KEY_FILE ?? '').trim();
   if (!apiKey && keyFile) {
     try {
       apiKey = (await fs.readFile(keyFile, 'utf8')).trim();
-    } catch {
+    } catch (err) {
+      console.error('[mcqcast:mail] failed reading RESEND_API_KEY_FILE:', err instanceof Error ? err.message : String(err));
       return { sent: false, reason: 'missing_api_key_file' };
     }
   }
@@ -192,7 +193,7 @@ async function sendMcqCastEmail(payload: {
   const egressSetting = (process.env.RESEND_EGRESS_ADDRESS ?? '').trim();
   const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     const headers = {
       Authorization: `Bearer ${apiKey}`,
@@ -205,11 +206,22 @@ async function sendMcqCastEmail(payload: {
       text: payload.text,
       html: payload.html,
     });
-    const status = egress
-      ? await postThroughEgress(egress, RESEND_EMAILS_URL, headers, body, controller.signal)
-      : (await fetch(RESEND_EMAILS_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
-    return status >= 200 && status <= 299 ? { sent: true } : { sent: false, reason: `http_${status}` };
-  } catch {
+    let status = 0;
+    let responseText = '';
+    if (egress) {
+      const result = await postThroughEgressWithResponse(egress, RESEND_EMAILS_URL, headers, body, controller.signal);
+      status = result.status;
+      responseText = result.body;
+    } else {
+      const res = await fetch(RESEND_EMAILS_URL, { method: 'POST', headers, body, signal: controller.signal });
+      status = res.status;
+      responseText = await res.text().catch(() => '');
+    }
+    if (status >= 200 && status <= 299) return { sent: true };
+    console.error('[mcqcast:mail] Resend HTTP error:', status, responseText.slice(0, 300));
+    return { sent: false, reason: `http_${status}` };
+  } catch (err) {
+    console.error('[mcqcast:mail] delivery exception:', err instanceof Error ? err.message : String(err));
     return { sent: false, reason: 'delivery_error' };
   } finally {
     clearTimeout(timer);
