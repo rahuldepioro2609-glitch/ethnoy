@@ -5131,6 +5131,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     b2bPriceInr: z.coerce.number().min(0).max(200_000).optional().default(0),
     b2bSharePercent: z.coerce.number().min(0).max(90).optional(),
     b2bDemoTestIds: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    validityDays: z.coerce.number().int().min(0).max(3650).optional(),
+    freeDemoDays: z.coerce.number().int().min(0).max(90).optional(),
     isPublished: z.boolean().optional().default(false),
   }).strict();
 
@@ -5145,6 +5147,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     b2bPriceInr: z.coerce.number().min(0).max(200_000).optional(),
     b2bSharePercent: z.coerce.number().min(0).max(90).optional(),
     b2bDemoTestIds: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    validityDays: z.coerce.number().int().min(0).max(3650).optional(),
+    freeDemoDays: z.coerce.number().int().min(0).max(90).optional(),
     isPublished: z.boolean().optional(),
   }).strict();
 
@@ -5152,7 +5156,24 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     testIds: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
   }).strict();
 
-  type MartFolderB2bMeta = { b2bSharePercent: number; b2bDemoTestIds: string[] };
+  type MartFolderB2bMeta = {
+    b2bSharePercent: number;
+    b2bDemoTestIds: string[];
+    validityDays: number;
+    freeDemoDays: number;
+    minFloorPricePaise: number;
+    isImportedB2b: boolean;
+    sourceCreatorId?: string;
+    sourceFolderId?: string;
+  };
+  const DEFAULT_B2B_META: MartFolderB2bMeta = {
+    b2bSharePercent: 40,
+    b2bDemoTestIds: [],
+    validityDays: 0,
+    freeDemoDays: 0,
+    minFloorPricePaise: 0,
+    isImportedB2b: false,
+  };
   const parseB2bMetaRow = (raw: unknown): MartFolderB2bMeta => {
     try {
       const parsed = JSON.parse(String(raw ?? '{}')) as Record<string, unknown>;
@@ -5160,19 +5181,28 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       const demoIds = Array.isArray(parsed.b2bDemoTestIds)
         ? parsed.b2bDemoTestIds.map((x) => String(x)).filter(Boolean).slice(0, 50)
         : [];
+      const validity = Number(parsed.validityDays);
+      const freeDemo = Number(parsed.freeDemoDays);
+      const minFloor = Number(parsed.minFloorPricePaise);
       return {
         b2bSharePercent: Number.isFinite(pct) ? Math.max(0, Math.min(90, Math.round(pct))) : 40,
         b2bDemoTestIds: demoIds,
+        validityDays: Number.isFinite(validity) ? Math.max(0, Math.min(3650, Math.round(validity))) : 0,
+        freeDemoDays: Number.isFinite(freeDemo) ? Math.max(0, Math.min(90, Math.round(freeDemo))) : 0,
+        minFloorPricePaise: Number.isFinite(minFloor) ? Math.max(0, Math.round(minFloor)) : 0,
+        isImportedB2b: Boolean(parsed.isImportedB2b),
+        ...(typeof parsed.sourceCreatorId === 'string' && parsed.sourceCreatorId ? { sourceCreatorId: parsed.sourceCreatorId } : {}),
+        ...(typeof parsed.sourceFolderId === 'string' && parsed.sourceFolderId ? { sourceFolderId: parsed.sourceFolderId } : {}),
       };
     } catch {
-      return { b2bSharePercent: 40, b2bDemoTestIds: [] };
+      return { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
     }
   };
 
   const upsertMartFolderB2bMeta = async (
     teacherId: string,
     folderId: string,
-    patch: { b2bSharePercent?: number; b2bDemoTestIds?: string[] },
+    patch: Partial<MartFolderB2bMeta>,
   ) => {
     const existing = await database.query(
       `SELECT id, description FROM mcq_studio_mart_folders
@@ -5180,7 +5210,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         LIMIT 1`,
       [teacherId, folderId],
     );
-    const cur = existing.rows[0] ? parseB2bMetaRow(existing.rows[0].description) : { b2bSharePercent: 40, b2bDemoTestIds: [] };
+    const cur = existing.rows[0] ? parseB2bMetaRow(existing.rows[0].description) : { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
     const next: MartFolderB2bMeta = {
       b2bSharePercent: patch.b2bSharePercent !== undefined
         ? Math.max(0, Math.min(90, Math.round(patch.b2bSharePercent)))
@@ -5188,6 +5218,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       b2bDemoTestIds: patch.b2bDemoTestIds !== undefined
         ? Array.from(new Set(patch.b2bDemoTestIds.map((x) => String(x).trim()).filter(Boolean))).slice(0, 50)
         : cur.b2bDemoTestIds,
+      validityDays: patch.validityDays !== undefined
+        ? Math.max(0, Math.min(3650, Math.round(patch.validityDays)))
+        : cur.validityDays,
+      freeDemoDays: patch.freeDemoDays !== undefined
+        ? Math.max(0, Math.min(90, Math.round(patch.freeDemoDays)))
+        : cur.freeDemoDays,
+      minFloorPricePaise: patch.minFloorPricePaise !== undefined
+        ? Math.max(0, Math.round(patch.minFloorPricePaise))
+        : cur.minFloorPricePaise,
+      isImportedB2b: patch.isImportedB2b !== undefined ? Boolean(patch.isImportedB2b) : cur.isImportedB2b,
+      ...(patch.sourceCreatorId !== undefined
+        ? (patch.sourceCreatorId ? { sourceCreatorId: patch.sourceCreatorId } : {})
+        : (cur.sourceCreatorId ? { sourceCreatorId: cur.sourceCreatorId } : {})),
+      ...(patch.sourceFolderId !== undefined
+        ? (patch.sourceFolderId ? { sourceFolderId: patch.sourceFolderId } : {})
+        : (cur.sourceFolderId ? { sourceFolderId: cur.sourceFolderId } : {})),
     };
     const payload = JSON.stringify(next);
     if (existing.rows[0]) {
@@ -5261,7 +5307,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return foldersRes.rows.map((r) => {
       const id = String(r.id);
       const tests = testsByFolder.get(id) ?? [];
-      const b2bMeta = b2bMetaByFolder.get(id) ?? { b2bSharePercent: 40, b2bDemoTestIds: [] };
+      const b2bMeta = b2bMetaByFolder.get(id) ?? { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
       return {
         id,
         teacherId: String(r.teacher_id),
@@ -5276,6 +5322,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         b2bPricePaise: Number(r.b2b_price_paise ?? 0),
         b2bSharePercent: b2bMeta.b2bSharePercent,
         b2bDemoTestIds: b2bMeta.b2bDemoTestIds,
+        validityDays: b2bMeta.validityDays,
+        freeDemoDays: b2bMeta.freeDemoDays,
+        minFloorPricePaise: b2bMeta.minFloorPricePaise,
+        isImportedB2b: b2bMeta.isImportedB2b,
         isPublished: Boolean(r.is_published),
         sortOrder: Number(r.sort_order ?? 0),
         testIds: tests.map((t) => String(t.id)),
@@ -5415,10 +5465,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.isPublished,
       ],
     );
-    if (data.b2bSharePercent !== undefined || data.b2bDemoTestIds !== undefined) {
+    if (
+      data.b2bSharePercent !== undefined ||
+      data.b2bDemoTestIds !== undefined ||
+      data.validityDays !== undefined ||
+      data.freeDemoDays !== undefined
+    ) {
       await upsertMartFolderB2bMeta(user.id, id, {
         b2bSharePercent: data.b2bSharePercent,
         b2bDemoTestIds: data.b2bDemoTestIds,
+        validityDays: data.validityDays,
+        freeDemoDays: data.freeDemoDays,
       });
     }
     const folders = await loadTeacherMartFolders(user.id);
@@ -5431,12 +5488,30 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
     const data = parseBody(martFolderUpdateSchema, request);
-    const existing = await database.query(
-      'SELECT * FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
-      [id, user.id],
-    );
+    const [existing, metaRes] = await Promise.all([
+      database.query(
+        'SELECT * FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        [id, user.id],
+      ),
+      database.query(
+        `SELECT description FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+          LIMIT 1`,
+        [user.id, id],
+      ),
+    ]);
     const cur = existing.rows[0];
     if (!cur) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const curMeta = metaRes.rows[0] ? parseB2bMetaRow(metaRes.rows[0].description) : { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
+
+    const nextB2cPaise = data.b2cPriceInr !== undefined ? Math.round(data.b2cPriceInr * 100) : Number(cur.b2c_price_paise ?? 0);
+    if (curMeta.isImportedB2b && curMeta.minFloorPricePaise > 0 && nextB2cPaise < curMeta.minFloorPricePaise) {
+      throw new HttpError(
+        400,
+        `Minimum price locked at ₹${Math.round(curMeta.minFloorPricePaise / 100)} by original creator — you can increase it, not lower it.`,
+        'FLOOR_PRICE_LOCKED',
+      );
+    }
 
     await database.query(
       `UPDATE mcq_studio_mart_folders
@@ -5457,18 +5532,28 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.iconKey ?? cur.icon_key,
         data.logoUrl !== undefined ? data.logoUrl : cur.logo_url,
         data.sellB2c !== undefined ? data.sellB2c : cur.sell_b2c,
-        data.b2cPriceInr !== undefined ? Math.round(data.b2cPriceInr * 100) : Number(cur.b2c_price_paise ?? 0),
-        data.sellB2b !== undefined ? data.sellB2b : cur.sell_b2b,
+        nextB2cPaise,
+        curMeta.isImportedB2b ? false : (data.sellB2b !== undefined ? data.sellB2b : cur.sell_b2b),
         data.b2bPriceInr !== undefined ? Math.round(data.b2bPriceInr * 100) : Number(cur.b2b_price_paise ?? 0),
         data.isPublished !== undefined ? data.isPublished : cur.is_published,
         id,
         user.id,
       ],
     );
-    if (data.b2bSharePercent !== undefined || data.b2bDemoTestIds !== undefined) {
+    if (
+      !curMeta.isImportedB2b &&
+      (
+        data.b2bSharePercent !== undefined ||
+        data.b2bDemoTestIds !== undefined ||
+        data.validityDays !== undefined ||
+        data.freeDemoDays !== undefined
+      )
+    ) {
       await upsertMartFolderB2bMeta(user.id, id, {
         b2bSharePercent: data.b2bSharePercent,
         b2bDemoTestIds: data.b2bDemoTestIds,
+        validityDays: data.validityDays,
+        freeDemoDays: data.freeDemoDays,
       });
     }
     const folders = await loadTeacherMartFolders(user.id);
@@ -6347,7 +6432,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           const id = String(r.id);
           const tests = folderTestsMap.get(id) ?? [];
           const totalQuestions = tests.reduce((sum, t) => sum + t.questionCount, 0);
-          const meta = b2bMetaMap.get(id) ?? { b2bSharePercent: 40, b2bDemoTestIds: [] };
+          const meta = b2bMetaMap.get(id) ?? { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
           const demoIdSet = new Set(meta.b2bDemoTestIds);
           const demoTests = tests.filter((t) => demoIdSet.has(t.id));
           return {
@@ -6357,8 +6442,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             description: String(r.description ?? ''),
             subject: tests[0]?.subject || 'Multi-Subject Pack',
             examLevel: tests[0]?.examLevel || 'Course Batch',
+            b2cPricePaise: Number(r.b2c_price_paise ?? 0),
+            minFloorPricePaise: Number(r.b2c_price_paise ?? 0),
             b2bPricePaise: Number(r.b2b_price_paise ?? 0),
             b2bSharePercent: meta.b2bSharePercent,
+            validityDays: meta.validityDays,
+            freeDemoDays: meta.freeDemoDays,
             subfolderCount: subfolderCountByRoot.get(id) ?? 0,
             demoTestIds: meta.b2bDemoTestIds,
             demoTestCount: demoTests.length,
@@ -6381,8 +6470,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         description: String(r.description ?? ''),
         subject: String(r.subject ?? 'General'),
         examLevel: String(r.exam_level ?? 'Competitive Exam'),
+        b2cPricePaise: Number(r.price_paise ?? 0),
+        minFloorPricePaise: Number(r.price_paise ?? 0),
         b2bPricePaise: Number(r.price_paise ?? 0),
         b2bSharePercent: Number(r.b2b_share_percent ?? 40),
+        validityDays: 0,
+        freeDemoDays: 0,
         subfolderCount: 0,
         demoTestIds: [String(r.id)],
         demoTestCount: 1,
@@ -6450,7 +6543,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           [sellerId, sourceId],
         ),
       ]);
-      const meta = metaRes.rows[0] ? parseB2bMetaRow(metaRes.rows[0].description) : { b2bSharePercent: 40, b2bDemoTestIds: [] };
+      const meta = metaRes.rows[0] ? parseB2bMetaRow(metaRes.rows[0].description) : { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
       const demoIdSet = new Set(meta.b2bDemoTestIds);
       const byParent = new Map<string, Array<{ id: string; parentFolderId: string | null; name: string; description: string }>>();
       const folderById = new Map<string, { id: string; parentFolderId: string | null; name: string; description: string }>();
@@ -6558,8 +6651,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         academyName: String(root.academy_name ?? 'Academy'),
         academyLogoUrl: String(root.academy_logo_url ?? ''),
         teacherName: String(root.teacher_name ?? 'Educator'),
+        b2cPricePaise: Number(root.b2c_price_paise ?? 0),
+        minFloorPricePaise: Number(root.b2c_price_paise ?? 0),
         b2bPricePaise: Number(root.b2b_price_paise ?? 0),
         b2bSharePercent: meta.b2bSharePercent,
+        validityDays: meta.validityDays,
+        freeDemoDays: meta.freeDemoDays,
         folders: orderedNodes.map((n) => ({
           ...n,
           tests: testsByFolder.get(n.id) ?? [],
@@ -6602,8 +6699,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       academyName: String(testRow.academy_name ?? 'Academy'),
       academyLogoUrl: String(testRow.academy_logo_url ?? ''),
       teacherName: String(testRow.teacher_name ?? 'Educator'),
+      b2cPricePaise: Number(testRow.price_paise ?? 0),
+      minFloorPricePaise: Number(testRow.price_paise ?? 0),
       b2bPricePaise: Number(testRow.price_paise ?? 0),
       b2bSharePercent: Number(testRow.b2b_share_percent ?? 40),
+      validityDays: 0,
+      freeDemoDays: 0,
       folders: [
         {
           id: sourceId,
@@ -6668,6 +6769,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     let sellerId = '';
     let pricePaise = 0;
+    let sourceFloorPricePaise = 0;
+    let sourceFolderRow: Record<string, unknown> | null = null;
     let sourceTestIds: string[] = [];
 
     if (sourceType === 'folder') {
@@ -6677,9 +6780,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       );
       const srcFolder = rows[0];
       if (!srcFolder) throw new HttpError(404, 'B2B folder not available.', 'NOT_FOUND');
+      sourceFolderRow = srcFolder;
       sellerId = String(srcFolder.teacher_id);
       if (sellerId === user.id) throw new HttpError(400, 'You already own this folder.', 'VALIDATION_ERROR');
       pricePaise = Math.max(0, Number(srcFolder.b2b_price_paise ?? 0));
+      sourceFloorPricePaise = Math.max(0, Number(srcFolder.b2c_price_paise ?? 0));
 
       // Collect all tests in folder + nested sub-folders
       const { rows: allSellerFolders } = await database.query(
@@ -6729,8 +6834,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'No tests found inside this B2B pack.', 'VALIDATION_ERROR');
     }
 
-    // Resolve creator's B2B Partnership Split % (default 40% creator / 60% partner)
+    // Resolve creator's B2B Partnership Split %, Validity Days, and Free Demo Days
     let creatorSharePercent = 40;
+    let sourceValidityDays = 0;
+    let sourceFreeDemoDays = 0;
     if (sourceType === 'folder') {
       const metaRes = await database.query(
         `SELECT description FROM mcq_studio_mart_folders
@@ -6739,15 +6846,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         [sellerId, sourceId],
       );
       if (metaRes.rows[0]) {
-        creatorSharePercent = parseB2bMetaRow(metaRes.rows[0].description).b2bSharePercent;
+        const srcMeta = parseB2bMetaRow(metaRes.rows[0].description);
+        creatorSharePercent = srcMeta.b2bSharePercent;
+        sourceValidityDays = srcMeta.validityDays;
+        sourceFreeDemoDays = srcMeta.freeDemoDays;
       }
     } else {
       const pctRes = await database.query(
-        'SELECT b2b_share_percent FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        'SELECT b2b_share_percent, price_paise FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
         [sourceId],
       );
       if (pctRes.rows[0]) {
         creatorSharePercent = Math.max(0, Math.min(90, Number(pctRes.rows[0].b2b_share_percent ?? 40)));
+        sourceFloorPricePaise = Math.max(0, Number(pctRes.rows[0].price_paise ?? 0));
       }
     }
 
@@ -6862,14 +6973,56 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
 
-    // Attach imported tests to the chosen Course Folder AND auto-sync across same-name/category folders
-    if (targetFolderId && importedTestIds.length > 0) {
+    // Resolve or auto-create destination Course Folder so creator floor price, validity, demo days & split % stay locked
+    let destFolderId = targetFolderId;
+    if (!destFolderId && sourceType === 'folder' && sourceFolderRow && importedTestIds.length > 0) {
+      destFolderId = `mcqmf-${randomUUID().slice(0, 12)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (
+           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+         ) VALUES ($1,$2,NULL,$3,$4,$5,$6,true,$7,false,0,false)`,
+        [
+          destFolderId,
+          user.id,
+          String(sourceFolderRow.name ?? 'Partner Course Pack'),
+          String(sourceFolderRow.description ?? ''),
+          String(sourceFolderRow.icon_key ?? 'folder'),
+          String(sourceFolderRow.logo_url ?? ''),
+          sourceFloorPricePaise,
+        ],
+      );
+    }
+
+    // Attach imported tests to destination Course Folder + enforce floor price & creator-locked metadata
+    if (destFolderId && importedTestIds.length > 0) {
+      if (importMode === 'partnership') {
+        if (sourceFloorPricePaise > 0) {
+          await database.query(
+            `UPDATE mcq_studio_mart_folders
+                SET b2c_price_paise = GREATEST(COALESCE(b2c_price_paise, 0), $1),
+                    sell_b2b = false,
+                    updated_at = now()
+              WHERE id = $2 AND teacher_id = $3`,
+            [sourceFloorPricePaise, destFolderId, user.id],
+          );
+        }
+        await upsertMartFolderB2bMeta(user.id, destFolderId, {
+          b2bSharePercent: creatorSharePercent,
+          validityDays: sourceValidityDays,
+          freeDemoDays: sourceFreeDemoDays,
+          minFloorPricePaise: sourceFloorPricePaise,
+          isImportedB2b: true,
+          sourceCreatorId: sellerId,
+          sourceFolderId: sourceId,
+        });
+      }
       const targetFolderRes = await database.query(
         'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
-        [targetFolderId, user.id],
+        [destFolderId, user.id],
       );
       const tf = targetFolderRes.rows[0];
-      let syncFolderIds: string[] = [targetFolderId];
+      let syncFolderIds: string[] = [destFolderId];
       if (tf && String(tf.icon_key ?? '') === 'folder:sync') {
         const matchingRes = await database.query(
           `SELECT id
@@ -6888,7 +7041,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
                   )
                 )
               )`,
-          [user.id, targetFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
+          [user.id, destFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
         );
         syncFolderIds = matchingRes.rows.map((r) => String(r.id));
       }
@@ -6913,6 +7066,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       importedQuestions,
       folders,
       wallet,
+      targetFolderId: destFolderId,
     });
   }));
 

@@ -1826,34 +1826,63 @@ export const McqQuestionBankHub: React.FC<McqQuestionBankHubProps> = ({
                               <Link2 className="h-3 w-3" /> Create Private Link
                             </button>
                             {folders.filter((f) => f.id !== activeFolder.id).length > 0 && (
-                              <select
-                                aria-label="Move test to another section"
-                                defaultValue=""
-                                disabled={busy}
-                                onChange={(e) => {
-                                  const targetId = e.target.value;
-                                  e.target.value = '';
-                                  if (!targetId) return;
-                                  const targetFolder = folders.find((f) => f.id === targetId);
-                                  void (async () => {
-                                    const imported = await onImportTests(targetId, [t.id]);
-                                    if (imported === false) return;
-                                    await onRemoveTestFromFolder(activeFolder.id, t.id);
-                                    notify('ok', `Moved "${t.name}" to "${targetFolder?.name || 'selected folder'}".`);
-                                  })();
-                                }}
-                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-violet-300 disabled:opacity-50 cursor-pointer"
-                                title="Move this test to another section / folder"
-                              >
-                                <option value="">Move to section…</option>
-                                {folders
-                                  .filter((f) => f.id !== activeFolder.id)
-                                  .map((f) => (
-                                    <option key={f.id} value={f.id}>
-                                      {f.name}
-                                    </option>
-                                  ))}
-                              </select>
+                              <>
+                                <select
+                                  aria-label="Copy test to another section"
+                                  defaultValue=""
+                                  disabled={busy}
+                                  onChange={(e) => {
+                                    const targetId = e.target.value;
+                                    e.target.value = '';
+                                    if (!targetId) return;
+                                    const targetFolder = folders.find((f) => f.id === targetId);
+                                    void (async () => {
+                                      const imported = await onImportTests(targetId, [t.id]);
+                                      if (imported === false) return;
+                                      notify('ok', `Copied "${t.name}" to "${targetFolder?.name || 'selected folder'}".`);
+                                    })();
+                                  }}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:border-emerald-400 disabled:opacity-50 cursor-pointer"
+                                  title="Copy this test to another section / folder (keeps it here too)"
+                                >
+                                  <option value="">Copy to section…</option>
+                                  {folders
+                                    .filter((f) => f.id !== activeFolder.id)
+                                    .map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.name}
+                                      </option>
+                                    ))}
+                                </select>
+                                <select
+                                  aria-label="Move test to another section"
+                                  defaultValue=""
+                                  disabled={busy}
+                                  onChange={(e) => {
+                                    const targetId = e.target.value;
+                                    e.target.value = '';
+                                    if (!targetId) return;
+                                    const targetFolder = folders.find((f) => f.id === targetId);
+                                    void (async () => {
+                                      const imported = await onImportTests(targetId, [t.id]);
+                                      if (imported === false) return;
+                                      await onRemoveTestFromFolder(activeFolder.id, t.id);
+                                      notify('ok', `Moved "${t.name}" to "${targetFolder?.name || 'selected folder'}".`);
+                                    })();
+                                  }}
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-violet-300 disabled:opacity-50 cursor-pointer"
+                                  title="Move this test to another section / folder"
+                                >
+                                  <option value="">Move to section…</option>
+                                  {folders
+                                    .filter((f) => f.id !== activeFolder.id)
+                                    .map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              </>
                             )}
                             <button
                               type="button"

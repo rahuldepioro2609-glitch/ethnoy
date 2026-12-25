@@ -2378,6 +2378,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       b2bPriceInr?: number;
       b2bSharePercent?: number;
       b2bDemoTestIds?: string[];
+      validityDays?: number;
+      freeDemoDays?: number;
       isPublished?: boolean;
     },
   ) => {

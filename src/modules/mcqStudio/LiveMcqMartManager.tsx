@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Edit3,
   Eye,
   FileText,
@@ -18,6 +19,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Gift,
   Globe,
   GraduationCap,
   Heart,
@@ -29,6 +31,7 @@ import {
   LayoutGrid,
   List,
   ListChecks,
+  Lock,
   Monitor,
   Percent,
   Play,
@@ -61,6 +64,26 @@ export const MART_FOLDER_ICONS: Array<{ key: string; label: string; Icon: React.
   { key: 'school', label: 'School', Icon: GraduationCap },
   { key: 'layers', label: 'Chapters', Icon: Layers },
 ];
+
+const VALIDITY_PRESETS: Array<{ days: number; label: string }> = [
+  { days: 0, label: 'Lifetime' },
+  { days: 30, label: '1 Month (30d)' },
+  { days: 90, label: '3 Months (90d)' },
+  { days: 180, label: '6 Months (180d)' },
+  { days: 365, label: '1 Year (365d)' },
+  { days: 730, label: '2 Years (730d)' },
+];
+
+export const formatValidityLabel = (days?: number): string => {
+  const d = Math.max(0, Math.round(Number(days) || 0));
+  if (d === 0) return 'Lifetime';
+  if (d === 30) return '1 Month';
+  if (d === 90) return '3 Months';
+  if (d === 180) return '6 Months';
+  if (d === 365) return '1 Year';
+  if (d === 730) return '2 Years';
+  return `${d} Days`;
+};
 
 export const renderFolderVisual = (
   iconKey: string,
@@ -487,6 +510,8 @@ export interface LiveMcqMartManagerProps {
       b2bPriceInr?: number;
       b2bSharePercent?: number;
       b2bDemoTestIds?: string[];
+      validityDays?: number;
+      freeDemoDays?: number;
       isPublished?: boolean;
     },
   ) => Promise<void>;
@@ -529,7 +554,7 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
 
   // Root folder pricing editor state (keyed by folderId)
   const [pricingDrafts, setPricingDrafts] = useState<
-    Record<string, { sellB2c: boolean; b2cPriceInr: string; sellB2b: boolean; b2bPriceInr: string; b2bSharePercent: string }>
+    Record<string, { sellB2c: boolean; b2cPriceInr: string; sellB2b: boolean; b2bSharePercent: string; validityDays: string; freeDemoDays: string }>
   >({});
 
   const folderById = useMemo(() => new Map(martFolders.map((f) => [f.id, f])), [martFolders]);
@@ -641,15 +666,16 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
         sellB2c: folder.sellB2c,
         b2cPriceInr: String(Math.round(folder.b2cPricePaise) / 100),
         sellB2b: folder.sellB2b,
-        b2bPriceInr: String(Math.round(folder.b2bPricePaise) / 100),
         b2bSharePercent: String(folder.b2bSharePercent ?? 40),
+        validityDays: String(folder.validityDays ?? 0),
+        freeDemoDays: String(folder.freeDemoDays ?? 0),
       }
     );
   };
 
   const setDraftPricing = (
     folder: McqMartFolderItem,
-    patch: Partial<{ sellB2c: boolean; b2cPriceInr: string; sellB2b: boolean; b2bPriceInr: string; b2bSharePercent: string }>,
+    patch: Partial<{ sellB2c: boolean; b2cPriceInr: string; sellB2b: boolean; b2bSharePercent: string; validityDays: string; freeDemoDays: string }>,
   ) => {
     const prev = getDraftPricing(folder);
     setPricingDrafts((all) => ({
@@ -660,13 +686,23 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
 
   const handleSavePricingAndPublish = async (folder: McqMartFolderItem, publishFlag?: boolean) => {
     const draft = getDraftPricing(folder);
+    const b2cPriceInr = Math.max(0, Number(draft.b2cPriceInr) || 0);
+    const minFloorPaise = folder.minFloorPricePaise ?? 0;
+    if (folder.isImportedB2b && minFloorPaise > 0 && Math.round(b2cPriceInr * 100) < minFloorPaise) {
+      notify('err', `Minimum price is locked at ₹${Math.round(minFloorPaise / 100)} by the original creator. You can increase it, not lower it.`);
+      return;
+    }
     const sharePct = Math.max(0, Math.min(90, Math.round(Number(draft.b2bSharePercent) || 0)));
+    const validityDays = Math.max(0, Math.min(3650, Math.round(Number(draft.validityDays) || 0)));
+    const freeDemoDays = Math.max(0, Math.min(90, Math.round(Number(draft.freeDemoDays) || 0)));
     await onUpdateFolder(folder.id, {
       sellB2c: draft.sellB2c,
-      b2cPriceInr: Math.max(0, Number(draft.b2cPriceInr) || 0),
-      sellB2b: draft.sellB2b,
-      b2bPriceInr: Math.max(0, Number(draft.b2bPriceInr) || 0),
+      b2cPriceInr,
+      sellB2b: folder.isImportedB2b ? false : draft.sellB2b,
+      b2bPriceInr: 0,
       b2bSharePercent: sharePct,
+      validityDays,
+      freeDemoDays,
       ...(publishFlag !== undefined ? { isPublished: publishFlag } : {}),
     });
   };
@@ -931,111 +967,166 @@ export const LiveMcqMartManager: React.FC<LiveMcqMartManagerProps> = ({
                     <FolderOpen className="h-3.5 w-3.5" /> Open Folder (Add Sub-Folders / Import Tests)
                   </button>
 
-                  {/* Root Folder Pricing (B2C + B2B) & Publish Controls RIGHT BELOW THE FOLDER */}
-                  {isRoot && (
-                    <div className="mt-3 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                        Folder Package Pricing (Total Folder Price)
-                      </p>
+                  {/* Root Folder Pricing, Validity, Free Demo & Universe Mela Split Controls */}
+                  {isRoot && (() => {
+                    const isLockedB2b = Boolean(folder.isImportedB2b);
+                    const minFloorInr = Math.round((folder.minFloorPricePaise ?? 0) / 100);
+                    const currentPriceNum = Math.max(0, Number(draft.b2cPriceInr) || 0);
+                    const creatorPct = Math.max(0, Math.min(90, Math.round(Number(draft.b2bSharePercent) || folder.b2bSharePercent || 40)));
+                    const creatorCut = Math.round((currentPriceNum * creatorPct) / 100);
+                    const partnerCut = Math.max(0, currentPriceNum - creatorCut);
+                    return (
+                      <div className="mt-3 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          Course Pricing, Validity &amp; Free Demo
+                        </p>
 
-                      {/* B2C Option */}
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={draft.sellB2c}
-                            onChange={(e) => setDraftPricing(folder, { sellB2c: e.target.checked })}
-                            className="h-3.5 w-3.5 accent-[#1D5CE5]"
-                          />
-                          <Users className="h-3.5 w-3.5 text-blue-600" /> B2C (Students)
-                        </label>
-                        {draft.sellB2c && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[11px] font-bold text-slate-500">₹</span>
-                            <input
-                              type="number"
-                              min="0"
-                              value={draft.b2cPriceInr}
-                              onChange={(e) => setDraftPricing(folder, { b2cPriceInr: e.target.value })}
-                              className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
-                              placeholder="0"
-                            />
+                        {isLockedB2b && (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-2.5 py-2 text-[10px] font-bold text-amber-900 space-y-1">
+                            <p className="inline-flex items-center gap-1 font-black text-amber-950">
+                              <Lock className="h-3 w-3 text-amber-700" /> Partner Pack (Creator Terms Locked)
+                            </p>
+                            <p>
+                              Min Price: <strong>₹{minFloorInr}</strong> · Validity: <strong>{formatValidityLabel(folder.validityDays)}</strong> · Free Demo: <strong>{(folder.freeDemoDays ?? 0) > 0 ? `${folder.freeDemoDays} Days` : 'None'}</strong>
+                            </p>
                           </div>
                         )}
-                      </div>
 
-                      {/* B2B Option (Partnership Split % + Optional Upfront Price) */}
-                      <div className="space-y-1.5">
+                        {/* B2C Student Price */}
                         <div className="flex items-center justify-between gap-2">
                           <label className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 cursor-pointer">
                             <input
                               type="checkbox"
-                              checked={draft.sellB2b}
-                              onChange={(e) => setDraftPricing(folder, { sellB2b: e.target.checked })}
-                              className="h-3.5 w-3.5 accent-purple-600"
+                              checked={draft.sellB2c}
+                              onChange={(e) => setDraftPricing(folder, { sellB2c: e.target.checked })}
+                              className="h-3.5 w-3.5 accent-[#1D5CE5]"
                             />
-                            <Building2 className="h-3.5 w-3.5 text-purple-600" /> B2B (Partner Academies)
+                            <Users className="h-3.5 w-3.5 text-blue-600" /> Student Price
                           </label>
-                          {draft.sellB2b && (
-                            <div className="flex items-center gap-1" title="Optional one-time upfront price (₹0 = pure revenue split)">
-                              <span className="text-[10px] font-bold text-slate-500">₹</span>
+                          {draft.sellB2c && (
+                            <div className="flex items-center gap-1">
+                              <span className="text-[11px] font-bold text-slate-500">₹</span>
                               <input
                                 type="number"
-                                min="0"
-                                value={draft.b2bPriceInr}
-                                onChange={(e) => setDraftPricing(folder, { b2bPriceInr: e.target.value })}
-                                className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
+                                min={isLockedB2b ? minFloorInr : 0}
+                                value={draft.b2cPriceInr}
+                                onChange={(e) => setDraftPricing(folder, { b2cPriceInr: e.target.value })}
+                                className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
                                 placeholder="0"
                               />
                             </div>
                           )}
                         </div>
-                        {draft.sellB2b && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-1.5">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-purple-900">
-                              <Percent className="h-3 w-3 text-purple-600" /> Creator Split
-                            </span>
-                            <div className="flex items-center gap-1.5">
+
+                        {/* Live Revenue Split Preview for Partner Imported Courses */}
+                        {isLockedB2b && draft.sellB2c && currentPriceNum > 0 && (
+                          <div className="rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-1.5 text-[10px] font-bold text-purple-900">
+                            At <strong>₹{currentPriceNum}</strong>: Creator gets <strong>₹{creatorCut} ({creatorPct}%)</strong> · You keep <strong>₹{partnerCut} ({100 - creatorPct}%)</strong>
+                          </div>
+                        )}
+
+                        {/* Course Validity Period + Free Demo Trial Days */}
+                        {!isLockedB2b && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="flex items-center gap-1 text-[10px] font-extrabold text-slate-600">
+                                <Clock className="h-3 w-3 text-indigo-600" /> Course Validity
+                              </label>
+                              <select
+                                value={draft.validityDays}
+                                onChange={(e) => setDraftPricing(folder, { validityDays: e.target.value })}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                              >
+                                {VALIDITY_PRESETS.map((p) => (
+                                  <option key={p.days} value={String(p.days)}>
+                                    {p.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="flex items-center gap-1 text-[10px] font-extrabold text-slate-600">
+                                <Gift className="h-3 w-3 text-emerald-600" /> Free Demo (Days)
+                              </label>
                               <input
                                 type="number"
                                 min="0"
                                 max="90"
-                                value={draft.b2bSharePercent}
-                                onChange={(e) => setDraftPricing(folder, { b2bSharePercent: e.target.value })}
-                                className="w-14 rounded-lg border border-purple-200 bg-white px-2 py-0.5 text-xs font-black text-purple-900"
+                                value={draft.freeDemoDays}
+                                onChange={(e) => setDraftPricing(folder, { freeDemoDays: e.target.value })}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                                placeholder="0 (e.g. 7)"
+                                title="Number of days a student can try this course for ₹0 before payment"
                               />
-                              <span className="text-[10px] font-bold text-purple-700">
-                                % You / {Math.max(0, 100 - Math.min(90, Math.max(0, Number(draft.b2bSharePercent) || 0)))}% Partner
-                              </span>
                             </div>
                           </div>
                         )}
-                      </div>
 
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleSavePricingAndPublish(folder)}
-                          className="flex-1 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          Save Price
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleSavePricingAndPublish(folder, !folder.isPublished)}
-                          className={`flex-1 rounded-xl py-1.5 text-[11px] font-extrabold text-white cursor-pointer ${
-                            folder.isPublished
-                              ? 'bg-slate-600 hover:bg-slate-700'
-                              : 'bg-emerald-600 hover:bg-emerald-700'
-                          }`}
-                        >
-                          {folder.isPublished ? 'Unpublish' : 'Publish Folder'}
-                        </button>
+                        {/* Universe Mela B2B Pure Revenue Split % */}
+                        {!isLockedB2b && (
+                          <div className="space-y-1.5">
+                            <label className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={draft.sellB2b}
+                                onChange={(e) => setDraftPricing(folder, { sellB2b: e.target.checked })}
+                                className="h-3.5 w-3.5 accent-purple-600"
+                              />
+                              <Building2 className="h-3.5 w-3.5 text-purple-600" /> List on Universe Mela (Partner Split %)
+                            </label>
+                            {draft.sellB2b && (
+                              <div className="space-y-1 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-purple-900">
+                                    <Percent className="h-3 w-3 text-purple-600" /> Creator Split
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max="90"
+                                      value={draft.b2bSharePercent}
+                                      onChange={(e) => setDraftPricing(folder, { b2bSharePercent: e.target.value })}
+                                      className="w-14 rounded-lg border border-purple-200 bg-white px-2 py-0.5 text-xs font-black text-purple-900"
+                                    />
+                                    <span className="text-[10px] font-bold text-purple-700">
+                                      % You / {Math.max(0, 100 - creatorPct)}% Partner
+                                    </span>
+                                  </div>
+                                </div>
+                                <p className="text-[9.5px] font-semibold text-purple-800">
+                                  ₹0 upfront · Min price ₹{currentPriceNum}, validity &amp; demo days stay locked for partners.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleSavePricingAndPublish(folder)}
+                            className="flex-1 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Save Settings
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleSavePricingAndPublish(folder, !folder.isPublished)}
+                            className={`flex-1 rounded-xl py-1.5 text-[11px] font-extrabold text-white cursor-pointer ${
+                              folder.isPublished
+                                ? 'bg-slate-600 hover:bg-slate-700'
+                                : 'bg-emerald-600 hover:bg-emerald-700'
+                            }`}
+                          >
+                            {folder.isPublished ? 'Unpublish' : 'Publish Folder'}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -1523,6 +1614,39 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
     return sorted;
   }, [martFolders, openFolderId, categoryFilter, studentSearch, sortBy, countNested]);
 
+  const [demoTick, setDemoTick] = useState(0);
+
+  const getDemoTrialStatus = (folderId: string, freeDemoDays: number): { status: 'none' | 'active' | 'expired'; daysLeft: number } => {
+    void demoTick;
+    if (freeDemoDays <= 0 || typeof window === 'undefined') return { status: 'none', daysLeft: 0 };
+    try {
+      const raw = window.localStorage.getItem(`eltnoy_demo_trial_${folderId}`);
+      if (!raw) return { status: 'none', daysLeft: freeDemoDays };
+      const parsed = JSON.parse(raw) as { startedAt?: number; days?: number };
+      const startedAt = Number(parsed.startedAt ?? 0);
+      const days = Math.max(1, Number(parsed.days ?? freeDemoDays));
+      if (!startedAt) return { status: 'none', daysLeft: freeDemoDays };
+      const msLeft = startedAt + days * 24 * 60 * 60 * 1000 - Date.now();
+      if (msLeft <= 0) return { status: 'expired', daysLeft: 0 };
+      return { status: 'active', daysLeft: Math.max(1, Math.ceil(msLeft / (24 * 60 * 60 * 1000))) };
+    } catch {
+      return { status: 'none', daysLeft: freeDemoDays };
+    }
+  };
+
+  const startDemoTrial = (folderId: string, freeDemoDays: number) => {
+    try {
+      window.localStorage.setItem(
+        `eltnoy_demo_trial_${folderId}`,
+        JSON.stringify({ startedAt: Date.now(), days: freeDemoDays }),
+      );
+      setDemoTick((t) => t + 1);
+    } catch {
+      // ignore storage errors
+    }
+    setOpenFolderId(folderId);
+  };
+
   const toggleSaved = (id: string) => {
     setSavedFolderIds((prev) => {
       const next = new Set(prev);
@@ -1995,7 +2119,7 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
                         </button>
                       </div>
 
-                      {/* Counts & Student-Only B2C Price Pill (NO B2B BADGE!) */}
+                      {/* Counts, Student-Only B2C Price, Validity & Free Demo Trial Pills (NO B2B BADGE!) */}
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-700">
                           <FileText className="h-3 w-3 text-[#6D28D9]" /> {stats.totalTests} Test{stats.totalTests === 1 ? '' : 's'}
@@ -2016,18 +2140,80 @@ export const StudentChannelMartFolders: React.FC<StudentChannelMartFoldersProps>
                             )}
                           </span>
                         )}
+                        {isRoot && (folder.validityDays ?? 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                            <Clock className="h-2.5 w-2.5" /> {formatValidityLabel(folder.validityDays)}
+                          </span>
+                        )}
+                        {isRoot && b2cPrice > 0 && (folder.freeDemoDays ?? 0) > 0 && (() => {
+                          const tr = getDemoTrialStatus(folder.id, folder.freeDemoDays ?? 0);
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                tr.status === 'active'
+                                  ? 'bg-emerald-600 text-white'
+                                  : tr.status === 'expired'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              <Gift className="h-2.5 w-2.5" />
+                              {tr.status === 'active'
+                                ? `Demo Active · ${tr.daysLeft}d left`
+                                : tr.status === 'expired'
+                                ? 'Demo Ended'
+                                : `${folder.freeDemoDays}d Free Demo (₹0)`}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
 
-                    {/* Action Row: Purple Explore & Attempt CTA + Share + Info */}
+                    {/* Action Row: Free Demo Trial / Explore & Attempt CTA + Share + Info */}
                     <div className="mt-3 flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setOpenFolderId(folder.id)}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#6D28D9] to-[#4F46E5] px-3 py-2 text-[11.5px] font-black text-white shadow-xs transition hover:brightness-110 cursor-pointer"
-                      >
-                        <Play className="h-3 w-3 fill-current" /> Explore &amp; Attempt <ArrowRight className="h-3 w-3" />
-                      </button>
+                      {isRoot && b2cPrice > 0 && (folder.freeDemoDays ?? 0) > 0 ? (() => {
+                        const demoDays = folder.freeDemoDays ?? 0;
+                        const tr = getDemoTrialStatus(folder.id, demoDays);
+                        if (tr.status === 'none') {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => startDemoTrial(folder.id, demoDays)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 px-3 py-2 text-[11px] font-black text-white shadow-xs transition hover:brightness-110 cursor-pointer"
+                            >
+                              <Gift className="h-3 w-3" /> Start {demoDays}d Free Demo (₹0) <ArrowRight className="h-3 w-3" />
+                            </button>
+                          );
+                        }
+                        if (tr.status === 'active') {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setOpenFolderId(folder.id)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#6D28D9] to-[#4F46E5] px-3 py-2 text-[11px] font-black text-white shadow-xs transition hover:brightness-110 cursor-pointer"
+                            >
+                              <Play className="h-3 w-3 fill-current" /> Continue Demo ({tr.daysLeft}d left) <ArrowRight className="h-3 w-3" />
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setOpenFolderId(folder.id)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 px-3 py-2 text-[11px] font-black text-white shadow-xs transition hover:brightness-110 cursor-pointer"
+                          >
+                            <IndianRupee className="h-3 w-3" /> Unlock Full Pack (₹{b2cPrice}) <ArrowRight className="h-3 w-3" />
+                          </button>
+                        );
+                      })() : (
+                        <button
+                          type="button"
+                          onClick={() => setOpenFolderId(folder.id)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#6D28D9] to-[#4F46E5] px-3 py-2 text-[11.5px] font-black text-white shadow-xs transition hover:brightness-110 cursor-pointer"
+                        >
+                          <Play className="h-3 w-3 fill-current" /> Explore &amp; Attempt <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onShareFolder(folder.name)}

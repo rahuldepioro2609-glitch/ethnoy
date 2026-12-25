@@ -494,6 +494,10 @@ export interface McqMartFolderItem {
   b2bPricePaise: number;
   b2bSharePercent?: number;
   b2bDemoTestIds?: string[];
+  validityDays?: number;
+  freeDemoDays?: number;
+  minFloorPricePaise?: number;
+  isImportedB2b?: boolean;
   isPublished: boolean;
   sortOrder: number;
   testIds: string[];

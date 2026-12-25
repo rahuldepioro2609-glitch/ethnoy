@@ -36,8 +36,12 @@ export interface UniverseMelaItem {
   description: string;
   subject: string;
   examLevel: string;
+  b2cPricePaise?: number;
+  minFloorPricePaise?: number;
   b2bPricePaise: number;
   b2bSharePercent?: number;
+  validityDays?: number;
+  freeDemoDays?: number;
   subfolderCount?: number;
   demoTestIds?: string[];
   demoTestCount?: number;
@@ -78,8 +82,12 @@ interface TestSeriesPreviewPayload {
   academyName: string;
   academyLogoUrl: string;
   teacherName: string;
+  b2cPricePaise?: number;
+  minFloorPricePaise?: number;
   b2bPricePaise: number;
   b2bSharePercent: number;
+  validityDays?: number;
+  freeDemoDays?: number;
   folders: Array<{
     id: string;
     parentFolderId: string | null;
@@ -533,16 +541,33 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                           <Eye className="h-3 w-3" /> {demoCount} Demo Test{demoCount === 1 ? '' : 's'}
                         </span>
                       )}
+                      {(item.freeDemoDays ?? 0) > 0 && (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">
+                          {item.freeDemoDays}d Free Demo
+                        </span>
+                      )}
+                      {(item.validityDays ?? 0) > 0 && (
+                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-indigo-800">
+                          {item.validityDays === 365 ? '1 Year' : item.validityDays === 180 ? '6 Months' : item.validityDays === 730 ? '2 Years' : item.validityDays === 90 ? '3 Months' : item.validityDays === 30 ? '1 Month' : `${item.validityDays}d`} Validity
+                        </span>
+                      )}
                     </div>
 
-                    {/* Partnership Split Banner */}
-                    <div className="flex items-center justify-between rounded-2xl border border-purple-200 bg-purple-50/70 px-3 py-2">
-                      <span className="inline-flex items-center gap-1 text-[10.5px] font-black text-purple-900">
-                        <Percent className="h-3.5 w-3.5 text-purple-600" /> Partnership Split
-                      </span>
-                      <span className="text-[11px] font-black text-[#6D28D9]">
-                        {partnerPct}% You / {creatorPct}% Creator
-                      </span>
+                    {/* Partnership Split + Creator Floor Price Banner */}
+                    <div className="space-y-1 rounded-2xl border border-purple-200 bg-purple-50/70 px-3 py-2">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-black text-purple-900">
+                          <Percent className="h-3.5 w-3.5 text-purple-600" /> Partnership Split
+                        </span>
+                        <span className="text-[11px] font-black text-[#6D28D9]">
+                          {partnerPct}% You / {creatorPct}% Creator
+                        </span>
+                      </div>
+                      {(item.minFloorPricePaise ?? 0) > 0 && (
+                        <p className="text-[10px] font-bold text-purple-800">
+                          Min Floor Price: <span className="font-black">₹{Math.round((item.minFloorPricePaise ?? 0) / 100)}</span> (locked by creator — you can sell higher)
+                        </p>
+                      )}
                     </div>
 
                     {/* Sample Included Tests */}
@@ -578,10 +603,12 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                 {/* Footer Terms + Actions */}
                 <div className="space-y-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-extrabold text-emerald-700">₹0 Upfront (Split)</span>
-                    {priceInr > 0 && (
+                    <span className="font-extrabold text-emerald-700">₹0 Upfront · Revenue Split</span>
+                    {(item.minFloorPricePaise ?? 0) > 0 ? (
+                      <span className="font-bold text-slate-600">Min ₹{Math.round((item.minFloorPricePaise ?? 0) / 100)}</span>
+                    ) : priceInr > 0 ? (
                       <span className="font-bold text-slate-500">or ₹{priceInr} one-time</span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -888,6 +915,11 @@ export const McqUniverseMelaWorkspace: React.FC<McqUniverseMelaWorkspaceProps> =
                   <p className="mt-0.5 text-[10px] font-bold text-slate-600">
                     {100 - (buyingItem.b2bSharePercent ?? 40)}% You / {buyingItem.b2bSharePercent ?? 40}% Creator
                   </p>
+                  {(buyingItem.minFloorPricePaise ?? 0) > 0 && (
+                    <p className="mt-1 text-[9.5px] font-extrabold text-purple-800">
+                      Min ₹{Math.round((buyingItem.minFloorPricePaise ?? 0) / 100)} floor locked{(buyingItem.freeDemoDays ?? 0) > 0 ? ` · ${buyingItem.freeDemoDays}d demo` : ''}
+                    </p>
+                  )}
                 </button>
 
                 {buyingItem.b2bPricePaise > 0 && (
