@@ -460,6 +460,34 @@ function pdfMartDir(): string {
   return path.join(baseDir, 'mcqcast-pdfs');
 }
 
+const SERVER_PASSAGE_TAG_RE = /^\[\[PASSAGE:([^|\]]+)\|[^\]]*\]\]/;
+
+function shuffleQuestionsPreservingPassages<T extends { questionText: string }>(group: T[]): T[] {
+  if (group.length <= 1) return group;
+  const units: T[][] = [];
+  const passageUnitById = new Map<string, T[]>();
+  for (const item of group) {
+    const match = String(item.questionText || '').match(SERVER_PASSAGE_TAG_RE);
+    if (match?.[1]) {
+      const pid = match[1].trim();
+      let bucket = passageUnitById.get(pid);
+      if (!bucket) {
+        bucket = [];
+        passageUnitById.set(pid, bucket);
+        units.push(bucket);
+      }
+      bucket.push(item);
+    } else {
+      units.push([item]);
+    }
+  }
+  for (let i = units.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [units[i], units[j]] = [units[j], units[i]];
+  }
+  return units.flat();
+}
+
 function parsePdfMetaRow(rawDesc: unknown): { isPrintable: boolean } {
   try {
     const parsed = JSON.parse(String(rawDesc ?? '{}')) as { isPrintable?: unknown };
@@ -1313,11 +1341,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
       const shuffledGrouped: typeof questions = [];
       for (const group of sectionGroups.values()) {
-        for (let i = group.length - 1; i > 0; i -= 1) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [group[i], group[j]] = [group[j], group[i]];
-        }
-        shuffledGrouped.push(...group);
+        shuffledGrouped.push(...shuffleQuestionsPreservingPassages(group));
       }
       questions = shuffledGrouped.map((q, idx) => ({ ...q, orderIndex: idx }));
     }
@@ -1492,8 +1516,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
     let imgPath: string;
     try {
+      const pageDir = path.join(pdfMartDir(), 'pages', path.basename(id));
+      const cachedPath = path.join(pageDir, `p-${pageNum}.jpg`);
+      const hasCached = await fs.stat(cachedPath).then((st) => st.size > 0).catch(() => false);
+      if (!hasCached) {
+        const totalPages = await getPdfPageCount(pdfPath);
+        if (pageNum > totalPages) {
+          throw new HttpError(404, 'PDF page out of range.', 'PAGE_NOT_FOUND');
+        }
+      }
       imgPath = await renderPdfPageJpeg(pdfPath, id, pageNum);
-    } catch {
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
       throw new HttpError(503, 'Could not render PDF page.', 'RENDER_FAILED');
     }
     const stat = await fs.stat(imgPath);
@@ -3201,11 +3235,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
       const shuffledGrouped: typeof bankQuestions = [];
       for (const group of sectionGroups.values()) {
-        for (let i = group.length - 1; i > 0; i -= 1) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [group[i], group[j]] = [group[j], group[i]];
-        }
-        shuffledGrouped.push(...group);
+        shuffledGrouped.push(...shuffleQuestionsPreservingPassages(group));
       }
       bankQuestions = shuffledGrouped.map((q, idx) => ({ ...q, orderIndex: idx }));
     }
@@ -4601,15 +4631,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const qDesc = typeof request.query.description === 'string' ? request.query.description : undefined;
     const qPrice = typeof request.query.priceInr === 'string' ? request.query.priceInr : undefined;
     const qPrintable = typeof request.query.isPrintable === 'string' ? request.query.isPrintable : undefined;
-    const rawTitle = safeDecodePdfHeader(request.headers['x-pdf-title'] ?? qTitle, '').trim().slice(0, 160);
+    const hdrOrQuery = (hdr: unknown, q: string | undefined): string => {
+      const h = typeof hdr === 'string' ? hdr.trim() : '';
+      return h || (q ?? '');
+    };
+    const rawTitle = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-title'], qTitle), '').trim().slice(0, 160);
     if (rawTitle.length < 2) {
       throw new HttpError(400, 'Enter a valid PDF title (min 2 chars).', 'INVALID_TITLE');
     }
-    const rawSubject = safeDecodePdfHeader(request.headers['x-pdf-subject'] ?? qSubject, 'General').trim().slice(0, 80) || 'General';
-    const rawDesc = safeDecodePdfHeader(request.headers['x-pdf-description'] ?? qDesc, '').trim().slice(0, 500);
-    const priceInr = Math.max(0, Math.min(50_000, Number(request.headers['x-pdf-price-inr'] ?? qPrice ?? 0) || 0));
+    const rawSubject = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-subject'], qSubject), 'General').trim().slice(0, 80) || 'General';
+    const rawDesc = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-description'], qDesc), '').trim().slice(0, 500);
+    const priceInr = Math.max(0, Math.min(50_000, Number(hdrOrQuery(request.headers['x-pdf-price-inr'], qPrice) || 0) || 0));
     const pricePaise = Math.round(priceInr * 100);
-    const rawPrintable = String(request.headers['x-pdf-printable'] ?? qPrintable ?? 'false').trim().toLowerCase();
+    const rawPrintable = (hdrOrQuery(request.headers['x-pdf-printable'], qPrintable) || 'false').trim().toLowerCase();
     const isPrintable = rawPrintable === 'true' || rawPrintable === '1';
 
     const dir = pdfMartDir();

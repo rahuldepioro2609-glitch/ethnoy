@@ -678,7 +678,16 @@ const PdfFlipbookViewer: React.FC<PdfFlipbookViewerProps> = ({
           {!isMobile && pageCount > 1 && (
             <button
               type="button"
-              onClick={() => setSpreadMode((m) => (m === 'double' ? 'single' : 'double'))}
+              onClick={() => {
+                setSpreadMode((m) => {
+                  const next = m === 'double' ? 'single' : 'double';
+                  if (next === 'double' && currentPage % 2 === 0 && currentPage > 1) {
+                    setCurrentPage(currentPage - 1);
+                    setPageInput(String(currentPage - 1));
+                  }
+                  return next;
+                });
+              }}
               className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-indigo-100 hover:bg-white/20 cursor-pointer"
             >
               {effectiveSpread === 'double' ? '2-Page Book' : '1-Page View'}
