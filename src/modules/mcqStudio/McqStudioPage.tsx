@@ -6528,7 +6528,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       }
                     }
                     setSelectedQbFolderId(createdFolder.id);
-                    notify('ok', `AI Test "${createdFolder.name}" saved with ${savedCount} MCQs!`);
+                    if (!payload.silent) {
+                      notify('ok', `AI Test "${createdFolder.name}" saved with ${savedCount} MCQs!`);
+                    }
                     return true;
                   } catch (err) {
                     notify('err', err instanceof Error ? err.message : 'Could not save AI test.');

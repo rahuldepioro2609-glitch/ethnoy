@@ -5349,6 +5349,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // ================= CREATE MCQ BY AI (CHATGPT / OPENAI + GEMINI) =================
   router.post('/mcq-studio/ai/generate-mcqs', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
+    const rawSourceMode = String(body.sourceMode ?? 'topic').trim().toLowerCase();
+    const sourceMode: 'topic' | 'image' | 'pdf' =
+      rawSourceMode === 'image' ? 'image' : rawSourceMode === 'pdf' ? 'pdf' : 'topic';
     const topic = String(body.topic ?? '').trim().slice(0, 300);
     const subject = String(body.subject ?? 'General').trim().slice(0, 120);
     const course = String(body.course ?? 'Competitive Exam').trim().slice(0, 120);
@@ -5369,10 +5372,21 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const questionType = (ALLOWED_QUESTION_TYPES as readonly string[]).includes(rawQuestionType)
       ? rawQuestionType
       : 'Standard Conceptual MCQ';
-    const notesText = String(body.notesText ?? '').trim().slice(0, 12000);
-    const count = Math.max(1, Math.min(30, Math.floor(Number(body.count) || 10)));
+    const notesText = String(body.notesText ?? '').trim().slice(0, 24000);
+    const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+    const pdfDataUrl = typeof body.pdfDataUrl === 'string' ? body.pdfDataUrl.trim() : '';
+    const pdfFileName = String(body.pdfFileName ?? 'study-material.pdf').trim().slice(0, 120) || 'study-material.pdf';
+    const count = Math.max(1, Math.min(200, Math.floor(Number(body.count) || 10)));
 
-    if (!topic && !notesText) {
+    if (sourceMode === 'image') {
+      if (!/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(imageDataUrl)) {
+        throw new HttpError(400, 'Please upload a valid question paper image (JPG/PNG/WebP).', 'VALIDATION_ERROR');
+      }
+    } else if (sourceMode === 'pdf') {
+      if (!/^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/i.test(pdfDataUrl)) {
+        throw new HttpError(400, 'Please upload a valid PDF document.', 'VALIDATION_ERROR');
+      }
+    } else if (!topic && !notesText) {
       throw new HttpError(400, 'Please enter a topic/syllabus prompt or paste study notes.', 'VALIDATION_ERROR');
     }
 
@@ -5407,7 +5421,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return 0;
     };
 
-    const sanitizeItems = (raw: unknown): AiMcqItem[] => {
+    const sanitizeItems = (raw: unknown, maxLimit: number): AiMcqItem[] => {
       if (!Array.isArray(raw)) return [];
       const out: AiMcqItem[] = [];
       for (const entry of raw) {
@@ -5422,7 +5436,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         const safeIdx = parseCorrectIndex(r, fourOpts);
         const diffRaw = String(r.difficulty ?? (difficulty === 'Mixed' ? 'Medium' : difficulty));
         const safeDiff: 'Easy' | 'Medium' | 'Hard' =
-          diffRaw === 'Easy' || diffRaw === 'Hard' ? diffRaw : 'Medium';
+          difficulty === 'Easy' || difficulty === 'Medium' || difficulty === 'Hard'
+            ? difficulty
+            : diffRaw === 'Easy' || diffRaw === 'Hard'
+              ? diffRaw
+              : 'Medium';
         out.push({
           questionText: qText,
           options: fourOpts,
@@ -5431,7 +5449,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           difficulty: safeDiff,
         });
       }
-      return out.slice(0, count);
+      return out.slice(0, maxLimit);
     };
 
     const questionTypeRule: Record<string, string> = {
@@ -5451,6 +5469,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'Create a realistic exam mix combining conceptual, factual, application/numerical, and statement-based MCQs appropriate for the subject and exam.',
     };
 
+    const difficultyRule: Record<string, string> = {
+      Easy: 'STRICTLY EASY difficulty: direct foundational concepts, definitions, and single-step recall suitable for beginners. Mark every question difficulty as "Easy".',
+      Medium: 'STRICTLY MEDIUM difficulty: standard competitive-exam conceptual understanding and application questions. Mark every question difficulty as "Medium".',
+      Hard: 'STRICTLY HARD difficulty: analytical, tricky, multi-step, exception-based, or high-order competitive-exam questions. Mark every question difficulty as "Hard".',
+      Mixed: 'MIXED difficulty: balanced distribution of Easy, Medium, and Hard questions.',
+    };
+
     const languageRule =
       language.toLowerCase() === 'hindi'
         ? 'Write questionText, all 4 options, and explanation strictly in natural, exam-grade Devanagari Hindi (numbers, chemical/math symbols, and standard abbreviations allowed).'
@@ -5458,27 +5483,58 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           ? 'Write each questionText and each option bilingually as "English text / हिंदी अनुवाद" so both English and Hindi medium students can read it clearly.'
           : 'Write questionText, all 4 options, and explanation in clear, standard Indian exam English.';
 
-    const promptText = [
-      `Generate exactly ${count} real, exam-ready Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
-      `Course/Exam: ${course}`,
-      `Subject: ${subject}`,
-      topic ? `Topic / Syllabus Prompt: ${topic}` : '',
-      `Question Type / Pattern: ${questionType}`,
-      `Pattern Rule: ${questionTypeRule[questionType] || questionTypeRule['Standard Conceptual MCQ']}`,
-      `Difficulty: ${difficulty}`,
-      `Language: ${language}`,
-      `Language Rule: ${languageRule}`,
-      notesText ? `Reference Study Notes (base the questions strictly on these notes):\n${notesText}` : '',
-      `Strict Quality Rules:`,
-      `- Every question must test genuine subject knowledge (real facts, formulas, dates, grammar, calculations, or concepts from ${subject}${topic ? ` — ${topic}` : ''}).`,
-      `- NEVER write generic meta/placeholder questions like "Which of the following statements best describes key concept #1..." or placeholder options like "Primary verified principle...".`,
-      `- Do NOT prefix options with "A.", "B.", "(a)", or "1)" — return clean option text only.`,
-      `- Distribute correctIndex evenly across 0, 1, 2, and 3 (do NOT make 0 the answer for every question).`,
-      `- Return ONLY a valid JSON object with key "questions" containing an array of ${count} objects:`,
-      `{"questions":[{"questionText":"...","options":["...","...","...","..."],"correctIndex":2,"explanation":"...","difficulty":"Easy|Medium|Hard"}]}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const buildPrompt = (batchCount: number, batchIdx: number, totalBatches: number): string => {
+      if (sourceMode === 'image') {
+        return [
+          'You are given an uploaded photo/photocopy/scan of a question paper or study sheet.',
+          'TASK: Extract ONLY the exact questions that are actually visible inside the uploaded image.',
+          'CRITICAL RULES:',
+          '- Extract ONLY the questions present in the image — do NOT invent, fabricate, or add extra questions that are not printed/written in the image.',
+          '- If the image contains 3 questions, return exactly 3. If it contains 15 questions, return exactly 15.',
+          '- Preserve the exact question wording and 4 options from the image (if an option is slightly cut off or the image only shows short-answer questions, form 4 clean plausible options faithfully around the printed question).',
+          '- Identify the factually correct option (correctIndex 0-3) and write a concise explanation.',
+          `Course/Exam context: ${course} | Subject: ${subject}`,
+          topic ? `Teacher hint / focus: ${topic}` : '',
+          `Language Rule: ${languageRule}`,
+          '- Do NOT prefix options with "A.", "B.", "(a)", or "1)" — return clean option text only.',
+          '- Return ONLY a valid JSON object with key "questions":',
+          '{"questions":[{"questionText":"...","options":["...","...","...","..."],"correctIndex":1,"explanation":"...","difficulty":"Easy|Medium|Hard"}]}',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      }
+
+      const batchNote =
+        totalBatches > 1
+          ? `Batch ${batchIdx + 1} of ${totalBatches}: Generate ${batchCount} completely UNIQUE, non-overlapping questions covering distinct sections/concepts (Part ${batchIdx + 1} of ${totalBatches}) so there is zero duplication with other batches.`
+          : '';
+
+      return [
+        sourceMode === 'pdf'
+          ? `Generate exactly ${batchCount} real, exam-ready Multiple Choice Questions (MCQs) strictly based on the attached PDF document ("${pdfFileName}").`
+          : `Generate exactly ${batchCount} real, exam-ready Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
+        `Course/Exam: ${course}`,
+        `Subject: ${subject}`,
+        topic ? `Topic / Syllabus Prompt: ${topic}` : '',
+        `Question Type / Pattern: ${questionType}`,
+        `Pattern Rule: ${questionTypeRule[questionType] || questionTypeRule['Standard Conceptual MCQ']}`,
+        `Difficulty: ${difficulty}`,
+        `Difficulty Rule: ${difficultyRule[difficulty] || difficultyRule.Medium}`,
+        `Language: ${language}`,
+        `Language Rule: ${languageRule}`,
+        batchNote,
+        notesText ? `Reference Study Notes (base the questions strictly on these notes):\n${notesText}` : '',
+        `Strict Quality Rules:`,
+        `- Every question must test genuine subject knowledge (real facts, formulas, dates, grammar, calculations, or concepts from ${subject}${topic ? ` — ${topic}` : ''}).`,
+        `- NEVER write generic meta/placeholder questions like "Which of the following statements best describes key concept #1..." or placeholder options like "Primary verified principle...".`,
+        `- Do NOT prefix options with "A.", "B.", "(a)", or "1)" — return clean option text only.`,
+        `- Distribute correctIndex evenly across 0, 1, 2, and 3 (do NOT make 0 the answer for every question).`,
+        `- Return ONLY a valid JSON object with key "questions" containing an array of ${batchCount} objects:`,
+        `{"questions":[{"questionText":"...","options":["...","...","...","..."],"correctIndex":2,"explanation":"...","difficulty":"Easy|Medium|Hard"}]}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    };
 
     const egressSetting = (process.env.RESEND_EGRESS_ADDRESS ?? '').trim();
     const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
@@ -5487,7 +5543,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       url: URL,
       headers: Record<string, string>,
       payload: unknown,
-      timeoutMs = 50_000,
+      timeoutMs = 90_000,
     ): Promise<{ status: number; body: string }> => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -5508,12 +5564,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     };
 
-    const parseAiJsonItems = (rawText: string): AiMcqItem[] => {
+    const parseAiJsonItems = (rawText: string, maxLimit: number): AiMcqItem[] => {
       const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
       const parsed = JSON.parse(cleaned) as unknown;
-      if (Array.isArray(parsed)) return sanitizeItems(parsed);
+      if (Array.isArray(parsed)) return sanitizeItems(parsed, maxLimit);
       if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).questions)) {
-        return sanitizeItems((parsed as Record<string, unknown>).questions);
+        return sanitizeItems((parsed as Record<string, unknown>).questions, maxLimit);
       }
       return [];
     };
@@ -5529,102 +5585,180 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return `${provider} HTTP ${status}`;
     };
 
-    const aiErrors: string[] = [];
+    const parseDataUrlParts = (dataUrl: string): { mimeType: string; base64: string } | null => {
+      const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
+      if (!match) return null;
+      return { mimeType: match[1], base64: match[2] };
+    };
 
-    // 1. Primary: ChatGPT / OpenAI API (OPENAI_API_KEY)
-    const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
-    if (openaiKey) {
-      const openaiModel = (process.env.OPENAI_MCQ_MODEL || 'gpt-4o-mini').trim();
-      try {
-        const openaiRes = await postAiJson(
-          new URL('https://api.openai.com/v1/chat/completions'),
-          {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${openaiKey}`,
-          },
-          {
-            model: openaiModel,
-            temperature: 0.45,
-            response_format: { type: 'json_object' },
-            messages: [
-              {
-                role: 'system',
-                content:
-                  'You are a senior Indian exam paper setter (SSC, UPSC, NEET, JEE, MPPSC, Banking, Board Exams) for MCQCast. Generate authentic, factually accurate, exam-grade MCQs strictly following the requested Question Type, Subject, Topic, Difficulty, and Language. Never output meta or placeholder questions. Always respond with valid JSON {"questions":[...]}.',
-              },
-              { role: 'user', content: promptText },
-            ],
-          },
-        );
-        if (openaiRes.status >= 200 && openaiRes.status <= 299) {
-          const data = JSON.parse(openaiRes.body) as {
-            choices?: Array<{ message?: { content?: string } }>;
-          };
-          const rawText = data.choices?.[0]?.message?.content ?? '';
-          const items = parseAiJsonItems(rawText);
-          if (items.length > 0) {
-            response.json({ source: 'openai', model: openaiModel, questions: items });
-            return;
-          }
-          aiErrors.push('OpenAI returned 0 valid MCQs');
-          console.error('[mcqcast:ai] OpenAI returned 0 valid MCQs');
-        } else {
-          const detail = extractProviderError('OpenAI', openaiRes.status, openaiRes.body);
-          aiErrors.push(detail);
-          console.error('[mcqcast:ai] OpenAI HTTP error:', openaiRes.status, openaiRes.body.slice(0, 300));
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        aiErrors.push(`OpenAI network error: ${msg}`);
-        console.error('[mcqcast:ai] OpenAI request failed:', msg);
+    // Build batch plan: image mode = 1 extraction call; topic/pdf mode = chunks of max 25 MCQs
+    const BATCH_SIZE = 25;
+    const batchSizes: number[] = [];
+    if (sourceMode === 'image') {
+      batchSizes.push(200);
+    } else {
+      let remaining = count;
+      while (remaining > 0) {
+        const nextSize = Math.min(BATCH_SIZE, remaining);
+        batchSizes.push(nextSize);
+        remaining -= nextSize;
       }
     }
 
-    // 2. Secondary: Gemini API (GEMINI_API_KEY)
+    const aiErrors: string[] = [];
+    const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+    const openaiModel = (process.env.OPENAI_MCQ_MODEL || 'gpt-4o-mini').trim();
     const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-    if (geminiKey) {
-      try {
-        const geminiRes = await postAiJson(
-          new URL(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`),
-          { 'Content-Type': 'application/json' },
-          {
-            contents: [{ role: 'user', parts: [{ text: promptText }] }],
-            generationConfig: {
-              temperature: 0.45,
-              responseMimeType: 'application/json',
-            },
-          },
-        );
 
-        if (geminiRes.status >= 200 && geminiRes.status <= 299) {
-          const data = JSON.parse(geminiRes.body) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-          const items = parseAiJsonItems(rawText);
-          if (items.length > 0) {
-            response.json({ source: 'gemini', questions: items });
-            return;
-          }
-          aiErrors.push('Gemini returned 0 valid MCQs');
-          console.error('[mcqcast:ai] Gemini returned 0 valid MCQs');
-        } else {
-          const detail = extractProviderError('Gemini', geminiRes.status, geminiRes.body);
-          aiErrors.push(detail);
-          console.error('[mcqcast:ai] Gemini HTTP error:', geminiRes.status, geminiRes.body.slice(0, 300));
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        aiErrors.push(`Gemini network error: ${msg}`);
-        console.error('[mcqcast:ai] Gemini request failed:', msg);
+    const runOpenAiBatch = async (batchCount: number, batchIdx: number, totalBatches: number): Promise<AiMcqItem[]> => {
+      const batchPrompt = buildPrompt(batchCount, batchIdx, totalBatches);
+      let userContent: unknown = batchPrompt;
+      if (sourceMode === 'image') {
+        userContent = [
+          { type: 'text', text: batchPrompt },
+          { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } },
+        ];
+      } else if (sourceMode === 'pdf') {
+        userContent = [
+          { type: 'file', file: { filename: pdfFileName, file_data: pdfDataUrl } },
+          { type: 'text', text: batchPrompt },
+        ];
       }
+      const openaiRes = await postAiJson(
+        new URL('https://api.openai.com/v1/chat/completions'),
+        {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openaiKey}`,
+        },
+        {
+          model: openaiModel,
+          temperature: sourceMode === 'image' ? 0.15 : 0.45,
+          response_format: { type: 'json_object' },
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a senior Indian exam paper setter (SSC, UPSC, NEET, JEE, MPPSC, Banking, Board Exams) for MCQCast. Generate or extract authentic, factually accurate, exam-grade MCQs strictly following the requested Source, Question Type, Subject, Topic, Difficulty, and Language. Never output meta or placeholder questions. Always respond with valid JSON {"questions":[...]}.',
+            },
+            { role: 'user', content: userContent },
+          ],
+        },
+      );
+      if (openaiRes.status >= 200 && openaiRes.status <= 299) {
+        const data = JSON.parse(openaiRes.body) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const rawText = data.choices?.[0]?.message?.content ?? '';
+        return parseAiJsonItems(rawText, batchCount);
+      }
+      const detail = extractProviderError('OpenAI', openaiRes.status, openaiRes.body);
+      aiErrors.push(detail);
+      console.error('[mcqcast:ai] OpenAI HTTP error:', openaiRes.status, openaiRes.body.slice(0, 300));
+      return [];
+    };
+
+    const runGeminiBatch = async (batchCount: number, batchIdx: number, totalBatches: number): Promise<AiMcqItem[]> => {
+      const batchPrompt = buildPrompt(batchCount, batchIdx, totalBatches);
+      const parts: Array<Record<string, unknown>> = [];
+      if (sourceMode === 'image') {
+        const parsed = parseDataUrlParts(imageDataUrl);
+        if (parsed) {
+          parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+        }
+      } else if (sourceMode === 'pdf') {
+        const parsed = parseDataUrlParts(pdfDataUrl);
+        if (parsed) {
+          parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+        }
+      }
+      parts.push({ text: batchPrompt });
+
+      const geminiRes = await postAiJson(
+        new URL(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`),
+        { 'Content-Type': 'application/json' },
+        {
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: sourceMode === 'image' ? 0.15 : 0.45,
+            responseMimeType: 'application/json',
+          },
+        },
+      );
+      if (geminiRes.status >= 200 && geminiRes.status <= 299) {
+        const data = JSON.parse(geminiRes.body) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        return parseAiJsonItems(rawText, batchCount);
+      }
+      const detail = extractProviderError('Gemini', geminiRes.status, geminiRes.body);
+      aiErrors.push(detail);
+      console.error('[mcqcast:ai] Gemini HTTP error:', geminiRes.status, geminiRes.body.slice(0, 300));
+      return [];
+    };
+
+    const runBatchedProvider = async (
+      runner: (batchCount: number, batchIdx: number, totalBatches: number) => Promise<AiMcqItem[]>,
+      label: string,
+    ): Promise<AiMcqItem[]> => {
+      const collected: AiMcqItem[] = [];
+      const seen = new Set<string>();
+      const total = batchSizes.length;
+      const concurrency = 2;
+      for (let i = 0; i < total; i += concurrency) {
+        const slice = batchSizes.slice(i, i + concurrency);
+        const results = await Promise.all(
+          slice.map(async (sz, offset) => {
+            try {
+              return await runner(sz, i + offset, total);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              aiErrors.push(`${label} error: ${msg}`);
+              console.error(`[mcqcast:ai] ${label} batch failed:`, msg);
+              return [];
+            }
+          }),
+        );
+        for (const batchItems of results) {
+          for (const item of batchItems) {
+            const key = item.questionText.toLowerCase().replace(/\s+/g, ' ').trim();
+            if (!seen.has(key)) {
+              seen.add(key);
+              collected.push(item);
+            }
+          }
+        }
+        // If first wave completely failed, break early so fallback provider can run
+        if (i === 0 && collected.length === 0) break;
+      }
+      return sourceMode === 'image' ? collected : collected.slice(0, count);
+    };
+
+    // 1. Primary: ChatGPT / OpenAI API (OPENAI_API_KEY)
+    if (openaiKey) {
+      const items = await runBatchedProvider(runOpenAiBatch, 'OpenAI');
+      if (items.length > 0) {
+        response.json({ source: 'openai', model: openaiModel, sourceMode, questions: items });
+        return;
+      }
+      if (aiErrors.length === 0) aiErrors.push('OpenAI returned 0 valid MCQs');
+    }
+
+    // 2. Secondary: Gemini API (GEMINI_API_KEY)
+    if (geminiKey) {
+      const items = await runBatchedProvider(runGeminiBatch, 'Gemini');
+      if (items.length > 0) {
+        response.json({ source: 'gemini', sourceMode, questions: items });
+        return;
+      }
+      if (aiErrors.length === 0) aiErrors.push('Gemini returned 0 valid MCQs');
     }
 
     // Never silently return fake placeholder MCQs when an AI key is configured and failed
     if (openaiKey || geminiKey) {
       throw new HttpError(
         502,
-        `AI MCQ generation failed (${aiErrors.join(' | ') || 'provider error'}). Please verify OPENAI_API_KEY, billing/quota, and egress proxy on the server.`,
+        `AI MCQ generation failed (${aiErrors.join(' | ') || 'provider error'}). Please verify OPENAI_API_KEY / GEMINI_API_KEY, billing/quota, and egress proxy on the server.`,
         'AI_GENERATION_FAILED',
       );
     }
@@ -5638,7 +5772,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (sentences.length === 0) {
       throw new HttpError(
         503,
-        'ChatGPT / OpenAI API key is not configured on the server yet. Add OPENAI_API_KEY in server env and restart the API container.',
+        'AI API key is not configured on the server yet. Add OPENAI_API_KEY or GEMINI_API_KEY in server env and restart the API container.',
         'AI_NOT_CONFIGURED',
       );
     }
@@ -5669,6 +5803,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     response.json({
       source: 'smart_local',
+      sourceMode,
       questions: fallback,
     });
   }));

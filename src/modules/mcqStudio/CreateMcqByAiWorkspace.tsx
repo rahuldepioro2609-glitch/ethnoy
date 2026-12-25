@@ -1,14 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
+  FileText,
   Folder,
+  ImagePlus,
+  Layers,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
+  Upload,
   Wand2,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { readImageFileAsDataUrl } from './mcqFormats';
 import type { McqMartFolderItem } from './types';
 
 export interface AiGeneratedMcqDraft {
@@ -24,6 +31,7 @@ interface CreateMcqByAiWorkspaceProps {
   subjects: string[];
   martFolders: McqMartFolderItem[];
   busy: boolean;
+  onAddTaxonomy?: (kind: 'course' | 'subject', name: string) => Promise<void>;
   onCreateTestWithQuestions: (payload: {
     name: string;
     course: string;
@@ -32,32 +40,68 @@ interface CreateMcqByAiWorkspaceProps {
     durationMinutes: number;
     targetMartFolderId: string | null;
     questions: AiGeneratedMcqDraft[];
+    silent?: boolean;
   }) => Promise<boolean>;
   notify: (kind: 'ok' | 'err', text: string) => void;
 }
+
+const QUESTION_COUNT_OPTIONS = [5, 10, 15, 20, 25, 30, 35, 50, 100, 150, 200] as const;
+const SPLIT_PRESETS = [10, 20, 25, 30, 50] as const;
 
 export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   courses,
   subjects,
   martFolders,
   busy,
+  onAddTaxonomy,
   onCreateTestWithQuestions,
   notify,
 }) => {
+  const [localCourses, setLocalCourses] = useState<string[]>([]);
+  const [localSubjects, setLocalSubjects] = useState<string[]>([]);
+  const [addingCourse, setAddingCourse] = useState(false);
+  const [newCourseInput, setNewCourseInput] = useState('');
+  const [addingSubject, setAddingSubject] = useState(false);
+  const [newSubjectInput, setNewSubjectInput] = useState('');
+
+  const allCourses = useMemo(
+    () => Array.from(new Set([...(courses.length ? courses : ['SSC', 'UPSC', 'School', 'Banking', 'Railway', 'NEET / JEE']), ...localCourses])),
+    [courses, localCourses],
+  );
+  const allSubjects = useMemo(
+    () => Array.from(new Set([...(subjects.length ? subjects : ['General Knowledge', 'Mathematics', 'Reasoning', 'English', 'Science']), ...localSubjects])),
+    [subjects, localSubjects],
+  );
+
+  // Top Course / Subject / Test / Destination Folder
+  const [course, setCourse] = useState(allCourses[0] || 'SSC');
+  const [subject, setSubject] = useState(allSubjects[0] || 'General Knowledge');
   const [testName, setTestName] = useState('');
-  const [course, setCourse] = useState(courses[0] || 'Competitive Exam');
-  const [subject, setSubject] = useState(subjects[0] || 'General Knowledge');
-  const [topic, setTopic] = useState('');
-  const [notesText, setNotesText] = useState('');
-  const [questionType, setQuestionType] = useState<string>('Standard Conceptual MCQ');
-  const [questionCount, setQuestionCount] = useState('10');
-  const [durationMinutes, setDurationMinutes] = useState('15');
-  const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard' | 'Mixed'>('Medium');
-  const [language, setLanguage] = useState<'English' | 'Hindi' | 'Bilingual'>('English');
   const [targetMartFolderId, setTargetMartFolderId] = useState('');
   const [cascadeRootFolderId, setCascadeRootFolderId] = useState('');
   const [cascadeSubFolderId, setCascadeSubFolderId] = useState('');
   const [cascadeChapterFolderId, setCascadeChapterFolderId] = useState('');
+
+  // 3 Source Modes: Topic/Notes | Image (Photocopy) | PDF Upload
+  const [sourceMode, setSourceMode] = useState<'topic' | 'image' | 'pdf'>('topic');
+  const [topic, setTopic] = useState('');
+  const [notesText, setNotesText] = useState('');
+  const [imageDataUrl, setImageDataUrl] = useState('');
+  const [imageFileName, setImageFileName] = useState('');
+  const [pdfDataUrl, setPdfDataUrl] = useState('');
+  const [pdfFileName, setPdfFileName] = useState('');
+  const [pdfSizeKb, setPdfSizeKb] = useState(0);
+
+  // Generation Settings
+  const [questionType, setQuestionType] = useState<string>('Standard Conceptual MCQ');
+  const [questionCount, setQuestionCount] = useState('10');
+  const [durationMinutes, setDurationMinutes] = useState('10');
+  const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard' | 'Mixed'>('Medium');
+  const [language, setLanguage] = useState<'English' | 'Hindi' | 'Bilingual'>('English');
+
+  // Auto-Split Save Mode (1 Mega Test vs Equal Test Series Sets e.g. 25-25 Qs)
+  const [saveMode, setSaveMode] = useState<'mega' | 'split'>('mega');
+  const [splitSetSize, setSplitSetSize] = useState('25');
 
   useEffect(() => {
     const ids = new Set(martFolders.map((mf) => mf.id));
@@ -104,12 +148,78 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
     return martFolders.find((f) => f.name.trim().toLowerCase() === lc) ?? null;
   }, [targetMartFolderId, course, martFolders]);
 
+  const handleQuestionCountChange = (val: string) => {
+    setQuestionCount(val);
+    const parsed = Number(val);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      setDurationMinutes(String(Math.min(360, Math.round(parsed))));
+    }
+  };
+
+  const handleImageFileSelect = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 6 * 1024 * 1024) {
+      notify('err', 'Image size must be under 6 MB.');
+      return;
+    }
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file, 1400);
+      setImageDataUrl(dataUrl);
+      setImageFileName(file.name);
+      if (!testName.trim()) {
+        const cleanBase = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        if (cleanBase) setTestName(`${cleanBase} — Extracted Paper`.slice(0, 120));
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not read image file.');
+    }
+  };
+
+  const handlePdfFileSelect = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      notify('err', 'Please upload a valid .pdf document.');
+      return;
+    }
+    if (file.size > 7 * 1024 * 1024) {
+      notify('err', 'PDF file must be under 7 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      if (!result.startsWith('data:application/pdf;base64,')) {
+        notify('err', 'Could not read PDF file as base64.');
+        return;
+      }
+      setPdfDataUrl(result);
+      setPdfFileName(file.name);
+      setPdfSizeKb(Math.max(1, Math.round(file.size / 1024)));
+      if (!testName.trim()) {
+        const cleanBase = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+        if (cleanBase) setTestName(`${cleanBase} — AI Test Series`.slice(0, 120));
+      }
+    };
+    reader.onerror = () => notify('err', 'Failed to read PDF file.');
+    reader.readAsDataURL(file);
+  };
+
   const handleGenerate = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    if (!topic.trim() && !notesText.trim()) {
+    if (sourceMode === 'image' && !imageDataUrl) {
+      notify('err', 'Please upload a photocopy or question paper image first.');
+      return;
+    }
+    if (sourceMode === 'pdf' && !pdfDataUrl) {
+      notify('err', 'Please upload a PDF document first.');
+      return;
+    }
+    if (sourceMode === 'topic' && !topic.trim() && !notesText.trim()) {
       notify('err', 'Please enter a Topic / Syllabus prompt or paste Study Notes.');
       return;
     }
+
+    const reqCount = sourceMode === 'image' ? 200 : Math.max(1, Math.min(200, Number(questionCount) || 10));
     setGenerating(true);
     try {
       const res = await apiRequest<{
@@ -118,28 +228,47 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
       }>('/api/mcq-studio/ai/generate-mcqs', {
         method: 'POST',
         body: JSON.stringify({
+          sourceMode,
           course: course.trim() || 'Competitive Exam',
           subject: subject.trim() || 'General',
           topic: topic.trim(),
           questionType,
-          notesText: notesText.trim(),
-          count: Math.max(1, Math.min(30, Number(questionCount) || 10)),
+          notesText: sourceMode === 'topic' ? notesText.trim() : '',
+          imageDataUrl: sourceMode === 'image' ? imageDataUrl : '',
+          pdfDataUrl: sourceMode === 'pdf' ? pdfDataUrl : '',
+          pdfFileName: sourceMode === 'pdf' ? pdfFileName : '',
+          count: reqCount,
           difficulty,
           language,
         }),
       });
-      setDraftQuestions(res.questions ?? []);
+      const generated = res.questions ?? [];
+      setDraftQuestions(generated);
       setAiSource(res.source);
+
+      // Auto-scale duration for extracted/generated count
+      if (generated.length > 0 && sourceMode === 'image') {
+        setDurationMinutes(String(Math.min(360, generated.length)));
+      }
+      // If >= 50 questions generated, suggest split option cleanly (user can toggle Mega vs Split)
       if (!testName.trim()) {
-        setTestName(`${topic.trim() || subject.trim()} — AI Practice Test`.slice(0, 120));
+        const fallbackTitle =
+          sourceMode === 'image'
+            ? `${subject.trim()} — Extracted Paper`
+            : sourceMode === 'pdf'
+              ? `${pdfFileName.replace(/\.pdf$/i, '') || subject.trim()} — AI Test`
+              : `${topic.trim() || subject.trim()} — AI Practice Test`;
+        setTestName(fallbackTitle.slice(0, 120));
       }
       notify(
         'ok',
-        res.source === 'openai'
-          ? `ChatGPT generated ${res.questions.length} exam MCQs! Review & save to your folder.`
-          : res.source === 'gemini'
-            ? `AI generated ${res.questions.length} exam MCQs! Review & save to your folder.`
-            : `Generated ${res.questions.length} structured draft MCQs! Review, tweak, and save to your folder.`,
+        sourceMode === 'image'
+          ? `Extracted ${generated.length} exact question(s) from the uploaded image! Review & save.`
+          : res.source === 'openai'
+            ? `ChatGPT generated ${generated.length} ${difficulty} MCQs! Choose Mega Test or Split Sets below.`
+            : res.source === 'gemini'
+              ? `Gemini AI generated ${generated.length} ${difficulty} MCQs! Choose Mega Test or Split Sets below.`
+              : `Generated ${generated.length} structured draft MCQs! Review & save to your folder.`,
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'AI MCQ generation failed.');
@@ -167,6 +296,17 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
     setDraftQuestions((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const splitBreakdown = useMemo(() => {
+    const total = draftQuestions.length;
+    const perSet = Math.max(1, Math.min(200, Math.floor(Number(splitSetSize) || 25)));
+    if (total === 0) return { perSet, setCount: 0, chunks: [] as AiGeneratedMcqDraft[][] };
+    const chunks: AiGeneratedMcqDraft[][] = [];
+    for (let i = 0; i < total; i += perSet) {
+      chunks.push(draftQuestions.slice(i, i + perSet));
+    }
+    return { perSet, setCount: chunks.length, chunks };
+  }, [draftQuestions, splitSetSize]);
+
   const handleSaveTest = async () => {
     if (draftQuestions.length === 0) {
       notify('err', 'Generate at least 1 MCQ first.');
@@ -188,27 +328,77 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
         return;
       }
     }
+
     const finalName = testName.trim() || `${topic.trim() || subject.trim()} — AI Test`;
+    const resolvedFolderId = targetMartFolderId || autoMatchedFolder?.id || null;
+    const totalDuration = Math.max(1, Math.min(360, Number(durationMinutes) || draftQuestions.length));
+
     setSaving(true);
     try {
-      const ok = await onCreateTestWithQuestions({
-        name: finalName,
-        course: course.trim() || 'Competitive Exam',
-        subject: subject.trim() || 'General',
-        language,
-        durationMinutes: Math.max(1, Math.min(360, Number(durationMinutes) || draftQuestions.length)),
-        targetMartFolderId: targetMartFolderId || autoMatchedFolder?.id || null,
-        questions: draftQuestions,
-      });
-      if (ok) {
-        setDraftQuestions([]);
-        setTestName('');
-        setTopic('');
-        setNotesText('');
-        setTargetMartFolderId('');
-        setCascadeRootFolderId('');
-        setCascadeSubFolderId('');
-        setCascadeChapterFolderId('');
+      if (saveMode === 'split' && splitBreakdown.chunks.length > 1) {
+        let savedSets = 0;
+        let savedTotalQs = 0;
+        let cursor = 1;
+        for (let idx = 0; idx < splitBreakdown.chunks.length; idx += 1) {
+          const chunk = splitBreakdown.chunks[idx];
+          const startQ = cursor;
+          const endQ = cursor + chunk.length - 1;
+          cursor += chunk.length;
+          const setDuration = Math.max(
+            1,
+            Math.min(360, Math.round((totalDuration * chunk.length) / draftQuestions.length) || chunk.length),
+          );
+          const ok = await onCreateTestWithQuestions({
+            name: `${finalName} — Set ${idx + 1} (Q${startQ}–Q${endQ})`,
+            course: course.trim() || 'Competitive Exam',
+            subject: subject.trim() || 'General',
+            language,
+            durationMinutes: setDuration,
+            targetMartFolderId: resolvedFolderId,
+            questions: chunk,
+            silent: true,
+          });
+          if (ok) {
+            savedSets += 1;
+            savedTotalQs += chunk.length;
+          }
+        }
+        if (savedSets > 0) {
+          notify(
+            'ok',
+            `Saved ${savedSets} Test Series sets (${savedTotalQs} MCQs total) into the same folder & Test List!`,
+          );
+          setDraftQuestions([]);
+          setTestName('');
+          setTopic('');
+          setNotesText('');
+          setImageDataUrl('');
+          setImageFileName('');
+          setPdfDataUrl('');
+          setPdfFileName('');
+          setPdfSizeKb(0);
+        }
+      } else {
+        const ok = await onCreateTestWithQuestions({
+          name: finalName,
+          course: course.trim() || 'Competitive Exam',
+          subject: subject.trim() || 'General',
+          language,
+          durationMinutes: totalDuration,
+          targetMartFolderId: resolvedFolderId,
+          questions: draftQuestions,
+        });
+        if (ok) {
+          setDraftQuestions([]);
+          setTestName('');
+          setTopic('');
+          setNotesText('');
+          setImageDataUrl('');
+          setImageFileName('');
+          setPdfDataUrl('');
+          setPdfFileName('');
+          setPdfSizeKb(0);
+        }
       }
     } finally {
       setSaving(false);
@@ -222,18 +412,18 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-purple-100">
-              <Sparkles className="h-3 w-3 text-amber-300" /> AI Test Generator
+              <Sparkles className="h-3 w-3 text-amber-300" /> AI Test Series Engine
             </span>
             <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
               Create MCQ <span className="text-amber-300">by AI</span>
             </h1>
             <p className="mt-1 max-w-2xl text-xs font-medium text-purple-100/90">
-              Enter any exam topic or paste your class notes — AI builds a complete MCQ test with 4 options, answer key, and explanations, ready to save into your Course Folder &amp; Test List.
+              Select your Course &amp; Folder at the top, then generate up to 200 MCQs from a Topic, PDF Book, or Photocopy Image — and save as 1 Mega Test or auto-split into 25-25 Test Series sets.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-2xl bg-white/10 px-4 py-2.5 text-xs font-bold backdrop-blur-xs">
             <Wand2 className="h-4 w-4 text-amber-300" />
-            <span>Auto-syncs to Folder &amp; Test List</span>
+            <span>Up to 200 MCQs · Auto-Split Sets</span>
           </div>
         </div>
       </div>
@@ -241,71 +431,136 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
       {/* Generator Form */}
       <form
         onSubmit={handleGenerate}
-        className="rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xs space-y-4"
+        className="rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xs space-y-5"
       >
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#0B1942]">Test Name</label>
-            <input
-              type="text"
-              value={testName}
-              onChange={(e) => setTestName(e.target.value)}
-              placeholder="e.g. Indian Polity — Fundamental Rights"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            />
+        {/* ================= STEP 1 (TOP): SELECT COURSE, SUBJECT & DESTINATION FOLDER ================= */}
+        <div className="rounded-2xl border border-[#D8C7FF] bg-[#F5F0FF]/80 p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8C7FF]/70 pb-2">
+            <span className="text-xs font-black text-[#2E1065]">
+              1. Select Course, Subject &amp; Destination Folder
+            </span>
+            <span className="text-[10.5px] font-bold text-[#6D28D9]">
+              All generated tests &amp; split sets auto-save here
+            </span>
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#0B1942]">Course / Exam</label>
-            <input
-              type="text"
-              list="ai-course-suggestions"
-              value={course}
-              onChange={(e) => setCourse(e.target.value)}
-              placeholder="e.g. SSC CGL, MPPSC, NEET"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            />
-            <datalist id="ai-course-suggestions">
-              {courses.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {/* 1. Select Course */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-extrabold text-[#0B1942]">Select Course *</label>
+                <button
+                  type="button"
+                  onClick={() => setAddingCourse((v) => !v)}
+                  className="text-[10px] font-extrabold text-[#7C3AED] hover:underline cursor-pointer"
+                >
+                  {addingCourse ? 'Close' : '+ Add Course'}
+                </button>
+              </div>
+              <select
+                value={allCourses.includes(course) ? course : allCourses[0] || ''}
+                onChange={(e) => setCourse(e.target.value)}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
+              >
+                {allCourses.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              {addingCourse && (
+                <div className="flex items-center gap-1">
+                  <input
+                    value={newCourseInput}
+                    onChange={(e) => setNewCourseInput(e.target.value)}
+                    placeholder="New Course (e.g. Sainik School)"
+                    className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const trimmed = newCourseInput.trim();
+                      if (!trimmed) return;
+                      if (onAddTaxonomy) await onAddTaxonomy('course', trimmed);
+                      else setLocalCourses((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                      setCourse(trimmed);
+                      setNewCourseInput('');
+                      setAddingCourse(false);
+                    }}
+                    className="rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 2. Select Subject */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-extrabold text-[#0B1942]">Select Subject *</label>
+                <button
+                  type="button"
+                  onClick={() => setAddingSubject((v) => !v)}
+                  className="text-[10px] font-extrabold text-[#1D5CE5] hover:underline cursor-pointer"
+                >
+                  {addingSubject ? 'Close' : '+ Add Subject'}
+                </button>
+              </div>
+              <select
+                value={allSubjects.includes(subject) ? subject : allSubjects[0] || ''}
+                onChange={(e) => setSubject(e.target.value)}
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
+              >
+                {allSubjects.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              {addingSubject && (
+                <div className="flex items-center gap-1">
+                  <input
+                    value={newSubjectInput}
+                    onChange={(e) => setNewSubjectInput(e.target.value)}
+                    placeholder="New Subject (e.g. Polity)"
+                    className="min-w-0 flex-1 rounded-lg border border-[#C7DAFA] bg-white px-2.5 py-1.5 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const trimmed = newSubjectInput.trim();
+                      if (!trimmed) return;
+                      if (onAddTaxonomy) await onAddTaxonomy('subject', trimmed);
+                      else setLocalSubjects((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                      setSubject(trimmed);
+                      setNewSubjectInput('');
+                      setAddingSubject(false);
+                    }}
+                    className="rounded-lg bg-[#1D5CE5] px-2.5 py-1.5 text-[10px] font-extrabold text-white cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Test / Series Name */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">Test / Series Base Name</label>
+              <input
+                type="text"
+                value={testName}
+                onChange={(e) => setTestName(e.target.value)}
+                placeholder="e.g. Indian Polity — Mega Series"
+                className="w-full rounded-xl border border-[#C7DAFA] bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
+              />
+            </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#0B1942]">Subject</label>
-            <input
-              type="text"
-              list="ai-subject-suggestions"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="e.g. Polity, Physics, Reasoning"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            />
-            <datalist id="ai-subject-suggestions">
-              {subjects.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          </div>
-
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#0B1942]">Question Type</label>
-            <select
-              value={questionType}
-              onChange={(e) => setQuestionType(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            >
-              <option value="Standard Conceptual MCQ">Standard Conceptual MCQ</option>
-              <option value="Numerical / Problem Solving">Numerical / Problem Solving</option>
-              <option value="Assertion & Reason">Assertion &amp; Reason</option>
-              <option value="Statement-Based (I & II)">Statement-Based (I &amp; II)</option>
-              <option value="Fill in the Blank">Fill in the Blank</option>
-              <option value="Previous Year (PYQ) Style">Previous Year (PYQ) Style</option>
-              <option value="Mixed Exam Pattern">Mixed Exam Pattern</option>
-            </select>
-          </div>
-
+          {/* Cascading Destination Folder (Course -> Subject -> Chapter) */}
           {(() => {
             const rootFolders = martFolders.filter((mf) => !mf.parentFolderId);
             const subFolders = cascadeRootFolderId
@@ -316,190 +571,378 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
               : [];
             const selectedPath = folderPaths.find((fp) => fp.id === targetMartFolderId)?.label || '';
             return (
-              <div className="space-y-2 sm:col-span-2 lg:col-span-4 rounded-2xl border border-[#D8C7FF] bg-[#FAF8FF] p-3">
+              <div className="space-y-2 rounded-xl border border-[#D8C7FF] bg-white p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[11px] font-extrabold text-[#0B1942]">
-                    Select Destination Folder (Course &rarr; Subject &rarr; Chapter)
+                    Destination Folder (Course &rarr; Subject &rarr; Chapter)
                   </label>
-                  {selectedPath && (
+                  {selectedPath ? (
                     <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
                       Saving in: {selectedPath}
                     </span>
-                  )}
+                  ) : autoMatchedFolder ? (
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                      Auto-linked: {autoMatchedFolder.name}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  <div className="space-y-1">
-                    <span className="block text-[10px] font-extrabold text-slate-500">Course / Batch Folder</span>
-                    <select
-                      value={cascadeRootFolderId}
-                      onChange={(e) => {
-                        const nextRoot = e.target.value;
-                        setCascadeRootFolderId(nextRoot);
-                        setCascadeSubFolderId('');
-                        setCascadeChapterFolderId('');
-                        setTargetMartFolderId(nextRoot);
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
-                    >
-                      <option value="">
-                        {autoMatchedFolder
-                          ? `Auto: ${autoMatchedFolder.name}`
-                          : '-- Select Course Folder --'}
+                  <select
+                    value={cascadeRootFolderId}
+                    onChange={(e) => {
+                      const nextRoot = e.target.value;
+                      setCascadeRootFolderId(nextRoot);
+                      setCascadeSubFolderId('');
+                      setCascadeChapterFolderId('');
+                      setTargetMartFolderId(nextRoot);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                  >
+                    <option value="">
+                      {autoMatchedFolder ? `Auto: ${autoMatchedFolder.name}` : '-- Select Course Folder --'}
+                    </option>
+                    {rootFolders.map((mf) => (
+                      <option key={mf.id} value={mf.id}>
+                        {mf.name}
                       </option>
-                      {rootFolders.map((mf) => (
-                        <option key={mf.id} value={mf.id}>
-                          {mf.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    ))}
+                  </select>
 
-                  <div className="space-y-1">
-                    <span className="block text-[10px] font-extrabold text-slate-500">
-                      Subject Folder {subFolders.length > 0 ? `(${subFolders.length})` : ''}
-                    </span>
-                    <select
-                      value={cascadeSubFolderId}
-                      disabled={!cascadeRootFolderId || subFolders.length === 0}
-                      onChange={(e) => {
-                        const nextSub = e.target.value;
-                        setCascadeSubFolderId(nextSub);
-                        setCascadeChapterFolderId('');
-                        setTargetMartFolderId(nextSub || cascadeRootFolderId);
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-                    >
-                      <option value="">
-                        {!cascadeRootFolderId
-                          ? 'Select Course first'
-                          : subFolders.length === 0
-                            ? 'No Subject sub-folders'
-                            : '-- Course Root --'}
+                  <select
+                    value={cascadeSubFolderId}
+                    disabled={!cascadeRootFolderId || subFolders.length === 0}
+                    onChange={(e) => {
+                      const nextSub = e.target.value;
+                      setCascadeSubFolderId(nextSub);
+                      setCascadeChapterFolderId('');
+                      setTargetMartFolderId(nextSub || cascadeRootFolderId);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {!cascadeRootFolderId
+                        ? 'Select Course first'
+                        : subFolders.length === 0
+                          ? 'No Subject sub-folders'
+                          : '-- Course Root --'}
+                    </option>
+                    {subFolders.map((mf) => (
+                      <option key={mf.id} value={mf.id}>
+                        {mf.name}
                       </option>
-                      {subFolders.map((mf) => (
-                        <option key={mf.id} value={mf.id}>
-                          {mf.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    ))}
+                  </select>
 
-                  <div className="space-y-1">
-                    <span className="block text-[10px] font-extrabold text-slate-500">
-                      Chapter / Topic Folder {chapterFolders.length > 0 ? `(${chapterFolders.length})` : ''}
-                    </span>
-                    <select
-                      value={cascadeChapterFolderId}
-                      disabled={!cascadeSubFolderId || chapterFolders.length === 0}
-                      onChange={(e) => {
-                        const nextCh = e.target.value;
-                        setCascadeChapterFolderId(nextCh);
-                        setTargetMartFolderId(nextCh || cascadeSubFolderId || cascadeRootFolderId);
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-                    >
-                      <option value="">
-                        {!cascadeSubFolderId
-                          ? 'Select Subject first'
-                          : chapterFolders.length === 0
-                            ? 'No Chapter sub-folders'
-                            : '-- Subject Root --'}
+                  <select
+                    value={cascadeChapterFolderId}
+                    disabled={!cascadeSubFolderId || chapterFolders.length === 0}
+                    onChange={(e) => {
+                      const nextCh = e.target.value;
+                      setCascadeChapterFolderId(nextCh);
+                      setTargetMartFolderId(nextCh || cascadeSubFolderId || cascadeRootFolderId);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {!cascadeSubFolderId
+                        ? 'Select Subject first'
+                        : chapterFolders.length === 0
+                          ? 'No Chapter sub-folders'
+                          : '-- Subject Root --'}
+                    </option>
+                    {chapterFolders.map((mf) => (
+                      <option key={mf.id} value={mf.id}>
+                        {mf.name}
                       </option>
-                      {chapterFolders.map((mf) => (
-                        <option key={mf.id} value={mf.id}>
-                          {mf.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    ))}
+                  </select>
                 </div>
               </div>
             );
           })()}
         </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1 sm:col-span-2">
-            <label className="block text-[11px] font-extrabold text-[#0B1942]">
-              Topic / Chapter / Prompt *
-            </label>
-            <input
-              type="text"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="e.g. Articles 12 to 35 Fundamental Rights with PYQ-style tricky questions"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            />
+        {/* ================= STEP 2: SOURCE MODE TABS (TOPIC / IMAGE PHOTOCOPY / PDF) ================= */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'topic', label: 'Topic / Class Notes', icon: Sparkles },
+                { id: 'image', label: 'Upload Image (Photocopy / Paper)', icon: ImagePlus },
+                { id: 'pdf', label: 'Upload PDF Book / Notes', icon: FileText },
+              ] as const
+            ).map((tabItem) => {
+              const Icon = tabItem.icon;
+              const active = sourceMode === tabItem.id;
+              return (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  onClick={() => setSourceMode(tabItem.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+                    active
+                      ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-[#F5F0FF]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" /> {tabItem.label}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          {sourceMode === 'image' && (
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-black text-indigo-950">
+                    Photocopy / Question Paper Image &rarr; Exact MCQ Extraction
+                  </p>
+                  <p className="text-[11px] font-semibold text-indigo-800/85">
+                    Upload a clear photo or scan of any paper/copy. AI extracts ONLY the exact questions visible inside the image (no extra made-up questions).
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" />
+                  {imageDataUrl ? 'Change Image' : 'Upload Paper Photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleImageFileSelect(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {imageDataUrl && (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-white p-2.5">
+                  <img
+                    src={imageDataUrl}
+                    alt="Uploaded paper preview"
+                    className="h-24 w-24 rounded-lg border border-slate-200 object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-black text-[#0B1942]">{imageFileName || 'Uploaded Image'}</p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                      Ready for exact OCR &amp; question extraction
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageDataUrl('');
+                      setImageFileName('');
+                    }}
+                    className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                    title="Remove image"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="Optional note (e.g. Extract Q.1 to Q.20 only, or ignore rough notes)"
+                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-[#0B1942] focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          )}
+
+          {sourceMode === 'pdf' && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-black text-emerald-950">
+                    Upload PDF Study Material / Question Bank (5 to 200 MCQs)
+                  </p>
+                  <p className="text-[11px] font-semibold text-emerald-800/85">
+                    Upload a PDF chapter or notes (max 7 MB), select 5 to 200 questions &amp; Easy/Medium/Hard difficulty, then split into equal sets if needed.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" />
+                  {pdfDataUrl ? 'Change PDF' : 'Upload PDF File'}
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      handlePdfFileSelect(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {pdfDataUrl && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <FileText className="h-5 w-5 shrink-0 text-emerald-600" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-black text-[#0B1942]">{pdfFileName}</p>
+                      <p className="text-[10.5px] font-bold text-emerald-700">{pdfSizeKb} KB · Ready for AI MCQ Generation</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPdfDataUrl('');
+                      setPdfFileName('');
+                      setPdfSizeKb(0);
+                    }}
+                    className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                    title="Remove PDF"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="Optional focus inside PDF (e.g. Focus on Chapter 3 formulas and PYQ traps)"
+                className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-[#0B1942] focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          )}
+
+          {sourceMode === 'topic' && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-extrabold text-[#0B1942]">
+                  Topic / Chapter / Syllabus Prompt *
+                </label>
+                <input
+                  type="text"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="e.g. Articles 12 to 35 Fundamental Rights with PYQ-style tricky questions"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-extrabold text-[#0B1942]">
+                  Optional: Paste Class Notes / Chapter Paragraph (Notes &rarr; MCQ)
+                </label>
+                <textarea
+                  rows={3}
+                  value={notesText}
+                  onChange={(e) => setNotesText(e.target.value)}
+                  placeholder="Paste study notes, NCERT paragraph, or current affairs bullet points here..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium text-slate-800 focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ================= STEP 3: QUESTION COUNT (5–200), AUTO-SCALING TIMER, DIFFICULTY & TYPE ================= */}
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5 border-t border-slate-100 pt-4">
+          {sourceMode !== 'image' ? (
             <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">Questions</label>
+              <div className="flex items-center justify-between">
+                <label className="block text-[11px] font-extrabold text-[#0B1942]">No. of Questions</label>
+                <span className="text-[9.5px] font-bold text-emerald-700">Up to 200</span>
+              </div>
               <select
                 value={questionCount}
-                onChange={(e) => setQuestionCount(e.target.value)}
+                onChange={(e) => handleQuestionCountChange(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
               >
-                {[5, 10, 15, 20, 25, 30].map((n) => (
+                {QUESTION_COUNT_OPTIONS.map((n) => (
                   <option key={n} value={String(n)}>
                     {n} MCQs
                   </option>
                 ))}
               </select>
             </div>
+          ) : (
             <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">Duration (min)</label>
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">Question Count</label>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-extrabold text-indigo-900">
+                Auto (Exact from Image)
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">Auto Timer (min)</label>
+              <span className="text-[9.5px] font-bold text-emerald-700">1 Q = 1 min</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setDurationMinutes(String(Math.max(1, (Number(durationMinutes) || 10) - 10)))}
+                className="rounded-lg border border-[#BFD5FA] bg-white px-2 py-2 text-[10px] font-black text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+              >
+                -10
+              </button>
               <input
                 type="number"
                 min={1}
                 max={360}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
+                className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-center text-xs font-bold text-[#0B1942]"
               />
+              <button
+                type="button"
+                onClick={() => setDurationMinutes(String(Math.min(360, (Number(durationMinutes) || 10) + 10)))}
+                className="rounded-lg border border-[#BFD5FA] bg-white px-2 py-2 text-[10px] font-black text-[#1D5CE5] hover:bg-[#EEF5FF] cursor-pointer"
+              >
+                +10
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">Difficulty</label>
-              <select
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as 'Easy' | 'Medium' | 'Hard' | 'Mixed')}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
-              >
-                <option value="Easy">Easy</option>
-                <option value="Medium">Medium</option>
-                <option value="Hard">Hard</option>
-                <option value="Mixed">Mixed</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="block text-[11px] font-extrabold text-[#0B1942]">Language</label>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value as 'English' | 'Hindi' | 'Bilingual')}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
-              >
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-                <option value="Bilingual">Bilingual</option>
-              </select>
-            </div>
+          <div className="space-y-1">
+            <label className="block text-[11px] font-extrabold text-[#0B1942]">Difficulty</label>
+            <select
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value as 'Easy' | 'Medium' | 'Hard' | 'Mixed')}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
+            >
+              <option value="Easy">Easy (Strictly Easy)</option>
+              <option value="Medium">Medium (Exam Standard)</option>
+              <option value="Hard">Hard (Advanced / Tricky)</option>
+              <option value="Mixed">Mixed (Balanced)</option>
+            </select>
           </div>
-        </div>
 
-        <div className="space-y-1">
-          <label className="block text-[11px] font-extrabold text-[#0B1942]">
-            Optional: Paste Class Notes / Chapter Paragraph (Notes &rarr; MCQ)
-          </label>
-          <textarea
-            rows={3}
-            value={notesText}
-            onChange={(e) => setNotesText(e.target.value)}
-            placeholder="Paste study notes, NCERT paragraph, or current affairs bullet points here to generate MCQs directly from your notes..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium text-slate-800 focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-          />
+          <div className="space-y-1">
+            <label className="block text-[11px] font-extrabold text-[#0B1942]">Language</label>
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as 'English' | 'Hindi' | 'Bilingual')}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
+            >
+              <option value="English">English</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Bilingual">Bilingual</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-extrabold text-[#0B1942]">Question Type</label>
+            <select
+              value={questionType}
+              onChange={(e) => setQuestionType(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-[#0B1942]"
+            >
+              <option value="Standard Conceptual MCQ">Standard MCQ</option>
+              <option value="Numerical / Problem Solving">Numerical / Math</option>
+              <option value="Assertion & Reason">Assertion &amp; Reason</option>
+              <option value="Statement-Based (I & II)">Statement (I &amp; II)</option>
+              <option value="Fill in the Blank">Fill in the Blank</option>
+              <option value="Previous Year (PYQ) Style">PYQ Style</option>
+              <option value="Mixed Exam Pattern">Mixed Pattern</option>
+            </select>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -509,7 +952,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
                 <Folder className="h-3.5 w-3.5" /> Auto-linked to folder &quot;{autoMatchedFolder.name}&quot; + Test List
               </span>
             ) : (
-              'Every generated question is 100% editable before saving.'
+              'Large requests (100–200 MCQs) generate in smart parallel batches and can be auto-split into 25-25 sets.'
             )}
           </p>
           <button
@@ -519,20 +962,100 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
           >
             {generating ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Generating MCQs...
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {sourceMode === 'image'
+                  ? 'Extracting Questions from Image...'
+                  : `Generating ${questionCount} MCQs...`}
               </>
             ) : (
               <>
-                <Sparkles className="h-4 w-4" /> Generate MCQs by AI
+                <Sparkles className="h-4 w-4" />
+                {sourceMode === 'image'
+                  ? 'Extract Exact MCQs from Image'
+                  : sourceMode === 'pdf'
+                    ? `Generate ${questionCount} MCQs from PDF`
+                    : `Generate ${questionCount} MCQs by AI`}
               </>
             )}
           </button>
         </div>
       </form>
 
-      {/* Editable AI Generated Questions Preview */}
+      {/* Editable AI Generated Questions Preview + Mega Test / Split into Equal Sets */}
       {draftQuestions.length > 0 && (
         <div className="rounded-3xl border border-[#D8C7FF] bg-white p-5 shadow-xs space-y-4">
+          {/* Auto-Split / Mega Test Selector Card */}
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-emerald-700" />
+                <h3 className="text-xs font-black text-emerald-950">
+                  Save Mode: 1 Mega Test OR Auto-Split into Equal Test Series Sets
+                </h3>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-white border border-emerald-200 px-2.5 py-0.5 text-[10.5px] font-extrabold text-emerald-800">
+                <Clock className="h-3 w-3" /> {draftQuestions.length} Total MCQs · {durationMinutes} min total
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSaveMode('mega')}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  saveMode === 'mega'
+                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                    : 'border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-100/60'
+                }`}
+              >
+                1 Mega Test ({draftQuestions.length} Qs)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveMode('split')}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  saveMode === 'split'
+                    ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                    : 'border-emerald-200 bg-white text-emerald-900 hover:bg-[#F5F0FF]'
+                }`}
+              >
+                Split into Equal Sets (Test Series)
+              </button>
+            </div>
+
+            {saveMode === 'split' && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D8C7FF] bg-white p-3">
+                <span className="text-[11px] font-extrabold text-[#0B1942]">Questions per Set:</span>
+                {SPLIT_PRESETS.map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setSplitSetSize(String(sz))}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-black cursor-pointer ${
+                      Number(splitSetSize) === sz
+                        ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-[#F5F0FF]'
+                    }`}
+                  >
+                    {sz} Qs
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={splitSetSize}
+                  onChange={(e) => setSplitSetSize(e.target.value)}
+                  className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-center text-xs font-black text-[#0B1942]"
+                  title="Custom questions per set"
+                />
+                <span className="ml-auto rounded-full bg-[#F5F0FF] border border-[#D8C7FF] px-3 py-1 text-[11px] font-black text-[#5B21B6]">
+                  {draftQuestions.length} Qs &rarr; {splitBreakdown.setCount} Test{splitBreakdown.setCount === 1 ? '' : 's'} (auto-saved in same folder)
+                </span>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-base font-black text-[#0B1942]">
@@ -543,7 +1066,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
                   ? 'Powered by ChatGPT (OpenAI) — click any option badge to change the correct answer.'
                   : aiSource === 'gemini'
                     ? 'Powered by Gemini AI — click any option badge to change the correct answer.'
-                    : 'Smart Draft Mode — refine any question/options and click Save Test.'}
+                    : 'Smart Draft Mode — refine any question/options and click Save.'}
               </p>
             </div>
             <button
@@ -554,26 +1077,37 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
             >
               {saving ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Saving Test...
+                  <Loader2 className="h-4 w-4 animate-spin" /> Saving...
+                </>
+              ) : saveMode === 'split' && splitBreakdown.setCount > 1 ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4" /> Save {splitBreakdown.setCount} Sets ({draftQuestions.length} Qs)
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="h-4 w-4" /> Save Test ({draftQuestions.length} Qs)
+                  <CheckCircle2 className="h-4 w-4" /> Save Mega Test ({draftQuestions.length} Qs)
                 </>
               )}
             </button>
           </div>
 
-          <div className="space-y-3.5">
+          <div className="space-y-3.5 max-h-[620px] overflow-y-auto pr-1">
             {draftQuestions.map((q, idx) => (
               <div
                 key={idx}
                 className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="rounded-full bg-[#EDE6FF] px-2.5 py-0.5 text-[10px] font-black text-[#6D28D9]">
-                    Q{idx + 1} · {q.difficulty}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-[#EDE6FF] px-2.5 py-0.5 text-[10px] font-black text-[#6D28D9]">
+                      Q{idx + 1} · {q.difficulty}
+                    </span>
+                    {saveMode === 'split' && splitBreakdown.setCount > 1 && (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                        Set {Math.floor(idx / splitBreakdown.perSet) + 1}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => removeQuestion(idx)}
@@ -663,7 +1197,10 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
               onClick={() => void handleSaveTest()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
-              <CheckCircle2 className="h-4 w-4" /> Save Test to Folder &amp; Test List
+              <CheckCircle2 className="h-4 w-4" />
+              {saveMode === 'split' && splitBreakdown.setCount > 1
+                ? `Save All ${splitBreakdown.setCount} Equal Sets to Folder`
+                : 'Save Test to Folder & Test List'}
             </button>
           </div>
         </div>
