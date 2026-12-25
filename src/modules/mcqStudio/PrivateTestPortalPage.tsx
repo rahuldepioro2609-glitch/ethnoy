@@ -134,7 +134,11 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
   const [studentName, setStudentName] = useState('');
   const [studentClass, setStudentClass] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
-  const [studentRollOrPhone, setStudentRollOrPhone] = useState('');
+  const [studentMobile, setStudentMobile] = useState('');
+  const [studentRoll, setStudentRoll] = useState('');
+  const studentRollOrPhone = studentRoll.trim()
+    ? `Roll: ${studentRoll.trim()} · Mob: ${studentMobile.trim()}`
+    : studentMobile.trim();
   const [entryError, setEntryError] = useState<string | null>(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [lockedEmailInfo, setLockedEmailInfo] = useState<{ email: string; submittedAt?: string } | null>(null);
@@ -281,6 +285,8 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
               studentName: studentName.trim(),
               studentClass: studentClass.trim(),
               studentEmail: cleanEmail,
+              studentMobile: studentMobile.trim(),
+              studentRoll: studentRoll.trim(),
               studentRollOrPhone: studentRollOrPhone.trim(),
               answers,
               timeTakenSeconds: elapsedSec,
@@ -453,6 +459,11 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     }
     if (!studentClass.trim()) {
       setEntryError('Please enter your Class / Batch to start the test.');
+      return;
+    }
+    const cleanMobile = studentMobile.replace(/\D/g, '');
+    if (cleanMobile.length < 10) {
+      setEntryError('Please enter a valid 10-digit Mobile Number to start the test.');
       return;
     }
     const cleanEmail = studentEmail.trim().toLowerCase();
@@ -705,7 +716,7 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                 MCQ<span className="text-[#6D28D9]">Cast</span>
               </span>
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Private Exam Portal
+                ELTNOY Technology
               </span>
             </span>
           </button>
@@ -975,6 +986,18 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                   <form onSubmit={(e) => void handleStartTest(e)} className="mt-5 space-y-4">
                     <div>
                       <label className="block text-xs font-extrabold text-slate-700">
+                        Academy Name
+                      </label>
+                      <input
+                        type="text"
+                        readOnly
+                        value={academyName}
+                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-extrabold text-[#102B55] outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-extrabold text-slate-700">
                         Student Full Name <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative mt-1.5">
@@ -1103,17 +1126,34 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                       </p>
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-extrabold text-slate-700">
-                        Roll Number or Mobile (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={studentRollOrPhone}
-                        onChange={(e) => setStudentRollOrPhone(e.target.value)}
-                        placeholder="e.g. Roll 24 or 9876543210"
-                        className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
-                      />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-extrabold text-slate-700">
+                          Mobile Number <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          inputMode="numeric"
+                          maxLength={15}
+                          value={studentMobile}
+                          onChange={(e) => setStudentMobile(e.target.value.replace(/[^\d+]/g, '').slice(0, 15))}
+                          placeholder="e.g. 9876543210"
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-extrabold text-slate-700">
+                          Roll Number (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={studentRoll}
+                          onChange={(e) => setStudentRoll(e.target.value)}
+                          placeholder="e.g. Roll 24"
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200"
+                        />
+                      </div>
                     </div>
 
                     {entryError && (

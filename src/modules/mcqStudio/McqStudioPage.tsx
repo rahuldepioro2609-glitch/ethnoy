@@ -3304,8 +3304,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {/* 3. Remaining Sidebar Tabs */}
                   {(
                     [
-                      { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
                       { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
+                      { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
                       { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
                       { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
                       { id: 'recordings' as StudioTab, label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
