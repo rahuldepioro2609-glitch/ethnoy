@@ -1861,11 +1861,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const otpHash = hashTeacherToken(`${data.email}:${otp}`);
     const otpId = `mcqso-${randomUUID().slice(0, 12)}`;
     const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
-    await database.query(
-      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
-       VALUES ($1,$2,$3,$4)`,
-      [otpId, data.email, otpHash, expiresAt],
-    );
 
     const greetingName = data.fullName ? ` ${data.fullName}` : '';
     const mailRes = await sendMcqCastEmail({
@@ -1887,6 +1882,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'OTP_DELIVERY_FAILED',
       );
     }
+    await database.query(
+      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, data.email, otpHash, expiresAt],
+    );
     response.json({
       ok: true,
       isExistingStudent: Boolean(existing.rows[0]),
@@ -6157,11 +6157,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const otpHash = hashTeacherToken(`${normalizedEmail}:${otp}`);
     const otpId = `mcqpo-${randomUUID().slice(0, 12)}`;
     const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
-    await database.query(
-      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
-       VALUES ($1,$2,$3,$4)`,
-      [otpId, normalizedEmail, otpHash, expiresAt],
-    );
 
     const greetingName = data.studentName ? ` ${data.studentName}` : '';
     const testTitle = String(folder.name || 'Private Test');
@@ -6184,6 +6179,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'OTP_DELIVERY_FAILED',
       );
     }
+    await database.query(
+      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, normalizedEmail, otpHash, expiresAt],
+    );
     response.json({
       ok: true,
       expiresInSeconds: Math.round(MCQ_OTP_TTL_MS / 1000),
