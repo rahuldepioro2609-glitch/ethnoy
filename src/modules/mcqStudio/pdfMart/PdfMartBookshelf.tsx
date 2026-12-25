@@ -232,12 +232,12 @@ const HorizontalShelfRow: React.FC<{
         )}
       </div>
 
-      {/* Shelf Container with Realistic Horizontal Shelf Board */}
-      <div className="relative">
+      {/* Shelf Container with Warm Recessed Bookcase Backdrop & 3D Book Hover Motion */}
+      <div className="relative rounded-2xl border border-[#E5D7C4] bg-gradient-to-b from-[#FBF7F1] via-[#F4ECE0] to-[#EADBC6] p-3 shadow-inner">
         <div
           ref={scrollRef}
-          className="flex gap-5 overflow-x-auto px-2 pt-3 pb-4 scroll-smooth"
-          style={{ scrollbarWidth: 'thin' }}
+          className="flex gap-6 overflow-x-auto px-2 pt-3 pb-4 scroll-smooth"
+          style={{ scrollbarWidth: 'thin', perspective: '1200px' }}
         >
           {books.map((item) => {
             const theme = getSubjectTheme(item.subject);
@@ -246,11 +246,11 @@ const HorizontalShelfRow: React.FC<{
 
             return (
               <article key={item.id} className="group flex w-44 shrink-0 flex-col">
-                {/* Upright 3D Hardcover Book */}
+                {/* Upright 3D Hardcover Book with Smooth Pull-Out Motion */}
                 <button
                   type="button"
                   onClick={() => onPreview(item)}
-                  className="relative mx-auto h-56 w-40 text-left transition-transform duration-200 group-hover:-translate-y-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] rounded-r-xl"
+                  className="relative mx-auto h-56 w-40 text-left transition-all duration-300 ease-out group-hover:-translate-y-2.5 group-hover:scale-[1.04] group-hover:[transform:perspective(900px)_rotateY(-10deg)_translateY(-10px)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] rounded-r-xl"
                 >
                   {/* 3D Left Spine */}
                   <div

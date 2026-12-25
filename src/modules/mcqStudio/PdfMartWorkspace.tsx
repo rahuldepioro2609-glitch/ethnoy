@@ -12,6 +12,7 @@ import {
   EyeOff,
   FileText,
   FileUp,
+  Folder,
   FolderOpen,
   FolderPlus,
   HardDrive,
@@ -78,6 +79,7 @@ export interface PdfMartExtraPayload {
 export interface PdfMartTeacherWorkspaceProps {
   items: McqPdfMartItem[];
   academyName?: string;
+  academyLogoUrl?: string;
   academyBannerUrl?: string;
   martBusy: boolean;
   martMode: 'upload' | 'link';
@@ -133,6 +135,7 @@ const DEFAULT_SETTINGS: McqPdfStorefrontSettings = {
 export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = ({
   items,
   academyName,
+  academyLogoUrl,
   academyBannerUrl,
   martBusy,
   onDeleteItem,
@@ -426,7 +429,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
       description: editDesc.trim(),
       priceInr: Math.max(0, Number(editPriceInr) || 0),
       previewPageLimit: Math.max(0, Math.min(50, Number(editPreviewPages) || 3)),
-      allowDownload: editAllowDownload,
+      allowDownload: false,
       allowPrint: editAllowPrint,
       isPrintable: editAllowPrint,
       visibility: editVisibility,
@@ -678,9 +681,160 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
   }
 
   const editPayout = computeCreatorPayoutInr(Math.max(0, Number(editPriceInr) || 0), MCQ_PLATFORM_COMMISSION_PERCENT);
+  const academyDisplayName = academyName || 'ELTNOY Academy';
+  const academyInitials = academyDisplayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('') || 'EA';
 
   return (
-    <div className="space-y-5 text-[#172033]">
+    <div className="w-full text-[#172033]">
+      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
+        {/* ================= LEFT SIDEBAR (Matches MCQ Question Bank Hub) ================= */}
+        <aside className="space-y-4 lg:col-span-3 xl:col-span-2 lg:sticky lg:top-4">
+          {/* Creator 1:1 Logo & Academy Name Card */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-2xs">
+            <div className="mx-auto flex aspect-square w-28 max-w-full items-center justify-center overflow-hidden rounded-2xl border-2 border-[#EDE6FF] bg-gradient-to-br from-[#F5F0FF] to-[#EDE6FF] shadow-inner">
+              {academyLogoUrl ? (
+                <img src={academyLogoUrl} alt={academyDisplayName} className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-2xl font-black tracking-tight text-[#6D28D9]">{academyInitials}</span>
+              )}
+            </div>
+            <h2 className="mt-2.5 truncate text-sm font-black text-[#101B3F]" title={academyDisplayName}>
+              {academyDisplayName}
+            </h2>
+            <p className="mt-0.5 text-[11px] font-semibold text-slate-500">PDF Mart Library</p>
+          </div>
+
+          {/* Collection / Course List (Auto-Synced Sidebar like MCQ Question Bank) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-xs font-black uppercase tracking-wider text-[#101B3F]">Collections</h3>
+              <span className="rounded-full bg-[#F5F0FF] px-2 py-0.5 text-[10px] font-black text-[#6D28D9]">
+                {collections.length}
+              </span>
+            </div>
+
+            <div className="mt-2.5 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollectionFilter('ALL');
+                  setSubjectFilter('ALL');
+                  if (activeTab !== 'library' && activeTab !== 'published' && activeTab !== 'drafts') {
+                    setActiveTab('library');
+                  }
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                  collectionFilter === 'ALL' && subjectFilter === 'ALL'
+                    ? 'bg-[#7C3AED] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 truncate">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">All Books</span>
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                    collectionFilter === 'ALL' && subjectFilter === 'ALL'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {localItems.length}
+                </span>
+              </button>
+
+              {collections.map((col) => {
+                const active = collectionFilter === col.id;
+                const count = localItems.filter((it) => it.collectionId === col.id).length;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => {
+                      setCollectionFilter(col.id);
+                      setSubjectFilter('ALL');
+                      setActiveTab('library');
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                      active
+                        ? 'bg-purple-50 text-[#7C3AED] ring-1 ring-purple-200'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <Folder className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#7C3AED]' : 'text-amber-500'}`} />
+                      <span className="truncate">{col.name}</span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[10px] font-black text-slate-500 ring-1 ring-slate-200">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => openCollectionModal()}
+                className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#D8C7FF] bg-[#FAF8FF] px-3 py-2 text-[11px] font-extrabold text-[#6D28D9] transition hover:bg-[#EDE6FF] cursor-pointer"
+              >
+                <FolderPlus className="h-3.5 w-3.5" /> New Collection
+              </button>
+            </div>
+
+            {subjects.length > 0 && (
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-slate-400">Subjects</p>
+                <div className="space-y-1">
+                  {subjects.slice(0, 8).map((subj) => {
+                    const active = subjectFilter === subj;
+                    const count = localItems.filter((it) => (it.subject || 'General') === subj).length;
+                    return (
+                      <button
+                        key={subj}
+                        type="button"
+                        onClick={() => {
+                          setSubjectFilter(active ? 'ALL' : subj);
+                          setCollectionFilter('ALL');
+                          setActiveTab('library');
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#101B3F] text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="truncate">{subj}</span>
+                        <span className={`text-[10px] font-bold ${active ? 'text-white/80' : 'text-slate-400'}`}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* ================= RIGHT MAIN WORKSPACE ================= */}
+        <div className="space-y-5 lg:col-span-9 xl:col-span-10 min-w-0">
+          {academyBannerUrl && (
+            <div className="relative h-28 sm:h-32 w-full overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#101B3F] shadow-2xs">
+              <img src={academyBannerUrl} alt={`${academyDisplayName} Banner`} className="h-full w-full object-cover" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#101B3F]/75 via-[#101B3F]/35 to-transparent" />
+              <div className="absolute inset-y-0 left-5 flex flex-col justify-center text-white">
+                <span className="w-fit rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-xs">
+                  ELTNOY MCQCast · PDF Mart
+                </span>
+                <p className="mt-1 text-lg font-black tracking-tight">{academyDisplayName}</p>
+              </div>
+            </div>
+          )}
+
       {/* 1. COMPACT HEADER */}
       <header className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1639,16 +1793,10 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setEditAllowDownload((v) => !v)}
-                className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
-                  editAllowDownload ? 'border-emerald-300 bg-emerald-50 text-[#059669]' : 'border-[#E5E7EB] text-slate-600'
-                }`}
-              >
-                <span>Download</span>
-                {editAllowDownload ? <Download className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-              </button>
+              <div className="flex items-center justify-between rounded-xl border border-purple-200 bg-purple-50/50 px-3 py-2 text-xs font-bold text-[#7C3AED]">
+                <span>Flipbook Only</span>
+                <Lock className="h-3.5 w-3.5" />
+              </div>
               <button
                 type="button"
                 onClick={() => setEditAllowPrint((v) => !v)}
@@ -1801,11 +1949,13 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           sizeBytes={previewItem.compressedSizeBytes}
           academyName={academyName || 'ELTNOY Academy'}
           isPrintable={Boolean(previewItem.allowPrint ?? previewItem.isPrintable)}
-          allowDownload={Boolean(previewItem.allowDownload)}
+          allowDownload={false}
           isTeacherPreview
           onClose={() => setPreviewItem(null)}
         />
       )}
+        </div>
+      </div>
     </div>
   );
 };

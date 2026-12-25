@@ -808,15 +808,13 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
                       {formatBytes(selectedBook.sizeBytes)}
                     </span>
                   ) : null}
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1 text-[#7C3AED]">
+                    <BookOpen className="h-3.5 w-3.5" /> Interactive 3D Flipbook
+                  </span>
                   <span className="inline-flex items-center gap-1 rounded-lg bg-[#F7F8FC] border border-[#E5E7EB] px-2.5 py-1">
                     {selectedBook.allowPrint ? <Printer className="h-3.5 w-3.5 text-[#059669]" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />}
-                    {selectedBook.allowPrint ? 'Print Allowed' : 'Reader Only'}
+                    {selectedBook.allowPrint ? 'Print Allowed' : 'Read Only'}
                   </span>
-                  {selectedBook.allowDownload && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[#059669]">
-                      <Download className="h-3.5 w-3.5" /> Downloadable
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -1008,7 +1006,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
           sizeBytes={readingBook.sizeBytes}
           academyName={channelName}
           isPrintable={readingBook.allowPrint}
-          allowDownload={readingBook.allowDownload}
+          allowDownload={false}
           initialPage={readingBook.rawPdfId ? progressMap.get(readingBook.rawPdfId)?.currentPage : undefined}
           onRequestPurchase={() => {
             const target = readingBook;

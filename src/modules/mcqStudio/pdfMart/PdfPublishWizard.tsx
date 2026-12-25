@@ -783,21 +783,15 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
                 </div>
               )}
 
-              {/* Permissions Grid */}
+              {/* Permissions Grid (Read-Only Flipbook — Download Disabled) */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setAllowDownload((v) => !v)}
-                  className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                    allowDownload ? 'border-emerald-300 bg-emerald-50/70' : 'border-[#E5E7EB] bg-white'
-                  }`}
-                >
+                <div className="flex items-center justify-between rounded-xl border border-purple-200 bg-purple-50/50 p-3.5 text-left">
                   <div>
-                    <p className="text-xs font-extrabold text-[#172033]">Download Permission</p>
-                    <p className="text-[11px] text-slate-500">{allowDownload ? 'Entitled students can download PDF' : 'Reader-only (download disabled)'}</p>
+                    <p className="text-xs font-extrabold text-[#101B3F]">Interactive Flipbook Only</p>
+                    <p className="text-[11px] text-slate-600">Book download is disabled for students</p>
                   </div>
-                  {allowDownload ? <Download className="h-4.5 w-4.5 text-[#059669]" /> : <Lock className="h-4.5 w-4.5 text-slate-400" />}
-                </button>
+                  <Lock className="h-4.5 w-4.5 text-[#7C3AED]" />
+                </div>
 
                 <button
                   type="button"

@@ -54,7 +54,47 @@ export interface PdfFlipbookReaderProps {
 
 type SidebarTab = 'none' | 'thumbnails' | 'toc' | 'search' | 'bookmarks';
 type ReaderMode = 'flipbook' | 'scroll';
-type ReaderTheme = 'dark' | 'light';
+type ReaderTheme = 'wood' | 'cream' | 'midnight' | 'light';
+
+const READER_BACKGROUNDS: Record<ReaderTheme, { label: string; swatch: string; stageClass: string; stageStyle?: React.CSSProperties; isDark: boolean; bookFrame: string }> = {
+  wood: {
+    label: 'Library Wood',
+    swatch: '#5C3A21',
+    stageClass: 'text-amber-50',
+    stageStyle: {
+      backgroundImage: 'radial-gradient(ellipse at 50% 35%, rgba(146, 98, 57, 0.42) 0%, rgba(58, 35, 20, 0.94) 68%, #21130A 100%)',
+    },
+    isDark: true,
+    bookFrame: 'border-[#7C5233]/70 bg-gradient-to-b from-[#3E2414] via-[#2C180D] to-[#1E1008] shadow-[0_28px_70px_rgba(0,0,0,0.65)]',
+  },
+  cream: {
+    label: 'Warm Paper',
+    swatch: '#EFE6D5',
+    stageClass: 'text-[#2C241B]',
+    stageStyle: {
+      backgroundImage: 'radial-gradient(circle at 50% 30%, #FAF5EB 0%, #EFE6D5 65%, #E4D7BF 100%)',
+    },
+    isDark: false,
+    bookFrame: 'border-[#CBB89D] bg-gradient-to-b from-[#7B5E42] via-[#5E452F] to-[#4A3523] shadow-[0_24px_60px_rgba(68,45,20,0.28)]',
+  },
+  midnight: {
+    label: 'Midnight',
+    swatch: '#131D42',
+    stageClass: 'text-white',
+    stageStyle: {
+      backgroundImage: 'radial-gradient(ellipse at 50% 25%, rgba(124, 58, 237, 0.25) 0%, rgba(16, 27, 63, 0.96) 60%, #070D1F 100%)',
+    },
+    isDark: true,
+    bookFrame: 'border-white/20 bg-gradient-to-b from-[#1A2756] via-[#101B3F] to-[#0B1228] shadow-[0_28px_70px_rgba(0,0,0,0.7)]',
+  },
+  light: {
+    label: 'Clean Studio',
+    swatch: '#F7F8FC',
+    stageClass: 'bg-[#F7F8FC] text-[#172033]',
+    isDark: false,
+    bookFrame: 'border-slate-300 bg-gradient-to-b from-[#334155] via-[#1E293B] to-[#0F172A] shadow-[0_24px_55px_rgba(15,23,42,0.22)]',
+  },
+};
 
 interface SearchMatch {
   page: number;
@@ -116,7 +156,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [spreadMode, setSpreadMode] = useState<'double' | 'single'>('double');
   const [readerMode, setReaderMode] = useState<ReaderMode>('flipbook');
-  const [readerTheme, setReaderTheme] = useState<ReaderTheme>('dark');
+  const [readerTheme, setReaderTheme] = useState<ReaderTheme>('wood');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
   const [autoFlip, setAutoFlip] = useState(false);
@@ -141,7 +181,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;
   const furthestVisiblePage = rightPageNum ?? currentPage;
   const watermarkText = `ELTNOY Technology · ${resolvedAcademy || 'ELTNOY Academy'}`;
-  const isDark = readerTheme === 'dark';
+  const activeBg = READER_BACKGROUNDS[readerTheme];
+  const isDark = activeBg.isDark;
 
   const showTempNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -286,7 +327,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       }
       if (dir && !reducedMotion && readerMode === 'flipbook') {
         setFlipDir(dir);
-        window.setTimeout(() => setFlipDir(null), 320);
+        window.setTimeout(() => setFlipDir(null), 620);
       }
       if (dir && soundEnabled) {
         playPageTurnSound();
@@ -340,9 +381,9 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && key === 's' && !resolvedDownloadable) {
+      if ((e.ctrlKey || e.metaKey) && key === 's') {
         e.preventDefault();
-        showTempNotice('Download is disabled by the creator for this publication.');
+        showTempNotice('Book download is disabled in ELTNOY PDF Mart reader.');
         return;
       }
       if ((e.ctrlKey || e.metaKey) && key === 'p' && !resolvedPrintable) {
@@ -539,24 +580,43 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Flipbook Reader: ${title}`}
-      onContextMenu={(e) => {
-        if (!resolvedDownloadable) e.preventDefault();
-      }}
-      className={`fixed inset-0 z-50 flex flex-col select-none ${
-        isDark ? 'bg-[#0B1228] text-white' : 'bg-[#F7F8FC] text-[#172033]'
-      }`}
+      onContextMenu={(e) => e.preventDefault()}
+      style={activeBg.stageStyle}
+      className={`fixed inset-0 z-50 flex flex-col select-none transition-colors duration-500 ${activeBg.stageClass}`}
     >
       <style>{`
         @keyframes eltnoyPageTurnNext {
-          0% { transform: perspective(2200px) rotateY(-16deg) scale(0.985); opacity: 0.72; }
-          100% { transform: perspective(2200px) rotateY(0deg) scale(1); opacity: 1; }
+          0% { transform: perspective(2400px) rotateY(-22deg) rotateX(2deg) scale(0.975); filter: brightness(0.92); }
+          45% { transform: perspective(2400px) rotateY(4deg) rotateX(0.6deg) scale(1.01); filter: brightness(1.03); }
+          100% { transform: perspective(2400px) rotateY(0deg) rotateX(0deg) scale(1); filter: brightness(1); }
         }
         @keyframes eltnoyPageTurnPrev {
-          0% { transform: perspective(2200px) rotateY(16deg) scale(0.985); opacity: 0.72; }
-          100% { transform: perspective(2200px) rotateY(0deg) scale(1); opacity: 1; }
+          0% { transform: perspective(2400px) rotateY(22deg) rotateX(2deg) scale(0.975); filter: brightness(0.92); }
+          45% { transform: perspective(2400px) rotateY(-4deg) rotateX(0.6deg) scale(1.01); filter: brightness(1.03); }
+          100% { transform: perspective(2400px) rotateY(0deg) rotateX(0deg) scale(1); filter: brightness(1); }
         }
-        .eltnoy-turn-next { animation: eltnoyPageTurnNext 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
-        .eltnoy-turn-prev { animation: eltnoyPageTurnPrev 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+        @keyframes eltnoyFlipLeafNext {
+          0% { transform: perspective(2200px) rotateY(0deg); opacity: 0.92; }
+          50% { transform: perspective(2200px) rotateY(-95deg); opacity: 0.85; }
+          100% { transform: perspective(2200px) rotateY(-180deg); opacity: 0; }
+        }
+        @keyframes eltnoyFlipLeafPrev {
+          0% { transform: perspective(2200px) rotateY(0deg); opacity: 0.92; }
+          50% { transform: perspective(2200px) rotateY(95deg); opacity: 0.85; }
+          100% { transform: perspective(2200px) rotateY(180deg); opacity: 0; }
+        }
+        @keyframes eltnoyBookFloat {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-4px); }
+        }
+        .eltnoy-turn-next { animation: eltnoyPageTurnNext 0.62s cubic-bezier(0.22, 1, 0.36, 1); transform-style: preserve-3d; }
+        .eltnoy-turn-prev { animation: eltnoyPageTurnPrev 0.62s cubic-bezier(0.22, 1, 0.36, 1); transform-style: preserve-3d; }
+        .eltnoy-leaf-next { transform-origin: left center; animation: eltnoyFlipLeafNext 0.6s cubic-bezier(0.42, 0, 0.22, 1) forwards; }
+        .eltnoy-leaf-prev { transform-origin: right center; animation: eltnoyFlipLeafPrev 0.6s cubic-bezier(0.42, 0, 0.22, 1) forwards; }
+        .eltnoy-book-float { animation: eltnoyBookFloat 5.5s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .eltnoy-book-float, .eltnoy-turn-next, .eltnoy-turn-prev, .eltnoy-leaf-next, .eltnoy-leaf-prev { animation: none !important; }
+        }
       `}</style>
 
       {/* Top Reader Toolbar */}
@@ -640,18 +700,52 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
             </button>
           )}
 
-          {/* Theme Toggle */}
-          <button
-            type="button"
-            onClick={() => setReaderTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            title={isDark ? 'Switch to Light Reader Theme' : 'Switch to Dark Reader Theme'}
-            aria-label="Toggle reader theme"
-            className={`rounded-xl border p-1.5 transition cursor-pointer ${
-              isDark ? 'border-white/15 bg-white/10 text-amber-300 hover:bg-white/20' : 'border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-100'
+          {/* Book Background Switcher (Wood / Cream / Midnight / Clean) */}
+          <div
+            className={`flex items-center gap-1 rounded-xl border px-1.5 py-1 ${
+              isDark ? 'border-white/15 bg-white/10' : 'border-[#E5E7EB] bg-slate-100'
             }`}
+            title="Change Book Background"
           >
-            {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          </button>
+            {(['wood', 'cream', 'midnight', 'light'] as const).map((bgKey) => {
+              const opt = READER_BACKGROUNDS[bgKey];
+              const active = readerTheme === bgKey;
+              return (
+                <button
+                  key={bgKey}
+                  type="button"
+                  onClick={() => setReaderTheme(bgKey)}
+                  title={`Background: ${opt.label}`}
+                  aria-label={`Set ${opt.label} background`}
+                  style={{ backgroundColor: opt.swatch }}
+                  className={`h-4 w-4 rounded-full border transition cursor-pointer ${
+                    active
+                      ? 'scale-110 border-[#7C3AED] ring-2 ring-[#7C3AED]/60'
+                      : 'border-white/50 opacity-75 hover:opacity-100'
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          {/* Auto Motion Flip Toggle */}
+          {hasStoredPdf && readerMode === 'flipbook' && pageCount > 1 && (
+            <button
+              type="button"
+              onClick={() => setAutoFlip((v) => !v)}
+              title={autoFlip ? 'Pause Auto-Flip Motion' : 'Start Automatic Page-Flip Motion'}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                autoFlip
+                  ? 'border-emerald-400 bg-[#059669] text-white shadow-xs'
+                  : isDark
+                    ? 'border-white/15 bg-white/10 text-slate-100 hover:bg-white/20'
+                    : 'border-[#E5E7EB] bg-white text-[#172033] hover:bg-slate-50'
+              }`}
+            >
+              {autoFlip ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{autoFlip ? 'Motion On' : 'Auto Motion'}</span>
+            </button>
+          )}
 
           {/* Optional Page-Turn Sound */}
           <button
@@ -669,17 +763,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           >
             {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
           </button>
-
-          {/* Download Button (Permission Controlled) */}
-          {resolvedDownloadable && hasFullAccess && pdfId ? (
-            <a
-              href={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/file?download=1`}
-              download
-              className="inline-flex items-center gap-1 rounded-xl bg-[#059669] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
-            >
-              <Download className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Download</span>
-            </a>
-          ) : null}
 
           {/* Print Button (Permission Controlled) */}
           {resolvedPrintable && (
@@ -1010,21 +1093,50 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                 </button>
 
                 <div
+                  className={flipDir ? '' : 'eltnoy-book-float'}
+                  style={{ perspective: '2400px' }}
+                >
+                <div
                   key={`${currentPage}-${effectiveSpread}`}
                   style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center' }}
-                  className={`relative flex items-stretch justify-center rounded-2xl border p-2 sm:p-3 shadow-2xl transition-transform duration-200 ${
-                    isDark ? 'border-white/15 bg-[#101B3F]' : 'border-[#E5E7EB] bg-slate-200/80'
-                  } ${flipDir === 'next' ? 'eltnoy-turn-next' : flipDir === 'prev' ? 'eltnoy-turn-prev' : ''}`}
+                  className={`relative flex items-stretch justify-center rounded-2xl border-2 p-2.5 sm:p-3.5 transition-all duration-300 ${activeBg.bookFrame} ${
+                    flipDir === 'next' ? 'eltnoy-turn-next' : flipDir === 'prev' ? 'eltnoy-turn-prev' : ''
+                  }`}
                 >
+                  {/* Realistic Stacked Paper Edges on Left & Right */}
                   <div
-                    className={`relative grid gap-0 overflow-hidden rounded-xl bg-white shadow-inner ${
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-3 left-1 w-1.5 rounded-l-sm bg-[repeating-linear-gradient(90deg,#e2e8f0_0px,#cbd5e1_1px,#f8fafc_2px)] opacity-85"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-3 right-1 w-1.5 rounded-r-sm bg-[repeating-linear-gradient(90deg,#f8fafc_0px,#cbd5e1_1px,#e2e8f0_2px)] opacity-85"
+                  />
+
+                  <div
+                    className={`relative grid gap-0 overflow-hidden rounded-lg bg-[#FFFDF9] shadow-inner ${
                       effectiveSpread === 'double' && rightPageNum ? 'grid-cols-2' : 'grid-cols-1'
                     }`}
                   >
+                    {/* Realistic Center Book Spine Crease */}
                     {effectiveSpread === 'double' && rightPageNum && (
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 left-1/2 z-30 w-5 -translate-x-1/2 bg-gradient-to-r from-transparent via-slate-900/20 to-transparent"
+                        className="pointer-events-none absolute inset-y-0 left-1/2 z-30 w-7 -translate-x-1/2 bg-gradient-to-r from-transparent via-slate-950/30 to-transparent"
+                      />
+                    )}
+
+                    {/* Animated 3D Turning Page Leaf Overlay */}
+                    {flipDir === 'next' && (
+                      <div
+                        aria-hidden="true"
+                        className="eltnoy-leaf-next pointer-events-none absolute inset-y-0 right-0 z-40 w-1/2 bg-gradient-to-l from-amber-50/95 via-white/90 to-slate-300/80 shadow-[-16px_0_32px_rgba(0,0,0,0.28)]"
+                      />
+                    )}
+                    {flipDir === 'prev' && (
+                      <div
+                        aria-hidden="true"
+                        className="eltnoy-leaf-prev pointer-events-none absolute inset-y-0 left-0 z-40 w-1/2 bg-gradient-to-r from-amber-50/95 via-white/90 to-slate-300/80 shadow-[16px_0_32px_rgba(0,0,0,0.28)]"
                       />
                     )}
 
@@ -1078,7 +1190,32 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                         </div>
                       </div>
                     ))}
+
+                    {/* Interactive Clickable Page-Turn Corners */}
+                    {currentPage > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => { setAutoFlip(false); handlePrev(); }}
+                        title="Flip to previous page"
+                        aria-label="Flip to previous page"
+                        className="group/corner absolute bottom-0 left-0 z-30 h-14 w-14 cursor-pointer focus:outline-none"
+                      >
+                        <span className="block h-full w-full rounded-tr-2xl bg-gradient-to-tr from-slate-900/20 via-white/70 to-transparent opacity-0 transition-all duration-200 group-hover/corner:opacity-100 group-hover/corner:scale-110" />
+                      </button>
+                    )}
+                    {currentPage + stepSize <= pageCount && (
+                      <button
+                        type="button"
+                        onClick={() => { setAutoFlip(false); handleNext(); }}
+                        title="Flip to next page"
+                        aria-label="Flip to next page"
+                        className="group/corner absolute bottom-0 right-0 z-30 h-14 w-14 cursor-pointer focus:outline-none"
+                      >
+                        <span className="block h-full w-full rounded-tl-2xl bg-gradient-to-tl from-slate-900/20 via-white/70 to-transparent opacity-0 transition-all duration-200 group-hover/corner:opacity-100 group-hover/corner:scale-110" />
+                      </button>
+                    )}
                   </div>
+                </div>
                 </div>
 
                 <button

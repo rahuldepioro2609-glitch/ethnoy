@@ -6653,6 +6653,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <PdfMartTeacherWorkspace
                 items={pdfMartItems}
                 academyName={myChannel?.channelName || teacherAccount?.channelName || 'ELTNOY Academy'}
+                academyLogoUrl={academyCustomLogoUrl || myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
                 academyBannerUrl={academyBannerUrl}
                 martBusy={martBusy}
                 martMode={martMode}
