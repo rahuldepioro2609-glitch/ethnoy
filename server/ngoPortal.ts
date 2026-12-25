@@ -251,6 +251,29 @@ function generateUniqueCode(prefix: string): string {
   return `${prefix}-${year}-${suffix}`;
 }
 
+function derivePaymentRefPrefix(purpose: string): string {
+  const p = String(purpose || '').trim().toLowerCase();
+  if (p.startsWith('job fee') || p.includes('job application') || p.includes('recruitment')) return 'JOB';
+  if (p.includes('scholarship')) return 'SCH';
+  if (p.includes('free education')) return 'EDU';
+  if (p.includes('membership')) return 'MEM';
+  if (p.includes('volunteer')) return 'VOL';
+  if (p.includes('partnership') || p.includes('collaboration')) return 'PRT';
+  if (p.includes('internship')) return 'INT';
+  return 'DON';
+}
+
+const PURE_DONATION_SQL_FILTER = `
+  COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Scholarship%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Free Education%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Membership%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Volunteer%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Partnership%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Collaboration%'
+  AND COALESCE(purpose, '') NOT ILIKE '%Internship%'
+`;
+
 function getSessionTokenFromCookie(request: Request): string | undefined {
   return request.headers.cookie
     ?.split(';')
@@ -1464,7 +1487,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const id = randomUUID();
-    const donationCode = generateUniqueCode('DON');
+    const donationCode = generateUniqueCode(derivePaymentRefPrefix(purpose));
     const legacyPaymentRef = `NGO-DON-${normalizedUtr}`;
     const existingWallet = await database.query(
       'SELECT 1 FROM institute_wallet_entries WHERE payment_reference = $1 LIMIT 1',
@@ -3728,7 +3751,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ),
       database.query('SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1', [instituteId]),
       database.query(
-        `SELECT program_type, status, COUNT(*)::int AS total
+        `SELECT program_type, status, COUNT(*)::int AS total,
+                COALESCE(SUM(fee_paise), 0)::bigint AS total_fee_paise,
+                COUNT(*) FILTER (WHERE fee_paise > 0)::int AS paid_count
          FROM ngo_program_applications WHERE institute_id = $1
          GROUP BY program_type, status`,
         [instituteId],
@@ -3746,7 +3771,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
          FROM ngo_donations
          WHERE institute_id = $1
            AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
-           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
+           AND ${PURE_DONATION_SQL_FILTER}`,
         [instituteId],
       ),
       database.query(
@@ -3765,16 +3790,36 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     let scholarshipApplications = 0;
     let freeEducationApplications = 0;
     let jobApplications = 0;
+    let jobFeesPaise = 0;
+    let jobFeesPaidCount = 0;
+    let scholarshipFeesPaise = 0;
+    let scholarshipFeesPaidCount = 0;
+    let freeEducationFeesPaise = 0;
     let pendingApprovals = 0;
     for (const r of apps.rows) {
       const count = Number(r.total || 0);
-      if (r.program_type === 'scholarship') scholarshipApplications += count;
-      if (r.program_type === 'free_education') freeEducationApplications += count;
-      if (r.program_type === 'job') jobApplications += count;
+      const feePaise = Number(r.total_fee_paise || 0);
+      const paidCount = Number(r.paid_count || 0);
+      if (r.program_type === 'scholarship') {
+        scholarshipApplications += count;
+        scholarshipFeesPaise += feePaise;
+        scholarshipFeesPaidCount += paidCount;
+      }
+      if (r.program_type === 'free_education') {
+        freeEducationApplications += count;
+        freeEducationFeesPaise += feePaise;
+      }
+      if (r.program_type === 'job') {
+        jobApplications += count;
+        jobFeesPaise += feePaise;
+        jobFeesPaidCount += paidCount;
+      }
       if (r.status === 'submitted' || r.status === 'under_review') pendingApprovals += count;
     }
     pendingApprovals += Number(students.rows[0]?.pending ?? 0) + Number(volunteers.rows[0]?.pending ?? 0);
     const contactEnquiries = enquiries.rows.reduce((sum, r) => sum + Number(r.total || 0), 0);
+    const totalDonationsPaise = Number(donations.rows[0]?.verified_paise ?? 0);
+    const grandTotalFundPaise = jobFeesPaise + scholarshipFeesPaise + freeEducationFeesPaise + totalDonationsPaise;
     response.set('Cache-Control', 'no-store').json({
       overview: {
         totalStudents: Number(students.rows[0]?.total ?? 0),
@@ -3783,11 +3828,17 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         scholarshipApplications,
         freeEducationApplications,
         jobApplications,
+        jobFeesPaise,
+        jobFeesPaidCount,
+        scholarshipFeesPaise,
+        scholarshipFeesPaidCount,
+        freeEducationFeesPaise,
+        grandTotalFundPaise,
         contactEnquiries,
         pendingApprovals,
         totalDonationsCount: Number(donations.rows[0]?.total_count ?? 0),
         verifiedDonationsCount: Number(donations.rows[0]?.verified_count ?? 0),
-        totalDonationsPaise: Number(donations.rows[0]?.verified_paise ?? 0),
+        totalDonationsPaise,
         teamMembersCount: Number(team.rows[0]?.total ?? 0),
         storiesCount: Number(stories.rows[0]?.total ?? 0),
         updatesCount: Number(updates.rows[0]?.total ?? 0),
@@ -4259,7 +4310,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: 'Minimum payment amount is ₹1 (100 paise).' });
       return;
     }
-    const donationCode = generateUniqueCode('DON');
+    const donationCode = generateUniqueCode(derivePaymentRefPrefix(purpose));
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
     const rzpEndpoint = 'https://api.razorpay.com/v1/orders';
     const rzpHeaders = {
@@ -4585,7 +4636,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
        FROM ngo_donations
        WHERE institute_id = $1
          AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
-         AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'
+         AND ${PURE_DONATION_SQL_FILTER}
        ORDER BY created_at DESC
        LIMIT 200`,
       [instituteId],
@@ -5230,7 +5281,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT COUNT(*)::int AS total_count, COALESCE(SUM(CASE WHEN status = 'verified' THEN amount_paise ELSE 0 END), 0)::bigint AS verified_paise
          FROM ngo_donations
          WHERE institute_id = $1
-           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
+           AND ${PURE_DONATION_SQL_FILTER}`,
         [staff.instituteId],
       ),
     ]);
@@ -7276,7 +7327,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
          FROM ngo_donations
          WHERE institute_id = $1
            AND status = 'verified'
-           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'
+           AND ${PURE_DONATION_SQL_FILTER}
          ORDER BY created_at DESC
          LIMIT 16`,
         [institute.instituteId],
@@ -7290,7 +7341,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
          FROM ngo_donations
          WHERE institute_id = $1
            AND status = 'verified'
-           AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
+           AND ${PURE_DONATION_SQL_FILTER}`,
         [institute.instituteId],
       ),
     ]);

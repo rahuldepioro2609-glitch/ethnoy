@@ -201,7 +201,14 @@ async function computeLiveMetrics(
        FROM ngo_donations
        WHERE institute_id = $1
          AND status = 'verified'
-         AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'`,
+         AND COALESCE(purpose, '') NOT ILIKE 'Job Fee:%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Scholarship%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Free Education%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Membership%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Volunteer%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Partnership%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Collaboration%'
+         AND COALESCE(purpose, '') NOT ILIKE '%Internship%'`,
       [instituteId],
     ).catch(() => ({ rows: [{ cnt: 0, total_paise: 0 }] as Row[] })),
     db.query(
