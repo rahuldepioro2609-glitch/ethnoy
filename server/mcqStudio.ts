@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { authenticateRequest, requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
 import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
+import { evaluatePdfAccess, HttpError, registerPdfMartV2Routes } from './pdfMart.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
@@ -275,15 +276,7 @@ function isHttpProtocolUrl(raw: string): boolean {
   }
 }
 
-class HttpError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-    public readonly code: string,
-  ) {
-    super(message);
-  }
-}
+// HttpError is imported from ./pdfMart.js so instanceof HttpError matches across both routers.
 
 const isSchemaMissing = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code));
@@ -525,6 +518,9 @@ function mapPdfMartRow(r: Row, metaOrPrintable: Partial<PdfMartMeta> | boolean =
         coverImageUrl: String(metaOrPrintable.coverImageUrl ?? ''),
         batchName: String(metaOrPrintable.batchName ?? ''),
       };
+  const resolvedAllowPrint = typeof r.allow_print === 'boolean' ? Boolean(r.allow_print) || meta.isPrintable : meta.isPrintable;
+  const resolvedAuthor = String(r.author_name || meta.authorName || '');
+  const resolvedCover = String(r.cover_image_url || meta.coverImageUrl || '');
   return {
     id: String(r.id),
     teacherId: String(r.teacher_id),
@@ -539,10 +535,22 @@ function mapPdfMartRow(r: Row, metaOrPrintable: Partial<PdfMartMeta> | boolean =
     compressedSizeBytes: Number(r.compressed_size_bytes ?? 0),
     compressionRatioPercent: Number(r.compression_ratio_percent ?? 0),
     isActive: Boolean(r.is_active),
-    isPrintable: meta.isPrintable,
-    authorName: meta.authorName,
-    coverImageUrl: meta.coverImageUrl,
+    isPrintable: resolvedAllowPrint,
+    allowPrint: resolvedAllowPrint,
+    allowDownload: Boolean(r.allow_download),
+    authorName: resolvedAuthor,
+    coverImageUrl: resolvedCover,
     batchName: meta.batchName,
+    examCategory: String(r.exam_category ?? ''),
+    language: String(r.language ?? 'English'),
+    tags: Array.isArray(r.tags_json) ? r.tags_json.map(String) : [],
+    collectionId: r.collection_id ? String(r.collection_id) : null,
+    pageCount: Number(r.page_count ?? 0),
+    previewPageLimit: Number(r.preview_page_limit ?? 3),
+    visibility: String(r.visibility ?? 'public'),
+    studentAccess: String(r.student_access ?? 'all'),
+    viewCount: Number(r.view_count ?? 0),
+    readerCount: Number(r.reader_count ?? 0),
     createdAt: iso(r.created_at) ?? '',
     updatedAt: iso(r.updated_at) ?? '',
   };
@@ -1425,21 +1433,62 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  // Public Compressed PDF Mart File Stream
+  const resolvePdfActor = async (request: Request) => {
+    const teacher = await loadTeacherFromCookie(request).catch(() => null);
+    if (teacher) return { id: teacher.id, email: teacher.email, displayName: teacher.fullName, isTeacher: true };
+    const student = await loadStudentFromCookie(request).catch(() => null);
+    if (student) return { id: student.id, email: student.email, displayName: student.fullName, isStudent: true };
+    const portalUser = (request as AuthenticatedRequest).user;
+    if (portalUser?.id) return { id: String(portalUser.id), email: String(portalUser.loginId ?? ''), displayName: String(portalUser.name ?? '') };
+    return null;
+  };
+
+  const checkPdfPaidEntitlement = async (actorId: string | undefined, pdfId: string): Promise<boolean> => {
+    if (!actorId) return false;
+    try {
+      const { rows } = await database.query(
+        `SELECT 1 FROM mcq_studio_pdf_purchases WHERE student_id = $1 AND pdf_id = $2 AND status = 'paid' LIMIT 1`,
+        [actorId, pdfId],
+      );
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
+  };
+
+  // Public Compressed PDF Mart File Stream (Server-Side Access & Download Permission Enforced)
   router.get('/public/mcq-studio/pdf-mart/:id/file', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     const { rows } = await database.query(
-      `SELECT id, teacher_id, title, storage_key, is_active FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
+      `SELECT id, teacher_id, title, storage_key, is_active, default_price_paise,
+              COALESCE(preview_page_limit, 3) AS preview_page_limit,
+              COALESCE(allow_download, false) AS allow_download
+         FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
       [id],
     );
     const row = rows[0];
     if (!row || !row.storage_key) throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
-    if (!row.is_active) {
-      const teacher = await loadTeacherFromCookie(request).catch(() => null);
-      if (!teacher || teacher.id !== String(row.teacher_id)) {
-        throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
-      }
+    const actor = await resolvePdfActor(request);
+    const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
+    const access = evaluatePdfAccess({
+      isActive: Boolean(row.is_active),
+      pricePaise: Number(row.default_price_paise ?? 0),
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      allowDownload: Boolean(row.allow_download),
+      teacherId: String(row.teacher_id),
+      actorId: actor?.id,
+      hasPaidEntitlement: hasPaid,
+    });
+    if (!access.canViewMetadata) {
+      throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
+    }
+    const wantsDownload = String(request.query.download ?? '') === '1';
+    if (!access.hasFullAccess) {
+      throw new HttpError(403, 'Purchase this publication to access the full PDF.', 'PAYMENT_REQUIRED');
+    }
+    if (wantsDownload && !access.canDownload) {
+      throw new HttpError(403, 'Download is disabled by the creator for this publication.', 'DOWNLOAD_DISABLED');
     }
     const storageKey = path.basename(String(row.storage_key));
     const filePath = path.join(pdfMartDir(), storageKey);
@@ -1452,8 +1501,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const safeName = String(row.title ?? 'notes').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'notes';
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('Content-Length', String(stat.size));
-    response.setHeader('Content-Disposition', `inline; filename="${safeName}.pdf"`);
-    response.setHeader('Cache-Control', row.is_active ? 'public, max-age=3600' : 'private, no-store');
+    response.setHeader('Content-Disposition', `${wantsDownload ? 'attachment' : 'inline'}; filename="${safeName}.pdf"`);
+    response.setHeader('Cache-Control', 'private, no-store');
     const stream = createReadStream(filePath);
     response.on('close', () => {
       if (!stream.destroyed) stream.destroy();
@@ -1465,78 +1514,141 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     stream.pipe(response);
   }));
 
-  // Public Flipbook Metadata (page count, academy watermark name, printable permission)
+  // Public Flipbook Metadata (page count, entitlement, reading progress, bookmarks, permissions)
   router.get('/public/mcq-studio/pdf-mart/:id/pages', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     const { rows } = await database.query(
-      `SELECT p.id, p.teacher_id, p.title, p.storage_key, p.is_active,
-              COALESCE(c.channel_name, u.full_name, 'ELTNOY Academy') AS academy_name
+      `SELECT p.id, p.teacher_id, p.title, p.storage_key, p.is_active, p.default_price_paise,
+              COALESCE(p.page_count, 0) AS page_count,
+              COALESCE(p.preview_page_limit, 3) AS preview_page_limit,
+              COALESCE(p.allow_download, false) AS allow_download,
+              COALESCE(p.allow_print, false) AS allow_print,
+              COALESCE(c.channel_name, t.full_name, u.display_name, 'ELTNOY Academy') AS academy_name
          FROM mcq_studio_pdf_mart p
          LEFT JOIN mcq_studio_channels c ON c.user_id = p.teacher_id
-         LEFT JOIN mcq_studio_users u ON u.id = p.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = p.teacher_id
+         LEFT JOIN users u ON u.id = p.teacher_id
         WHERE p.id = $1
         LIMIT 1`,
       [id],
     );
     const row = rows[0];
     if (!row) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
-    if (!row.is_active) {
-      const teacher = await loadTeacherFromCookie(request).catch(() => null);
-      if (!teacher || teacher.id !== String(row.teacher_id)) {
-        throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
-      }
+    const actor = await resolvePdfActor(request);
+    const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
+    const access = evaluatePdfAccess({
+      isActive: Boolean(row.is_active),
+      pricePaise: Number(row.default_price_paise ?? 0),
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      allowDownload: Boolean(row.allow_download),
+      teacherId: String(row.teacher_id),
+      actorId: actor?.id,
+      hasPaidEntitlement: hasPaid,
+    });
+    if (!access.canViewMetadata) {
+      throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     }
+    // Increment real view counter asynchronously
+    database.query(`UPDATE mcq_studio_pdf_mart SET view_count = COALESCE(view_count, 0) + 1 WHERE id = $1`, [id]).catch(() => {});
+
     const metaRes = await database.query(
       `SELECT description FROM mcq_studio_mart_folders
         WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2
         LIMIT 1`,
       [String(row.teacher_id), id],
     );
-    const isPrintable = metaRes.rows[0] ? parsePdfMetaRow(metaRes.rows[0].description).isPrintable : false;
+    const metaPrintable = metaRes.rows[0] ? parsePdfMetaRow(metaRes.rows[0].description).isPrintable : false;
+    const isPrintable = Boolean(row.allow_print) || metaPrintable;
     let hasStoredPdf = false;
-    let pageCount = 0;
+    let pageCount = Number(row.page_count ?? 0);
     if (row.storage_key) {
       const filePath = path.join(pdfMartDir(), path.basename(String(row.storage_key)));
       try {
         const st = await fs.stat(filePath);
         if (st.size > 0) {
           hasStoredPdf = true;
-          pageCount = await getPdfPageCount(filePath);
+          if (pageCount <= 0) {
+            pageCount = await getPdfPageCount(filePath);
+            if (pageCount > 0) {
+              database.query(`UPDATE mcq_studio_pdf_mart SET page_count = $2 WHERE id = $1`, [id, pageCount]).catch(() => {});
+            }
+          }
         }
       } catch {
         hasStoredPdf = false;
       }
     }
-    response.set('Cache-Control', row.is_active ? 'public, max-age=300' : 'private, no-store').json({
+    let readingProgress: { currentPage: number; progressPercent: number } | null = null;
+    let bookmarks: Array<{ id: string; pageNumber: number; label: string }> = [];
+    if (actor?.id) {
+      const [prRes, bmRes] = await Promise.all([
+        database.query(`SELECT current_page, progress_percent FROM mcq_studio_pdf_reading_progress WHERE student_id = $1 AND pdf_id = $2 LIMIT 1`, [actor.id, id]).catch(() => ({ rows: [] })),
+        database.query(`SELECT id, page_number, label FROM mcq_studio_pdf_bookmarks WHERE student_id = $1 AND pdf_id = $2 AND is_deleted = false ORDER BY page_number ASC`, [actor.id, id]).catch(() => ({ rows: [] })),
+      ]);
+      if (prRes.rows[0]) {
+        readingProgress = {
+          currentPage: Number(prRes.rows[0].current_page ?? 1),
+          progressPercent: Number(prRes.rows[0].progress_percent ?? 0),
+        };
+      }
+      bookmarks = bmRes.rows.map((b) => ({
+        id: String(b.id),
+        pageNumber: Number(b.page_number ?? 1),
+        label: String(b.label ?? ''),
+      }));
+    }
+    response.set('Cache-Control', 'private, no-store').json({
       id: String(row.id),
       title: String(row.title),
       academyName: String(row.academy_name || 'ELTNOY Academy'),
       isPrintable,
+      allowPrint: isPrintable,
+      allowDownload: access.canDownload,
+      hasFullAccess: access.hasFullAccess,
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      maxAllowedPage: access.maxAllowedPage,
+      pricePaise: Number(row.default_price_paise ?? 0),
       hasStoredPdf,
       pageCount,
+      readingProgress,
+      bookmarks,
     });
   }));
 
-  // Public Flipbook Rendered Page Image (JPEG cached on disk — students never get raw PDF binary)
+  // Public Flipbook Rendered Page Image (Enforces Paid Preview Limit Server-Side)
   router.get('/public/mcq-studio/pdf-mart/:id/page/:pageNum', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '').trim();
     const pageNum = parseInt(String(request.params.pageNum ?? ''), 10);
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
-    if (!Number.isFinite(pageNum) || pageNum < 1 || pageNum > 500) {
+    if (!Number.isFinite(pageNum) || pageNum < 1 || pageNum > 1000) {
       throw new HttpError(400, 'Invalid page number.', 'INVALID_PAGE');
     }
     const { rows } = await database.query(
-      `SELECT id, teacher_id, storage_key, is_active FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
+      `SELECT id, teacher_id, storage_key, is_active, default_price_paise,
+              COALESCE(preview_page_limit, 3) AS preview_page_limit,
+              COALESCE(allow_download, false) AS allow_download
+         FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
       [id],
     );
     const row = rows[0];
     if (!row || !row.storage_key) throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
-    if (!row.is_active) {
-      const teacher = await loadTeacherFromCookie(request).catch(() => null);
-      if (!teacher || teacher.id !== String(row.teacher_id)) {
-        throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
-      }
+    const actor = await resolvePdfActor(request);
+    const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
+    const access = evaluatePdfAccess({
+      isActive: Boolean(row.is_active),
+      pricePaise: Number(row.default_price_paise ?? 0),
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      allowDownload: Boolean(row.allow_download),
+      teacherId: String(row.teacher_id),
+      actorId: actor?.id,
+      hasPaidEntitlement: hasPaid,
+    });
+    if (!access.canViewMetadata) {
+      throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
+    }
+    if (access.maxAllowedPage !== null && pageNum > access.maxAllowedPage) {
+      throw new HttpError(403, 'Sample preview limit reached. Purchase this publication to unlock all pages.', 'PREVIEW_LIMIT_REACHED');
     }
     const pdfPath = path.join(pdfMartDir(), path.basename(String(row.storage_key)));
     try {
@@ -4152,27 +4264,45 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   const pdfMartCreateSchema = z.object({
     title: z.string().trim().min(2, 'Enter a PDF title').max(160),
     subject: z.string().trim().min(1).max(80).optional().default('General'),
-    description: z.string().trim().max(600).optional().default(''),
+    description: z.string().trim().max(1200).optional().default(''),
     fileUrl: z.string().trim().min(4, 'Enter a valid PDF or Drive URL').max(1200),
     priceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
     isActive: z.boolean().optional().default(true),
     isPrintable: z.boolean().optional().default(false),
+    allowPrint: z.boolean().optional(),
+    allowDownload: z.boolean().optional().default(false),
     authorName: z.string().trim().max(120).optional().default(''),
-    coverImageUrl: z.string().trim().max(450_000).optional().default(''),
+    coverImageUrl: z.string().trim().max(600_000).optional().default(''),
     batchName: z.string().trim().max(80).optional().default(''),
+    examCategory: z.string().trim().max(80).optional().default(''),
+    language: z.string().trim().max(40).optional().default('English'),
+    tags: z.array(z.string().trim().max(40)).max(15).optional().default([]),
+    collectionId: z.string().trim().max(80).nullable().optional(),
+    previewPageLimit: z.coerce.number().int().min(0).max(50).optional().default(3),
+    visibility: z.enum(['public', 'unlisted', 'students_only', 'private']).optional().default('public'),
+    studentAccess: z.enum(['all', 'enrolled', 'purchasers']).optional().default('all'),
   }).strict();
 
   const pdfMartUpdateSchema = z.object({
     title: z.string().trim().min(2).max(160).optional(),
     subject: z.string().trim().min(1).max(80).optional(),
-    description: z.string().trim().max(600).optional(),
+    description: z.string().trim().max(1200).optional(),
     fileUrl: z.string().trim().min(4).max(1200).optional(),
     priceInr: z.coerce.number().min(0).max(50_000).optional(),
     isActive: z.boolean().optional(),
     isPrintable: z.boolean().optional(),
+    allowPrint: z.boolean().optional(),
+    allowDownload: z.boolean().optional(),
     authorName: z.string().trim().max(120).optional(),
-    coverImageUrl: z.string().trim().max(450_000).optional(),
+    coverImageUrl: z.string().trim().max(600_000).optional(),
     batchName: z.string().trim().max(80).optional(),
+    examCategory: z.string().trim().max(80).optional(),
+    language: z.string().trim().max(40).optional(),
+    tags: z.array(z.string().trim().max(40)).max(15).optional(),
+    collectionId: z.string().trim().max(80).nullable().optional(),
+    previewPageLimit: z.coerce.number().int().min(0).max(50).optional(),
+    visibility: z.enum(['public', 'unlisted', 'students_only', 'private']).optional(),
+    studentAccess: z.enum(['all', 'enrolled', 'purchasers']).optional(),
   }).strict();
 
   router.get('/mcq-studio/question-bank', requireMcqAuth, asyncRoute(async (request, response) => {
@@ -4627,15 +4757,41 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return next;
   };
 
+  // Register PDF Mart V2 static & student routes BEFORE /:id parameterized routes
+  registerPdfMartV2Routes({
+    router,
+    database,
+    publicLimiter,
+    writeLimiter,
+    requireMcqAuth,
+    asyncRoute,
+    userOf,
+    resolveActorFromCookies: resolvePdfActor,
+    pdfMartDir,
+    compressPdfWithGhostscript: async (inPath, outPath, origBytes) => {
+      const res = await compressPdfWithGhostscript(inPath, outPath, origBytes);
+      return res.engine !== 'passthrough';
+    },
+    getPdfPageCount,
+    renderPdfPageJpeg,
+  });
+
   router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const [pdfRes, metaMap] = await Promise.all([
       database.query(
-        `SELECT * FROM mcq_studio_pdf_mart
-          WHERE teacher_id = $1
-          ORDER BY updated_at DESC, created_at DESC
+        `SELECT p.*,
+                (SELECT COUNT(DISTINCT rp.student_id)::int FROM mcq_studio_pdf_reading_progress rp WHERE rp.pdf_id = p.id) AS reader_count
+           FROM mcq_studio_pdf_mart p
+          WHERE p.teacher_id = $1
+          ORDER BY p.updated_at DESC, p.created_at DESC
           LIMIT 200`,
         [user.id],
+      ).catch(() =>
+        database.query(
+          `SELECT * FROM mcq_studio_pdf_mart WHERE teacher_id = $1 ORDER BY updated_at DESC, created_at DESC LIMIT 200`,
+          [user.id],
+        ),
       ),
       loadPdfMetaMap(user.id),
     ]);
@@ -4649,15 +4805,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const data = parseBody(pdfMartCreateSchema, request);
     const id = `mcqp-${randomUUID().slice(0, 12)}`;
     const pricePaise = Math.round(data.priceInr * 100);
+    const allowPrint = data.allowPrint ?? Boolean(data.isPrintable);
     const { rows } = await database.query(
       `INSERT INTO mcq_studio_pdf_mart (
-         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent, is_active
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent, is_active,
+         author_name, exam_category, language, tags_json, collection_id, cover_image_url,
+         preview_page_limit, allow_download, allow_print, visibility, student_access
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20)
        RETURNING *`,
-      [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT, data.isActive !== false],
+      [
+        id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT, data.isActive !== false,
+        data.authorName || '', data.examCategory || '', data.language || 'English', JSON.stringify(data.tags ?? []), data.collectionId ?? null, data.coverImageUrl || '',
+        data.previewPageLimit ?? 3, Boolean(data.allowDownload), allowPrint, data.visibility || 'public', data.studentAccess || 'all',
+      ],
     );
     const meta = await upsertPdfMeta(user.id, id, {
-      isPrintable: Boolean(data.isPrintable),
+      isPrintable: allowPrint,
       authorName: data.authorName || '',
       coverImageUrl: data.coverImageUrl || '',
       batchName: data.batchName || '',
@@ -4766,13 +4929,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
 
       const comp = await compressPdfWithGhostscript(tmpInputPath, finalOutputPath, receivedBytes);
+      const pageCount = await getPdfPageCount(finalOutputPath).catch(() => 0);
       const fileUrl = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(id)}/file`;
 
       const { rows } = await database.query(
         `INSERT INTO mcq_studio_pdf_mart (
            id, teacher_id, title, subject, description, file_url, default_price_paise,
-           platform_commission_percent, storage_key, original_size_bytes, compressed_size_bytes, compression_ratio_percent
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           platform_commission_percent, storage_key, original_size_bytes, compressed_size_bytes, compression_ratio_percent,
+           author_name, page_count, allow_print
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
          RETURNING *`,
         [
           id,
@@ -4787,6 +4952,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           receivedBytes,
           comp.finalBytes,
           comp.savedPercent,
+          rawAuthor,
+          pageCount,
+          isPrintable,
         ],
       );
 
@@ -4799,6 +4967,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         authorName: rawAuthor,
         batchName: rawBatch,
       });
+      // Pre-warm Page 1 cover thumbnail asynchronously
+      renderPdfPageJpeg(finalOutputPath, id, 1).catch(() => {});
 
       response.status(201).json({
         item: mapPdfMartRow(rows[0], meta),
@@ -4808,6 +4978,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           originalSizeBytes: receivedBytes,
           compressedSizeBytes: comp.finalBytes,
           savedPercent: comp.savedPercent,
+          pageCount,
           engine: comp.engine,
         },
       });
@@ -4830,6 +5001,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
     const cur = existing.rows[0];
     if (!cur) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    const nextAllowPrint = typeof data.allowPrint === 'boolean'
+      ? data.allowPrint
+      : typeof data.isPrintable === 'boolean'
+        ? data.isPrintable
+        : Boolean(cur.allow_print);
 
     const { rows } = await database.query(
       `UPDATE mcq_studio_pdf_mart
@@ -4839,6 +5015,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               file_url = $5,
               default_price_paise = $6,
               is_active = $7,
+              author_name = $9,
+              exam_category = $10,
+              language = $11,
+              tags_json = $12::jsonb,
+              collection_id = $13,
+              cover_image_url = $14,
+              preview_page_limit = $15,
+              allow_download = $16,
+              allow_print = $17,
+              visibility = $18,
+              student_access = $19,
               updated_at = NOW()
         WHERE id = $1 AND teacher_id = $8
         RETURNING *`,
@@ -4851,17 +5038,29 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         typeof data.priceInr === 'number' ? Math.round(data.priceInr * 100) : Number(cur.default_price_paise ?? 0),
         typeof data.isActive === 'boolean' ? data.isActive : Boolean(cur.is_active),
         user.id,
+        data.authorName !== undefined ? data.authorName : String(cur.author_name ?? ''),
+        data.examCategory !== undefined ? data.examCategory : String(cur.exam_category ?? ''),
+        data.language !== undefined ? data.language : String(cur.language ?? 'English'),
+        JSON.stringify(data.tags !== undefined ? data.tags : (Array.isArray(cur.tags_json) ? cur.tags_json : [])),
+        data.collectionId !== undefined ? data.collectionId : (cur.collection_id ? String(cur.collection_id) : null),
+        data.coverImageUrl !== undefined ? data.coverImageUrl : String(cur.cover_image_url ?? ''),
+        typeof data.previewPageLimit === 'number' ? data.previewPageLimit : Number(cur.preview_page_limit ?? 3),
+        typeof data.allowDownload === 'boolean' ? data.allowDownload : Boolean(cur.allow_download),
+        nextAllowPrint,
+        data.visibility !== undefined ? data.visibility : String(cur.visibility ?? 'public'),
+        data.studentAccess !== undefined ? data.studentAccess : String(cur.student_access ?? 'all'),
       ],
     );
     let pdfMeta: PdfMartMeta;
     if (
       typeof data.isPrintable === 'boolean' ||
+      typeof data.allowPrint === 'boolean' ||
       data.authorName !== undefined ||
       data.coverImageUrl !== undefined ||
       data.batchName !== undefined
     ) {
       pdfMeta = await upsertPdfMeta(user.id, id, {
-        ...(typeof data.isPrintable === 'boolean' ? { isPrintable: data.isPrintable } : {}),
+        isPrintable: nextAllowPrint,
         ...(data.authorName !== undefined ? { authorName: data.authorName } : {}),
         ...(data.coverImageUrl !== undefined ? { coverImageUrl: data.coverImageUrl } : {}),
         ...(data.batchName !== undefined ? { batchName: data.batchName } : {}),

@@ -606,4 +606,130 @@ ALTER TABLE mcq_studio_bank_questions ADD COLUMN IF NOT EXISTS section_name text
 ALTER TABLE mcq_studio_question_folders ADD COLUMN IF NOT EXISTS distribution_mode text NOT NULL DEFAULT 'private';
 ALTER TABLE mcq_studio_question_folders ADD COLUMN IF NOT EXISTS b2b_share_percent integer NOT NULL DEFAULT 40;
 
+-- ============================================================================
+-- PDF Mart V2: Digital Bookstore, Collections, Entitlements, Purchases,
+-- Reading Progress, Bookmarks, Wishlist & Storefront Settings (Additive)
+-- ============================================================================
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS author_name text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS exam_category text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'English';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS tags_json jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS collection_id text;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS cover_image_url text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS page_count integer NOT NULL DEFAULT 0 CHECK (page_count >= 0);
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS preview_page_limit integer NOT NULL DEFAULT 3 CHECK (preview_page_limit >= 0);
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS allow_download boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS allow_print boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS student_access text NOT NULL DEFAULT 'all';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS view_count integer NOT NULL DEFAULT 0 CHECK (view_count >= 0);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_collections (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  subject text NOT NULL DEFAULT 'General',
+  exam_category text NOT NULL DEFAULT '',
+  cover_image_url text NOT NULL DEFAULT '',
+  sort_order integer NOT NULL DEFAULT 0,
+  is_published boolean NOT NULL DEFAULT true,
+  is_deleted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_collections_teacher
+  ON mcq_studio_pdf_collections (teacher_id, is_deleted, sort_order, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_purchases (
+  id text PRIMARY KEY,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  student_id text NOT NULL,
+  student_email text NOT NULL DEFAULT '',
+  student_name text NOT NULL DEFAULT 'Student',
+  amount_paise integer NOT NULL DEFAULT 0 CHECK (amount_paise >= 0),
+  platform_fee_paise integer NOT NULL DEFAULT 0 CHECK (platform_fee_paise >= 0),
+  creator_share_paise integer NOT NULL DEFAULT 0 CHECK (creator_share_paise >= 0),
+  gateway text NOT NULL DEFAULT 'free' CHECK (gateway IN ('free', 'razorpay', 'upi_utr')),
+  razorpay_order_id text,
+  razorpay_payment_id text,
+  razorpay_signature text,
+  utr_number text,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'pending_verification', 'paid', 'failed', 'rejected')),
+  verified_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_purchases_student
+  ON mcq_studio_pdf_purchases (student_id, pdf_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_purchases_teacher
+  ON mcq_studio_pdf_purchases (teacher_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_reading_progress (
+  student_id text NOT NULL,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  current_page integer NOT NULL DEFAULT 1 CHECK (current_page >= 1),
+  total_pages integer NOT NULL DEFAULT 0 CHECK (total_pages >= 0),
+  progress_percent integer NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100),
+  last_read_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (student_id, pdf_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_reading_progress_pdf
+  ON mcq_studio_pdf_reading_progress (pdf_id, last_read_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_bookmarks (
+  id text PRIMARY KEY,
+  student_id text NOT NULL,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  page_number integer NOT NULL CHECK (page_number >= 1),
+  label text NOT NULL DEFAULT '',
+  is_deleted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_bookmarks_lookup
+  ON mcq_studio_pdf_bookmarks (student_id, pdf_id, is_deleted, page_number ASC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_wishlist (
+  student_id text NOT NULL,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'removed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (student_id, pdf_id)
+);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_storefront_settings (
+  teacher_id text PRIMARY KEY,
+  headline text NOT NULL DEFAULT '',
+  subheadline text NOT NULL DEFAULT '',
+  featured_pdf_id text,
+  accent_color text NOT NULL DEFAULT '#7C3AED',
+  show_free_shelf boolean NOT NULL DEFAULT true,
+  show_popular_shelf boolean NOT NULL DEFAULT true,
+  default_preview_pages integer NOT NULL DEFAULT 3 CHECK (default_preview_pages >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+
 

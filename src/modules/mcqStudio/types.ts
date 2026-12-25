@@ -463,11 +463,108 @@ export interface McqPdfMartItem {
   compressionRatioPercent?: number;
   isActive: boolean;
   isPrintable?: boolean;
+  allowPrint?: boolean;
+  allowDownload?: boolean;
   authorName?: string;
   coverImageUrl?: string;
   batchName?: string;
+  examCategory?: string;
+  language?: string;
+  tags?: string[];
+  collectionId?: string | null;
+  pageCount?: number;
+  previewPageLimit?: number;
+  visibility?: 'public' | 'unlisted' | 'students_only' | 'private' | string;
+  studentAccess?: 'all' | 'enrolled' | 'purchasers' | string;
+  viewCount?: number;
+  readerCount?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface McqPdfCollection {
+  id: string;
+  teacherId: string;
+  name: string;
+  description: string;
+  subject: string;
+  examCategory: string;
+  coverImageUrl: string;
+  sortOrder: number;
+  isPublished: boolean;
+  bookCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McqPdfAnalyticsSummary {
+  totalPublications: number;
+  publishedCount: number;
+  draftCount: number;
+  freeCount: number;
+  paidCount: number;
+  totalViews: number;
+  totalReaders: number;
+  totalSalesCount: number;
+  totalGrossPaise: number;
+  totalCreatorEarningsPaise: number;
+  storageUsedBytes: number;
+  storageSavedBytes: number;
+}
+
+export interface McqPdfPublicationAnalytics {
+  id: string;
+  title: string;
+  subject: string;
+  isActive: boolean;
+  pricePaise: number;
+  pageCount: number;
+  viewCount: number;
+  readerCount: number;
+  avgReadingProgress: number;
+  salesCount: number;
+  grossPaise: number;
+  creatorSharePaise: number;
+  storageBytes: number;
+}
+
+export interface McqPdfPurchaseRecord {
+  id: string;
+  pdfId: string;
+  pdfTitle: string;
+  studentName: string;
+  studentEmail: string;
+  amountPaise: number;
+  creatorSharePaise: number;
+  gateway: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface McqPdfStorefrontSettings {
+  headline: string;
+  subheadline: string;
+  featuredPdfId: string | null;
+  accentColor: string;
+  showFreeShelf: boolean;
+  showPopularShelf: boolean;
+  defaultPreviewPages: number;
+}
+
+export interface McqPdfReadingProgress {
+  pdfId: string;
+  currentPage: number;
+  totalPages: number;
+  progressPercent: number;
+  lastReadAt?: string;
+}
+
+export interface McqPdfBookmark {
+  id: string;
+  pdfId?: string;
+  pageNumber: number;
+  label: string;
+  createdAt?: string;
 }
 
 export interface McqMartFolderTestSummary {
