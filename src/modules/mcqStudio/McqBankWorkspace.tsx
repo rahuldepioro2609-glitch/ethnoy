@@ -41,14 +41,17 @@ import {
   COMMON_SUBJECTS,
   EXAM_LEVELS,
   IMPORT_FORMAT_META,
+  composePassageQuestion,
   downloadSampleTemplate,
   exportQuestionBankPdf,
   parseMcqsByFormat,
+  parsePassageQuestion,
   readImageFileAsDataUrl,
   shuffleBankQuestions,
   type McqImportFormat,
   type ParsedBankQuestion,
 } from './mcqFormats';
+import { openOfflineQuestionPaperPdf } from './solutionSheetExport';
 import {
   buildPromoCaption,
   downloadPromoCardPng,
@@ -346,6 +349,12 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const [reportModalFolderId, setReportModalFolderId] = useState<string | null>(null);
   const questionEditorRef = useRef<HTMLDivElement | null>(null);
   const [qText, setQText] = useState('');
+  const [qHasPassage, setQHasPassage] = useState(false);
+  const [qPassageGroupId, setQPassageGroupId] = useState('');
+  const [qPassageTitle, setQPassageTitle] = useState('');
+  const [qPassageText, setQPassageText] = useState('');
+  const [keepPassageForNext, setKeepPassageForNext] = useState(true);
+  const [offlineCoverImageUrl, setOfflineCoverImageUrl] = useState('');
   const [qImageUrl, setQImageUrl] = useState('');
   const [qOptions, setQOptions] = useState<string[]>(['', '', '', '']);
   const [qOptionImages, setQOptionImages] = useState<string[]>(['', '', '', '']);
@@ -462,6 +471,27 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     if (!activeFolder) return [];
     return questions.filter((q) => q.folderId === activeFolder.id);
   }, [questions, activeFolder]);
+
+  const existingPassages = useMemo(() => {
+    const map = new Map<string, { groupId: string; title: string; text: string; count: number }>();
+    for (const q of folderQuestions) {
+      const parsed = parsePassageQuestion(q.questionText);
+      if (parsed.passageGroupId && parsed.passageText) {
+        const existing = map.get(parsed.passageGroupId);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(parsed.passageGroupId, {
+            groupId: parsed.passageGroupId,
+            title: parsed.passageTitle || 'Comprehension Passage',
+            text: parsed.passageText,
+            count: 1,
+          });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [folderQuestions]);
 
   const savedSectionKey = useMemo(
     () =>
@@ -651,8 +681,13 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     if (q.folderId && q.folderId !== selectedFolderId) {
       onSelectFolder(q.folderId);
     }
+    const parsed = parsePassageQuestion(q.questionText || '');
     setEditingQuestionId(q.id);
-    setQText(q.questionText || '');
+    setQText(parsed.questionBody || '');
+    setQHasPassage(Boolean(parsed.passageText));
+    setQPassageGroupId(parsed.passageGroupId || '');
+    setQPassageTitle(parsed.passageTitle || '');
+    setQPassageText(parsed.passageText || '');
     setQImageUrl(q.questionImageUrl || '');
     const paddedOpts = [0, 1, 2, 3].map((i) => q.options?.[i] ?? '');
     const paddedImgs = [0, 1, 2, 3].map((i) => q.optionImages?.[i] ?? '');
@@ -672,6 +707,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
   const cancelEditQuestion = () => {
     setEditingQuestionId(null);
     setQText('');
+    setQHasPassage(false);
+    setQPassageGroupId('');
+    setQPassageTitle('');
+    setQPassageText('');
     setQImageUrl('');
     setQOptions(['', '', '', '']);
     setQOptionImages(['', '', '', '']);
@@ -701,8 +740,18 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       return;
     }
     const mappedCorrect = rawEntries.findIndex((e) => e.origIdx === qCorrectIndex);
+    const passageActive = qHasPassage && Boolean(qPassageText.trim());
+    const groupId = passageActive ? (qPassageGroupId || `p-${Date.now().toString(36)}`) : '';
+    const finalQuestionText = passageActive
+      ? composePassageQuestion(
+          groupId,
+          qPassageTitle.trim() || 'Comprehension Passage',
+          qPassageText.trim(),
+          qText.trim() || 'Image Question',
+        )
+      : qText.trim() || 'Image Question';
     const payload: ParsedBankQuestion = {
-      questionText: qText.trim() || 'Image Question',
+      questionText: finalQuestionText,
       questionImageUrl: qImageUrl,
       options: rawEntries.map((e) => e.text),
       optionImages: rawEntries.map((e) => e.img),
@@ -713,6 +762,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
       negativeMarks: Math.max(0, Number(qNegativeMarks) || 0),
       sectionName: activeSection || 'Section A',
     };
+    const wasEditing = Boolean(editingQuestionId && onUpdateQuestion);
     if (editingQuestionId && onUpdateQuestion) {
       await onUpdateQuestion(editingQuestionId, payload);
       setEditingQuestionId(null);
@@ -725,6 +775,15 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     setQOptionImages(['', '', '', '']);
     setQCorrectIndex(0);
     setQExplanation('');
+    if (wasEditing || !keepPassageForNext || !passageActive) {
+      setQHasPassage(false);
+      setQPassageGroupId('');
+      setQPassageTitle('');
+      setQPassageText('');
+    } else {
+      setQHasPassage(true);
+      setQPassageGroupId(groupId);
+    }
   };
 
   const handleFileImport = (ev: React.ChangeEvent<HTMLInputElement>) => {
@@ -846,6 +905,10 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
     setActiveSection('Section A');
     setEditingQuestionId(null);
     setQText('');
+    setQHasPassage(false);
+    setQPassageGroupId('');
+    setQPassageTitle('');
+    setQPassageText('');
     setQImageUrl('');
     setQOptions(['', '', '', '']);
     setQOptionImages(['', '', '', '']);
@@ -1839,6 +1902,87 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
               </div>
             </div>
 
+            {/* Optional Paragraph / Comprehension Passage Block */}
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/45 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-black text-indigo-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={qHasPassage}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setQHasPassage(next);
+                      if (!next) {
+                        setQPassageGroupId('');
+                        setQPassageTitle('');
+                        setQPassageText('');
+                      }
+                    }}
+                    className="h-3.5 w-3.5 accent-indigo-600"
+                  />
+                  <span>Add Paragraph / Comprehension Passage (Optional)</span>
+                </label>
+                <span className="text-[10px] font-bold text-indigo-700">
+                  Grouped Qs stay together even when shuffled
+                </span>
+              </div>
+
+              {qHasPassage && (
+                <div className="space-y-2 border-t border-indigo-200/70 pt-2.5">
+                  {existingPassages.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-extrabold text-indigo-900">Attach to Existing Paragraph:</span>
+                      <select
+                        value={qPassageGroupId}
+                        onChange={(e) => {
+                          const gid = e.target.value;
+                          setQPassageGroupId(gid);
+                          const found = existingPassages.find((p) => p.groupId === gid);
+                          if (found) {
+                            setQPassageTitle(found.title);
+                            setQPassageText(found.text);
+                          } else {
+                            setQPassageTitle('');
+                            setQPassageText('');
+                          }
+                        }}
+                        className="flex-1 min-w-[180px] rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0B1942]"
+                      >
+                        <option value="">-- New Paragraph --</option>
+                        {existingPassages.map((p, idx) => (
+                          <option key={p.groupId} value={p.groupId}>
+                            Passage #{idx + 1}: {p.title.slice(0, 40)} ({p.count} Qs)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <input
+                    value={qPassageTitle}
+                    onChange={(e) => setQPassageTitle(e.target.value)}
+                    placeholder="Paragraph Heading / Directions (e.g. Read the passage and answer the questions below)"
+                    className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0B1942] focus:border-indigo-500 focus:outline-none"
+                  />
+                  <textarea
+                    rows={3}
+                    value={qPassageText}
+                    onChange={(e) => setQPassageText(e.target.value)}
+                    placeholder="Paste or type the full English / Comprehension / Case-Study paragraph here..."
+                    className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <label className="inline-flex items-center gap-2 text-[11px] font-bold text-indigo-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={keepPassageForNext}
+                      onChange={(e) => setKeepPassageForNext(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-indigo-600"
+                    />
+                    Keep this paragraph active for next question (add Q2–Q5 linked to the same paragraph)
+                  </label>
+                </div>
+              )}
+            </div>
+
             {/* Question Row with inline Add Image */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-start">
               <label className="pt-2 text-xs font-bold text-[#0B1942] sm:col-span-3">
@@ -2029,6 +2173,12 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
 
             {showSinglePreview && (qText || qImageUrl) && (
               <div className="rounded-xl border border-[#BFD5FA] bg-[#F4F8FF] p-3 text-xs space-y-2">
+                {qHasPassage && qPassageText.trim() && (
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/80 p-2.5 text-[11px] text-indigo-950">
+                    <p className="font-black text-indigo-900">{qPassageTitle.trim() || 'Comprehension Passage'}</p>
+                    <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">{qPassageText}</p>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-black text-[#0B1942]">Preview: {qText || 'Image Question'}</p>
                   <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
@@ -2144,8 +2294,86 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
 
             <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
               <Info className="h-3.5 w-3.5 shrink-0 text-[#1D5CE5]" />
-              Correct answers stay linked to their options.
+              Correct answers stay linked to their options. Grouped paragraph questions stay together.
             </p>
+          </div>
+
+          {/* Offline Printable Question Paper + OMR + Auto Answer Key PDF (Day-Boarding / Offline Batches) */}
+          <div className="space-y-2.5 border-t border-slate-200 pt-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0B1942]">
+                <FileText className="h-4 w-4 text-emerald-600" /> Offline Paper + OMR + Answer Key
+              </h3>
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                Print Ready
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Page 1 Academy Cover + Page 2+ two-column Question Booklet + OMR Bubble Sheet + Official Answer Key.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#C7DAFA] bg-[#F4F8FF] px-3 py-1.5 text-[11px] font-extrabold text-[#1D5CE5] hover:bg-[#E8F1FF] cursor-pointer">
+                <ImagePlus className="h-3.5 w-3.5" />
+                {offlineCoverImageUrl ? 'Change Page-1 Cover' : 'Upload Page-1 Cover (Optional)'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void readImageFileAsDataUrl(file, 1200)
+                      .then((url) => setOfflineCoverImageUrl(url))
+                      .catch((err) => notify('err', err instanceof Error ? err.message : 'Could not read cover image.'));
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {offlineCoverImageUrl && (
+                <div className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1 pr-2">
+                  <img src={offlineCoverImageUrl} alt="Page 1 Cover" className="h-8 w-8 rounded object-cover" />
+                  <span className="text-[10px] font-bold text-slate-600">Cover Ready</span>
+                  <button
+                    type="button"
+                    onClick={() => setOfflineCoverImageUrl('')}
+                    className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white cursor-pointer"
+                    title="Remove Cover Image"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={!activeFolder || folderQuestions.length === 0}
+              onClick={() => {
+                if (!activeFolder || folderQuestions.length === 0) return;
+                openOfflineQuestionPaperPdf({
+                  academyName: academyName || 'My Coaching Academy',
+                  academyLogoUrl,
+                  coverImageDataUrl: offlineCoverImageUrl || undefined,
+                  testTitle: activeFolder.name,
+                  subject: activeFolder.subject,
+                  examLevel: activeFolder.examLevel,
+                  durationMinutes: activeFolder.durationMinutes || 30,
+                  questions: folderQuestions.map((q) => ({
+                    id: q.id,
+                    questionText: q.questionText,
+                    questionImageUrl: q.questionImageUrl,
+                    options: q.options,
+                    optionImages: q.optionImages,
+                    correctIndex: q.correctIndex,
+                    sectionName: q.sectionName,
+                    points: q.points,
+                    negativeMarks: q.negativeMarks,
+                  })),
+                });
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" /> Download Offline Paper + OMR + Answer Key PDF
+            </button>
           </div>
 
           {/* Distribution & Final Submit CTA (Direct Share Link ONLY for Private mode!) */}
@@ -2319,15 +2547,23 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                         </p>
                       );
                     }
-                    return visiblePreviewQs.map((q, idx) => (
+                    return visiblePreviewQs.map((q, idx) => {
+                      const parsed = parsePassageQuestion(q.questionText);
+                      return (
                     <div key={q.id} className="rounded-xl border border-[#D4E3FC] bg-white p-3.5 space-y-2 shadow-2xs">
+                      {parsed.passageText && (
+                        <div className="rounded-lg border border-indigo-200 bg-indigo-50/75 p-2.5 text-[11px] text-indigo-950">
+                          <p className="font-black text-indigo-900">{parsed.passageTitle || 'Comprehension Passage'}</p>
+                          <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">{parsed.passageText}</p>
+                        </div>
+                      )}
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs font-black text-[#0B1942]">
                           <span className="mr-1.5 rounded bg-[#EDE6FF] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6D28D9]">
                             {q.sectionName || 'Section A'}
                           </span>
                           <span className="mr-1.5 text-[#1D5CE5]">Q{idx + 1}.</span>
-                          {q.questionText}
+                          {parsed.questionBody}
                         </p>
                         <div className="flex shrink-0 items-center gap-1">
                           <span className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">
@@ -2374,7 +2610,8 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                         </p>
                       )}
                     </div>
-                    ));
+                      );
+                    });
                   })()}
                 </div>
               )}
@@ -2577,7 +2814,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                         </div>
                         {matchedQ && (
                           <p className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-[#0B1942] border border-slate-200/80">
-                            {matchedQ.questionText}
+                            {parsePassageQuestion(matchedQ.questionText).questionBody}
                           </p>
                         )}
                         {rep.details && (
@@ -3090,6 +3327,7 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                   ) : (
                     galleryVisibleQuestions.map((q, idx) => {
                       const checked = gallerySelectedIds.includes(q.id);
+                      const parsed = parsePassageQuestion(q.questionText);
                       return (
                         <label
                           key={q.id}
@@ -3108,8 +3346,13 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                             className="mt-0.5 h-4 w-4 accent-[#7C3AED]"
                           />
                           <div className="min-w-0 flex-1">
+                            {parsed.passageText && (
+                              <span className="mb-1 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-indigo-800">
+                                Passage: {parsed.passageTitle || 'Comprehension'}
+                              </span>
+                            )}
                             <p className="text-xs font-black text-[#0B1942]">
-                              <span className="mr-1 text-[#7C3AED]">Q{idx + 1}.</span> {q.questionText}
+                              <span className="mr-1 text-[#7C3AED]">Q{idx + 1}.</span> {parsed.questionBody}
                             </p>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-500">
                               <span>{q.sectionName || 'Section A'}</span>
@@ -3167,25 +3410,34 @@ export const McqBankWorkspace: React.FC<McqBankWorkspaceProps> = ({
                 Close
               </button>
             </div>
-            {shuffledPreview.map((q, idx) => (
-              <div key={`${q.id}-${idx}`} className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-3 text-xs">
-                <p className="font-black text-[#0B1942]">
-                  Q{idx + 1}. {q.questionText}
-                </p>
-                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                  {q.options.map((opt, oIdx) => (
-                    <div
-                      key={oIdx}
-                      className={`rounded-lg px-2 py-1 text-[11px] ${
-                        oIdx === q.correctIndex ? 'bg-emerald-100 font-bold text-emerald-900' : 'bg-white text-slate-700'
-                      }`}
-                    >
-                      <strong>{LETTERS[oIdx]}.</strong> {opt}
+            {shuffledPreview.map((q, idx) => {
+              const parsed = parsePassageQuestion(q.questionText);
+              return (
+                <div key={`${q.id}-${idx}`} className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-3 text-xs space-y-1.5">
+                  {parsed.passageText && (
+                    <div className="rounded-lg border border-indigo-200 bg-indigo-50/80 p-2 text-[11px] text-indigo-950">
+                      <p className="font-black text-indigo-900">{parsed.passageTitle || 'Comprehension Passage'}</p>
+                      <p className="mt-0.5 whitespace-pre-line leading-relaxed text-slate-700">{parsed.passageText}</p>
                     </div>
-                  ))}
+                  )}
+                  <p className="font-black text-[#0B1942]">
+                    Q{idx + 1}. {parsed.questionBody}
+                  </p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    {q.options.map((opt, oIdx) => (
+                      <div
+                        key={oIdx}
+                        className={`rounded-lg px-2 py-1 text-[11px] ${
+                          oIdx === q.correctIndex ? 'bg-emerald-100 font-bold text-emerald-900' : 'bg-white text-slate-700'
+                        }`}
+                      >
+                        <strong>{LETTERS[oIdx]}.</strong> {opt}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

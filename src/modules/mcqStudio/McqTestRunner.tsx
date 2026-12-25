@@ -31,6 +31,7 @@ import {
   type McqStudentPassOrder,
   type McqTestSeriesSummary,
 } from './types';
+import { parsePassageQuestion } from './mcqFormats';
 
 interface McqTestRunnerProps {
   testSeries: McqTestSeriesSummary;
@@ -921,17 +922,29 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                   No questions match this filter.
                 </p>
               ) : (
-                filteredQuestionsForResult.map(({ q, idx, breakdown }) => (
+                filteredQuestionsForResult.map(({ q, idx, breakdown }) => {
+                  const parsedQ = parsePassageQuestion(q.questionText);
+                  return (
                   <div key={q.id} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
+                    {parsedQ.passageGroupId && parsedQ.passageText && (
+                      <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-1">
+                        <p className="text-[10.5px] font-black uppercase tracking-wider text-indigo-800">
+                          {parsedQ.passageTitle || 'Reading Passage'}
+                        </p>
+                        <p className="whitespace-pre-wrap text-xs font-medium leading-relaxed text-slate-700">
+                          {parsedQ.passageText}
+                        </p>
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-extrabold text-slate-900">
-                        Q{idx + 1}. {q.questionText}
+                        Q{idx + 1}. {parsedQ.questionBody}
                       </p>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
-                            setReportingQuestion({ questionId: q.id, questionNumber: idx + 1, questionText: q.questionText });
+                            setReportingQuestion({ questionId: q.id, questionNumber: idx + 1, questionText: parsedQ.questionBody });
                             setReportReason('Wrong Answer Key');
                             setReportDetails('');
                           }}
@@ -1003,7 +1016,8 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                       </div>
                     )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -1115,10 +1129,11 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        const parsedCur = parsePassageQuestion(currentQ.questionText);
                         setReportingQuestion({
                           questionId: currentQ.id,
                           questionNumber: currentIndex + 1,
-                          questionText: currentQ.questionText,
+                          questionText: parsedCur.questionBody,
                         });
                         setReportReason('Wrong Answer Key');
                         setReportDetails('');
@@ -1147,9 +1162,26 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                   </div>
                 </div>
 
-                <h3 className="mt-4 text-base font-black leading-relaxed text-slate-900 sm:text-lg">
-                  {currentQ.questionText}
-                </h3>
+                {(() => {
+                  const parsedCur = parsePassageQuestion(currentQ.questionText);
+                  return (
+                    <>
+                      {parsedCur.passageGroupId && parsedCur.passageText && (
+                        <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-1.5">
+                          <p className="text-[11px] font-black uppercase tracking-wider text-indigo-800">
+                            {parsedCur.passageTitle || 'Reading Passage / Directions'}
+                          </p>
+                          <p className="whitespace-pre-wrap text-xs sm:text-sm font-medium leading-relaxed text-slate-800">
+                            {parsedCur.passageText}
+                          </p>
+                        </div>
+                      )}
+                      <h3 className="mt-4 text-base font-black leading-relaxed text-slate-900 sm:text-lg">
+                        {parsedCur.questionBody}
+                      </h3>
+                    </>
+                  );
+                })()}
                 {currentQ.questionImageUrl && (
                   <img
                     src={currentQ.questionImageUrl}
@@ -1240,11 +1272,23 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
             ) : (
               /* All Questions Vertical View */
               <div className="space-y-4">
-                {questions.map((q, idx) => (
+                {questions.map((q, idx) => {
+                  const parsedQ = parsePassageQuestion(q.questionText);
+                  return (
                   <div key={q.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+                    {parsedQ.passageGroupId && parsedQ.passageText && (
+                      <div className="mb-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 space-y-1">
+                        <p className="text-[10.5px] font-black uppercase tracking-wider text-indigo-800">
+                          {parsedQ.passageTitle || 'Reading Passage / Directions'}
+                        </p>
+                        <p className="whitespace-pre-wrap text-xs font-medium leading-relaxed text-slate-700">
+                          {parsedQ.passageText}
+                        </p>
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-extrabold text-slate-900">
-                        {idx + 1}. {q.questionText}{' '}
+                        {idx + 1}. {parsedQ.questionBody}{' '}
                         <span className="ml-1 text-[10px] font-bold text-indigo-600">
                           (+{q.points ?? testSeries.marksPerQuestion ?? 1}{(q.negativeMarks ?? testSeries.negativeMarks ?? 0) > 0 ? ` / -${q.negativeMarks ?? testSeries.negativeMarks}` : ''})
                         </span>
@@ -1253,7 +1297,7 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setReportingQuestion({ questionId: q.id, questionNumber: idx + 1, questionText: q.questionText });
+                            setReportingQuestion({ questionId: q.id, questionNumber: idx + 1, questionText: parsedQ.questionBody });
                             setReportReason('Wrong Answer Key');
                             setReportDetails('');
                           }}
@@ -1316,7 +1360,8 @@ export const McqTestRunner: React.FC<McqTestRunnerProps> = ({
                       })}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

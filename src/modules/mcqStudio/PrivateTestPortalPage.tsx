@@ -31,6 +31,7 @@ import {
 import { TestCompletionCertificate, type CertificateSectionRow } from './TestCompletionCertificate';
 import { RewardedAdGateModal, type PublicRevenueAd, type RewardedAdPurpose } from './RewardedAdGateModal';
 import { downloadSolutionSheet } from './solutionSheetExport';
+import { parsePassageQuestion } from './mcqFormats';
 
 interface PrivateTestPortalPageProps {
   academyHandle: string;
@@ -1205,9 +1206,26 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                     </div>
 
                     <div className="mt-4 space-y-3">
-                      <p className="whitespace-pre-wrap text-base font-bold leading-relaxed text-slate-900">
-                        {currentQuestion.questionText}
-                      </p>
+                      {(() => {
+                        const parsedCurrent = parsePassageQuestion(currentQuestion.questionText);
+                        return (
+                          <>
+                            {parsedCurrent.passageGroupId && parsedCurrent.passageText && (
+                              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-1.5">
+                                <p className="text-[11px] font-black uppercase tracking-wider text-indigo-800">
+                                  {parsedCurrent.passageTitle || 'Reading Passage / Directions'}
+                                </p>
+                                <p className="whitespace-pre-wrap text-xs sm:text-sm font-medium leading-relaxed text-slate-800">
+                                  {parsedCurrent.passageText}
+                                </p>
+                              </div>
+                            )}
+                            <p className="whitespace-pre-wrap text-base font-bold leading-relaxed text-slate-900">
+                              {parsedCurrent.questionBody}
+                            </p>
+                          </>
+                        );
+                      })()}
                       {currentQuestion.questionImageUrl && (
                         <img
                           src={currentQuestion.questionImageUrl}
@@ -1527,15 +1545,26 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
                       const sel = b?.selectedIndex ?? null;
                       const corr = b?.correctIndex ?? q.correctIndex ?? 0;
                       const isCorrect = b ? b.isCorrect : sel === corr;
+                      const parsedQ = parsePassageQuestion(q.questionText);
                       return (
                         <div
                           key={q.id}
                           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
                         >
+                          {parsedQ.passageGroupId && parsedQ.passageText && (
+                            <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-1">
+                              <p className="text-[10.5px] font-black uppercase tracking-wider text-indigo-800">
+                                {parsedQ.passageTitle || 'Reading Passage'}
+                              </p>
+                              <p className="whitespace-pre-wrap text-xs font-medium leading-relaxed text-slate-700">
+                                {parsedQ.passageText}
+                              </p>
+                            </div>
+                          )}
                           <div className="flex items-start justify-between gap-3">
                             <p className="text-sm font-bold text-slate-900">
                               <span className="mr-2 text-violet-700">Q{idx + 1}.</span>
-                              {q.questionText}
+                              {parsedQ.questionBody}
                             </p>
                             <span
                               className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
