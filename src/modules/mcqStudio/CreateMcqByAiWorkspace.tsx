@@ -49,6 +49,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   const [subject, setSubject] = useState(subjects[0] || 'General Knowledge');
   const [topic, setTopic] = useState('');
   const [notesText, setNotesText] = useState('');
+  const [questionType, setQuestionType] = useState<string>('Standard Conceptual MCQ');
   const [questionCount, setQuestionCount] = useState('10');
   const [durationMinutes, setDurationMinutes] = useState('15');
   const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard' | 'Mixed'>('Medium');
@@ -120,6 +121,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
           course: course.trim() || 'Competitive Exam',
           subject: subject.trim() || 'General',
           topic: topic.trim(),
+          questionType,
           notesText: notesText.trim(),
           count: Math.max(1, Math.min(30, Number(questionCount) || 10)),
           difficulty,
@@ -285,6 +287,23 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
                 <option key={s} value={s} />
               ))}
             </datalist>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-extrabold text-[#0B1942]">Question Type</label>
+            <select
+              value={questionType}
+              onChange={(e) => setQuestionType(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+            >
+              <option value="Standard Conceptual MCQ">Standard Conceptual MCQ</option>
+              <option value="Numerical / Problem Solving">Numerical / Problem Solving</option>
+              <option value="Assertion & Reason">Assertion &amp; Reason</option>
+              <option value="Statement-Based (I & II)">Statement-Based (I &amp; II)</option>
+              <option value="Fill in the Blank">Fill in the Blank</option>
+              <option value="Previous Year (PYQ) Style">Previous Year (PYQ) Style</option>
+              <option value="Mixed Exam Pattern">Mixed Exam Pattern</option>
+            </select>
           </div>
 
           {(() => {

@@ -5346,7 +5346,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, folders, syncedFolderCount: 1 });
   }));
 
-  // ================= CREATE MCQ BY AI (GEMINI + SMART NOTES-TO-MCQ FALLBACK) =================
+  // ================= CREATE MCQ BY AI (CHATGPT / OPENAI + GEMINI) =================
   router.post('/mcq-studio/ai/generate-mcqs', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     const topic = String(body.topic ?? '').trim().slice(0, 300);
@@ -5356,6 +5356,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const difficulty = ['Easy', 'Medium', 'Hard', 'Mixed'].includes(String(body.difficulty))
       ? String(body.difficulty)
       : 'Medium';
+    const ALLOWED_QUESTION_TYPES = [
+      'Standard Conceptual MCQ',
+      'Numerical / Problem Solving',
+      'Assertion & Reason',
+      'Statement-Based (I & II)',
+      'Fill in the Blank',
+      'Previous Year (PYQ) Style',
+      'Mixed Exam Pattern',
+    ] as const;
+    const rawQuestionType = String(body.questionType ?? '').trim();
+    const questionType = (ALLOWED_QUESTION_TYPES as readonly string[]).includes(rawQuestionType)
+      ? rawQuestionType
+      : 'Standard Conceptual MCQ';
     const notesText = String(body.notesText ?? '').trim().slice(0, 12000);
     const count = Math.max(1, Math.min(30, Math.floor(Number(body.count) || 10)));
 
@@ -5371,6 +5384,29 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       difficulty: 'Easy' | 'Medium' | 'Hard';
     };
 
+    const stripOptionPrefix = (value: string): string =>
+      value.replace(/^\s*(?:option\s*)?(?:\(?[A-Da-d1-4]\)|[A-Da-d1-4][.):-])\s+/i, '').trim();
+
+    const parseCorrectIndex = (r: Record<string, unknown>, opts: string[]): number => {
+      const raw = r.correctIndex ?? r.correct_index ?? r.correctOption ?? r.answer;
+      if (typeof raw === 'number' && Number.isInteger(raw)) {
+        if (raw >= 0 && raw < 4) return raw;
+        if (raw >= 1 && raw <= 4) return raw - 1;
+      }
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (/^[0-3]$/.test(trimmed)) return Number(trimmed);
+        if (/^[1-4]$/.test(trimmed)) return Number(trimmed) - 1;
+        const letterMatch = trimmed.match(/^(?:option\s*)?\(?([A-Da-d])\)?[.)]?$/i);
+        if (letterMatch) {
+          return letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+        }
+        const matchedOpt = opts.findIndex((o) => o.toLowerCase() === trimmed.toLowerCase());
+        if (matchedOpt >= 0) return matchedOpt;
+      }
+      return 0;
+    };
+
     const sanitizeItems = (raw: unknown): AiMcqItem[] => {
       if (!Array.isArray(raw)) return [];
       const out: AiMcqItem[] = [];
@@ -5378,16 +5414,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         if (!entry || typeof entry !== 'object') continue;
         const r = entry as Record<string, unknown>;
         const qText = String(r.questionText ?? r.question ?? '').trim();
-        const optsRaw = Array.isArray(r.options) ? r.options.map((o) => String(o ?? '').trim()).filter(Boolean) : [];
+        const optsRaw = Array.isArray(r.options)
+          ? r.options.map((o) => stripOptionPrefix(String(o ?? '').trim())).filter(Boolean)
+          : [];
         if (!qText || optsRaw.length < 4) continue;
-        const idx = Number(r.correctIndex);
-        const safeIdx = Number.isInteger(idx) && idx >= 0 && idx < 4 ? idx : 0;
-        const diffRaw = String(r.difficulty ?? 'Medium');
+        const fourOpts: [string, string, string, string] = [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]];
+        const safeIdx = parseCorrectIndex(r, fourOpts);
+        const diffRaw = String(r.difficulty ?? (difficulty === 'Mixed' ? 'Medium' : difficulty));
         const safeDiff: 'Easy' | 'Medium' | 'Hard' =
           diffRaw === 'Easy' || diffRaw === 'Hard' ? diffRaw : 'Medium';
         out.push({
           questionText: qText,
-          options: [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]],
+          options: fourOpts,
           correctIndex: safeIdx,
           explanation: String(r.explanation ?? '').trim(),
           difficulty: safeDiff,
@@ -5396,17 +5434,48 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return out.slice(0, count);
     };
 
+    const questionTypeRule: Record<string, string> = {
+      'Standard Conceptual MCQ':
+        'Create direct, authentic single-best-answer exam MCQs testing real concepts, facts, or applications with 4 plausible distractors.',
+      'Numerical / Problem Solving':
+        'Create real solvable numerical, formula-based, or logical calculation problems with concrete values and exact numerical/unit options. Show the step-by-step calculation in the explanation.',
+      'Assertion & Reason':
+        'Format every questionText as "Assertion (A): <statement>\\nReason (R): <statement>" with standard 4 Assertion-Reason options (both true & R explains A / both true & R does not explain A / A true & R false / A false & R true), written in the requested language.',
+      'Statement-Based (I & II)':
+        'Format every questionText with two numbered statements ("Statement I: ...\\nStatement II: ...\\nWhich of the above statements is/are correct?") and 4 options (Only I / Only II / Both I and II / Neither I nor II), written in the requested language.',
+      'Fill in the Blank':
+        'Format every questionText as a complete exam sentence, rule, or formula with a single "______" blank and 4 concise fill-in options.',
+      'Previous Year (PYQ) Style':
+        'Create authentic Indian competitive exam PYQ-style questions focusing on frequently tested articles, dates, formulas, exceptions, chronology, or tricky exam traps.',
+      'Mixed Exam Pattern':
+        'Create a realistic exam mix combining conceptual, factual, application/numerical, and statement-based MCQs appropriate for the subject and exam.',
+    };
+
+    const languageRule =
+      language.toLowerCase() === 'hindi'
+        ? 'Write questionText, all 4 options, and explanation strictly in natural, exam-grade Devanagari Hindi (numbers, chemical/math symbols, and standard abbreviations allowed).'
+        : language.toLowerCase() === 'bilingual'
+          ? 'Write each questionText and each option bilingually as "English text / हिंदी अनुवाद" so both English and Hindi medium students can read it clearly.'
+          : 'Write questionText, all 4 options, and explanation in clear, standard Indian exam English.';
+
     const promptText = [
-      `Generate exactly ${count} high-quality exam-level Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
+      `Generate exactly ${count} real, exam-ready Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
       `Course/Exam: ${course}`,
       `Subject: ${subject}`,
-      topic ? `Topic / Instructions: ${topic}` : '',
+      topic ? `Topic / Syllabus Prompt: ${topic}` : '',
+      `Question Type / Pattern: ${questionType}`,
+      `Pattern Rule: ${questionTypeRule[questionType] || questionTypeRule['Standard Conceptual MCQ']}`,
       `Difficulty: ${difficulty}`,
       `Language: ${language}`,
-      notesText ? `Reference Study Notes:\n${notesText}` : '',
-      `Return ONLY valid JSON with key "questions" containing an array of ${count} objects, where each object has:`,
-      `{"questionText":"...","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"...","difficulty":"Easy|Medium|Hard"}`,
-      `Ensure options has exactly 4 distinct non-empty strings, correctIndex is 0..3, and explanation is concise and accurate.`,
+      `Language Rule: ${languageRule}`,
+      notesText ? `Reference Study Notes (base the questions strictly on these notes):\n${notesText}` : '',
+      `Strict Quality Rules:`,
+      `- Every question must test genuine subject knowledge (real facts, formulas, dates, grammar, calculations, or concepts from ${subject}${topic ? ` — ${topic}` : ''}).`,
+      `- NEVER write generic meta/placeholder questions like "Which of the following statements best describes key concept #1..." or placeholder options like "Primary verified principle...".`,
+      `- Do NOT prefix options with "A.", "B.", "(a)", or "1)" — return clean option text only.`,
+      `- Distribute correctIndex evenly across 0, 1, 2, and 3 (do NOT make 0 the answer for every question).`,
+      `- Return ONLY a valid JSON object with key "questions" containing an array of ${count} objects:`,
+      `{"questions":[{"questionText":"...","options":["...","...","...","..."],"correctIndex":2,"explanation":"...","difficulty":"Easy|Medium|Hard"}]}`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -5449,6 +5518,19 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return [];
     };
 
+    const extractProviderError = (provider: string, status: number, bodyText: string): string => {
+      try {
+        const parsed = JSON.parse(bodyText) as { error?: { message?: string; code?: string } };
+        const msg = parsed.error?.message || parsed.error?.code;
+        if (msg) return `${provider} HTTP ${status}: ${msg.slice(0, 180)}`;
+      } catch {
+        // ignore non-JSON error body
+      }
+      return `${provider} HTTP ${status}`;
+    };
+
+    const aiErrors: string[] = [];
+
     // 1. Primary: ChatGPT / OpenAI API (OPENAI_API_KEY)
     const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
     if (openaiKey) {
@@ -5462,13 +5544,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           },
           {
             model: openaiModel,
-            temperature: 0.4,
+            temperature: 0.45,
             response_format: { type: 'json_object' },
             messages: [
               {
                 role: 'system',
                 content:
-                  'You are an expert Indian exam paper setter for MCQCast. Always respond with strict JSON object {"questions":[...]} matching the requested language, subject, and difficulty.',
+                  'You are a senior Indian exam paper setter (SSC, UPSC, NEET, JEE, MPPSC, Banking, Board Exams) for MCQCast. Generate authentic, factually accurate, exam-grade MCQs strictly following the requested Question Type, Subject, Topic, Difficulty, and Language. Never output meta or placeholder questions. Always respond with valid JSON {"questions":[...]}.',
               },
               { role: 'user', content: promptText },
             ],
@@ -5484,12 +5566,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             response.json({ source: 'openai', model: openaiModel, questions: items });
             return;
           }
+          aiErrors.push('OpenAI returned 0 valid MCQs');
           console.error('[mcqcast:ai] OpenAI returned 0 valid MCQs');
         } else {
+          const detail = extractProviderError('OpenAI', openaiRes.status, openaiRes.body);
+          aiErrors.push(detail);
           console.error('[mcqcast:ai] OpenAI HTTP error:', openaiRes.status, openaiRes.body.slice(0, 300));
         }
       } catch (err) {
-        console.error('[mcqcast:ai] OpenAI request failed:', err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        aiErrors.push(`OpenAI network error: ${msg}`);
+        console.error('[mcqcast:ai] OpenAI request failed:', msg);
       }
     }
 
@@ -5503,7 +5590,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           {
             contents: [{ role: 'user', parts: [{ text: promptText }] }],
             generationConfig: {
-              temperature: 0.4,
+              temperature: 0.45,
               responseMimeType: 'application/json',
             },
           },
@@ -5519,57 +5606,65 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             response.json({ source: 'gemini', questions: items });
             return;
           }
+          aiErrors.push('Gemini returned 0 valid MCQs');
+          console.error('[mcqcast:ai] Gemini returned 0 valid MCQs');
         } else {
+          const detail = extractProviderError('Gemini', geminiRes.status, geminiRes.body);
+          aiErrors.push(detail);
           console.error('[mcqcast:ai] Gemini HTTP error:', geminiRes.status, geminiRes.body.slice(0, 300));
         }
       } catch (err) {
-        console.error('[mcqcast:ai] Gemini request failed:', err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        aiErrors.push(`Gemini network error: ${msg}`);
+        console.error('[mcqcast:ai] Gemini request failed:', msg);
       }
     }
 
-    // Smart Notes-to-MCQ / Topic fallback (works even if GEMINI_API_KEY is not configured yet)
+    // Never silently return fake placeholder MCQs when an AI key is configured and failed
+    if (openaiKey || geminiKey) {
+      throw new HttpError(
+        502,
+        `AI MCQ generation failed (${aiErrors.join(' | ') || 'provider error'}). Please verify OPENAI_API_KEY, billing/quota, and egress proxy on the server.`,
+        'AI_GENERATION_FAILED',
+      );
+    }
+
+    // Without any AI key configured, only allow Notes-to-MCQ extraction if real study notes were pasted
     const sentences = notesText
       .split(/(?<=[.!?।])\s+|\n+/)
       .map((s) => s.trim())
       .filter((s) => s.length >= 24 && s.length <= 260);
 
+    if (sentences.length === 0) {
+      throw new HttpError(
+        503,
+        'ChatGPT / OpenAI API key is not configured on the server yet. Add OPENAI_API_KEY in server env and restart the API container.',
+        'AI_NOT_CONFIGURED',
+      );
+    }
+
     const fallback: AiMcqItem[] = [];
     const safeDiff: 'Easy' | 'Medium' | 'Hard' =
       difficulty === 'Easy' || difficulty === 'Hard' ? difficulty : 'Medium';
 
-    for (let i = 0; i < count; i += 1) {
-      if (sentences[i]) {
-        const fact = sentences[i];
-        const words = fact.split(/\s+/).filter((w) => w.length > 4);
-        const keyTerm = (words[Math.floor(words.length / 2)] || subject).replace(/[^a-zA-Z0-9\u0900-\u097F-]/g, '');
-        const blanked = keyTerm ? fact.replace(keyTerm, '______') : fact;
-        fallback.push({
-          questionText: `Based on ${subject}${topic ? ` (${topic})` : ''}, complete the statement: "${blanked}"`,
-          options: [
-            keyTerm || `${subject} Core Concept`,
-            `Alternative ${subject} Factor`,
-            `Secondary ${course} Rule`,
-            'None of the above',
-          ],
-          correctIndex: 0,
-          explanation: `Reference note: ${fact}`,
-          difficulty: safeDiff,
-        });
-      } else {
-        const label = topic || subject;
-        fallback.push({
-          questionText: `Q${i + 1}. [${course} · ${subject}] Which of the following statements best describes key concept #${i + 1} of "${label}"?`,
-          options: [
-            `Primary verified principle of ${label}`,
-            `Unrelated exception outside ${subject}`,
-            `Contradictory assumption about ${label}`,
-            'None of the above',
-          ],
-          correctIndex: 0,
-          explanation: `Review "${label}" under ${subject} (${course}) and refine options as needed.`,
-          difficulty: safeDiff,
-        });
-      }
+    const usableCount = Math.min(count, sentences.length);
+    for (let i = 0; i < usableCount; i += 1) {
+      const fact = sentences[i];
+      const words = fact.split(/\s+/).filter((w) => w.length > 4);
+      const keyTerm = (words[Math.floor(words.length / 2)] || subject).replace(/[^a-zA-Z0-9\u0900-\u097F-]/g, '');
+      const blanked = keyTerm ? fact.replace(keyTerm, '______') : fact;
+      fallback.push({
+        questionText: `Based on ${subject}${topic ? ` (${topic})` : ''}, complete the statement: "${blanked}"`,
+        options: [
+          keyTerm || `${subject} Core Concept`,
+          `Alternative ${subject} Factor`,
+          `Secondary ${course} Rule`,
+          'None of the above',
+        ],
+        correctIndex: 0,
+        explanation: `Reference note: ${fact}`,
+        difficulty: safeDiff,
+      });
     }
 
     response.json({
