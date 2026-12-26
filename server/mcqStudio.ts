@@ -6459,13 +6459,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         [
           (process.env.GEMINI_MCQ_MODEL || '').trim(),
           (process.env.GEMINI_AI_MENTOR_MODEL || '').trim(),
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
           'gemini-2.5-flash',
           'gemini-2.5-flash-lite',
-          'gemini-2.0-flash',
         ].filter(Boolean),
       ),
     );
-    let usedGeminiModel = geminiModels[0] || 'gemini-2.5-flash';
+    let usedGeminiModel = geminiModels[0] || 'gemini-3.5-flash-lite';
 
     const runOpenAiBatch = async (batchCount: number, batchIdx: number, totalBatches: number): Promise<AiMcqItem[]> => {
       const batchPrompt = buildPrompt(batchCount, batchIdx, totalBatches);
@@ -6620,17 +6621,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return sourceMode === 'image' ? collected : collected.slice(0, count);
     };
 
-    // 1. Primary: ChatGPT / OpenAI API (OPENAI_API_KEY)
-    if (openaiKey) {
-      const items = await runBatchedProvider(runOpenAiBatch, 'OpenAI');
-      if (items.length > 0) {
-        response.json({ source: 'openai', model: openaiModel, sourceMode, questions: items });
-        return;
-      }
-      if (aiErrors.length === 0) aiErrors.push('OpenAI returned 0 valid MCQs');
-    }
-
-    // 2. Secondary: Gemini API (GEMINI_API_KEY)
+    // 1. Primary: Gemini API (GEMINI_API_KEY — native topic, image & PDF support)
     if (geminiKey) {
       const items = await runBatchedProvider(runGeminiBatch, 'Gemini');
       if (items.length > 0) {
@@ -6638,6 +6629,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         return;
       }
       if (aiErrors.length === 0) aiErrors.push('Gemini returned 0 valid MCQs');
+    }
+
+    // 2. Secondary: ChatGPT / OpenAI API (OPENAI_API_KEY)
+    if (openaiKey) {
+      const items = await runBatchedProvider(runOpenAiBatch, 'OpenAI');
+      if (items.length > 0) {
+        response.json({ source: 'openai', model: openaiModel, sourceMode, questions: items });
+        return;
+      }
+      if (aiErrors.length === 0) aiErrors.push('OpenAI returned 0 valid MCQs');
     }
 
     // Never silently return fake placeholder MCQs when an AI key is configured and failed
