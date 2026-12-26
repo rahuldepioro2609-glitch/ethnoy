@@ -731,7 +731,18 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
               className="border-b-[4px] border-[#5E2E0D] px-2.5 pt-2.5 pb-2 text-center"
               style={{ background: 'linear-gradient(180deg, #C78440 0%, #9E5C23 55%, #774115 100%)' }}
             >
-              <div className="rounded-xl border-2 border-[#EBC574] bg-gradient-to-b from-[#4B230B] to-[#2B1204] px-2.5 py-2 text-[#FFFDF5] shadow-md">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollectionFilter('ALL');
+                  setSubjectFilter('ALL');
+                  if (activeTab !== 'library' && activeTab !== 'published' && activeTab !== 'drafts') {
+                    setActiveTab('library');
+                  }
+                }}
+                title="Show all collections & books"
+                className="w-full rounded-xl border-2 border-[#EBC574] bg-gradient-to-b from-[#4B230B] to-[#2B1204] px-2.5 py-2 text-[#FFFDF5] shadow-md transition hover:brightness-110 cursor-pointer"
+              >
                 <div className="flex items-center justify-center gap-1.5">
                   <BookOpen className="h-4 w-4 text-[#FDE68A]" />
                   <h3 className="font-serif text-sm font-black tracking-wide">Digital Library</h3>
@@ -739,7 +750,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                 <p className="mt-1 inline-block rounded-full bg-[#FDF2CE] px-2.5 py-0.5 text-[9.5px] font-extrabold text-[#3B1D08]">
                   Collections ({collections.length})
                 </p>
-              </div>
+              </button>
             </div>
 
             {/* Recessed Bookcase Cavity with Warm Overhead Spotlights */}
@@ -750,52 +761,19 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                   'radial-gradient(ellipse 35% 12% at 25% 0%, rgba(255,214,120,0.45), transparent 72%), radial-gradient(ellipse 35% 12% at 75% 0%, rgba(255,214,120,0.45), transparent 72%), linear-gradient(180deg, #3A1D0A 0%, #241005 100%)',
               }}
             >
-              {/* Spine 01: All Books */}
-              {(() => {
-                const active = collectionFilter === 'ALL' && subjectFilter === 'ALL';
-                return (
-                  <div className="border-b-[3px] border-[#9E5C23] pb-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCollectionFilter('ALL');
-                        setSubjectFilter('ALL');
-                        if (activeTab !== 'library' && activeTab !== 'published' && activeTab !== 'drafts') {
-                          setActiveTab('library');
-                        }
-                      }}
-                      style={{ background: SPINE_PALETTE[0].bg }}
-                      className={`relative flex w-full items-center gap-2 overflow-hidden rounded-[6px] border border-[#E9C679]/75 px-2 py-2 text-left text-white shadow-[0_3px_8px_rgba(0,0,0,0.5)] transition cursor-pointer ${
-                        active ? 'ring-2 ring-[#FDE047] shadow-[0_0_12px_rgba(253,224,71,0.45)]' : 'hover:brightness-110'
-                      }`}
-                    >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#FDF2CE] text-[10px] font-black text-[#1A120B] shadow-xs">
-                        01
-                      </span>
-                      <span className="min-w-0 flex-1 truncate font-serif text-xs font-black tracking-tight drop-shadow-xs">
-                        All Books
-                      </span>
-                      <span className="shrink-0 rounded-full bg-black/30 px-1.5 py-0.5 text-[9.5px] font-black text-[#FDE68A]">
-                        {localItems.length}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })()}
-
               {/* Stacked Collection Book Spines */}
               {collections.map((col, idx) => {
                 const active = collectionFilter === col.id;
                 const count = localItems.filter((it) => it.collectionId === col.id).length;
-                const palette = SPINE_PALETTE[(idx + 1) % SPINE_PALETTE.length];
+                const palette = SPINE_PALETTE[idx % SPINE_PALETTE.length];
                 const SpineIcon = getBookSpineIcon(col.subject, col.name);
-                const numStr = String(idx + 2).padStart(2, '0');
+                const numStr = String(idx + 1).padStart(2, '0');
                 return (
                   <div key={col.id} className="border-b-[3px] border-[#9E5C23] pb-1">
                     <button
                       type="button"
                       onClick={() => {
-                        setCollectionFilter(col.id);
+                        setCollectionFilter(active ? 'ALL' : col.id);
                         setSubjectFilter('ALL');
                         setActiveTab('library');
                       }}
@@ -829,9 +807,9 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                     {subjects.slice(0, 8).map((subj, idx) => {
                       const active = subjectFilter === subj;
                       const count = localItems.filter((it) => (it.subject || 'General') === subj).length;
-                      const palette = SPINE_PALETTE[(collections.length + idx + 1) % SPINE_PALETTE.length];
+                      const palette = SPINE_PALETTE[(collections.length + idx) % SPINE_PALETTE.length];
                       const SpineIcon = getBookSpineIcon(subj, subj);
-                      const numStr = String(collections.length + idx + 2).padStart(2, '0');
+                      const numStr = String(collections.length + idx + 1).padStart(2, '0');
                       return (
                         <div key={subj} className="border-b-[3px] border-[#9E5C23] pb-1">
                           <button
