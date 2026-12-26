@@ -1,10 +1,12 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Award,
   Calendar,
   CheckCircle2,
   Download,
+  FileText,
   Globe,
+  Loader2,
   Mail,
   MapPin,
   Phone,
@@ -25,6 +27,11 @@ import {
   NGO_CERTIFICATE_LEGAL_LINE,
   type NgoMemberRecord,
 } from '../../utils/ngoMembership';
+import {
+  downloadMemberCertificatePdf,
+  downloadMemberIdCardPdf,
+  downloadMembershipFormPdf,
+} from '../../utils/ngoMemberPdf';
 
 export interface NgoOrgPrintMeta {
   orgName: string;
@@ -90,6 +97,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 }) => {
   const certRef = useRef<HTMLDivElement | null>(null);
   const idCardRef = useRef<HTMLDivElement | null>(null);
+  const [pdfBusy, setPdfBusy] = useState<'cert' | 'idcard' | 'form' | null>(null);
 
   const categoryConfig = useMemo(
     () => getMembershipCategory(member.category),
@@ -212,17 +220,27 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadHtmlDocument(
-                      certRef.current,
-                      `Membership-Certificate-${member.membershipCode}.html`,
-                      `Membership Certificate - ${member.applicantName}`,
-                      true,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
+                  disabled={pdfBusy !== null}
+                  onClick={async () => {
+                    setPdfBusy('cert');
+                    try { await downloadMemberCertificatePdf(member, org); } finally { setPdfBusy(null); }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download Certificate
+                  {pdfBusy === 'cert' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Download Certificate (PDF)
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy !== null}
+                  onClick={async () => {
+                    setPdfBusy('form');
+                    try { await downloadMembershipFormPdf(member, org); } finally { setPdfBusy(null); }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {pdfBusy === 'form' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                  Download Form (PDF)
                 </button>
               </div>
             )}
@@ -540,17 +558,15 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadHtmlDocument(
-                      idCardRef.current,
-                      `Member-ID-Card-${member.membershipCode}.html`,
-                      `Member ID Card - ${member.applicantName}`,
-                      false,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
+                  disabled={pdfBusy !== null}
+                  onClick={async () => {
+                    setPdfBusy('idcard');
+                    try { await downloadMemberIdCardPdf(member, org); } finally { setPdfBusy(null); }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download ID Card
+                  {pdfBusy === 'idcard' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Download ID Card (PDF)
                 </button>
               </div>
             )}

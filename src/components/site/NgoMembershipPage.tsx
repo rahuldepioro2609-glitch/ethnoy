@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   CreditCard,
+  Download,
   KeyRound,
   Loader2,
   LogIn,
@@ -34,6 +35,7 @@ import {
 } from '../../utils/ngoMembership';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { NgoMemberDocuments, type NgoOrgPrintMeta } from './NgoMemberDocuments';
+import { downloadMembershipFormPdf } from '../../utils/ngoMemberPdf';
 
 interface NgoMembershipPageProps {
   mode: 'register' | 'verify' | 'portal';
@@ -108,6 +110,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [formPdfBusy, setFormPdfBusy] = useState(false);
 
   // Dashboard Edit Profile state
   const [profileForm, setProfileForm] = useState({
@@ -1340,13 +1343,31 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleMemberLogout}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> Logout
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={formPdfBusy}
+                    onClick={async () => {
+                      setFormPdfBusy(true);
+                      try {
+                        await downloadMembershipFormPdf(loggedInMember, org);
+                      } finally {
+                        setFormPdfBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087A35] hover:bg-[#06622A] disabled:opacity-60 text-white text-xs font-extrabold shadow-xs transition-colors"
+                  >
+                    {formPdfBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    {formPdfBusy ? 'Preparing PDF...' : 'Download PDF Form'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleMemberLogout}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Logout
+                  </button>
+                </div>
               </div>
 
               {loggedInMember.isExpired && (
