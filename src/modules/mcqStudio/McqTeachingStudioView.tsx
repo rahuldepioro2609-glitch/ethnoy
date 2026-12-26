@@ -1,0 +1,1325 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  Bell,
+  Bookmark,
+  BookOpen,
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CloudUpload,
+  Eye,
+  EyeOff,
+  FileText,
+  Film,
+  FolderOpen,
+  HelpCircle,
+  Layers,
+  ListChecks,
+  Maximize2,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Minimize2,
+  Monitor,
+  MoreHorizontal,
+  Palette,
+  Paperclip,
+  Pause,
+  PenTool,
+  Play,
+  Plus,
+  Radio,
+  RotateCcw,
+  Share2,
+  ShoppingBag,
+  Sparkles,
+  Square,
+  Upload,
+  Users,
+  Video,
+  VideoOff,
+  Wand2,
+  Youtube,
+} from 'lucide-react';
+import {
+  MCQ_PLATFORM_COMMISSION_PERCENT,
+  MCQ_THEMES,
+  type McqChannelProfile,
+  type McqPdfMartItem,
+  type McqQuestionView,
+  type McqSessionDetail,
+  type McqSessionSummary,
+  type McqThemeKey,
+  type McqThemePreset,
+  type McqWallet,
+} from './types';
+import { TeacherCamChromaBox } from './TeacherCamChromaBox';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+type BroadcastLayoutMode = 'mcq-focus' | 'split' | 'camera-focus' | 'presentation' | 'custom';
+type AspectRatioMode = '16:9' | '4:3' | '1:1';
+
+const formatTimerMMSS = (secs: number): string => {
+  const safe = Math.max(0, Math.floor(secs));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
+const formatStorageBytes = (bytes: number): string => {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+};
+
+export interface McqTeachingStudioViewProps {
+  activeSession: McqSessionDetail | null;
+  mySessions: McqSessionSummary[];
+  myChannel: McqChannelProfile | null;
+  wallet: McqWallet | null;
+  currentQ: McqQuestionView | null;
+  activeTheme: McqThemePreset;
+  stageRef: React.RefObject<HTMLDivElement | null>;
+  webcamVideoRef: React.RefObject<HTMLVideoElement | null>;
+  webcamStream: MediaStream | null;
+  isFullscreen: boolean;
+  isRecording: boolean;
+  lastRecordedBlob: { blob: Blob; filename?: string } | null;
+  uploadingRecording: boolean;
+  timerDuration: number;
+  timeLeft: number;
+  timerRunning: boolean;
+  liveTickerEdit: string;
+  pdfMartItems: McqPdfMartItem[];
+  selectedMartIdForSession: string;
+  noteTitle: string;
+  noteUrl: string;
+  notePriceInr: string;
+  onSetTimerDuration: (secs: number) => void;
+  onSetTimeLeft: (secs: number) => void;
+  onSetTimerRunning: (running: boolean) => void;
+  onSetLiveTickerEdit: (text: string) => void;
+  onOpenTeacherSession: (sessionId: string) => void;
+  onGoLive: (sessionId: string) => void;
+  onSendControl: (payload: {
+    action: 'goto' | 'select_option' | 'clear_selection' | 'toggle_explanation' | 'set_theme' | 'set_ticker' | 'set_timer';
+    questionIndex?: number;
+    optionIndex?: number;
+    themeKey?: McqThemeKey;
+    tickerText?: string;
+    timerSeconds?: number;
+  }) => void;
+  onToggleWebcam: () => void;
+  onToggleFullscreen: () => void;
+  onToggleLocalRecording: () => void;
+  onUploadRecordingToCloud: () => void;
+  onShareClass: () => void;
+  onSelectMartForSession: (martId: string) => void;
+  onSetNoteTitle: (v: string) => void;
+  onSetNoteUrl: (v: string) => void;
+  onSetNotePriceInr: (v: string) => void;
+  onAttachNote: () => void;
+  onNavigateTab: (tab: string) => void;
+  onNotify: (kind: 'ok' | 'err', msg: string) => void;
+}
+
+export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
+  activeSession,
+  mySessions,
+  myChannel,
+  wallet,
+  currentQ,
+  activeTheme,
+  stageRef,
+  webcamVideoRef,
+  webcamStream,
+  isFullscreen,
+  isRecording,
+  lastRecordedBlob,
+  uploadingRecording,
+  timerDuration,
+  timeLeft,
+  timerRunning,
+  liveTickerEdit,
+  pdfMartItems,
+  selectedMartIdForSession,
+  noteTitle,
+  noteUrl,
+  notePriceInr,
+  onSetTimerDuration,
+  onSetTimeLeft,
+  onSetTimerRunning,
+  onSetLiveTickerEdit,
+  onOpenTeacherSession,
+  onGoLive,
+  onSendControl,
+  onToggleWebcam,
+  onToggleFullscreen,
+  onToggleLocalRecording,
+  onUploadRecordingToCloud,
+  onShareClass,
+  onSelectMartForSession,
+  onSetNoteTitle,
+  onSetNoteUrl,
+  onSetNotePriceInr,
+  onAttachNote,
+  onNavigateTab,
+  onNotify,
+}) => {
+  const [layoutMode, setLayoutMode] = useState<BroadcastLayoutMode>('mcq-focus');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
+  const [autoNext, setAutoNext] = useState(true);
+  const [shuffleMode, setShuffleMode] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
+  const [chromaActive, setChromaActive] = useState(true);
+  const [tickerPaused, setTickerPaused] = useState(false);
+  const [showTickerEditor, setShowTickerEditor] = useState(false);
+  const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
+  const [qPageOffset, setQPageOffset] = useState(0);
+
+  // Auto-advance to next question when timer hits 0 and Auto Next Question is enabled
+  useEffect(() => {
+    if (!autoNext || !timerRunning || timeLeft > 0 || !activeSession) return;
+    if (activeSession.currentQuestionIndex < activeSession.questions.length - 1) {
+      const nextIdx = shuffleMode
+        ? Math.floor(Math.random() * activeSession.questions.length)
+        : activeSession.currentQuestionIndex + 1;
+      onSendControl({ action: 'goto', questionIndex: nextIdx });
+      onSetTimeLeft(timerDuration);
+    } else {
+      onSetTimerRunning(false);
+    }
+  }, [timeLeft, autoNext, timerRunning, activeSession, shuffleMode, timerDuration, onSendControl, onSetTimeLeft, onSetTimerRunning]);
+
+  const academyName = myChannel?.channelName || activeSession?.teacherName || 'ELTNOY Academy';
+  const academyInitial = (academyName.trim()[0] || 'E').toUpperCase();
+
+  const totalQs = activeSession?.questions.length ?? 0;
+  const currentIdx = activeSession?.currentQuestionIndex ?? 0;
+  const visibleQCount = 20;
+  const maxQOffset = Math.max(0, totalQs - visibleQCount);
+  const safeQOffset = Math.min(qPageOffset, maxQOffset);
+
+  // Dynamic background class respecting user's selected MCQ theme inside the neon frame
+  const innerMcqThemeBg =
+    activeSession?.themeKey === 'emerald'
+      ? 'bg-gradient-to-br from-[#06281E] via-[#0B4635] to-[#071F1A]'
+      : activeSession?.themeKey === 'midnight'
+        ? 'bg-gradient-to-br from-[#07122B] via-[#0F214A] to-[#070E22]'
+        : activeSession?.themeKey === 'classroom'
+          ? 'bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E2E8F0] text-slate-900'
+          : 'bg-[radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.28),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(168,85,247,0.22),transparent_55%),linear-gradient(180deg,#120B2E_0%,#0B061E_100%)]';
+
+  const isLightTheme = activeSession?.themeKey === 'classroom';
+
+  const toggleBookmark = (qId: string) => {
+    setBookmarkedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(qId)) next.delete(qId);
+      else next.add(qId);
+      return next;
+    });
+  };
+
+  const handleGoToNext = () => {
+    if (!activeSession || activeSession.questions.length === 0) return;
+    if (shuffleMode && activeSession.questions.length > 1) {
+      let pick = currentIdx;
+      while (pick === currentIdx) {
+        pick = Math.floor(Math.random() * activeSession.questions.length);
+      }
+      onSendControl({ action: 'goto', questionIndex: pick });
+      return;
+    }
+    if (currentIdx < activeSession.questions.length - 1) {
+      onSendControl({ action: 'goto', questionIndex: currentIdx + 1 });
+    }
+  };
+
+  return (
+    <div className="overflow-hidden rounded-[26px] border border-purple-500/30 bg-[radial-gradient(ellipse_at_top,rgba(124,58,237,0.22),transparent_55%),linear-gradient(180deg,#0D071E_0%,#080414_100%)] text-white shadow-[0_24px_60px_rgba(4,2,14,0.65)]">
+      {/* ==================== 1. TOP STUDIO HEADER BAR ==================== */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-purple-500/20 bg-[#120A29]/90 px-4 py-3 backdrop-blur-md">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_16px_rgba(139,92,246,0.6)]">
+            <Radio className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-black tracking-wider text-white">ELTNOY</span>
+              <span className="text-purple-400/50">|</span>
+              <h1 className="truncate text-sm font-black text-white sm:text-base">MCQ Teaching Studio</h1>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                  activeSession?.status === 'live'
+                    ? 'bg-rose-600 text-white shadow-[0_0_12px_rgba(225,29,72,0.75)]'
+                    : 'bg-rose-600/90 text-white'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE
+              </span>
+            </div>
+            <p className="truncate text-[10.5px] font-medium text-purple-200/70">
+              Record Locally · Live on YouTube · Multi-Source · MCQ Studio · Instant Student Sync
+            </p>
+          </div>
+        </div>
+
+        {/* Top Right Navigation Pills + Go Live + Academy Pill */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('my-channel')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-3 py-1.5 text-[11px] font-bold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/15 cursor-pointer"
+          >
+            <Video className="h-3.5 w-3.5 text-purple-300" /> My Classes
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('recordings')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-3 py-1.5 text-[11px] font-bold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/15 cursor-pointer"
+          >
+            <Film className="h-3.5 w-3.5 text-purple-300" /> Recordings
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('pdf-mart')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-3 py-1.5 text-[11px] font-bold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/15 cursor-pointer"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-purple-300" /> Resources
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('exam-analytics')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-3 py-1.5 text-[11px] font-bold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/15 cursor-pointer"
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-emerald-400" /> Analytics
+          </button>
+
+          {activeSession && activeSession.status !== 'live' && (
+            <button
+              type="button"
+              onClick={() => onGoLive(activeSession.id)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow-[0_0_14px_rgba(225,29,72,0.5)] hover:bg-rose-500 cursor-pointer"
+            >
+              <Youtube className="h-3.5 w-3.5" /> Go Live
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('converter')}
+            className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] px-3 py-1.5 text-[11px] font-black text-white shadow-[0_0_14px_rgba(139,92,246,0.45)] hover:brightness-110 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Session
+          </button>
+
+          <button
+            type="button"
+            onClick={onShareClass}
+            title="Share Live Class"
+            className="relative flex h-8 w-8 items-center justify-center rounded-full border border-purple-400/25 bg-white/5 text-purple-200 hover:bg-purple-500/20 cursor-pointer"
+          >
+            <Bell className="h-3.5 w-3.5" />
+            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-500" />
+          </button>
+
+          <div className="hidden items-center gap-2 rounded-full border border-purple-400/30 bg-[#1B113A] py-1 pl-1 pr-3 sm:flex">
+            {myChannel?.logoUrl ? (
+              <img src={myChannel.logoUrl} alt={academyName} className="h-6 w-6 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[#8B5CF6] to-[#EC4899] text-[11px] font-black text-white">
+                {academyInitial}
+              </span>
+            )}
+            <span className="max-w-[110px] truncate text-[11px] font-bold text-purple-100">{academyName}</span>
+          </div>
+        </div>
+      </header>
+
+      {/* ==================== 2. EMPTY SESSION PICKER ==================== */}
+      {!activeSession ? (
+        <div className="p-8 text-center">
+          <div className="mx-auto max-w-2xl rounded-3xl border border-dashed border-purple-400/35 bg-[#150C30]/80 p-8">
+            <Radio className="mx-auto h-10 w-10 text-purple-400" />
+            <p className="mt-3 text-base font-black text-white">
+              Select a Teaching Session or Create a New MCQ Deck
+            </p>
+            <p className="mt-1 text-xs text-purple-200/70">
+              Pick any saved class below to launch the live neon broadcast stage with camera, timer &amp; instant student sync.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {mySessions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onOpenTeacherSession(s.id)}
+                  className="rounded-xl border border-purple-400/35 bg-purple-500/15 px-3.5 py-2 text-xs font-bold text-purple-100 transition hover:border-purple-400 hover:bg-purple-500/30 cursor-pointer"
+                >
+                  {s.title} ({s.questionCount} Qs · {s.status})
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => onNavigateTab('converter')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] px-4 py-2 text-xs font-extrabold text-white shadow-[0_0_18px_rgba(139,92,246,0.5)] hover:brightness-110 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" /> Open MCQ Converter
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3 p-3.5 sm:p-4">
+          {/* ==================== 3. STUDIO LAYOUT + ASPECT RATIO + TIMER PRESET RIBBON ==================== */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-purple-500/20 bg-[#140B2E]/90 px-3.5 py-2">
+            {/* Studio Layout Pills */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-bold text-purple-200/80">Studio Layout :</span>
+              {(
+                [
+                  { id: 'mcq-focus', label: 'MCQ Focus', Icon: LayoutIcon },
+                  { id: 'split', label: 'Split (MCQ + Camera)', Icon: Layers },
+                  { id: 'camera-focus', label: 'Camera Focus', Icon: Camera },
+                  { id: 'presentation', label: 'Presentation', Icon: Monitor },
+                  { id: 'custom', label: 'Custom', Icon: Palette },
+                ] as const
+              ).map((lay) => {
+                const active = layoutMode === lay.id;
+                const IconComp = lay.Icon;
+                return (
+                  <button
+                    key={lay.id}
+                    type="button"
+                    onClick={() => setLayoutMode(lay.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                      active
+                        ? 'bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] text-white shadow-[0_0_16px_rgba(139,92,246,0.65)] ring-1 ring-purple-300/60'
+                        : 'border border-purple-400/20 bg-white/5 text-purple-200/85 hover:bg-purple-500/15'
+                    }`}
+                  >
+                    <IconComp className="h-3 w-3" /> {lay.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Aspect Ratio + Timer Presets */}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] font-bold text-purple-200/75">Aspect Ratio :</span>
+                {(['16:9', '4:3', '1:1'] as const).map((ar) => (
+                  <button
+                    key={ar}
+                    type="button"
+                    onClick={() => setAspectRatio(ar)}
+                    className={`rounded-lg px-2 py-1 text-[10.5px] font-black transition cursor-pointer ${
+                      aspectRatio === ar
+                        ? 'bg-[#8B5CF6] text-white shadow-[0_0_12px_rgba(139,92,246,0.6)]'
+                        : 'border border-purple-400/20 bg-white/5 text-purple-200/80 hover:bg-purple-500/15'
+                    }`}
+                  >
+                    {ar}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] font-bold text-purple-200/75">Timer Preset :</span>
+                {[15, 30, 45, 60, 90].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => {
+                      onSetTimerDuration(sec);
+                      onSetTimeLeft(sec);
+                      onSendControl({ action: 'set_timer', timerSeconds: sec });
+                    }}
+                    className={`rounded-lg px-2 py-1 text-[10.5px] font-black transition cursor-pointer ${
+                      timerDuration === sec
+                        ? 'bg-[#8B5CF6] text-white shadow-[0_0_12px_rgba(139,92,246,0.6)]'
+                        : 'border border-purple-400/20 bg-white/5 text-purple-200/80 hover:bg-purple-500/15'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* ==================== 4. MAIN STUDIO WORKSPACE (LEFT 9 COLS STAGE + RIGHT 3 COLS DOCK) ==================== */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            {/* LEFT 9 COLS: NEON BROADCAST STAGE + TRANSPORT + QUESTION STRIP */}
+            <div className="space-y-3 xl:col-span-9 min-w-0">
+              {/* NEON-BORDERED BROADCAST STAGE */}
+              <div
+                ref={stageRef}
+                className={`relative mx-auto overflow-hidden rounded-[22px] border-2 border-[#A855F7]/85 bg-[#0C0720] shadow-[0_0_32px_rgba(168,85,247,0.38),inset_0_0_24px_rgba(139,92,246,0.14)] ${
+                  aspectRatio === '4:3' ? 'max-w-4xl' : aspectRatio === '1:1' ? 'max-w-2xl' : 'w-full'
+                }`}
+              >
+                {/* Free Trial Watermark */}
+                {(activeSession.isFreeTrial || (wallet?.creditsSeconds ?? 0) === 0) && (
+                  <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-purple-300/30 bg-[#0B061E]/85 px-2.5 py-1 text-white shadow-lg backdrop-blur-xs">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                    <span className="text-[10.5px] font-black tracking-wide">MCQCast</span>
+                    <span className="rounded bg-amber-400 px-1 py-0.5 text-[8.5px] font-black text-slate-950">DEMO</span>
+                  </div>
+                )}
+
+                {/* STAGE TOP HUD BAR */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-400/20 bg-[#130A2E]/90 px-4 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {myChannel?.logoUrl ? (
+                      <img
+                        src={myChannel.logoUrl}
+                        alt={academyName}
+                        className="h-8 w-8 rounded-full border-2 border-amber-300 bg-white object-cover shadow-sm"
+                      />
+                    ) : (
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-amber-300 bg-gradient-to-br from-[#6D28D9] to-[#1D4ED8] text-xs font-black text-white">
+                        {academyInitial}
+                      </span>
+                    )}
+                    <span className="text-xs font-black uppercase tracking-wider text-white">
+                      {academyName}
+                    </span>
+                    <span className="rounded-full bg-[#FACC15] px-3 py-1 text-[10.5px] font-black uppercase tracking-wide text-[#18100A] shadow-xs">
+                      {activeSession.subject || 'GENERAL SCIENCE'} – LIVE CLASS
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/25 bg-white/5 px-2.5 py-1 text-[10.5px] font-bold text-purple-100">
+                      <Users className="h-3 w-3 text-purple-300" />
+                      {(myChannel?.followerCount ?? 0).toLocaleString('en-IN')} Live
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-purple-400/25 bg-white/5 px-2.5 py-1 text-[10.5px] font-bold text-purple-100">
+                      <MessageSquare className="h-3 w-3 text-purple-300" />
+                      {activeSession.notes?.length ?? 0}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/85 px-2.5 py-1 text-[10.5px] font-black text-white shadow-xs">
+                      Q {currentIdx + 1}/{Math.max(1, totalQs)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-black ${
+                        timeLeft === 0
+                          ? 'border-rose-400 bg-rose-950/90 text-rose-200 animate-pulse'
+                          : 'border-amber-400/80 bg-[#1B1206]/90 text-amber-300'
+                      }`}
+                    >
+                      <Clock className="h-3 w-3" />
+                      {timeLeft === 0 ? '00:00' : formatTimerMMSS(timeLeft)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-black uppercase tracking-wider ${
+                        activeSession.status === 'live'
+                          ? 'bg-rose-600 text-white shadow-[0_0_16px_rgba(225,29,72,0.75)]'
+                          : 'bg-rose-600/85 text-white'
+                      }`}
+                    >
+                      <Radio className="h-3 w-3 animate-pulse" />
+                      {activeSession.status === 'live' ? 'LIVE ON AIR' : 'LIVE ON AIR'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* STAGE CENTER CONTENT (MCQ GLASS CARD + RIGHT CAMERA & QUICK CONTROLS) */}
+                <div className="grid grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-12">
+                  {/* LEFT MCQ QUESTION GLASS CARD */}
+                  {layoutMode !== 'camera-focus' && (
+                    <div
+                      className={`${
+                        layoutMode === 'presentation'
+                          ? 'lg:col-span-12'
+                          : layoutMode === 'split'
+                            ? 'lg:col-span-6'
+                            : 'lg:col-span-7'
+                      } relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-2xl border border-purple-400/50 p-4 sm:p-5 shadow-[0_0_24px_rgba(139,92,246,0.22),inset_0_0_24px_rgba(139,92,246,0.12)] ${innerMcqThemeBg}`}
+                    >
+                      {/* Subtle Neon Wave Accent at Bottom of Question Card */}
+                      {!isLightTheme && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 opacity-35"
+                          style={{
+                            background:
+                              'radial-gradient(ellipse 80% 90% at 50% 100%, rgba(168,85,247,0.65), transparent 72%)',
+                          }}
+                        />
+                      )}
+
+                      {currentQ ? (
+                        <div className="relative z-10 flex flex-1 flex-col justify-between space-y-4">
+                          {/* Question Header: Yellow Q.1 pill + Large Question + Bookmark */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3">
+                              <span className="mt-0.5 shrink-0 rounded-full bg-[#FACC15] px-3 py-1 text-xs font-black text-[#1A1205] shadow-sm">
+                                Q.{currentIdx + 1}
+                              </span>
+                              <h2
+                                className={`text-lg font-extrabold leading-snug sm:text-2xl ${
+                                  isLightTheme ? 'text-slate-900' : activeTheme.questionTextClass || 'text-white'
+                                }`}
+                              >
+                                {currentQ.questionText}
+                              </h2>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleBookmark(currentQ.id)}
+                              title="Bookmark question"
+                              className={`shrink-0 rounded-lg p-1.5 transition cursor-pointer ${
+                                bookmarkedIds.has(currentQ.id)
+                                  ? 'text-amber-400 bg-amber-400/15'
+                                  : isLightTheme
+                                    ? 'text-slate-400 hover:text-slate-700'
+                                    : 'text-purple-200/70 hover:text-white'
+                              }`}
+                            >
+                              <Bookmark className={`h-5 w-5 ${bookmarkedIds.has(currentQ.id) ? 'fill-current' : ''}`} />
+                            </button>
+                          </div>
+
+                          {/* 4 Option Pills (Emerald Neon Glow when Revealed/Selected) */}
+                          <div className="space-y-2.5">
+                            {currentQ.options.map((opt, idx) => {
+                              const isSelected = activeSession.revealedOptionIndex === idx;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => onSendControl({ action: 'select_option', optionIndex: idx })}
+                                  className={`group flex w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-left text-sm font-extrabold transition-all duration-200 cursor-pointer sm:text-base ${
+                                    isSelected
+                                      ? 'border-emerald-400 bg-gradient-to-r from-emerald-600/45 via-emerald-500/35 to-emerald-600/25 text-white shadow-[0_0_24px_rgba(16,185,129,0.48)]'
+                                      : isLightTheme
+                                        ? 'border-slate-300 bg-white/90 text-slate-800 hover:border-purple-400'
+                                        : 'border-indigo-400/35 bg-[#12193A]/75 text-white/95 hover:border-purple-400/70 hover:bg-[#1B224D]/90'
+                                  }`}
+                                >
+                                  <span
+                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-black ${
+                                      isSelected
+                                        ? 'border-emerald-300 bg-emerald-500/40 text-white'
+                                        : isLightTheme
+                                          ? 'border-slate-300 bg-slate-100 text-slate-700'
+                                          : 'border-indigo-300/40 bg-white/5 text-purple-100'
+                                    }`}
+                                  >
+                                    {OPTION_LETTERS[idx]}
+                                  </span>
+                                  <span className="flex-1">{opt}</span>
+                                  {isSelected && (
+                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-emerald-600 shadow-sm">
+                                      <Check className="h-4 w-4 stroke-[3]" />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Optional Explanation Callout */}
+                          {activeSession.showExplanation && currentQ.explanation && (
+                            <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/65 px-3.5 py-2.5 text-xs text-emerald-100">
+                              <strong className="text-emerald-300">Explanation:</strong> {currentQ.explanation}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-1 items-center justify-center text-sm text-purple-200/70">
+                          No questions in this session.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* RIGHT CAMERA PANEL + VIEW MODE + QUICK CONTROLS */}
+                  {layoutMode !== 'presentation' && (
+                    <div
+                      className={`${
+                        layoutMode === 'camera-focus'
+                          ? 'lg:col-span-12'
+                          : layoutMode === 'split'
+                            ? 'lg:col-span-6'
+                            : 'lg:col-span-5'
+                      } flex flex-col justify-between gap-2.5`}
+                    >
+                      {/* Teacher Camera Preview Box */}
+                      <div className="relative overflow-hidden rounded-2xl border border-purple-400/40 bg-[#140B2E] shadow-lg">
+                        <div className="relative">
+                          {webcamStream ? (
+                            <div className="relative aspect-video w-full bg-black">
+                              <video ref={webcamVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+                            </div>
+                          ) : (
+                            <TeacherCamChromaBox
+                              academyName={academyName}
+                              academyLogoUrl={myChannel?.logoUrl}
+                            />
+                          )}
+
+                          {/* LIVE Pill Top-Left + Fullscreen Top-Right */}
+                          <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[9.5px] font-black uppercase text-white shadow-sm">
+                            <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE
+                          </span>
+                          <button
+                            type="button"
+                            onClick={onToggleFullscreen}
+                            title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+                            className="absolute right-2.5 top-2.5 rounded-lg bg-black/55 p-1.5 text-white hover:bg-black/80 cursor-pointer"
+                          >
+                            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* View Mode Switcher */}
+                      <div>
+                        <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-purple-200/75">
+                          View Mode
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setLayoutMode('presentation')}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-extrabold transition cursor-pointer ${
+                              layoutMode === 'mcq-focus'
+                                ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_16px_rgba(139,92,246,0.55)] ring-1 ring-purple-300/60'
+                                : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            <Monitor className="h-3.5 w-3.5" /> MCQ Full Screen
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLayoutMode(layoutMode === 'camera-focus' ? 'mcq-focus' : 'camera-focus')}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-extrabold transition cursor-pointer ${
+                              layoutMode === 'camera-focus'
+                                ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_16px_rgba(139,92,246,0.55)] ring-1 ring-purple-300/60'
+                                : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            <Camera className="h-3.5 w-3.5" /> Camera Full Screen
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Quick Controls Row (Mic, Camera, Screen, Board, Green, More) */}
+                      <div>
+                        <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-purple-200/75">
+                          Quick Controls
+                        </p>
+                        <div className="grid grid-cols-6 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMicMuted((m) => !m);
+                              onNotify('ok', micMuted ? 'Studio microphone unmuted.' : 'Studio microphone muted.');
+                            }}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
+                              micMuted
+                                ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+                                : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            {micMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-emerald-400" />}
+                            <span>Mic</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onToggleWebcam}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
+                              webcamStream
+                                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                                : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            {webcamStream ? <Video className="h-3.5 w-3.5" /> : <VideoOff className="h-3.5 w-3.5" />}
+                            <span>Camera</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onToggleFullscreen}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
+                              isFullscreen
+                                ? 'border-purple-400 bg-purple-500/25 text-white'
+                                : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            <Monitor className="h-3.5 w-3.5" />
+                            <span>Screen</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSendControl({ action: 'toggle_explanation' })}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
+                              activeSession.showExplanation
+                                ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                                : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            <PenTool className="h-3.5 w-3.5" />
+                            <span>Board</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChromaActive((c) => !c);
+                              onNotify('ok', chromaActive ? 'Green screen chroma indicator off.' : 'Green screen chroma mode active.');
+                            }}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
+                              chromaActive
+                                ? 'border-emerald-400 bg-emerald-600/35 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
+                                : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            <span>Green</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onShareClass}
+                            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-purple-400/25 bg-white/5 py-2 text-[9.5px] font-bold text-purple-100 transition hover:bg-purple-500/15 cursor-pointer"
+                            title="Share Live Class Link"
+                          >
+                            <MoreHorizontal className="h-3.5 w-3.5" />
+                            <span>More</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* STAGE BOTTOM LIVE UPDATES MARQUEE TICKER */}
+                <div className="border-t border-purple-400/30 bg-[#12092B]/95 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-[0_0_10px_rgba(225,29,72,0.6)]">
+                      <Radio className="h-3 w-3" /> LIVE UPDATES
+                    </span>
+
+                    <div className="relative min-w-[180px] flex-1 overflow-hidden">
+                      <style>{`@keyframes mcqStudioTicker{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}`}</style>
+                      <div
+                        className="inline-block whitespace-nowrap text-xs font-bold text-purple-100"
+                        style={{
+                          animation: tickerPaused ? 'none' : 'mcqStudioTicker 24s linear infinite',
+                        }}
+                      >
+                        {activeSession.tickerText ||
+                          `Practice Set – ${activeSession.subject || 'General Science'} is now LIVE  |  Next Question in ${timerDuration}s  |  PDF Notes Updated  |  Powered by ELTNOY Technology`}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setTickerPaused((p) => !p)}
+                        title={tickerPaused ? 'Resume Ticker' : 'Pause Ticker'}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/20 cursor-pointer"
+                      >
+                        {tickerPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowTickerEditor((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] px-3 py-1.5 text-[10.5px] font-extrabold text-white shadow-[0_0_14px_rgba(139,92,246,0.5)] hover:brightness-110 cursor-pointer"
+                      >
+                        <PenTool className="h-3 w-3" /> Manage Updates
+                      </button>
+                    </div>
+                  </div>
+
+                  {showTickerEditor && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-purple-400/20 pt-2">
+                      <input
+                        value={liveTickerEdit}
+                        onChange={(e) => onSetLiveTickerEdit(e.target.value)}
+                        placeholder="Type live ticker announcement..."
+                        className="min-w-[200px] flex-1 rounded-xl border border-purple-400/35 bg-[#0B061E] px-3 py-1.5 text-xs text-white placeholder:text-purple-300/50 focus:border-purple-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSendControl({ action: 'set_ticker', tickerText: liveTickerEdit });
+                          setShowTickerEditor(false);
+                        }}
+                        className="rounded-xl bg-[#FACC15] px-3.5 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300 cursor-pointer"
+                      >
+                        Save Ticker
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ==================== 5. TRANSPORT & PLAYBACK CONTROLS BAR ==================== */}
+              <div className="space-y-3 rounded-2xl border border-purple-500/20 bg-[#130A2B]/90 p-3.5">
+                {/* Row 1: Timer Controls + Auto Next + Shuffle + Record Locally */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-200">
+                      <Clock className="h-3.5 w-3.5 text-purple-400" /> Timer
+                    </span>
+                    <select
+                      value={timerDuration}
+                      onChange={(e) => {
+                        const secs = Number(e.target.value);
+                        onSetTimerDuration(secs);
+                        onSetTimeLeft(secs);
+                        onSetTimerRunning(false);
+                        onSendControl({ action: 'set_timer', timerSeconds: secs });
+                      }}
+                      className="rounded-xl border border-purple-400/30 bg-[#0B061E] px-2.5 py-1 text-xs font-bold text-white"
+                    >
+                      {[15, 30, 45, 60, 90, 120].map((s) => (
+                        <option key={s} value={s}>
+                          {s}s
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => onSetTimerRunning(true)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/60 bg-emerald-600/25 px-3 py-1 text-xs font-extrabold text-emerald-200 hover:bg-emerald-600/40 cursor-pointer"
+                    >
+                      <Play className="h-3 w-3" /> Start
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSetTimerRunning(false)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] px-3 py-1 text-xs font-extrabold text-white shadow-xs hover:brightness-110 cursor-pointer"
+                    >
+                      <Pause className="h-3 w-3" /> Pause
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetTimerRunning(false);
+                        onSetTimeLeft(timerDuration);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-purple-400/25 bg-white/5 px-3 py-1 text-xs font-bold text-purple-100 hover:bg-purple-500/15 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Reset
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-purple-100">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoNext}
+                        onClick={() => setAutoNext((v) => !v)}
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer ${
+                          autoNext ? 'bg-[#8B5CF6]' : 'bg-white/15'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                            autoNext ? 'translate-x-4.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                      <span className="text-[11px]">Auto Next Question</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={shuffleMode}
+                        onChange={(e) => setShuffleMode(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded accent-[#8B5CF6]"
+                      />
+                      <span className="text-[11px]">Shuffle Questions</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={onToggleLocalRecording}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                        isRecording
+                          ? 'border-rose-400 bg-rose-600 text-white animate-pulse'
+                          : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/20'
+                      }`}
+                    >
+                      {isRecording ? <Square className="h-3 w-3" /> : <CloudUpload className="h-3.5 w-3.5 text-purple-300" />}
+                      {isRecording ? 'Stop & Save Recording' : 'Recordings auto-saved'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 2: Big Previous | Glowing Reveal Answer | Next Question */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                  <button
+                    type="button"
+                    disabled={currentIdx <= 0}
+                    onClick={() => onSendControl({ action: 'goto', questionIndex: currentIdx - 1 })}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-purple-400/30 bg-[#1B1238] py-3 text-xs font-extrabold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/20 disabled:opacity-35 cursor-pointer sm:col-span-3"
+                  >
+                    <ArrowLeft className="h-4 w-4" /> Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentQ && typeof currentQ.correctIndex === 'number') {
+                        onSendControl({ action: 'select_option', optionIndex: currentQ.correctIndex });
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-purple-300/60 bg-gradient-to-r from-[#7C3AED] via-[#8B5CF6] to-[#7C3AED] py-3 text-sm font-black text-white shadow-[0_0_24px_rgba(139,92,246,0.65)] transition hover:brightness-110 cursor-pointer sm:col-span-6"
+                  >
+                    <Eye className="h-4 w-4" /> Reveal Answer
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!shuffleMode && currentIdx >= totalQs - 1}
+                    onClick={handleGoToNext}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-purple-400/30 bg-[#1B1238] py-3 text-xs font-extrabold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/20 disabled:opacity-35 cursor-pointer sm:col-span-3"
+                  >
+                    Next Question <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Row 3: Numbered Question Pagination Strip (1 .. 20) */}
+                <div className="flex items-center gap-2 border-t border-purple-500/15 pt-2.5">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-purple-200/80">
+                    <ListChecks className="h-3.5 w-3.5 text-purple-400" />
+                    Questions ({totalQs})
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeQOffset <= 0}
+                    onClick={() => setQPageOffset((o) => Math.max(0, o - 10))}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-purple-400/25 bg-white/5 text-purple-200 hover:bg-purple-500/20 disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+                    {activeSession.questions.slice(safeQOffset, safeQOffset + visibleQCount).map((q, i) => {
+                      const qNum = safeQOffset + i;
+                      const active = qNum === currentIdx;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => onSendControl({ action: 'goto', questionIndex: qNum })}
+                          className={`flex h-7 min-w-[28px] shrink-0 items-center justify-center rounded-lg px-1.5 text-[11px] font-black transition cursor-pointer ${
+                            active
+                              ? 'bg-gradient-to-br from-[#9333EA] to-[#7C3AED] text-white shadow-[0_0_14px_rgba(147,51,234,0.75)] ring-1 ring-purple-300/70'
+                              : 'border border-purple-400/20 bg-white/5 text-purple-200/80 hover:border-purple-400/50 hover:text-white'
+                          }`}
+                        >
+                          {qNum + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={safeQOffset >= maxQOffset}
+                    onClick={() => setQPageOffset((o) => Math.min(maxQOffset, o + 10))}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-purple-400/25 bg-white/5 text-purple-200 hover:bg-purple-500/20 disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT 3 COLS: 5 DARK GLASS STUDIO CONTROL CARDS */}
+            <div className="space-y-3 xl:col-span-3">
+              {/* 1. MCQ Background */}
+              <div className="rounded-2xl border border-purple-500/25 bg-[#130A2B]/90 p-3.5">
+                <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
+                  <Layers className="h-3.5 w-3.5 text-purple-400" /> MCQ Background
+                </h3>
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  {MCQ_THEMES.map((preset) => {
+                    const selected = activeSession.themeKey === preset.key;
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => onSendControl({ action: 'set_theme', themeKey: preset.key })}
+                        className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-2 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-[#A855F7] bg-purple-500/25 shadow-[0_0_12px_rgba(168,85,247,0.35)]'
+                            : 'border-purple-400/20 bg-white/5 hover:border-purple-400/45'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`h-5 w-5 shrink-0 rounded-md ${preset.swatchClass}`} />
+                          <span className="truncate text-[10.5px] font-bold text-purple-100">{preset.label}</span>
+                        </div>
+                        {selected && (
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white text-[#6D28D9]">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Teacher Answer Key (Private · Off-Screen) */}
+              {currentQ && (
+                <div className="rounded-2xl border border-emerald-400/35 bg-[#101C28]/90 p-3.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Teacher Answer Key
+                    </h3>
+                    <span className="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[8.5px] font-black uppercase tracking-wider text-emerald-300">
+                      PRIVATE · OFF-SCREEN
+                    </span>
+                  </div>
+                  <div className="mt-2.5 overflow-hidden rounded-xl border border-emerald-400/30">
+                    <div className="flex items-center justify-between bg-emerald-100 px-3 py-1.5 text-[11px] font-black text-emerald-950">
+                      <span className="truncate">
+                        ✓ Correct Answer :{' '}
+                        {typeof currentQ.correctIndex === 'number'
+                          ? `${OPTION_LETTERS[currentQ.correctIndex] ?? '—'} (${currentQ.options[currentQ.correctIndex] ?? ''})`
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className="bg-amber-100/95 px-3 py-1.5 text-[10.5px] font-semibold text-amber-950">
+                      <strong>Explanation :</strong>{' '}
+                      {currentQ.explanation?.trim() || 'No explanation saved for this question.'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. Question Queue */}
+              <div className="rounded-2xl border border-purple-500/25 bg-[#130A2B]/90 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
+                    <ListChecks className="h-3.5 w-3.5 text-purple-400" />
+                    Question Queue ({totalQs})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('question-bank')}
+                    className="rounded-full bg-purple-500/25 px-2.5 py-0.5 text-[10px] font-extrabold text-purple-200 hover:bg-purple-500/40 cursor-pointer"
+                  >
+                    Manage
+                  </button>
+                </div>
+                <div className="mt-2.5 max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                  {activeSession.questions.map((q, idx) => {
+                    const isCurrent = idx === currentIdx;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => onSendControl({ action: 'goto', questionIndex: idx })}
+                        className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11px] font-bold transition cursor-pointer ${
+                          isCurrent
+                            ? 'bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] text-white shadow-[0_0_12px_rgba(124,58,237,0.45)]'
+                            : 'bg-white/5 text-purple-200/85 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="font-mono text-[10px] font-black opacity-80">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="flex-1 truncate">{q.questionText}</span>
+                        <span className={`shrink-0 text-[9.5px] font-black ${isCurrent ? 'text-emerald-300' : 'text-purple-300/55'}`}>
+                          {isCurrent ? '• Current' : 'Pending'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4. PDF Mart Notes */}
+              <div className="space-y-2 rounded-2xl border border-purple-500/25 bg-[#130A2B]/90 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
+                    <ShoppingBag className="h-3.5 w-3.5 text-purple-400" /> PDF Mart Notes
+                  </h3>
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-black text-emerald-300">
+                    {100 - MCQ_PLATFORM_COMMISSION_PERCENT}% Yours · {MCQ_PLATFORM_COMMISSION_PERCENT}% Fee
+                  </span>
+                </div>
+
+                {pdfMartItems.length > 0 ? (
+                  <select
+                    value={selectedMartIdForSession}
+                    onChange={(e) => onSelectMartForSession(e.target.value)}
+                    className="w-full rounded-xl border border-purple-400/35 bg-[#1D1142] px-2.5 py-2 text-[11px] font-bold text-purple-100"
+                  >
+                    <option value="">Import from PDF Mart ({pdfMartItems.length} saved)...</option>
+                    {pdfMartItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title} ({item.subject} · ₹{Math.round(item.defaultPricePaise) / 100})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('pdf-mart')}
+                    className="w-full rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] px-3 py-2 text-[11px] font-extrabold text-white shadow-xs hover:brightness-110 cursor-pointer"
+                  >
+                    + Add reusable PDFs in PDF Mart tab
+                  </button>
+                )}
+
+                <input
+                  value={noteTitle}
+                  onChange={(e) => onSetNoteTitle(e.target.value)}
+                  placeholder="Notes Title (e.g., Science Chapter PDF)"
+                  className="w-full rounded-xl border border-purple-400/25 bg-[#0B061E] px-2.5 py-1.5 text-[11px] text-white placeholder:text-purple-300/45 focus:border-purple-400 focus:outline-none"
+                />
+                <div className="relative">
+                  <Paperclip className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-purple-300/60" />
+                  <input
+                    value={noteUrl}
+                    onChange={(e) => onSetNoteUrl(e.target.value)}
+                    placeholder="PDF Upload / Link (Optional)"
+                    className="w-full rounded-xl border border-purple-400/25 bg-[#0B061E] py-1.5 pl-8 pr-2.5 text-[11px] text-white placeholder:text-purple-300/45 focus:border-purple-400 focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    min="0"
+                    value={notePriceInr}
+                    onChange={(e) => onSetNotePriceInr(e.target.value)}
+                    placeholder="Price ₹"
+                    className="w-20 rounded-xl border border-purple-400/25 bg-[#0B061E] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={onAttachNote}
+                    className="flex-1 rounded-xl border border-purple-400/40 bg-purple-500/25 py-1.5 text-[11px] font-extrabold text-white hover:bg-purple-500/40 cursor-pointer"
+                  >
+                    Attach to Video
+                  </button>
+                </div>
+
+                {lastRecordedBlob && (
+                  <button
+                    type="button"
+                    disabled={uploadingRecording}
+                    onClick={onUploadRecordingToCloud}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingRecording
+                      ? 'Uploading to Cloud…'
+                      : `Upload Recording (${formatStorageBytes(lastRecordedBlob.blob.size)})`}
+                  </button>
+                )}
+              </div>
+
+              {/* 5. AI Teaching Assistant */}
+              <div className="rounded-2xl border border-purple-500/30 bg-[#130A2B]/90 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
+                    <Sparkles className="h-3.5 w-3.5 text-purple-400" /> AI Teaching Assistant
+                  </h3>
+                  <span className="rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#EC4899] px-2 py-0.5 text-[9px] font-black text-white">
+                    Live
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('create-mcq-ai')}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2 py-2 text-[10.5px] font-bold text-purple-100 hover:border-purple-400/60 hover:bg-purple-500/20 cursor-pointer"
+                  >
+                    <Wand2 className="h-3.5 w-3.5 text-purple-300" /> Generate MCQs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendControl({ action: 'toggle_explanation' })}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2 py-2 text-[10.5px] font-bold text-purple-100 hover:border-purple-400/60 hover:bg-purple-500/20 cursor-pointer"
+                  >
+                    {activeSession.showExplanation ? (
+                      <EyeOff className="h-3.5 w-3.5 text-amber-300" />
+                    ) : (
+                      <BookOpen className="h-3.5 w-3.5 text-purple-300" />
+                    )}
+                    Explain Answer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('pdf-mart')}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2 py-2 text-[10.5px] font-bold text-purple-100 hover:border-purple-400/60 hover:bg-purple-500/20 cursor-pointer"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-purple-300" /> Create Notes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNotify(
+                        'ok',
+                        currentQ
+                          ? `Topic Summary: ${activeSession.subject} — Q.${currentIdx + 1}/${totalQs} (${activeSession.title})`
+                          : 'Select a question to summarize.',
+                      )
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2 py-2 text-[10.5px] font-bold text-purple-100 hover:border-purple-400/60 hover:bg-purple-500/20 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-purple-300" /> Summarize Topic
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 6. BOTTOM ELTNOY TECHNOLOGY STUDIO FOOTER ==================== */}
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-purple-500/20 bg-[#0A0518] px-4 py-2.5 text-[11px] text-purple-200/75">
+        <div className="flex items-center gap-2 font-black text-white">
+          <span className="flex h-5 w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-[10px]">
+            E
+          </span>
+          <span>ELTNOY Technology</span>
+        </div>
+        <p className="text-[10.5px] font-semibold text-purple-200/70">
+          MCQCast – Create · Teach · Broadcast · Track Performance
+        </p>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('my-channel')}
+            className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-purple-400" /> Help &amp; Support
+          </button>
+          <button
+            type="button"
+            onClick={onShareClass}
+            className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+          >
+            <Share2 className="h-3.5 w-3.5 text-purple-400" /> Share Class
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+};
+
+/* Small helper icon for MCQ Focus pill */
+const LayoutIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className={className}>
+    <rect x="2" y="2.5" width="12" height="11" rx="2" />
+    <line x1="8.5" y1="2.5" x2="8.5" y2="13.5" />
+  </svg>
+);
