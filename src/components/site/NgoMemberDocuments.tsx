@@ -110,8 +110,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
     [org.siteSlug, member.membershipCode],
   );
 
-  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 120), [verifyUrl]);
-  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 86), [verifyUrl]);
+  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 180), [verifyUrl]);
+  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 150), [verifyUrl]);
 
   const certificateId = useMemo(() => formatCertificateId(member.membershipCode), [member.membershipCode]);
   const issueDateText = formatMembershipDate(member.issuedAt);
@@ -367,7 +367,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
 
                   {/* Center Certification Text */}
-                  <div className="col-span-8 text-center px-2">
+                  <div className="col-span-7 text-center px-2">
                     <p className="text-sm font-serif italic text-slate-700">This is to Certify that</p>
                     <p
                       className="mt-1 text-3xl sm:text-4xl font-serif italic font-bold text-[#0B2545] pb-1 inline-block px-6"
@@ -390,16 +390,16 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
 
                   {/* Right QR Verification Box */}
-                  <div className="col-span-2 flex flex-col items-center">
+                  <div className="col-span-3 flex flex-col items-center">
                     <div
-                      className="rounded-xl bg-white p-2 shadow-sm flex flex-col items-center"
+                      className="rounded-xl bg-white p-2.5 shadow-sm flex flex-col items-center"
                       style={{ border: `2px solid ${theme.outerBorder}` }}
                     >
                       <div
-                        className="w-[88px] h-[88px] [&>svg]:w-full [&>svg]:h-full"
+                        className="w-[136px] h-[136px] [&>svg]:w-full [&>svg]:h-full"
                         dangerouslySetInnerHTML={{ __html: qrSvg }}
                       />
-                      <p className="text-[10px] font-bold text-slate-600 mt-1">Member ID</p>
+                      <p className="text-[10px] font-bold text-slate-600 mt-1.5">Member ID</p>
                       <span
                         className="mt-0.5 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold"
                         style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
@@ -642,8 +642,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 <div className="flex flex-col items-center">
                   <div
-                    className="w-[86px] h-[86px] p-1 rounded-lg bg-white [&>svg]:w-full [&>svg]:h-full"
-                    style={{ border: `1.5px solid ${theme.outerBorder}` }}
+                    className="w-[126px] h-[126px] p-1.5 rounded-xl bg-white [&>svg]:w-full [&>svg]:h-full"
+                    style={{ border: `2px solid ${theme.outerBorder}` }}
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
                   <p className="text-[10px] font-bold text-slate-600 mt-1">Member ID</p>
@@ -794,11 +794,11 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 <div className="flex flex-col items-center shrink-0 border-l border-slate-200 pl-3">
                   <div
-                    className="w-[74px] h-[74px] p-1 rounded-lg bg-white [&>svg]:w-full [&>svg]:h-full"
-                    style={{ border: `1.5px solid ${theme.outerBorder}` }}
+                    className="w-[116px] h-[116px] p-1.5 rounded-xl bg-white [&>svg]:w-full [&>svg]:h-full"
+                    style={{ border: `2px solid ${theme.outerBorder}` }}
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
-                  <p className="text-[9px] font-extrabold text-[#0B2545] text-center mt-1 leading-tight">
+                  <p className="text-[10px] font-extrabold text-[#0B2545] text-center mt-1 leading-tight">
                     Scan &amp; Verify<br />Membership
                   </p>
                 </div>

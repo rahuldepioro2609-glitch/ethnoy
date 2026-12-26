@@ -228,7 +228,7 @@ export async function downloadMemberCertificatePdf(
   const [logoImg, photoImg, qrImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
-    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 160))),
+    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 240))),
   ]);
 
   // Background
@@ -360,11 +360,11 @@ export async function downloadMemberCertificatePdf(
 
   // Footer: QR Code (left), Verification Seal (center), Signature (right)
   if (qrImg) {
-    ctx.drawImage(qrImg, 130, 882, 148, 148);
+    ctx.drawImage(qrImg, 120, 856, 196, 196);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#475569';
-    ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Scan to Verify Authenticity', 130, 1052);
+    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('Scan to Verify Authenticity', 120, 1072);
   }
 
   // Center seal circle
@@ -442,7 +442,7 @@ export async function downloadMemberIdCardPdf(
   const [logoImg, photoImg, qrImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
-    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 190))),
+    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 280))),
   ]);
 
   // Page canvas background
@@ -573,24 +573,24 @@ export async function downloadMemberIdCardPdf(
 
   // Back QR Code
   if (qrImg) {
-    ctx.drawImage(qrImg, rightX + (cardW - 220) / 2, cardY + 130, 220, 220);
+    ctx.drawImage(qrImg, rightX + (cardW - 268) / 2, cardY + 112, 268, 268);
   }
   ctx.fillStyle = '#475569';
   ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Scan QR to verify live membership status', rightX + cardW / 2, cardY + 378);
+  ctx.fillText('Scan QR to verify live membership status', rightX + cardW / 2, cardY + 404);
 
   // Member Contact & Address
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0B2545';
   ctx.font = '800 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Member Details:', rightX + 44, cardY + 438);
+  ctx.fillText('Member Details:', rightX + 44, cardY + 450);
   ctx.fillStyle = '#334155';
   ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`Email: ${member.email || '—'}`, rightX + 44, cardY + 468);
-  ctx.fillText(`Issue Date: ${issueDate}`, rightX + 44, cardY + 496);
+  ctx.fillText(`Email: ${member.email || '—'}`, rightX + 44, cardY + 478);
+  ctx.fillText(`Issue Date: ${issueDate}`, rightX + 44, cardY + 506);
   const memberAddr = [member.address, member.city, member.state, member.pinCode].filter(Boolean).join(', ');
   if (memberAddr) {
-    drawWrappedText(ctx, `Address: ${memberAddr}`, rightX + 44, cardY + 524, cardW - 88, 24, 'left');
+    drawWrappedText(ctx, `Address: ${memberAddr}`, rightX + 44, cardY + 534, cardW - 88, 24, 'left');
   }
 
   // Guidelines
@@ -661,7 +661,7 @@ export async function downloadMembershipFormPdf(
   const [logoImg, photoImg, qrImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
-    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 150))),
+    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 220))),
   ]);
 
   ctx.fillStyle = '#FFFFFF';
@@ -812,11 +812,11 @@ export async function downloadMembershipFormPdf(
   // Footer with QR + Declaration + Signatory
   const footerY = H - 270;
   if (qrImg) {
-    ctx.drawImage(qrImg, 78, footerY, 150, 150);
+    ctx.drawImage(qrImg, 74, footerY - 14, 190, 190);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#475569';
-    ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Scan to Verify Online', 78, footerY + 172);
+    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('Scan to Verify Online', 74, footerY + 198);
   }
 
   ctx.textAlign = 'left';
@@ -825,9 +825,9 @@ export async function downloadMembershipFormPdf(
   drawWrappedText(
     ctx,
     `Declaration: I hereby confirm that the above details are true and correct, and I agree to abide by the rules, ethics, and welfare objectives of ${orgName}.`,
-    260,
+    288,
     footerY + 34,
-    560,
+    530,
     24,
     'left',
   );
