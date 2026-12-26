@@ -3191,7 +3191,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {wallet.creditsSeconds === 0
                     ? 'Your free demo classes & live credits are exhausted!'
                     : `Low Live Balance: ${formatDurationFromSeconds(wallet.creditsSeconds)} (${wallet.creditsSeconds.toLocaleString('en-IN')} sec) remaining — under 1 hour!`}
-                  {' '}Recharge ₹199 to add 1,08,000 sec (30 hrs) and remove the MCQBoost demo logo.
+                  {' '}Recharge ₹199 to add 1,08,000 sec (30 hrs) and remove the MCQCast demo logo.
                 </span>
               </div>
               <button
@@ -3514,7 +3514,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                               <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-400/20 font-mono text-[11px] font-black text-amber-200">03</span>
                               <div>
                                 <p className="text-xs font-extrabold text-white">{MCQ_FREE_TRIAL_VIDEOS} Free Demo Videos Included</p>
-                                <p className="text-[11px] text-slate-300">MCQBoost demo logo auto-removes when you recharge ₹199</p>
+                                <p className="text-[11px] text-slate-300">MCQCast demo logo auto-removes when you recharge ₹199</p>
                               </div>
                             </div>
                           </>
@@ -5409,7 +5409,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         {(activeSession.isFreeTrial || (wallet?.creditsSeconds ?? 0) === 0) && (
                           <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
                             <span className="inline-block h-2 w-2 rounded-full bg-[#00C896]" />
-                            <span className="text-[11px] font-black tracking-wide">MCQBoost</span>
+                            <span className="text-[11px] font-black tracking-wide">MCQCast</span>
                             <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
                           </div>
                         )}
@@ -7065,7 +7065,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {activeSession.isFreeTrial && (
                     <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
                       <span className="inline-block h-2 w-2 rounded-full bg-[#00C896]" />
-                      <span className="text-[11px] font-black tracking-wide">MCQBoost</span>
+                      <span className="text-[11px] font-black tracking-wide">MCQCast</span>
                       <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
                     </div>
                   )}

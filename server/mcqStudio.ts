@@ -2146,7 +2146,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({
       teacher,
       emailNotified: false,
-      message: 'Account created & activated instantly! You have 3 FREE demo videos (with MCQBoost watermark). Recharge ₹199 for 30 hrs watermark-free.',
+      message: 'Account created & activated instantly! You have 3 FREE demo videos (with MCQCast watermark). Recharge ₹199 for 30 hrs watermark-free.',
     });
   }));
 
