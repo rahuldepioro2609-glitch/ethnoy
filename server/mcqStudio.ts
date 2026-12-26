@@ -6313,13 +6313,109 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     };
 
-    const parseAiJsonItems = (rawText: string, maxLimit: number): AiMcqItem[] => {
-      const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
-      const parsed = JSON.parse(cleaned) as unknown;
-      if (Array.isArray(parsed)) return sanitizeItems(parsed, maxLimit);
-      if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).questions)) {
-        return sanitizeItems((parsed as Record<string, unknown>).questions, maxLimit);
+    const extractBalancedJsonObjects = (text: string): unknown[] => {
+      const results: unknown[] = [];
+      let depth = 0;
+      let start = -1;
+      let inString = false;
+      let escaped = false;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (inString) {
+          if (escaped) {
+            escaped = false;
+          } else if (ch === '\\') {
+            escaped = true;
+          } else if (ch === '"') {
+            inString = false;
+          }
+          continue;
+        }
+        if (ch === '"') {
+          inString = true;
+          continue;
+        }
+        if (ch === '{') {
+          if (depth === 0) start = i;
+          depth += 1;
+        } else if (ch === '}') {
+          if (depth > 0) {
+            depth -= 1;
+            if (depth === 0 && start >= 0) {
+              const candidate = text.slice(start, i + 1);
+              try {
+                const obj = JSON.parse(candidate) as Record<string, unknown>;
+                if (obj && typeof obj === 'object' && Array.isArray(obj.options)) {
+                  results.push(obj);
+                }
+              } catch {
+                // ignore malformed object fragment
+              }
+              start = -1;
+            }
+          }
+        }
       }
+      return results;
+    };
+
+    const parseAiJsonItems = (rawText: string, maxLimit: number): AiMcqItem[] => {
+      const cleaned = rawText
+        .replace(/^\uFEFF/, '')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+      if (!cleaned) return [];
+
+      const tryExtractFromParsed = (parsed: unknown): AiMcqItem[] => {
+        if (Array.isArray(parsed)) return sanitizeItems(parsed, maxLimit);
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as Record<string, unknown>;
+          if (Array.isArray(obj.questions)) return sanitizeItems(obj.questions, maxLimit);
+          if (Array.isArray(obj.mcqs)) return sanitizeItems(obj.mcqs, maxLimit);
+          if (Array.isArray(obj.items)) return sanitizeItems(obj.items, maxLimit);
+        }
+        return [];
+      };
+
+      try {
+        const items = tryExtractFromParsed(JSON.parse(cleaned));
+        if (items.length > 0) return items;
+      } catch {
+        // fall through to recovery parsers
+      }
+
+      // Recovery 1: extract outermost {...} or [...] block if model added surrounding prose
+      const firstBrace = cleaned.indexOf('{');
+      const lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace >= 0 && lastBrace > firstBrace) {
+        try {
+          const items = tryExtractFromParsed(JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)));
+          if (items.length > 0) return items;
+        } catch {
+          // continue to truncated-array recovery
+        }
+      }
+      const firstBracket = cleaned.indexOf('[');
+      const lastBracket = cleaned.lastIndexOf(']');
+      if (firstBracket >= 0 && lastBracket > firstBracket) {
+        try {
+          const items = tryExtractFromParsed(JSON.parse(cleaned.slice(firstBracket, lastBracket + 1)));
+          if (items.length > 0) return items;
+        } catch {
+          // continue to truncated-array recovery
+        }
+      }
+
+      // Recovery 2: salvage complete MCQ objects from truncated JSON output
+      const arrayStart = cleaned.indexOf('[');
+      if (arrayStart >= 0) {
+        const salvaged = extractBalancedJsonObjects(cleaned.slice(arrayStart + 1));
+        if (salvaged.length > 0) {
+          return sanitizeItems(salvaged, maxLimit);
+        }
+      }
+
       return [];
     };
 
@@ -6340,8 +6436,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       return { mimeType: match[1], base64: match[2] };
     };
 
-    // Build batch plan: image mode = 1 extraction call; topic/pdf mode = chunks of max 25 MCQs
-    const BATCH_SIZE = 25;
+    // Build batch plan: image mode = 1 extraction call; topic/pdf mode = chunks of max 15 MCQs for fast, reliable JSON
+    const BATCH_SIZE = 15;
     const batchSizes: number[] = [];
     if (sourceMode === 'image') {
       batchSizes.push(200);
@@ -6358,6 +6454,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
     const openaiModel = (process.env.OPENAI_MCQ_MODEL || 'gpt-4o-mini').trim();
     const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    const geminiModels = Array.from(
+      new Set(
+        [
+          (process.env.GEMINI_MCQ_MODEL || '').trim(),
+          (process.env.GEMINI_AI_MENTOR_MODEL || '').trim(),
+          'gemini-2.5-flash',
+          'gemini-2.5-flash-lite',
+          'gemini-2.0-flash',
+        ].filter(Boolean),
+      ),
+    );
+    let usedGeminiModel = geminiModels[0] || 'gemini-2.5-flash';
 
     const runOpenAiBatch = async (batchCount: number, batchIdx: number, totalBatches: number): Promise<AiMcqItem[]> => {
       const batchPrompt = buildPrompt(batchCount, batchIdx, totalBatches);
@@ -6373,25 +6481,32 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           { type: 'text', text: batchPrompt },
         ];
       }
+      const isReasoningModel = /^(?:o1|o3|o4|gpt-5)/i.test(openaiModel);
+      const openaiPayload: Record<string, unknown> = {
+        model: openaiModel,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a senior Indian exam paper setter (SSC, UPSC, NEET, JEE, MPPSC, Banking, Board Exams) for MCQCast. Generate or extract authentic, factually accurate, exam-grade MCQs strictly following the requested Source, Question Type, Subject, Topic, Difficulty, and Language. Never output meta or placeholder questions. Always respond with valid JSON {"questions":[...]}.',
+          },
+          { role: 'user', content: userContent },
+        ],
+      };
+      if (isReasoningModel) {
+        openaiPayload.max_completion_tokens = 8192;
+      } else {
+        openaiPayload.temperature = sourceMode === 'image' ? 0.15 : 0.45;
+        openaiPayload.max_tokens = 8192;
+      }
       const openaiRes = await postAiJson(
         new URL('https://api.openai.com/v1/chat/completions'),
         {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${openaiKey}`,
         },
-        {
-          model: openaiModel,
-          temperature: sourceMode === 'image' ? 0.15 : 0.45,
-          response_format: { type: 'json_object' },
-          messages: [
-            {
-              role: 'system',
-              content:
-                'You are a senior Indian exam paper setter (SSC, UPSC, NEET, JEE, MPPSC, Banking, Board Exams) for MCQCast. Generate or extract authentic, factually accurate, exam-grade MCQs strictly following the requested Source, Question Type, Subject, Topic, Difficulty, and Language. Never output meta or placeholder questions. Always respond with valid JSON {"questions":[...]}.',
-            },
-            { role: 'user', content: userContent },
-          ],
-        },
+        openaiPayload,
       );
       if (openaiRes.status >= 200 && openaiRes.status <= 299) {
         const data = JSON.parse(openaiRes.body) as {
@@ -6422,27 +6537,49 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
       parts.push({ text: batchPrompt });
 
-      const geminiRes = await postAiJson(
-        new URL(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`),
-        { 'Content-Type': 'application/json' },
-        {
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            temperature: sourceMode === 'image' ? 0.15 : 0.45,
-            responseMimeType: 'application/json',
-          },
-        },
-      );
-      if (geminiRes.status >= 200 && geminiRes.status <= 299) {
-        const data = JSON.parse(geminiRes.body) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      for (const model of geminiModels) {
+        const generationConfig: Record<string, unknown> = {
+          temperature: sourceMode === 'image' ? 0.15 : 0.45,
+          maxOutputTokens: 8192,
+          responseMimeType: 'application/json',
         };
-        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-        return parseAiJsonItems(rawText, batchCount);
+        if (/^gemini-2\.5/i.test(model)) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        const geminiRes = await postAiJson(
+          new URL(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`),
+          {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
+          },
+          {
+            contents: [{ role: 'user', parts }],
+            generationConfig,
+          },
+        );
+        if (geminiRes.status >= 200 && geminiRes.status <= 299) {
+          const data = JSON.parse(geminiRes.body) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+          };
+          const rawText = (data.candidates?.[0]?.content?.parts ?? [])
+            .filter((p) => !p.thought && typeof p.text === 'string')
+            .map((p) => p.text ?? '')
+            .join('\n')
+            .trim();
+          const items = parseAiJsonItems(rawText, batchCount);
+          if (items.length > 0) {
+            usedGeminiModel = model;
+            return items;
+          }
+          aiErrors.push(`Gemini(${model}) returned 0 parseable MCQs`);
+          continue;
+        }
+        const detail = extractProviderError(`Gemini(${model})`, geminiRes.status, geminiRes.body);
+        aiErrors.push(detail);
+        console.error(`[mcqcast:ai] Gemini(${model}) HTTP error:`, geminiRes.status, geminiRes.body.slice(0, 300));
+        // If API key itself is invalid (401/403), don't waste time trying other models
+        if (geminiRes.status === 401 || geminiRes.status === 403) break;
       }
-      const detail = extractProviderError('Gemini', geminiRes.status, geminiRes.body);
-      aiErrors.push(detail);
-      console.error('[mcqcast:ai] Gemini HTTP error:', geminiRes.status, geminiRes.body.slice(0, 300));
       return [];
     };
 
@@ -6497,7 +6634,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (geminiKey) {
       const items = await runBatchedProvider(runGeminiBatch, 'Gemini');
       if (items.length > 0) {
-        response.json({ source: 'gemini', sourceMode, questions: items });
+        response.json({ source: 'gemini', model: usedGeminiModel, sourceMode, questions: items });
         return;
       }
       if (aiErrors.length === 0) aiErrors.push('Gemini returned 0 valid MCQs');

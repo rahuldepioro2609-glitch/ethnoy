@@ -121,6 +121,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   }, [martFolders, cascadeRootFolderId, cascadeSubFolderId, cascadeChapterFolderId]);
 
   const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [aiSource, setAiSource] = useState<'openai' | 'gemini' | 'smart_local' | null>(null);
   const [draftQuestions, setDraftQuestions] = useState<AiGeneratedMcqDraft[]>([]);
@@ -220,6 +221,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
     }
 
     const reqCount = sourceMode === 'image' ? 200 : Math.max(1, Math.min(200, Number(questionCount) || 10));
+    setGenerateError(null);
     setGenerating(true);
     try {
       const res = await apiRequest<{
@@ -271,7 +273,9 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
               : `Generated ${generated.length} structured draft MCQs! Review & save to your folder.`,
       );
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'AI MCQ generation failed.');
+      const msg = err instanceof Error ? err.message : 'AI MCQ generation failed.';
+      setGenerateError(msg);
+      notify('err', msg);
     } finally {
       setGenerating(false);
     }
@@ -979,6 +983,19 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
             )}
           </button>
         </div>
+        {generateError && (
+          <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11.5px] font-semibold text-rose-800">
+            <span>{generateError}</span>
+            <button
+              type="button"
+              onClick={() => setGenerateError(null)}
+              className="shrink-0 rounded-md p-0.5 text-rose-500 hover:bg-rose-100 hover:text-rose-700 cursor-pointer"
+              aria-label="Dismiss error"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </form>
 
       {/* Editable AI Generated Questions Preview + Mega Test / Split into Equal Sets */}
