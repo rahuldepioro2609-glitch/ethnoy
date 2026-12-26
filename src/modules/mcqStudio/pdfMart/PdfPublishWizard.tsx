@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -42,6 +42,8 @@ export interface PdfPublishWizardProps {
   open: boolean;
   academyName: string;
   collections: McqPdfCollection[];
+  defaultCollectionId?: string;
+  defaultSubject?: string;
   onClose: () => void;
   onPublished: (item: McqPdfMartItem, isPublished: boolean) => void;
   onNotify: (type: 'ok' | 'err', msg: string) => void;
@@ -55,6 +57,8 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
   open,
   academyName,
   collections,
+  defaultCollectionId = '',
+  defaultSubject = '',
   onClose,
   onPublished,
   onNotify,
@@ -76,11 +80,11 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [authorName, setAuthorName] = useState(academyName || '');
-  const [subject, setSubject] = useState('General');
+  const [subject, setSubject] = useState(defaultSubject || 'General');
   const [examCategory, setExamCategory] = useState('');
   const [language, setLanguage] = useState('English');
   const [tagsInput, setTagsInput] = useState('');
-  const [collectionId, setCollectionId] = useState('');
+  const [collectionId, setCollectionId] = useState(defaultCollectionId || '');
   const [coverImageUrl, setCoverImageUrl] = useState('');
 
   // Step 3 state
@@ -97,7 +101,25 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [successBanner, setSuccessBanner] = useState('');
 
+  // Pre-fill target collection & subject whenever wizard opens from a specific rack
+  useEffect(() => {
+    if (!open) return;
+    setCollectionId(defaultCollectionId || '');
+    if (defaultSubject && defaultSubject.trim()) {
+      setSubject(defaultSubject.trim());
+    } else if (defaultCollectionId) {
+      const targetCol = collections.find((c) => c.id === defaultCollectionId);
+      setSubject(targetCol?.subject?.trim() || targetCol?.name?.trim() || 'General');
+    } else {
+      setSubject('General');
+    }
+  }, [open, defaultCollectionId, defaultSubject, collections]);
+
   if (!open) return null;
+
+  const targetCollectionName = collectionId
+    ? collections.find((c) => c.id === collectionId)?.name || ''
+    : '';
 
   const effectivePrice = pricingType === 'paid' ? Math.max(1, Number(priceInr) || 0) : 0;
   const payout = computeCreatorPayoutInr(effectivePrice, MCQ_PLATFORM_COMMISSION_PERCENT);
@@ -365,8 +387,13 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
         <header className="border-b border-[#E5E7EB] bg-[#F7F8FC] px-6 py-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="flex items-center gap-2 text-base font-extrabold text-[#101B3F]">
+              <h2 className="flex flex-wrap items-center gap-2 text-base font-extrabold text-[#101B3F]">
                 <Sparkles className="h-4.5 w-4.5 text-[#7C3AED]" /> Publish PDF to Mart
+                {targetCollectionName && (
+                  <span className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9]">
+                    Rack: {targetCollectionName}
+                  </span>
+                )}
               </h2>
               <p className="text-[11px] text-slate-500">
                 4-step creator workflow · Auto-compression · Page-1 cover generation

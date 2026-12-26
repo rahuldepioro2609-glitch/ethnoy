@@ -47,6 +47,7 @@ export interface PdfMartBookshelfProps {
   collections: McqPdfCollection[];
   viewMode: PdfMartViewMode;
   groupBy: 'subject' | 'collection' | 'exam';
+  activeCollectionId?: string;
   busy?: boolean;
   academyName?: string;
   searchQuery?: string;
@@ -60,7 +61,9 @@ export interface PdfMartBookshelfProps {
   onAnalytics: (item: McqPdfMartItem) => void;
   onDelete: (item: McqPdfMartItem) => void;
   onCreateCollection?: () => void;
-  onUploadPdf?: () => void;
+  onEditCollection?: (col: McqPdfCollection) => void;
+  onDeleteCollection?: (col: McqPdfCollection) => void;
+  onUploadPdf?: (target?: { collectionId?: string; subject?: string }) => void;
   onManageCollections?: () => void;
 }
 
@@ -627,10 +630,21 @@ const StandingBookSpine: React.FC<{
  * ============================================================================ */
 const BOOKS_PER_PAGE = 10;
 
+interface ShelfRackEntry {
+  key: string;
+  title: string;
+  subtitle?: string;
+  collection?: McqPdfCollection;
+  subject?: string;
+  books: McqPdfMartItem[];
+}
+
 const WoodenRackRow: React.FC<{
   rackIndex: number;
   rackTitle: string;
   rackSubtitle?: string;
+  rackCollection?: McqPdfCollection;
+  rackSubject?: string;
   books: McqPdfMartItem[];
   collections: McqPdfCollection[];
   busy?: boolean;
@@ -639,11 +653,15 @@ const WoodenRackRow: React.FC<{
   onTogglePublish: (item: McqPdfMartItem) => void;
   onMoveToCollection?: (item: McqPdfMartItem, collectionId: string | null) => void;
   onDelete: (item: McqPdfMartItem) => void;
-  onUploadPdf?: () => void;
+  onUploadPdf?: (target?: { collectionId?: string; subject?: string }) => void;
+  onEditCollection?: (col: McqPdfCollection) => void;
+  onDeleteCollection?: (col: McqPdfCollection) => void;
 }> = ({
   rackIndex,
   rackTitle,
   rackSubtitle,
+  rackCollection,
+  rackSubject,
   books,
   collections,
   busy,
@@ -653,6 +671,8 @@ const WoodenRackRow: React.FC<{
   onMoveToCollection,
   onDelete,
   onUploadPdf,
+  onEditCollection,
+  onDeleteCollection,
 }) => {
   const [page, setPage] = useState(0);
   const totalPages = Math.max(1, Math.ceil(books.length / BOOKS_PER_PAGE));
@@ -671,6 +691,11 @@ const WoodenRackRow: React.FC<{
 
   const plaqueTheme = RACK_PLAQUE_PALETTE[rackIndex % RACK_PLAQUE_PALETTE.length];
   const PlaqueIcon = plaqueTheme.Icon;
+
+  const uploadTarget = {
+    collectionId: rackCollection?.id,
+    subject: rackSubject || rackCollection?.subject || (rackTitle !== 'General Books' && rackTitle !== 'General Studies' ? rackTitle : undefined),
+  };
 
   return (
     <div className="relative">
@@ -693,63 +718,129 @@ const WoodenRackRow: React.FC<{
         </div>
 
         <div className="relative z-10 flex flex-col gap-3 xl:flex-row xl:items-center">
-          {/* LEFT: Ornate Double-Gold Category Plaque */}
+          {/* LEFT: Ornate Double-Gold Category Plaque with Quick Upload / Edit / Delete Rack Controls */}
           <div
             style={{ background: plaqueTheme.bg }}
-            className="relative flex shrink-0 items-center gap-2.5 rounded-[18px] border-[2.5px] border-[#E8BE63] px-3.5 py-3 text-white shadow-[0_8px_18px_rgba(0,0,0,0.62),inset_0_1px_1px_rgba(255,244,204,0.42)] xl:w-[170px] xl:min-h-[118px]"
+            className="relative flex shrink-0 flex-col justify-between gap-2 rounded-[18px] border-[2.5px] border-[#E8BE63] px-3.5 py-3 text-white shadow-[0_8px_18px_rgba(0,0,0,0.62),inset_0_1px_1px_rgba(255,244,204,0.42)] xl:w-[178px] xl:min-h-[126px]"
           >
             {/* Subtle Inner Gold Frame Line */}
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-[4px] rounded-[13px] border border-[#F5D98E]/35"
             />
-            <div className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center text-[#FFF3CE] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
-              <PlaqueIcon className="h-8 w-8 stroke-[1.8]" />
+            <div className="relative z-10 flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center text-[#FFF3CE] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
+                <PlaqueIcon className="h-7 w-7 stroke-[1.8]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="line-clamp-2 font-serif text-[14.5px] font-black leading-[1.15] tracking-tight text-[#FFFFFF] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                  {rackTitle}
+                </h3>
+                <p className="mt-0.5 truncate text-[10px] font-bold text-[#F5DC9C]">
+                  {rackSubtitle || `(${books.length} ${books.length === 1 ? 'book' : 'books'})`}
+                </p>
+              </div>
             </div>
-            <div className="relative z-10 min-w-0">
-              <h3 className="line-clamp-2 font-serif text-[15px] font-black leading-[1.15] tracking-tight text-[#FFFFFF] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                {rackTitle}
-              </h3>
-              <p className="mt-1 truncate text-[10.5px] font-bold text-[#F5DC9C]">
-                {rackSubtitle || `(${books.length} ${books.length === 1 ? 'book' : 'books'})`}
-              </p>
+
+            {/* Rack Quick Actions: Add PDF directly into this rack, Edit Rack, Delete Rack */}
+            <div className="relative z-10 flex items-center gap-1 pt-1 border-t border-[#F5D98E]/20">
+              {onUploadPdf && (
+                <button
+                  type="button"
+                  onClick={() => onUploadPdf(uploadTarget)}
+                  title={`Upload PDF into ${rackTitle}`}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#FDF2CE] px-2 py-1 text-[10px] font-black text-[#3B1D08] shadow-xs transition hover:bg-[#FDE68A] cursor-pointer"
+                >
+                  <Plus className="h-3 w-3 stroke-[2.8]" /> Add PDF
+                </button>
+              )}
+              {rackCollection && onEditCollection && (
+                <button
+                  type="button"
+                  onClick={() => onEditCollection(rackCollection)}
+                  title={`Edit ${rackTitle} rack`}
+                  aria-label={`Edit ${rackTitle} rack`}
+                  className="rounded-lg border border-[#F5D98E]/40 bg-black/25 p-1 text-[#FFF3CE] transition hover:bg-black/45 cursor-pointer"
+                >
+                  <Edit3 className="h-3 w-3" />
+                </button>
+              )}
+              {rackCollection && onDeleteCollection && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteCollection(rackCollection)}
+                  title={`Delete ${rackTitle} rack`}
+                  aria-label={`Delete ${rackTitle} rack`}
+                  className="rounded-lg border border-rose-300/40 bg-rose-950/55 p-1 text-rose-200 transition hover:bg-rose-700 hover:text-white cursor-pointer"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
             </div>
           </div>
 
-          {/* CENTER: Flush Row of 10 Standing Vertical Hardcover Books */}
+          {/* CENTER: Flush Row of up to 10 Standing Vertical Hardcover Books */}
           <div className="flex min-w-0 flex-1 items-end gap-[5px] overflow-x-auto pb-0.5 pt-2 xl:overflow-visible">
             {pageBooks.length === 0 ? (
-              <div className="flex h-[154px] w-full items-center justify-center rounded-xl border border-dashed border-[#C78A45]/50 bg-black/25 px-4 text-center">
-                <div>
-                  <p className="text-xs font-bold text-[#F5D99B]">No books in this rack yet</p>
-                  {onUploadPdf && (
-                    <button
-                      type="button"
-                      onClick={onUploadPdf}
-                      className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#FDF2CE] px-3 py-1.5 text-[11px] font-extrabold text-[#3B1D08] hover:bg-amber-100 cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Add Book
-                    </button>
-                  )}
+              <div className="flex h-[154px] w-full items-center justify-center rounded-xl border border-dashed border-[#C78A45]/60 bg-black/25 px-4 text-center">
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-[#F5D99B]">
+                    No PDF files in <span className="text-white">{rackTitle}</span> yet
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {onUploadPdf && (
+                      <button
+                        type="button"
+                        onClick={() => onUploadPdf(uploadTarget)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#FDF2CE] px-3.5 py-1.5 text-[11px] font-black text-[#3B1D08] shadow-sm hover:bg-[#FDE68A] cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5 stroke-[2.8]" /> Upload PDF Here
+                      </button>
+                    )}
+                    {rackCollection && onDeleteCollection && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCollection(rackCollection)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-950/60 px-3 py-1.5 text-[11px] font-bold text-rose-100 hover:bg-rose-800 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete Rack
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
-              pageBooks.map((item, idx) => (
-                <StandingBookSpine
-                  key={item.id}
-                  item={item}
-                  displayIndex={startIdx + idx + 1}
-                  slotIndex={idx}
-                  totalInPage={pageBooks.length}
-                  collections={collections}
-                  busy={busy}
-                  onPreview={onPreview}
-                  onEdit={onEdit}
-                  onTogglePublish={onTogglePublish}
-                  onMoveToCollection={onMoveToCollection}
-                  onDelete={onDelete}
-                />
-              ))
+              <>
+                {pageBooks.map((item, idx) => (
+                  <StandingBookSpine
+                    key={item.id}
+                    item={item}
+                    displayIndex={startIdx + idx + 1}
+                    slotIndex={idx}
+                    totalInPage={pageBooks.length}
+                    collections={collections}
+                    busy={busy}
+                    onPreview={onPreview}
+                    onEdit={onEdit}
+                    onTogglePublish={onTogglePublish}
+                    onMoveToCollection={onMoveToCollection}
+                    onDelete={onDelete}
+                  />
+                ))}
+                {onUploadPdf && pageBooks.length < BOOKS_PER_PAGE && (
+                  <button
+                    type="button"
+                    onClick={() => onUploadPdf(uploadTarget)}
+                    title={`Upload another PDF into ${rackTitle}`}
+                    className="flex h-[154px] min-w-[64px] max-w-[84px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[6px] border-2 border-dashed border-[#D8A15A]/55 bg-black/25 px-1.5 text-center text-[#F5D99B] transition hover:border-[#FDE047] hover:bg-black/40 hover:text-[#FFFDF5] cursor-pointer"
+                  >
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FDF2CE]/15 border border-[#F5D99B]/50">
+                      <Plus className="h-4 w-4" />
+                    </span>
+                    <span className="text-[9.5px] font-extrabold leading-tight">Add PDF</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -822,6 +913,7 @@ export const PdfMartBookshelf: React.FC<PdfMartBookshelfProps> = ({
   collections,
   viewMode,
   groupBy,
+  activeCollectionId,
   busy,
   academyName,
   searchQuery,
@@ -835,41 +927,88 @@ export const PdfMartBookshelf: React.FC<PdfMartBookshelfProps> = ({
   onAnalytics,
   onDelete,
   onCreateCollection,
+  onEditCollection,
+  onDeleteCollection,
   onUploadPdf,
   onManageCollections,
 }) => {
-  const collectionNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of collections) map.set(c.id, c.name);
+  const collectionById = useMemo(() => {
+    const map = new Map<string, McqPdfCollection>();
+    for (const c of collections) map.set(c.id, c);
     return map;
   }, [collections]);
 
-  const groupedShelves = useMemo(() => {
-    const map = new Map<string, McqPdfMartItem[]>();
+  const groupedShelves = useMemo<ShelfRackEntry[]>(() => {
+    // When a specific collection rack is selected in the sidebar/filter, always render that rack (even if 0 books)
+    if (activeCollectionId && activeCollectionId !== 'ALL') {
+      const activeCol = collectionById.get(activeCollectionId);
+      if (activeCol) {
+        return [
+          {
+            key: `col-${activeCol.id}`,
+            title: activeCol.name,
+            collection: activeCol,
+            subject: activeCol.subject || activeCol.name,
+            books: items,
+          },
+        ];
+      }
+    }
+
+    const shelves = new Map<string, ShelfRackEntry>();
+
     if (groupBy === 'collection') {
       for (const col of collections) {
-        map.set(col.name, []);
+        shelves.set(`col-${col.id}`, {
+          key: `col-${col.id}`,
+          title: col.name,
+          collection: col,
+          subject: col.subject || col.name,
+          books: [],
+        });
+      }
+      for (const item of items) {
+        const col = item.collectionId ? collectionById.get(item.collectionId) : undefined;
+        if (col) {
+          shelves.get(`col-${col.id}`)?.books.push(item);
+        } else {
+          const fallbackKey = 'general-books';
+          const existing = shelves.get(fallbackKey);
+          if (existing) {
+            existing.books.push(item);
+          } else {
+            shelves.set(fallbackKey, {
+              key: fallbackKey,
+              title: 'General Books',
+              subject: 'General',
+              books: [item],
+            });
+          }
+        }
+      }
+    } else if (groupBy === 'exam') {
+      for (const item of items) {
+        const title = item.examCategory || item.subject || 'Competitive Exams';
+        const existing = shelves.get(title);
+        if (existing) existing.books.push(item);
+        else shelves.set(title, { key: title, title, subject: item.subject || title, books: [item] });
+      }
+    } else {
+      for (const item of items) {
+        const title = item.subject || 'General Books';
+        const existing = shelves.get(title);
+        if (existing) existing.books.push(item);
+        else shelves.set(title, { key: title, title, subject: title, books: [item] });
       }
     }
-    for (const item of items) {
-      let key = 'General Studies';
-      if (groupBy === 'collection') {
-        key = (item.collectionId && collectionNameById.get(item.collectionId)) || item.batchName || 'General Studies';
-      } else if (groupBy === 'exam') {
-        key = item.examCategory || item.subject || 'Competitive Exams';
-      } else {
-        key = item.subject || 'General Studies';
-      }
-      const list = map.get(key) ?? [];
-      list.push(item);
-      map.set(key, list);
-    }
-    const entries = Array.from(map.entries());
+
+    const entries = Array.from(shelves.values());
     if (searchQuery && searchQuery.trim()) {
-      return entries.filter(([, arr]) => arr.length > 0);
+      const q = searchQuery.trim().toLowerCase();
+      return entries.filter((s) => s.books.length > 0 || s.title.toLowerCase().includes(q));
     }
     return entries;
-  }, [items, collections, groupBy, collectionNameById, searchQuery]);
+  }, [items, collections, groupBy, activeCollectionId, collectionById, searchQuery]);
 
   if (viewMode === 'bookshelf') {
     return (
@@ -943,12 +1082,15 @@ export const PdfMartBookshelf: React.FC<PdfMartBookshelfProps> = ({
 
             {/* Interior Multi-Rack Shelves + Bottom Cream Action Shelf */}
             <div className="min-w-0 flex-1 bg-[#2A1306]">
-              {groupedShelves.map(([shelfTitle, shelfBooks], idx) => (
+              {groupedShelves.map((shelf, idx) => (
                 <WoodenRackRow
-                  key={shelfTitle}
+                  key={shelf.key}
                   rackIndex={idx}
-                  rackTitle={shelfTitle}
-                  books={shelfBooks}
+                  rackTitle={shelf.title}
+                  rackSubtitle={shelf.subtitle}
+                  rackCollection={shelf.collection}
+                  rackSubject={shelf.subject}
+                  books={shelf.books}
                   collections={collections}
                   busy={busy}
                   onPreview={onPreview}
@@ -957,6 +1099,8 @@ export const PdfMartBookshelf: React.FC<PdfMartBookshelfProps> = ({
                   onMoveToCollection={onMoveToCollection}
                   onDelete={onDelete}
                   onUploadPdf={onUploadPdf}
+                  onEditCollection={onEditCollection}
+                  onDeleteCollection={onDeleteCollection}
                 />
               ))}
 
@@ -1005,7 +1149,7 @@ export const PdfMartBookshelf: React.FC<PdfMartBookshelfProps> = ({
                       {onUploadPdf && (
                         <button
                           type="button"
-                          onClick={onUploadPdf}
+                          onClick={() => onUploadPdf(activeCollectionId && activeCollectionId !== 'ALL' ? { collectionId: activeCollectionId } : undefined)}
                           className="inline-flex items-center gap-1.5 px-3 py-1 transition hover:text-[#7C4415] cursor-pointer"
                         >
                           <LayoutGrid className="h-4 w-4 text-[#3B1D08]" /> Add Book Rack

@@ -150,7 +150,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('library');
   const [viewMode, setViewMode] = useState<PdfMartViewMode>(() => loadSavedViewMode());
-  const [groupBy, setGroupBy] = useState<'subject' | 'collection' | 'exam'>('subject');
+  const [groupBy, setGroupBy] = useState<'subject' | 'collection' | 'exam'>('collection');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
   const [collectionFilter, setCollectionFilter] = useState('ALL');
@@ -174,6 +174,25 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
 
   // Modals
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardDefaults, setWizardDefaults] = useState<{ collectionId?: string; subject?: string }>({});
+
+  const openUploadWizard = useCallback(
+    (target?: { collectionId?: string; subject?: string }) => {
+      const targetColId =
+        target?.collectionId ?? (collectionFilter !== 'ALL' ? collectionFilter : undefined);
+      const targetCol = targetColId ? collections.find((c) => c.id === targetColId) : undefined;
+      const targetSubj =
+        target?.subject ??
+        targetCol?.subject ??
+        (subjectFilter !== 'ALL' ? subjectFilter : undefined);
+      setWizardDefaults({
+        collectionId: targetColId,
+        subject: targetSubj,
+      });
+      setWizardOpen(true);
+    },
+    [collectionFilter, collections, subjectFilter],
+  );
   const [previewItem, setPreviewItem] = useState<McqPdfMartItem | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
@@ -769,30 +788,73 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                 const SpineIcon = getBookSpineIcon(col.subject, col.name);
                 const numStr = String(idx + 1).padStart(2, '0');
                 return (
-                  <div key={col.id} className="border-b-[3px] border-[#9E5C23] pb-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCollectionFilter(active ? 'ALL' : col.id);
-                        setSubjectFilter('ALL');
-                        setActiveTab('library');
-                      }}
+                  <div key={col.id} className="group border-b-[3px] border-[#9E5C23] pb-1">
+                    <div
                       style={{ background: palette.bg }}
-                      className={`relative flex w-full items-center gap-2 overflow-hidden rounded-[6px] border border-[#E9C679]/70 px-2 py-2 text-left text-white shadow-[0_3px_8px_rgba(0,0,0,0.5)] transition cursor-pointer ${
+                      className={`relative flex w-full items-center gap-1.5 overflow-hidden rounded-[6px] border border-[#E9C679]/70 px-2 py-2 text-left text-white shadow-[0_3px_8px_rgba(0,0,0,0.5)] transition ${
                         active ? 'ring-2 ring-[#FDE047] shadow-[0_0_12px_rgba(253,224,71,0.45)]' : 'hover:brightness-110'
                       }`}
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#FDF2CE] text-[10px] font-black text-[#1A120B] shadow-xs">
-                        {numStr}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate font-serif text-xs font-black tracking-tight drop-shadow-xs">
-                        {col.name}
-                      </span>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[#FDE68A]">
-                        <span className="text-[9.5px] font-black">{count}</span>
-                        <SpineIcon className="h-3.5 w-3.5 opacity-90" />
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectionFilter(active ? 'ALL' : col.id);
+                          setSubjectFilter('ALL');
+                          setActiveTab('library');
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#FDF2CE] text-[10px] font-black text-[#1A120B] shadow-xs">
+                          {numStr}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-serif text-xs font-black tracking-tight drop-shadow-xs">
+                          {col.name}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[#FDE68A] ${
+                            active ? 'hidden' : 'group-hover:hidden'
+                          }`}
+                        >
+                          <span className="text-[9.5px] font-black">{count}</span>
+                          <SpineIcon className="h-3.5 w-3.5 opacity-90" />
+                        </span>
+                        <div
+                          className={`${
+                            active ? 'flex' : 'hidden group-hover:flex group-focus-within:flex'
+                          } items-center gap-0.5`}
+                        >
+                          <button
+                            type="button"
+                            title={`Add PDF to ${col.name}`}
+                            aria-label={`Add PDF to ${col.name}`}
+                            onClick={() => openUploadWizard({ collectionId: col.id, subject: col.subject || col.name })}
+                            className="rounded bg-[#FDF2CE] p-1 text-[#14532D] hover:bg-white cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title={`Edit ${col.name}`}
+                            aria-label={`Edit ${col.name}`}
+                            onClick={() => openCollectionModal(col)}
+                            className="rounded bg-black/35 p-1 text-[#FDE68A] hover:bg-black/55 cursor-pointer"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title={`Delete ${col.name}`}
+                            aria-label={`Delete ${col.name}`}
+                            onClick={() => void handleDeleteCollection(col)}
+                            className="rounded bg-rose-600/90 p-1 text-white hover:bg-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
@@ -846,7 +908,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
               <div className="space-y-1.5 pt-1.5">
                 <button
                   type="button"
-                  onClick={() => setWizardOpen(true)}
+                  onClick={() => openUploadWizard()}
                   className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#8E5B2A] bg-[#FDF2CE] px-3 py-2 font-serif text-xs font-black text-[#123D1B] shadow-inner transition hover:bg-[#F9E7AD] cursor-pointer"
                 >
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#14532D] text-[#FFFDF5]">
@@ -915,7 +977,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
             </button>
             <button
               type="button"
-              onClick={() => setWizardOpen(true)}
+              onClick={() => openUploadWizard()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#6D28D9] cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" /> Upload PDF
@@ -1163,7 +1225,7 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
           </div>
 
           {/* Empty Library vs No Search Results vs Bookshelf */}
-          {localItems.length === 0 ? (
+          {localItems.length === 0 && collections.length === 0 ? (
             <div className="rounded-2xl border-2 border-dashed border-[#E5E7EB] bg-white p-12 text-center">
               <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-purple-50 text-[#7C3AED]">
                 <BookOpen className="h-7 w-7" />
@@ -1174,45 +1236,21 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
               </p>
               <button
                 type="button"
-                onClick={() => setWizardOpen(true)}
+                onClick={() => openUploadWizard()}
                 className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
               >
                 <Upload className="h-4 w-4" /> Upload Your First PDF
               </button>
             </div>
-          ) : filteredItems.length === 0 ? (
-            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
-              <p className="text-sm font-extrabold text-[#101B3F]">
-                {activeTab === 'drafts'
-                  ? 'No draft publications'
-                  : activeTab === 'published'
-                    ? 'No published publications match your filter'
-                    : 'No publications match your search'}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Try clearing your filters or upload a new publication.
-              </p>
-              {(searchQuery || subjectFilter !== 'ALL' || collectionFilter !== 'ALL' || priceFilter !== 'all') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSubjectFilter('ALL');
-                    setCollectionFilter('ALL');
-                    setPriceFilter('all');
-                  }}
-                  className="mt-3 rounded-xl bg-[#F7F8FC] border border-[#E5E7EB] px-4 py-1.5 text-xs font-bold text-[#101B3F] hover:bg-slate-100 cursor-pointer"
-                >
-                  Reset Filters
-                </button>
-              )}
-            </div>
-          ) : (
+          ) : viewMode === 'bookshelf' &&
+            activeTab === 'library' &&
+            !(searchQuery.trim() && filteredItems.length === 0 && !collections.some((c) => c.name.toLowerCase().includes(searchQuery.trim().toLowerCase()))) ? (
             <PdfMartBookshelf
               items={filteredItems}
               collections={collections}
               viewMode={viewMode}
               groupBy={groupBy}
+              activeCollectionId={collectionFilter !== 'ALL' ? collectionFilter : undefined}
               busy={martBusy || actionBusy}
               academyName={academyDisplayName}
               searchQuery={searchQuery}
@@ -1234,7 +1272,96 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
               }}
               onDelete={(it) => void handleDelete(it)}
               onCreateCollection={() => openCollectionModal()}
-              onUploadPdf={() => setWizardOpen(true)}
+              onEditCollection={(col) => openCollectionModal(col)}
+              onDeleteCollection={(col) => void handleDeleteCollection(col)}
+              onUploadPdf={(target) => openUploadWizard(target)}
+              onManageCollections={() => setActiveTab('collections')}
+            />
+          ) : filteredItems.length === 0 ? (
+            (() => {
+              const activeCol = collectionFilter !== 'ALL' ? collections.find((c) => c.id === collectionFilter) : undefined;
+              return (
+                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
+                  <p className="text-sm font-extrabold text-[#101B3F]">
+                    {activeCol
+                      ? `No PDFs in "${activeCol.name}" yet`
+                      : activeTab === 'drafts'
+                        ? 'No draft publications'
+                        : activeTab === 'published'
+                          ? 'No published publications match your filter'
+                          : 'No publications match your search'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {activeCol
+                      ? 'Upload a PDF directly into this collection, or delete the empty collection.'
+                      : 'Try clearing your filters or upload a new publication.'}
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openUploadWizard(activeCol ? { collectionId: activeCol.id, subject: activeCol.subject || activeCol.name } : undefined)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5" /> {activeCol ? `Upload PDF to ${activeCol.name}` : 'Upload PDF'}
+                    </button>
+                    {activeCol && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteCollection(activeCol)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete Collection
+                      </button>
+                    )}
+                    {(searchQuery || subjectFilter !== 'ALL' || collectionFilter !== 'ALL' || priceFilter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSubjectFilter('ALL');
+                          setCollectionFilter('ALL');
+                          setPriceFilter('all');
+                        }}
+                        className="rounded-xl bg-[#F7F8FC] border border-[#E5E7EB] px-4 py-2 text-xs font-bold text-[#101B3F] hover:bg-slate-100 cursor-pointer"
+                      >
+                        Reset Filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <PdfMartBookshelf
+              items={filteredItems}
+              collections={collections}
+              viewMode={viewMode}
+              groupBy={groupBy}
+              activeCollectionId={collectionFilter !== 'ALL' ? collectionFilter : undefined}
+              busy={martBusy || actionBusy}
+              academyName={academyDisplayName}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onPreview={setPreviewItem}
+              onEdit={openEditModal}
+              onTogglePublish={(it) => void handleTogglePublish(it)}
+              onMoveToCollection={(it, colId) => void handleMoveToCollection(it, colId)}
+              onShare={(it) => void handleShareItem(it)}
+              onReplacePdf={(it) => {
+                setReplaceTarget(it);
+                setReplaceFile(null);
+                setReplaceErr('');
+                setReplacePct(0);
+              }}
+              onAnalytics={(it) => {
+                setHighlightedAnalyticsId(it.id);
+                setActiveTab('analytics');
+              }}
+              onDelete={(it) => void handleDelete(it)}
+              onCreateCollection={() => openCollectionModal()}
+              onEditCollection={(col) => openCollectionModal(col)}
+              onDeleteCollection={(col) => void handleDeleteCollection(col)}
+              onUploadPdf={(target) => openUploadWizard(target)}
               onManageCollections={() => setActiveTab('collections')}
             />
           )}
@@ -1311,6 +1438,13 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
                   </div>
 
                   <div className="mt-4 flex items-center gap-2 border-t border-[#E5E7EB] pt-3">
+                    <button
+                      type="button"
+                      onClick={() => openUploadWizard({ collectionId: col.id, subject: col.subject || col.name })}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#7C3AED] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add PDF
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1618,7 +1752,12 @@ export const PdfMartTeacherWorkspace: React.FC<PdfMartTeacherWorkspaceProps> = (
         open={wizardOpen}
         academyName={academyName || 'ELTNOY Academy'}
         collections={collections}
-        onClose={() => setWizardOpen(false)}
+        defaultCollectionId={wizardDefaults.collectionId}
+        defaultSubject={wizardDefaults.subject}
+        onClose={() => {
+          setWizardOpen(false);
+          setWizardDefaults({});
+        }}
         onPublished={(newItem, isPublished) => {
           setLocalItems((prev) => [newItem, ...prev.filter((x) => x.id !== newItem.id)]);
           onNotify('ok', isPublished ? `"${newItem.title}" published to PDF Mart!` : `"${newItem.title}" saved as Draft.`);
