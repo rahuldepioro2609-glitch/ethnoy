@@ -6563,7 +6563,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             difficulty: q.difficulty,
                             points: 1,
                             negativeMarks: 0,
-                            sectionName: 'Section A',
+                            sectionName: q.sectionName?.trim() || 'Section A',
                           })),
                         }),
                       },

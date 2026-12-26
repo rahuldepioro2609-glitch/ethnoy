@@ -24,7 +24,23 @@ export interface AiGeneratedMcqDraft {
   correctIndex: number;
   explanation: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
+  sectionName?: string;
 }
+
+interface AiSectionPlan {
+  id: string;
+  sectionName: string;
+  subject: string;
+  topic: string;
+  count: string;
+}
+
+const DEFAULT_MULTI_SECTIONS: AiSectionPlan[] = [
+  { id: 'sec-1', sectionName: 'Section A — Mathematics', subject: 'Mathematics', topic: 'Percentage, Ratio, Profit & Loss, Time & Work', count: '10' },
+  { id: 'sec-2', sectionName: 'Section B — Reasoning', subject: 'Reasoning', topic: 'Coding-Decoding, Analogy, Series & Blood Relations', count: '10' },
+  { id: 'sec-3', sectionName: 'Section C — English', subject: 'English', topic: 'Grammar, Synonyms, Antonyms & Error Detection', count: '10' },
+  { id: 'sec-4', sectionName: 'Section D — General Knowledge', subject: 'General Knowledge', topic: 'Indian History, Polity, Geography & General Science', count: '10' },
+];
 
 interface CreateMcqByAiWorkspaceProps {
   courses: string[];
@@ -92,6 +108,14 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   const [pdfFileName, setPdfFileName] = useState('');
   const [pdfSizeKb, setPdfSizeKb] = useState(0);
 
+  // Section-Wise Generation Settings
+  const [sectionMode, setSectionMode] = useState<'single' | 'multi'>('single');
+  const [singleSectionName, setSingleSectionName] = useState('Section A');
+  const [appendToDrafts, setAppendToDrafts] = useState(false);
+  const [sectionPlans, setSectionPlans] = useState<AiSectionPlan[]>(DEFAULT_MULTI_SECTIONS);
+  const [activeReviewSection, setActiveReviewSection] = useState<string>('ALL');
+  const [selectedDraftIndices, setSelectedDraftIndices] = useState<number[]>([]);
+
   // Generation Settings
   const [questionType, setQuestionType] = useState<string>('Standard Conceptual MCQ');
   const [questionCount, setQuestionCount] = useState('10');
@@ -121,6 +145,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
   }, [martFolders, cascadeRootFolderId, cascadeSubFolderId, cascadeChapterFolderId]);
 
   const [generating, setGenerating] = useState(false);
+  const [generatingStatus, setGeneratingStatus] = useState('');
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [aiSource, setAiSource] = useState<'openai' | 'gemini' | 'smart_local' | null>(null);
@@ -205,8 +230,109 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const updateSectionPlan = (id: string, patch: Partial<AiSectionPlan>) => {
+    setSectionPlans((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  };
+
+  const addSectionPlan = () => {
+    if (sectionPlans.length >= 8) return;
+    const letter = String.fromCharCode(65 + sectionPlans.length);
+    setSectionPlans((prev) => [
+      ...prev,
+      {
+        id: `sec-${Date.now()}-${prev.length + 1}`,
+        sectionName: `Section ${letter}`,
+        subject: allSubjects[prev.length % allSubjects.length] || 'General Knowledge',
+        topic: '',
+        count: '10',
+      },
+    ]);
+  };
+
+  const removeSectionPlan = (id: string) => {
+    if (sectionPlans.length <= 1) return;
+    setSectionPlans((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  const multiSectionTotalCount = useMemo(
+    () => sectionPlans.reduce((sum, s) => sum + Math.max(1, Math.min(50, Math.floor(Number(s.count) || 10))), 0),
+    [sectionPlans],
+  );
+
   const handleGenerate = async (ev: React.FormEvent) => {
     ev.preventDefault();
+    if (sectionMode === 'multi' && sourceMode === 'topic') {
+      const validPlans = sectionPlans.filter((s) => s.sectionName.trim() && (s.topic.trim() || s.subject.trim()));
+      if (validPlans.length === 0) {
+        notify('err', 'Please fill at least 1 section with a Section Name and Subject/Topic.');
+        return;
+      }
+      setGenerateError(null);
+      setGenerating(true);
+      const allGenerated: AiGeneratedMcqDraft[] = [];
+      let lastSource: 'openai' | 'gemini' | 'smart_local' = 'gemini';
+      const sectionErrors: string[] = [];
+      try {
+        for (let i = 0; i < validPlans.length; i += 1) {
+          const sec = validPlans[i];
+          const secCount = Math.max(1, Math.min(50, Math.floor(Number(sec.count) || 10)));
+          setGeneratingStatus(`Generating Section ${i + 1}/${validPlans.length}: ${sec.sectionName} (${secCount} MCQs)...`);
+          try {
+            const res = await apiRequest<{
+              source: 'openai' | 'gemini' | 'smart_local';
+              questions: AiGeneratedMcqDraft[];
+            }>('/api/mcq-studio/ai/generate-mcqs', {
+              method: 'POST',
+              body: JSON.stringify({
+                sourceMode: 'topic',
+                course: course.trim() || 'Competitive Exam',
+                subject: sec.subject.trim() || subject.trim() || 'General',
+                topic: sec.topic.trim() || `${sec.subject.trim() || sec.sectionName} important exam questions`,
+                questionType,
+                notesText: '',
+                count: secCount,
+                difficulty,
+                language,
+              }),
+            });
+            lastSource = res.source;
+            const tagged = (res.questions ?? []).map((q) => ({
+              ...q,
+              sectionName: sec.sectionName.trim() || `Section ${String.fromCharCode(65 + i)}`,
+            }));
+            allGenerated.push(...tagged);
+          } catch (secErr) {
+            sectionErrors.push(`${sec.sectionName}: ${secErr instanceof Error ? secErr.message : 'failed'}`);
+          }
+        }
+        if (allGenerated.length === 0) {
+          const msg = sectionErrors.join(' | ') || 'AI MCQ generation failed for all sections.';
+          setGenerateError(msg);
+          notify('err', msg);
+          return;
+        }
+        setDraftQuestions((prev) => (appendToDrafts && prev.length > 0 ? [...prev, ...allGenerated] : allGenerated));
+        setSelectedDraftIndices([]);
+        setActiveReviewSection('ALL');
+        setAiSource(lastSource);
+        setDurationMinutes(String(Math.min(360, allGenerated.length)));
+        if (!testName.trim()) {
+          setTestName(`${course.trim() || 'Mock'} — ${validPlans.length}-Section Full Test`.slice(0, 120));
+        }
+        if (sectionErrors.length > 0) {
+          setGenerateError(`Some sections had issues: ${sectionErrors.join(' | ')}`);
+        }
+        notify(
+          'ok',
+          `Generated ${allGenerated.length} MCQs across ${validPlans.length} sections! Review, delete/edit any question, and save.`,
+        );
+      } finally {
+        setGenerating(false);
+        setGeneratingStatus('');
+      }
+      return;
+    }
+
     if (sourceMode === 'image' && !imageDataUrl) {
       notify('err', 'Please upload a photocopy or question paper image first.');
       return;
@@ -221,8 +347,10 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
     }
 
     const reqCount = sourceMode === 'image' ? 200 : Math.max(1, Math.min(200, Number(questionCount) || 10));
+    const targetSec = singleSectionName.trim() || 'Section A';
     setGenerateError(null);
     setGenerating(true);
+    setGeneratingStatus(sourceMode === 'image' ? `Extracting into ${targetSec}...` : `Generating ${reqCount} MCQs for ${targetSec}...`);
     try {
       const res = await apiRequest<{
         source: 'openai' | 'gemini' | 'smart_local';
@@ -244,15 +372,16 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
           language,
         }),
       });
-      const generated = res.questions ?? [];
-      setDraftQuestions(generated);
+      const generated = (res.questions ?? []).map((q) => ({ ...q, sectionName: targetSec }));
+      setDraftQuestions((prev) => (appendToDrafts && prev.length > 0 ? [...prev, ...generated] : generated));
+      setSelectedDraftIndices([]);
+      setActiveReviewSection('ALL');
       setAiSource(res.source);
 
       // Auto-scale duration for extracted/generated count
       if (generated.length > 0 && sourceMode === 'image') {
         setDurationMinutes(String(Math.min(360, generated.length)));
       }
-      // If >= 50 questions generated, suggest split option cleanly (user can toggle Mega vs Split)
       if (!testName.trim()) {
         const fallbackTitle =
           sourceMode === 'image'
@@ -264,13 +393,15 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
       }
       notify(
         'ok',
-        sourceMode === 'image'
-          ? `Extracted ${generated.length} exact question(s) from the uploaded image! Review & save.`
-          : res.source === 'openai'
-            ? `ChatGPT generated ${generated.length} ${difficulty} MCQs! Choose Mega Test or Split Sets below.`
-            : res.source === 'gemini'
-              ? `Gemini AI generated ${generated.length} ${difficulty} MCQs! Choose Mega Test or Split Sets below.`
-              : `Generated ${generated.length} structured draft MCQs! Review & save to your folder.`,
+        appendToDrafts && draftQuestions.length > 0
+          ? `Added ${generated.length} MCQs to "${targetSec}"! Review & save below.`
+          : sourceMode === 'image'
+            ? `Extracted ${generated.length} exact question(s) into "${targetSec}"! Review & save.`
+            : res.source === 'openai'
+              ? `ChatGPT generated ${generated.length} ${difficulty} MCQs (${targetSec})! Review or delete any question below.`
+              : res.source === 'gemini'
+                ? `Gemini AI generated ${generated.length} ${difficulty} MCQs (${targetSec})! Review or delete any question below.`
+                : `Generated ${generated.length} structured draft MCQs! Review & save to your folder.`,
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'AI MCQ generation failed.';
@@ -278,6 +409,7 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
       notify('err', msg);
     } finally {
       setGenerating(false);
+      setGeneratingStatus('');
     }
   };
 
@@ -298,7 +430,38 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
 
   const removeQuestion = (idx: number) => {
     setDraftQuestions((prev) => prev.filter((_, i) => i !== idx));
+    setSelectedDraftIndices((prev) =>
+      prev.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i)),
+    );
   };
+
+  const toggleSelectDraft = (idx: number) => {
+    setSelectedDraftIndices((prev) => (prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]));
+  };
+
+  const removeSelectedQuestions = () => {
+    if (selectedDraftIndices.length === 0) return;
+    const toDelete = new Set(selectedDraftIndices);
+    setDraftQuestions((prev) => prev.filter((_, i) => !toDelete.has(i)));
+    setSelectedDraftIndices([]);
+    notify('ok', `Deleted ${toDelete.size} selected question(s).`);
+  };
+
+  const removeSectionQuestions = (secName: string) => {
+    setDraftQuestions((prev) => prev.filter((q) => (q.sectionName?.trim() || 'Section A') !== secName));
+    setSelectedDraftIndices([]);
+    setActiveReviewSection('ALL');
+    notify('ok', `Removed all questions from "${secName}".`);
+  };
+
+  const draftSectionsSummary = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const q of draftQuestions) {
+      const sec = q.sectionName?.trim() || 'Section A';
+      counts.set(sec, (counts.get(sec) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [draftQuestions]);
 
   const splitBreakdown = useMemo(() => {
     const total = draftQuestions.length;
@@ -814,7 +977,180 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
             </div>
           )}
 
-          {sourceMode === 'topic' && (
+          {/* Section Mode Selector (Single Section vs Section-Wise 4+ Sections) */}
+          <div className="rounded-2xl border border-[#D8C7FF] bg-[#FAF7FF] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-black text-[#2E1065]">Section Mode:</span>
+                <button
+                  type="button"
+                  onClick={() => setSectionMode('single')}
+                  className={`rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                    sectionMode === 'single'
+                      ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                      : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-[#F5F0FF]'
+                  }`}
+                >
+                  Single Section
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSectionMode('multi');
+                    setSourceMode('topic');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                    sectionMode === 'multi'
+                      ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                      : 'border-[#D8C7FF] bg-white text-[#2E1065] hover:bg-[#F5F0FF]'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  Section-Wise (4 Sections / Multi)
+                </button>
+              </div>
+              {draftQuestions.length > 0 && (
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={appendToDrafts}
+                    onChange={(e) => setAppendToDrafts(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  Append to existing {draftQuestions.length} MCQs
+                </label>
+              )}
+            </div>
+
+            {sectionMode === 'single' ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-[11px] font-extrabold text-[#0B1942]">Section Name:</label>
+                <input
+                  type="text"
+                  value={singleSectionName}
+                  onChange={(e) => setSingleSectionName(e.target.value)}
+                  placeholder="e.g. Section A — Mathematics"
+                  className="min-w-[180px] flex-1 rounded-xl border border-[#C7DAFA] bg-white px-3 py-1.5 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
+                />
+                <div className="flex flex-wrap items-center gap-1">
+                  {['Section A', 'Section B', 'Section C', 'Section D'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setSingleSectionName(preset)}
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
+                        singleSectionName === preset
+                          ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-[#F5F0FF]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold text-[#4C1D95]">
+                    Configure all sections below — AI will generate MCQs for each section automatically and tag them section-wise.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full border border-[#D8C7FF] bg-white px-2.5 py-0.5 text-[10.5px] font-black text-[#6D28D9]">
+                      {sectionPlans.length} Sections · {multiSectionTotalCount} Total MCQs
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addSectionPlan}
+                      disabled={sectionPlans.length >= 8}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED] px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" /> Add Section
+                    </button>
+                  </div>
+                </div>
+
+                <datalist id="ai-section-subjects-list">
+                  {allSubjects.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+
+                <div className="space-y-2">
+                  {sectionPlans.map((sec, sIdx) => (
+                    <div
+                      key={sec.id}
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-[#D8C7FF]/80 bg-white p-2.5 sm:grid-cols-12 sm:items-center"
+                    >
+                      <div className="sm:col-span-3">
+                        <label className="block text-[9.5px] font-extrabold uppercase text-slate-500">
+                          Section {sIdx + 1} Name
+                        </label>
+                        <input
+                          type="text"
+                          value={sec.sectionName}
+                          onChange={(e) => updateSectionPlan(sec.id, { sectionName: e.target.value })}
+                          placeholder={`Section ${String.fromCharCode(65 + sIdx)}`}
+                          className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[9.5px] font-extrabold uppercase text-slate-500">
+                          Subject
+                        </label>
+                        <input
+                          type="text"
+                          list="ai-section-subjects-list"
+                          value={sec.subject}
+                          onChange={(e) => updateSectionPlan(sec.id, { subject: e.target.value })}
+                          placeholder="Subject"
+                          className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <label className="block text-[9.5px] font-extrabold uppercase text-slate-500">
+                          Topic / Syllabus
+                        </label>
+                        <input
+                          type="text"
+                          value={sec.topic}
+                          onChange={(e) => updateSectionPlan(sec.id, { topic: e.target.value })}
+                          placeholder="e.g. Algebra, Geometry, Trigonometry"
+                          className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex items-end gap-1.5 sm:col-span-2">
+                        <div className="flex-1">
+                          <label className="block text-[9.5px] font-extrabold uppercase text-slate-500">
+                            MCQs
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={sec.count}
+                            onChange={(e) => updateSectionPlan(sec.id, { count: e.target.value })}
+                            className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-center text-xs font-black text-[#0B1942] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeSectionPlan(sec.id)}
+                          disabled={sectionPlans.length <= 1}
+                          className="mb-0.5 rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 disabled:opacity-40 cursor-pointer"
+                          title="Remove section"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {sourceMode === 'topic' && sectionMode === 'single' && (
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="block text-[11px] font-extrabold text-[#0B1942]">
@@ -846,7 +1182,14 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
 
         {/* ================= STEP 3: QUESTION COUNT (5–200), AUTO-SCALING TIMER, DIFFICULTY & TYPE ================= */}
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5 border-t border-slate-100 pt-4">
-          {sourceMode !== 'image' ? (
+          {sectionMode === 'multi' && sourceMode === 'topic' ? (
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1942]">Section-Wise Total</label>
+              <div className="rounded-xl border border-[#D8C7FF] bg-[#F5F0FF] px-3 py-2 text-[11px] font-black text-[#5B21B6]">
+                {multiSectionTotalCount} MCQs · {sectionPlans.length} Sections
+              </div>
+            </div>
+          ) : sourceMode !== 'image' ? (
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="block text-[11px] font-extrabold text-[#0B1942]">No. of Questions</label>
@@ -967,18 +1310,21 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
             {generating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                {sourceMode === 'image'
-                  ? 'Extracting Questions from Image...'
-                  : `Generating ${questionCount} MCQs...`}
+                {generatingStatus ||
+                  (sourceMode === 'image'
+                    ? 'Extracting Questions from Image...'
+                    : `Generating ${questionCount} MCQs...`)}
               </>
             ) : (
               <>
                 <Sparkles className="h-4 w-4" />
-                {sourceMode === 'image'
-                  ? 'Extract Exact MCQs from Image'
-                  : sourceMode === 'pdf'
-                    ? `Generate ${questionCount} MCQs from PDF`
-                    : `Generate ${questionCount} MCQs by AI`}
+                {sectionMode === 'multi' && sourceMode === 'topic'
+                  ? `Generate ${multiSectionTotalCount} MCQs (${sectionPlans.length} Sections)`
+                  : sourceMode === 'image'
+                    ? 'Extract Exact MCQs from Image'
+                    : sourceMode === 'pdf'
+                      ? `Generate ${questionCount} MCQs from PDF`
+                      : `Generate ${questionCount} MCQs by AI`}
               </>
             )}
           </button>
@@ -1080,10 +1426,10 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
               </h2>
               <p className="text-[11px] font-semibold text-slate-500">
                 {aiSource === 'openai'
-                  ? 'Powered by ChatGPT (OpenAI) — click any option badge to change the correct answer.'
+                  ? 'Powered by ChatGPT (OpenAI) — edit, reassign section, or delete any question before saving.'
                   : aiSource === 'gemini'
-                    ? 'Powered by Gemini AI — click any option badge to change the correct answer.'
-                    : 'Smart Draft Mode — refine any question/options and click Save.'}
+                    ? 'Powered by Gemini AI — edit, reassign section, or delete any question before saving.'
+                    : 'Smart Draft Mode — edit, reassign section, or delete any question before saving.'}
               </p>
             </div>
             <button
@@ -1108,86 +1454,214 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
             </button>
           </div>
 
-          <div className="space-y-3.5 max-h-[620px] overflow-y-auto pr-1">
-            {draftQuestions.map((q, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-[#EDE6FF] px-2.5 py-0.5 text-[10px] font-black text-[#6D28D9]">
-                      Q{idx + 1} · {q.difficulty}
-                    </span>
-                    {saveMode === 'split' && splitBreakdown.setCount > 1 && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                        Set {Math.floor(idx / splitBreakdown.perSet) + 1}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeQuestion(idx)}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                    title="Remove Question"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+          {/* Section Filter Tabs + Bulk Delete Toolbar */}
+          {(() => {
+            const visibleEntries = draftQuestions
+              .map((q, idx) => ({ q, idx }))
+              .filter(
+                ({ q }) =>
+                  activeReviewSection === 'ALL' ||
+                  (q.sectionName?.trim() || 'Section A') === activeReviewSection,
+              );
+            const allVisibleSelected =
+              visibleEntries.length > 0 &&
+              visibleEntries.every(({ idx }) => selectedDraftIndices.includes(idx));
 
-                <textarea
-                  rows={2}
-                  value={q.questionText}
-                  onChange={(e) => updateQuestion(idx, { questionText: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
-                />
-
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {q.options.map((opt, oIdx) => {
-                    const isCorrect = q.correctIndex === oIdx;
-                    const letter = String.fromCharCode(65 + oIdx);
-                    return (
-                      <div
-                        key={oIdx}
-                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${
-                          isCorrect
-                            ? 'border-emerald-400 bg-emerald-50/70'
-                            : 'border-slate-200 bg-white'
+            return (
+              <>
+                <div className="space-y-2.5">
+                  {draftSectionsSummary.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setActiveReviewSection('ALL')}
+                        className={`rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                          activeReviewSection === 'ALL'
+                            ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-[#F5F0FF]'
                         }`}
                       >
+                        All Sections ({draftQuestions.length})
+                      </button>
+                      {draftSectionsSummary.map((sec) => (
+                        <button
+                          key={sec.name}
+                          type="button"
+                          onClick={() => setActiveReviewSection(sec.name)}
+                          className={`rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                            activeReviewSection === sec.name
+                              ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-xs'
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-[#F5F0FF]'
+                          }`}
+                        >
+                          {sec.name} ({sec.count})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                    <label className="inline-flex items-center gap-2 text-[11px] font-extrabold text-[#0B1942] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={() => {
+                          if (allVisibleSelected) {
+                            const visibleSet = new Set(visibleEntries.map((v) => v.idx));
+                            setSelectedDraftIndices((prev) => prev.filter((i) => !visibleSet.has(i)));
+                          } else {
+                            const merged = new Set([
+                              ...selectedDraftIndices,
+                              ...visibleEntries.map((v) => v.idx),
+                            ]);
+                            setSelectedDraftIndices(Array.from(merged));
+                          }
+                        }}
+                        className="h-3.5 w-3.5 accent-[#7C3AED]"
+                      />
+                      Select All Visible ({visibleEntries.length})
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedDraftIndices.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => updateQuestion(idx, { correctIndex: oIdx })}
-                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-black cursor-pointer ${
-                            isCorrect
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                          title="Mark as Correct Answer"
+                          onClick={removeSelectedQuestions}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow-xs hover:bg-rose-700 cursor-pointer"
                         >
-                          {letter}
+                          <Trash2 className="h-3.5 w-3.5" /> Delete Selected ({selectedDraftIndices.length})
                         </button>
+                      )}
+                      {activeReviewSection !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => removeSectionQuestions(activeReviewSection)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete Section
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftQuestions([]);
+                          setSelectedDraftIndices([]);
+                          setActiveReviewSection('ALL');
+                          notify('ok', 'Cleared all generated draft questions.');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-extrabold text-slate-700 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" /> Clear All
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3.5 max-h-[620px] overflow-y-auto pr-1">
+                  {visibleEntries.map(({ q, idx }) => {
+                    const isSelected = selectedDraftIndices.includes(idx);
+                    return (
+                      <div
+                        key={idx}
+                        className={`rounded-2xl border p-4 space-y-3 transition ${
+                          isSelected
+                            ? 'border-rose-300 bg-rose-50/40'
+                            : 'border-slate-200 bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectDraft(idx)}
+                              aria-label={`Select Question ${idx + 1}`}
+                              className="h-4 w-4 accent-rose-600 cursor-pointer"
+                            />
+                            <span className="rounded-full bg-[#EDE6FF] px-2.5 py-0.5 text-[10px] font-black text-[#6D28D9]">
+                              Q{idx + 1} · {q.difficulty}
+                            </span>
+                            <input
+                              type="text"
+                              value={q.sectionName ?? 'Section A'}
+                              onChange={(e) => updateQuestion(idx, { sectionName: e.target.value })}
+                              placeholder="Section Name"
+                              title="Edit section name for this question"
+                              className="w-44 rounded-lg border border-[#D8C7FF] bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-[#4C1D95] focus:border-[#7C3AED] focus:outline-none"
+                            />
+                            {saveMode === 'split' && splitBreakdown.setCount > 1 && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                Set {Math.floor(idx / splitBreakdown.perSet) + 1}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeQuestion(idx)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                            title="Delete this question"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={q.questionText}
+                          onChange={(e) => updateQuestion(idx, { questionText: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] focus:border-[#7C3AED] focus:outline-none"
+                        />
+
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {q.options.map((opt, oIdx) => {
+                            const isCorrect = q.correctIndex === oIdx;
+                            const letter = String.fromCharCode(65 + oIdx);
+                            return (
+                              <div
+                                key={oIdx}
+                                className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${
+                                  isCorrect
+                                    ? 'border-emerald-400 bg-emerald-50/70'
+                                    : 'border-slate-200 bg-white'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => updateQuestion(idx, { correctIndex: oIdx })}
+                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-black cursor-pointer ${
+                                    isCorrect
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                  }`}
+                                  title="Mark as Correct Answer"
+                                >
+                                  {letter}
+                                </button>
+                                <input
+                                  type="text"
+                                  value={opt}
+                                  onChange={(e) => updateOption(idx, oIdx, e.target.value)}
+                                  className="w-full bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+
                         <input
                           type="text"
-                          value={opt}
-                          onChange={(e) => updateOption(idx, oIdx, e.target.value)}
-                          className="w-full bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
+                          value={q.explanation}
+                          onChange={(e) => updateQuestion(idx, { explanation: e.target.value })}
+                          placeholder="Explanation (optional)"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-600 focus:border-[#7C3AED] focus:outline-none"
                         />
                       </div>
                     );
                   })}
                 </div>
-
-                <input
-                  type="text"
-                  value={q.explanation}
-                  onChange={(e) => updateQuestion(idx, { explanation: e.target.value })}
-                  placeholder="Explanation (optional)"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-600 focus:border-[#7C3AED] focus:outline-none"
-                />
-              </div>
-            ))}
-          </div>
+              </>
+            );
+          })()}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <button
@@ -1201,6 +1675,10 @@ export const CreateMcqByAiWorkspace: React.FC<CreateMcqByAiWorkspaceProps> = ({
                     correctIndex: 0,
                     explanation: '',
                     difficulty: 'Medium',
+                    sectionName:
+                      activeReviewSection !== 'ALL'
+                        ? activeReviewSection
+                        : singleSectionName.trim() || 'Section A',
                   },
                 ])
               }
