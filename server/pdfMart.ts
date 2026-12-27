@@ -22,8 +22,32 @@ export const PDF_MART_COMMISSION_PERCENT = 10;
 export const PDF_MART_MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 const UUID_OR_ID = /^[a-zA-Z0-9_-]{4,80}$/;
 
+export interface PdfMartDbClient {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>>; rowCount?: number | null }>;
+  release?: () => void;
+}
+
 export interface PdfMartDbPool {
   query: (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>>; rowCount?: number | null }>;
+  connect?: () => Promise<PdfMartDbClient>;
+}
+
+async function withPdfTx<T>(database: PdfMartDbPool, fn: (client: PdfMartDbClient) => Promise<T>): Promise<T> {
+  if (typeof database.connect !== 'function') {
+    return fn(database);
+  }
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release?.();
+  }
 }
 
 export interface PdfMartActor {
@@ -1015,16 +1039,31 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     const studentEmail = user.email || user.loginId || '';
     const studentName = user.displayName || user.name || 'Student';
 
-    // Free book: immediately grant entitlement
+    // Free book: immediately grant entitlement atomically (prevent duplicate paid rows on concurrent clicks)
     if (pricePaise === 0) {
-      await database.query(
-        `INSERT INTO mcq_studio_pdf_purchases (
-           id, pdf_id, teacher_id, student_id, student_email, student_name,
-           amount_paise, platform_fee_paise, creator_share_paise, gateway, status, verified_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,0,0,0,'free','paid',now())`,
-        [orderId, id, String(pdf.teacher_id), user.id, studentEmail, studentName],
-      );
-      response.status(201).json({ orderId, status: 'paid', pdfId: id, gateway: 'free', amountPaise: 0 });
+      const result = await withPdfTx(database, async (tx) => {
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`pdf_free:${user.id}:${id}`]);
+        const existing = await tx.query(
+          `SELECT id FROM mcq_studio_pdf_purchases WHERE student_id = $1 AND pdf_id = $2 AND status = 'paid' LIMIT 1`,
+          [user.id, id],
+        );
+        if (existing.rows[0]) {
+          return { alreadyOwned: true, orderId: String(existing.rows[0].id) };
+        }
+        await tx.query(
+          `INSERT INTO mcq_studio_pdf_purchases (
+             id, pdf_id, teacher_id, student_id, student_email, student_name,
+             amount_paise, platform_fee_paise, creator_share_paise, gateway, status, verified_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,0,0,0,'free','paid',now())`,
+          [orderId, id, String(pdf.teacher_id), user.id, studentEmail, studentName],
+        );
+        return { alreadyOwned: false, orderId };
+      });
+      if (result.alreadyOwned) {
+        response.json({ alreadyOwned: true, orderId: result.orderId, status: 'paid', pdfId: id, gateway: 'free', amountPaise: 0 });
+        return;
+      }
+      response.status(201).json({ orderId: result.orderId, status: 'paid', pdfId: id, gateway: 'free', amountPaise: 0 });
       return;
     }
 
@@ -1187,29 +1226,36 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
       throw new HttpError(400, 'Payment signature verification failed. Access was not unlocked.', 'INVALID_SIGNATURE');
     }
 
-    await database.query(
-      `UPDATE mcq_studio_pdf_purchases
-          SET razorpay_payment_id = $2,
-              razorpay_signature = $3,
-              status = 'paid',
-              verified_at = now(),
-              updated_at = now()
-        WHERE id = $1`,
-      [data.orderId, data.razorpayPaymentId, data.razorpaySignature],
-    );
-
-    // Credit 90% creator share to teacher wallet
-    const sharePaise = Number(order.creator_share_paise ?? 0);
-    if (sharePaise > 0) {
-      await database.query(
-        `INSERT INTO mcq_studio_wallets (user_id, earnings_paise, updated_at)
-         VALUES ($1, $2, now())
-         ON CONFLICT (user_id) DO UPDATE
-           SET earnings_paise = mcq_studio_wallets.earnings_paise + EXCLUDED.earnings_paise,
-               updated_at = now()`,
-        [String(order.teacher_id), sharePaise],
-      ).catch(() => {});
-    }
+    // Atomically mark paid (only once) + credit 90% creator share in a single DB transaction
+    await withPdfTx(database, async (tx) => {
+      const upd = await tx.query(
+        `UPDATE mcq_studio_pdf_purchases
+            SET razorpay_payment_id = $2,
+                razorpay_signature = $3,
+                status = 'paid',
+                verified_at = now(),
+                updated_at = now()
+          WHERE id = $1 AND status <> 'paid'
+          RETURNING teacher_id, creator_share_paise`,
+        [data.orderId, data.razorpayPaymentId, data.razorpaySignature],
+      );
+      const paidRow = upd.rows[0];
+      if (!paidRow) {
+        // Already marked paid by a concurrent verify call; skip duplicate wallet credit
+        return;
+      }
+      const sharePaise = Number(paidRow.creator_share_paise ?? 0);
+      if (sharePaise > 0) {
+        await tx.query(
+          `INSERT INTO mcq_studio_wallets (user_id, earnings_paise, updated_at)
+           VALUES ($1, $2, now())
+           ON CONFLICT (user_id) DO UPDATE
+             SET earnings_paise = mcq_studio_wallets.earnings_paise + EXCLUDED.earnings_paise,
+                 updated_at = now()`,
+          [String(paidRow.teacher_id), sharePaise],
+        );
+      }
+    });
 
     response.json({ verified: true, status: 'paid', pdfId: id });
   }));
@@ -1221,33 +1267,35 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     const data = parseBody(purchaseDecisionSchema, request);
     const nextStatus = data.decision === 'approved' ? 'paid' : 'rejected';
 
-    const { rows } = await database.query(
-      `UPDATE mcq_studio_pdf_purchases
-          SET status = $3,
-              verified_at = CASE WHEN $3 = 'paid' THEN now() ELSE verified_at END,
-              updated_at = now()
-        WHERE id = $1 AND teacher_id = $2 AND status = 'pending_verification'
-        RETURNING *`,
-      [purchaseId, user.id, nextStatus],
-    );
-    const updated = rows[0];
-    if (!updated) {
-      throw new HttpError(404, 'Pending purchase not found or already processed.', 'NOT_FOUND');
-    }
-
-    if (nextStatus === 'paid') {
-      const sharePaise = Number(updated.creator_share_paise ?? 0);
-      if (sharePaise > 0) {
-        await database.query(
-          `INSERT INTO mcq_studio_wallets (user_id, earnings_paise, updated_at)
-           VALUES ($1, $2, now())
-           ON CONFLICT (user_id) DO UPDATE
-             SET earnings_paise = mcq_studio_wallets.earnings_paise + EXCLUDED.earnings_paise,
-                 updated_at = now()`,
-          [user.id, sharePaise],
-        ).catch(() => {});
+    await withPdfTx(database, async (tx) => {
+      const { rows } = await tx.query(
+        `UPDATE mcq_studio_pdf_purchases
+            SET status = $3,
+                verified_at = CASE WHEN $3 = 'paid' THEN now() ELSE verified_at END,
+                updated_at = now()
+          WHERE id = $1 AND teacher_id = $2 AND status = 'pending_verification'
+          RETURNING *`,
+        [purchaseId, user.id, nextStatus],
+      );
+      const updated = rows[0];
+      if (!updated) {
+        throw new HttpError(404, 'Pending purchase not found or already processed.', 'NOT_FOUND');
       }
-    }
+
+      if (nextStatus === 'paid') {
+        const sharePaise = Number(updated.creator_share_paise ?? 0);
+        if (sharePaise > 0) {
+          await tx.query(
+            `INSERT INTO mcq_studio_wallets (user_id, earnings_paise, updated_at)
+             VALUES ($1, $2, now())
+             ON CONFLICT (user_id) DO UPDATE
+               SET earnings_paise = mcq_studio_wallets.earnings_paise + EXCLUDED.earnings_paise,
+                   updated_at = now()`,
+            [user.id, sharePaise],
+          );
+        }
+      }
+    });
 
     response.json({ ok: true, id: purchaseId, status: nextStatus });
   }));

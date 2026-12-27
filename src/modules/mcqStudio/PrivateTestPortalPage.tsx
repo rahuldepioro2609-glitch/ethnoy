@@ -259,16 +259,20 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
     void loadTest();
   }, [loadTest]);
 
+  const submittingRef = useRef(false);
+
   const handleSubmit = useCallback(
     async (autoSubmitted = false) => {
-      if (submitting || phase !== 'running') return;
+      if (submittingRef.current || submitting || phase !== 'running') return;
       if (!autoSubmitted) {
         const answeredCount = Object.keys(answers).length;
         const ok = window.confirm(
           `Submit test now?\nAnswered: ${answeredCount} / ${questions.length}\nUnanswered: ${Math.max(0, questions.length - answeredCount)}`,
         );
         if (!ok) return;
+        if (submittingRef.current) return;
       }
+      submittingRef.current = true;
       setSubmitting(true);
       setSubmitError(null);
       const elapsedSec = startedAtRef.current
@@ -338,10 +342,11 @@ export const PrivateTestPortalPage: React.FC<PrivateTestPortalPageProps> = ({
       } catch (err) {
         setSubmitError(err instanceof Error ? err.message : 'Failed to submit test. Please try again.');
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
-    [answers, phase, questions.length, studentClass, studentEmail, studentName, studentRollOrPhone, submitting, testCode, testSeries?.id],
+    [answers, phase, questions.length, studentClass, studentEmail, studentMobile, studentName, studentRoll, studentRollOrPhone, submitting, testCode, testSeries?.id],
   );
 
   const autoSubmitTriggeredRef = useRef(false);

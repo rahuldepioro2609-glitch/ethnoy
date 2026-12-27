@@ -117,8 +117,8 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
     setError(null);
     try {
       const res = await fetch('/api/admin/mcq-studio/overview', { credentials: 'include' });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Failed to load MCQCast Ops');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || `Failed to load MCQCast Ops (HTTP ${res.status})`);
       setData(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load MCQCast Ops');
@@ -143,8 +143,8 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, adminNote }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || `Action failed (HTTP ${res.status})`);
       setNotice(
         decision === 'approved'
           ? 'Teacher approved! Channel published and approval email sent to teacher.'
@@ -169,8 +169,8 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || `Action failed (HTTP ${res.status})`);
       setNotice(decision === 'approved' ? 'Recharge approved and seconds credited to teacher wallet.' : 'Recharge rejected.');
       await load();
     } catch (err) {
@@ -191,8 +191,8 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || `Action failed (HTTP ${res.status})`);
       setNotice(decision === 'approved' ? 'Cloud Storage pack approved and quota unlocked.' : 'Storage order rejected.');
       await load();
     } catch (err) {
@@ -213,8 +213,8 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, adminNote: decision === 'paid' ? 'Paid by ELTNOY Super Admin' : '' }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || `Action failed (HTTP ${res.status})`);
       setNotice(`Payout marked as ${decision}.`);
       await load();
     } catch (err) {
@@ -235,8 +235,8 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || `Action failed (HTTP ${res.status})`);
       setNotice(
         decision === 'approved'
           ? 'Student ₹200/mo Pass approved and activated for 30 days!'

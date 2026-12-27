@@ -230,8 +230,32 @@ async function sendMcqCastEmail(payload: {
 }
 
 type Row = Record<string, unknown>;
+export interface McqTxClient {
+  query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }>;
+  release?: () => void;
+}
+
 export interface McqQueryClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }>;
+  connect?: () => Promise<McqTxClient>;
+}
+
+async function withMcqTx<T>(database: McqQueryClient, fn: (tx: McqTxClient) => Promise<T>): Promise<T> {
+  if (typeof database.connect !== 'function') {
+    return fn(database);
+  }
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release?.();
+  }
 }
 
 const DEFAULT_COMMISSION_PERCENT = MCQ_PLATFORM_COMMISSION_PERCENT;
@@ -1350,9 +1374,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
     const { rows: qRows } = await database.query(
-      `SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200`,
+      `SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 500`,
       [String(folder.id)],
     );
+    // Never expose correctIndex or explanation before exam submission
     let questions = qRows.map((q, idx) => {
       const options = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
       const optionImages = Array.isArray(q.option_images_json) ? q.option_images_json.map((o: unknown) => String(o)) : [];
@@ -1363,8 +1388,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         questionImageUrl: String(q.question_image_url ?? ''),
         options,
         optionImages,
-        correctIndex: Number(q.correct_index ?? 0),
-        explanation: String(q.explanation ?? ''),
         points: Number(q.points ?? 1),
         negativeMarks: Number(q.negative_marks ?? 0),
         sectionName: String(q.section_name ?? 'Section A'),
@@ -2642,46 +2665,55 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'Enter bank account holder name, account number, and IFSC code.', 'INVALID_BANK');
     }
 
-    const wallet = await ensureWallet(user.id);
-    const { rows: pendingRows } = await database.query(
-      `SELECT COALESCE(SUM(amount_paise), 0)::int AS total FROM mcq_studio_payout_requests WHERE teacher_id = $1 AND status IN ('pending', 'approved')`,
-      [user.id],
-    );
-    const pendingPaise = Number(pendingRows[0]?.total ?? 0);
-    const totalEarningsPaise = wallet.earningsPaise + wallet.wallet2TestPaise;
-    const availablePaise = Math.max(0, totalEarningsPaise - wallet.paidOutPaise - pendingPaise);
     const amountPaise = Math.round(data.amountInr * 100);
-
     if (amountPaise < MCQ_MIN_PAYOUT_PAISE) {
       throw new HttpError(400, `Minimum payout is ₹${MCQ_MIN_PAYOUT_INR}.`, 'BELOW_MIN_PAYOUT');
     }
-    if (amountPaise > availablePaise) {
-      throw new HttpError(
-        409,
-        `Insufficient withdrawable balance (₹${(availablePaise / 100).toFixed(2)} available; ₹${MCQ_MIN_PAYOUT_INR} minimum required).`,
-        'INSUFFICIENT_BALANCE',
-      );
-    }
 
+    await ensureWallet(user.id);
     const payoutId = `mcqp-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_payout_requests (
-         id, teacher_id, amount_paise, payout_method, upi_id, bank_account_holder, bank_account_number, bank_ifsc, status
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-       RETURNING *`,
-      [
-        payoutId,
-        user.id,
-        amountPaise,
-        data.payoutMethod,
-        data.upiId || null,
-        data.bankAccountHolder || null,
-        data.bankAccountNumber || null,
-        data.bankIfsc ? data.bankIfsc.toUpperCase() : null,
-      ],
-    );
+    // Lock wallet row inside a transaction so concurrent payout requests cannot over-withdraw
+    const insertedRow = await withMcqTx(database, async (tx) => {
+      const { rows: walletRows } = await tx.query(
+        'SELECT earnings_paise, wallet2_test_paise, paid_out_paise FROM mcq_studio_wallets WHERE user_id = $1 FOR UPDATE',
+        [user.id],
+      );
+      const w = walletRows[0];
+      const { rows: pendingRows } = await tx.query(
+        `SELECT COALESCE(SUM(amount_paise), 0)::int AS total FROM mcq_studio_payout_requests WHERE teacher_id = $1 AND status IN ('pending', 'approved')`,
+        [user.id],
+      );
+      const pendingPaise = Number(pendingRows[0]?.total ?? 0);
+      const totalEarningsPaise = Number(w?.earnings_paise ?? 0) + Number(w?.wallet2_test_paise ?? 0);
+      const paidOutPaise = Number(w?.paid_out_paise ?? 0);
+      const availablePaise = Math.max(0, totalEarningsPaise - paidOutPaise - pendingPaise);
+      if (amountPaise > availablePaise) {
+        throw new HttpError(
+          409,
+          `Insufficient withdrawable balance (₹${(availablePaise / 100).toFixed(2)} available; ₹${MCQ_MIN_PAYOUT_INR} minimum required).`,
+          'INSUFFICIENT_BALANCE',
+        );
+      }
+      const inserted = await tx.query(
+        `INSERT INTO mcq_studio_payout_requests (
+           id, teacher_id, amount_paise, payout_method, upi_id, bank_account_holder, bank_account_number, bank_ifsc, status
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+         RETURNING *`,
+        [
+          payoutId,
+          user.id,
+          amountPaise,
+          data.payoutMethod,
+          data.upiId || null,
+          data.bankAccountHolder || null,
+          data.bankAccountNumber || null,
+          data.bankIfsc ? data.bankIfsc.toUpperCase() : null,
+        ],
+      );
+      return inserted.rows[0];
+    });
     response.status(201).json({
-      payout: mapPayoutRow(inserted.rows[0]),
+      payout: mapPayoutRow(insertedRow),
       message: 'Payout request submitted. Amount will be transferred after verification.',
     });
   }));
@@ -2806,41 +2838,66 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'Add at least 1 MCQ before starting the live session.', 'NO_QUESTIONS');
     }
 
-    const wallet = await ensureWallet(user.id);
-    let isFreeTrial = false;
-    let maxDurationMinutes = MCQ_FREE_TRIAL_MINUTES;
-
-    if (wallet.freeTrialsRemaining > 0) {
-      isFreeTrial = true;
-      maxDurationMinutes = wallet.freeTrialMinutes;
-      await database.query(
-        'UPDATE mcq_studio_wallets SET free_trials_remaining = free_trials_remaining - 1, updated_at = NOW() WHERE user_id = $1 AND free_trials_remaining > 0',
+    await ensureWallet(user.id);
+    const alreadyLive = await withMcqTx(database, async (tx) => {
+      const { rows: lockedSessRows } = await tx.query(
+        'SELECT status FROM mcq_studio_sessions WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (String(lockedSessRows[0]?.status ?? '') === 'live') {
+        return true;
+      }
+      const { rows: walletRows } = await tx.query(
+        'SELECT free_trials_remaining, free_trial_minutes, credits_seconds FROM mcq_studio_wallets WHERE user_id = $1 FOR UPDATE',
         [user.id],
       );
-    } else if (wallet.creditsSeconds >= 600) {
-      isFreeTrial = false;
-      maxDurationMinutes = Math.min(Math.floor(wallet.creditsSeconds / 60), 180);
-    } else {
-      throw new HttpError(
-        402,
-        'Your 3 free trial videos (30 min each) are used up. Recharge ₹199 for 108,000 sec (30 hrs) to go live.',
-        'CREDITS_REQUIRED',
-      );
-    }
+      const w = walletRows[0];
+      const freeRemaining = Number(w?.free_trials_remaining ?? 0);
+      const freeTrialMin = Number(w?.free_trial_minutes ?? MCQ_FREE_TRIAL_MINUTES);
+      const creditsSec = Number(w?.credits_seconds ?? 0);
 
-    await database.query(
-      `UPDATE mcq_studio_sessions
-          SET status = 'live',
-              is_free_trial = $2,
-              max_duration_minutes = $3,
-              current_question_index = 0,
-              revealed_option_index = NULL,
-              show_explanation = FALSE,
-              started_at = NOW(),
-              updated_at = NOW()
-        WHERE id = $1`,
-      [id, isFreeTrial, maxDurationMinutes],
-    );
+      let isFreeTrial = false;
+      let maxDurationMinutes = MCQ_FREE_TRIAL_MINUTES;
+      if (freeRemaining > 0) {
+        const dec = await tx.query(
+          'UPDATE mcq_studio_wallets SET free_trials_remaining = free_trials_remaining - 1, updated_at = NOW() WHERE user_id = $1 AND free_trials_remaining > 0 RETURNING user_id',
+          [user.id],
+        );
+        if (!dec.rows[0]) {
+          throw new HttpError(402, 'Your 3 free trial videos (30 min each) are used up. Recharge ₹199 for 108,000 sec (30 hrs) to go live.', 'CREDITS_REQUIRED');
+        }
+        isFreeTrial = true;
+        maxDurationMinutes = freeTrialMin;
+      } else if (creditsSec >= 600) {
+        isFreeTrial = false;
+        maxDurationMinutes = Math.min(Math.floor(creditsSec / 60), 180);
+      } else {
+        throw new HttpError(
+          402,
+          'Your 3 free trial videos (30 min each) are used up. Recharge ₹199 for 108,000 sec (30 hrs) to go live.',
+          'CREDITS_REQUIRED',
+        );
+      }
+
+      await tx.query(
+        `UPDATE mcq_studio_sessions
+            SET status = 'live',
+                is_free_trial = $2,
+                max_duration_minutes = $3,
+                current_question_index = 0,
+                revealed_option_index = NULL,
+                show_explanation = FALSE,
+                started_at = NOW(),
+                updated_at = NOW()
+          WHERE id = $1 AND status <> 'live'`,
+        [id, isFreeTrial, maxDurationMinutes],
+      );
+      return false;
+    });
+    if (alreadyLive) {
+      response.json({ session: await loadSessionDetail(id, true) });
+      return;
+    }
 
     const publicSnap = await loadSessionDetail(id, false);
     broadcastSessionEvent(id, { type: 'snapshot', session: publicSnap });
@@ -2933,33 +2990,46 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const qCountRes = await database.query('SELECT count(*)::int AS n FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true', [id]);
     const questionCount = Number(qCountRes.rows[0]?.n ?? 0);
 
-    await database.query(
-      `UPDATE mcq_studio_sessions
-          SET status = 'ended',
-              ended_at = NOW(),
-              show_explanation = TRUE,
-              updated_at = NOW()
-        WHERE id = $1`,
-      [id],
-    );
-
-    // Deduct exact elapsed seconds for paid (non-free-trial) sessions
-    if (!sess.is_free_trial && sess.started_at) {
-      const elapsedSec = Math.max(1, Math.ceil((Date.now() - new Date(String(sess.started_at)).getTime()) / 1000));
-      await database.query(
-        `UPDATE mcq_studio_wallets
-            SET credits_seconds = GREATEST(0, credits_seconds - $2),
-                credits_minutes = GREATEST(0, FLOOR(GREATEST(0, credits_seconds - $2) / 60)::int),
-                total_sessions_completed = total_sessions_completed + 1,
+    // Atomically transition to 'ended' and deduct wallet seconds at most once
+    const endedNow = await withMcqTx(database, async (tx) => {
+      const upd = await tx.query(
+        `UPDATE mcq_studio_sessions
+            SET status = 'ended',
+                ended_at = NOW(),
+                show_explanation = TRUE,
                 updated_at = NOW()
-          WHERE user_id = $1`,
-        [String(sess.teacher_id), elapsedSec],
+          WHERE id = $1 AND status <> 'ended'
+          RETURNING id`,
+        [id],
       );
-    } else {
-      await database.query(
-        'UPDATE mcq_studio_wallets SET total_sessions_completed = total_sessions_completed + 1, updated_at = NOW() WHERE user_id = $1',
-        [String(sess.teacher_id)],
-      );
+      if (!upd.rows[0]) {
+        return false;
+      }
+      if (!sess.is_free_trial && sess.started_at) {
+        const elapsedSec = Math.max(1, Math.ceil((Date.now() - new Date(String(sess.started_at)).getTime()) / 1000));
+        await tx.query(
+          `UPDATE mcq_studio_wallets
+              SET credits_seconds = GREATEST(0, credits_seconds - $2),
+                  credits_minutes = GREATEST(0, FLOOR(GREATEST(0, credits_seconds - $2) / 60)::int),
+                  total_sessions_completed = total_sessions_completed + 1,
+                  updated_at = NOW()
+            WHERE user_id = $1`,
+          [String(sess.teacher_id), elapsedSec],
+        );
+      } else {
+        await tx.query(
+          'UPDATE mcq_studio_wallets SET total_sessions_completed = total_sessions_completed + 1, updated_at = NOW() WHERE user_id = $1',
+          [String(sess.teacher_id)],
+        );
+      }
+      return true;
+    });
+    if (!endedNow) {
+      response.json({
+        session: await loadSessionDetail(id, true),
+        message: 'Session was already ended.',
+      });
+      return;
     }
 
     // Automatically generate a Test Series from this session's MCQs (10% platform commission)
@@ -3577,53 +3647,59 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const timeTakenSeconds = Number(data.timeTakenSeconds ?? 0);
 
     if (mcqStudent && tsTeacherId) {
-      // Deduplicate Wallet 2 academy share: credit at most once per (student, test_series) per 30 days
+      // Atomically deduplicate Wallet 2 academy share + record ledger inside a single transaction
       if (isPaidAttempt) {
-        const priorCredit = await database.query(
-          `SELECT id FROM mcq_studio_student_test_ledger
-            WHERE student_id = $1 AND test_series_id = $2 AND academy_share_paise > 0
-              AND created_at > NOW() - INTERVAL '30 days'
-            LIMIT 1`,
-          [mcqStudent.id, resolvedTestId],
-        );
-        if (!priorCredit.rows[0]) {
-          academyShareCreditedPaise = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
-          await ensureWallet(tsTeacherId);
-          await database.query(
-            `UPDATE mcq_studio_wallets
-                SET wallet2_test_paise = wallet2_test_paise + $2,
-                    updated_at = NOW()
-              WHERE user_id = $1`,
-            [tsTeacherId, academyShareCreditedPaise],
-          );
-        }
+        await ensureWallet(tsTeacherId);
       }
-
-      await database.query(
-        `INSERT INTO mcq_studio_student_test_ledger (
-           id, student_id, student_name, test_series_id, teacher_id,
-           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
-           marks_obtained, max_marks, correct_count, wrong_count, skipped_count
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-        [
-          `mcql-${randomUUID().slice(0, 12)}`,
-          mcqStudent.id,
-          mcqStudent.fullName || 'Student',
-          resolvedTestId,
-          tsTeacherId,
-          !isPaidAttempt,
-          academyShareCreditedPaise,
-          score,
-          total,
-          percentage,
-          timeTakenSeconds,
-          marksObtained,
-          maxMarks,
-          correctCount,
-          wrongCount,
-          skippedCount,
-        ],
-      );
+      academyShareCreditedPaise = await withMcqTx(database, async (tx) => {
+        let credited = 0;
+        if (isPaidAttempt) {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`w2_share:${mcqStudent.id}:${resolvedTestId}`]);
+          const priorCredit = await tx.query(
+            `SELECT id FROM mcq_studio_student_test_ledger
+              WHERE student_id = $1 AND test_series_id = $2 AND academy_share_paise > 0
+                AND created_at > NOW() - INTERVAL '30 days'
+              LIMIT 1`,
+            [mcqStudent.id, resolvedTestId],
+          );
+          if (!priorCredit.rows[0]) {
+            credited = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
+            await tx.query(
+              `UPDATE mcq_studio_wallets
+                  SET wallet2_test_paise = wallet2_test_paise + $2,
+                      updated_at = NOW()
+                WHERE user_id = $1`,
+              [tsTeacherId, credited],
+            );
+          }
+        }
+        await tx.query(
+          `INSERT INTO mcq_studio_student_test_ledger (
+             id, student_id, student_name, test_series_id, teacher_id,
+             is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
+             marks_obtained, max_marks, correct_count, wrong_count, skipped_count
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          [
+            `mcql-${randomUUID().slice(0, 12)}`,
+            mcqStudent.id,
+            mcqStudent.fullName || 'Student',
+            resolvedTestId,
+            tsTeacherId,
+            !isPaidAttempt,
+            credited,
+            score,
+            total,
+            percentage,
+            timeTakenSeconds,
+            marksObtained,
+            maxMarks,
+            correctCount,
+            wrongCount,
+            skippedCount,
+          ],
+        );
+        return credited;
+      });
     }
 
     const lb = await fetchTestLeaderboard(resolvedTestId, mcqStudent?.id).catch(() => ({
@@ -6526,11 +6602,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         openaiPayload,
       );
       if (openaiRes.status >= 200 && openaiRes.status <= 299) {
-        const data = JSON.parse(openaiRes.body) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const rawText = data.choices?.[0]?.message?.content ?? '';
-        return parseAiJsonItems(rawText, batchCount);
+        try {
+          const data = JSON.parse(openaiRes.body) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const rawText = data.choices?.[0]?.message?.content ?? '';
+          return parseAiJsonItems(rawText, batchCount);
+        } catch {
+          aiErrors.push('OpenAI returned malformed JSON response');
+          return [];
+        }
       }
       const detail = extractProviderError('OpenAI', openaiRes.status, openaiRes.body);
       aiErrors.push(detail);
@@ -6575,20 +6656,24 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           },
         );
         if (geminiRes.status >= 200 && geminiRes.status <= 299) {
-          const data = JSON.parse(geminiRes.body) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-          };
-          const rawText = (data.candidates?.[0]?.content?.parts ?? [])
-            .filter((p) => !p.thought && typeof p.text === 'string')
-            .map((p) => p.text ?? '')
-            .join('\n')
-            .trim();
-          const items = parseAiJsonItems(rawText, batchCount);
-          if (items.length > 0) {
-            usedGeminiModel = model;
-            return items;
+          try {
+            const data = JSON.parse(geminiRes.body) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+            };
+            const rawText = (data.candidates?.[0]?.content?.parts ?? [])
+              .filter((p) => !p.thought && typeof p.text === 'string')
+              .map((p) => p.text ?? '')
+              .join('\n')
+              .trim();
+            const items = parseAiJsonItems(rawText, batchCount);
+            if (items.length > 0) {
+              usedGeminiModel = model;
+              return items;
+            }
+            aiErrors.push(`Gemini(${model}) returned 0 parseable MCQs`);
+          } catch {
+            aiErrors.push(`Gemini(${model}) returned malformed JSON response`);
           }
-          aiErrors.push(`Gemini(${model}) returned 0 parseable MCQs`);
           continue;
         }
         const detail = extractProviderError(`Gemini(${model})`, geminiRes.status, geminiRes.body);
@@ -7296,143 +7381,146 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
 
-    // Wallet settlement ONLY for explicit upfront purchase mode when pricePaise > 0.
-    // Partnership Split mode imports with ₹0 upfront and records the creator split %.
+    // Ensure wallets exist before entering atomic transaction (avoids lock contention on INSERT)
     if (importMode === 'upfront' && pricePaise > 0) {
       await ensureWallet(user.id);
-      const { rows: debitRows } = await database.query(
-        `UPDATE mcq_studio_wallets
-            SET wallet2_test_paise = wallet2_test_paise - $2,
-                updated_at = NOW()
-          WHERE user_id = $1 AND wallet2_test_paise >= $2
-          RETURNING *`,
-        [user.id, pricePaise],
-      );
-      if (!debitRows[0]) {
-        throw new HttpError(
-          402,
-          `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Choose Partnership Split Import (₹0 upfront) or recharge wallet.`,
-          'INSUFFICIENT_BALANCE',
-        );
-      }
-      const sellerSharePaise = Math.round(pricePaise * 0.85);
       await ensureWallet(sellerId);
-      await database.query(
-        `UPDATE mcq_studio_wallets
-            SET wallet2_test_paise = wallet2_test_paise + $2,
-                updated_at = NOW()
-          WHERE user_id = $1`,
-        [sellerId, sellerSharePaise],
-      );
     }
 
-    // Clone all source tests + questions into buyer's Test List
     const importedTests: Array<ReturnType<typeof mapBankFolder>> = [];
     const importedQuestions: Array<ReturnType<typeof mapBankQuestion>> = [];
     const importedTestIds: string[] = [];
+    let destFolderId = targetFolderId;
 
-    for (const srcTid of sourceTestIds.slice(0, 30)) {
-      const { rows: tRows } = await database.query(
-        'SELECT * FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
-        [srcTid],
-      );
-      const src = tRows[0];
-      if (!src) continue;
-      const { rows: qRows } = await database.query(
-        'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 300',
-        [srcTid],
-      );
-      const newTid = `mcqf-${randomUUID().slice(0, 12)}`;
-      const newSlug = `${String(src.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${randomUUID().slice(0, 6)}`;
-      const partnerLabel = importMode === 'partnership'
-        ? `Partner ${100 - creatorSharePercent}/${creatorSharePercent}`
-        : 'B2B';
-      const { rows: insertedT } = await database.query(
-        `INSERT INTO mcq_studio_question_folders (
-           id, teacher_id, name, subject, chapter_name, exam_level, language,
-           visibility, is_free, price_paise, category, share_slug,
-           shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
-           target_question_count, duration_minutes, distribution_mode, b2b_share_percent
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private',$13)
-         RETURNING *`,
-        [
-          newTid,
-          user.id,
-          `${String(src.name)} (${partnerLabel})`,
-          String(src.subject ?? 'General'),
-          String(src.chapter_name ?? ''),
-          String(src.exam_level ?? 'Competitive Exam'),
-          String(src.language ?? 'English'),
-          src.category === 'mock_test' || src.category === 'pyq' ? String(src.category) : 'bank',
-          newSlug,
-          String(src.description ?? ''),
-          Number(src.target_question_count ?? Math.max(1, qRows.length)),
-          Number(src.duration_minutes ?? Math.max(1, qRows.length)),
-          importMode === 'partnership' ? creatorSharePercent : 0,
-        ],
-      );
-      let qCount = 0;
-      for (const q of qRows) {
-        const qId = `mcqb-${randomUUID().slice(0, 12)}`;
-        const { rows: insQ } = await database.query(
-          `INSERT INTO mcq_studio_bank_questions (
-             id, folder_id, teacher_id, question_text, question_image_url,
-             options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
-           ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
+    // Run upfront wallet settlement + test/question cloning atomically so any failure rolls back cleanly
+    await withMcqTx(database, async (tx) => {
+      if (importMode === 'upfront' && pricePaise > 0) {
+        const { rows: debitRows } = await tx.query(
+          `UPDATE mcq_studio_wallets
+              SET wallet2_test_paise = wallet2_test_paise - $2,
+                  updated_at = NOW()
+            WHERE user_id = $1 AND wallet2_test_paise >= $2
+            RETURNING *`,
+          [user.id, pricePaise],
+        );
+        if (!debitRows[0]) {
+          throw new HttpError(
+            402,
+            `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Choose Partnership Split Import (₹0 upfront) or recharge wallet.`,
+            'INSUFFICIENT_BALANCE',
+          );
+        }
+        const sellerSharePaise = Math.round(pricePaise * 0.85);
+        await tx.query(
+          `UPDATE mcq_studio_wallets
+              SET wallet2_test_paise = wallet2_test_paise + $2,
+                  updated_at = NOW()
+            WHERE user_id = $1`,
+          [sellerId, sellerSharePaise],
+        );
+      }
+
+      // Clone all source tests + questions into buyer's Test List
+      for (const srcTid of sourceTestIds.slice(0, 30)) {
+        const { rows: tRows } = await tx.query(
+          'SELECT * FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+          [srcTid],
+        );
+        const src = tRows[0];
+        if (!src) continue;
+        const { rows: qRows } = await tx.query(
+          'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 300',
+          [srcTid],
+        );
+        const newTid = `mcqf-${randomUUID().slice(0, 12)}`;
+        const newSlug = `${String(src.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${randomUUID().slice(0, 6)}`;
+        const partnerLabel = importMode === 'partnership'
+          ? `Partner ${100 - creatorSharePercent}/${creatorSharePercent}`
+          : 'B2B';
+        const { rows: insertedT } = await tx.query(
+          `INSERT INTO mcq_studio_question_folders (
+             id, teacher_id, name, subject, chapter_name, exam_level, language,
+             visibility, is_free, price_paise, category, share_slug,
+             shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
+             target_question_count, duration_minutes, distribution_mode, b2b_share_percent
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private',$13)
            RETURNING *`,
           [
-            qId,
             newTid,
             user.id,
-            String(q.question_text),
-            String(q.question_image_url ?? ''),
-            JSON.stringify(Array.isArray(q.options_json) ? q.options_json : []),
-            JSON.stringify(Array.isArray(q.option_images_json) ? q.option_images_json : []),
-            Number(q.correct_index ?? 0),
-            String(q.explanation ?? ''),
-            String(q.difficulty ?? 'Medium'),
-            Number(q.points ?? 1),
-            Number(q.negative_marks ?? 0),
-            String(q.section_name ?? 'Section A'),
+            `${String(src.name)} (${partnerLabel})`,
+            String(src.subject ?? 'General'),
+            String(src.chapter_name ?? ''),
+            String(src.exam_level ?? 'Competitive Exam'),
+            String(src.language ?? 'English'),
+            src.category === 'mock_test' || src.category === 'pyq' ? String(src.category) : 'bank',
+            newSlug,
+            String(src.description ?? ''),
+            Number(src.target_question_count ?? Math.max(1, qRows.length)),
+            Number(src.duration_minutes ?? Math.max(1, qRows.length)),
+            importMode === 'partnership' ? creatorSharePercent : 0,
           ],
         );
-        if (insQ[0]) {
-          importedQuestions.push(mapBankQuestion(insQ[0]));
-          qCount += 1;
+        let qCount = 0;
+        for (const q of qRows) {
+          const qId = `mcqb-${randomUUID().slice(0, 12)}`;
+          const { rows: insQ } = await tx.query(
+            `INSERT INTO mcq_studio_bank_questions (
+               id, folder_id, teacher_id, question_text, question_image_url,
+               options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
+             ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
+             RETURNING *`,
+            [
+              qId,
+              newTid,
+              user.id,
+              String(q.question_text),
+              String(q.question_image_url ?? ''),
+              JSON.stringify(Array.isArray(q.options_json) ? q.options_json : []),
+              JSON.stringify(Array.isArray(q.option_images_json) ? q.option_images_json : []),
+              Number(q.correct_index ?? 0),
+              String(q.explanation ?? ''),
+              String(q.difficulty ?? 'Medium'),
+              Number(q.points ?? 1),
+              Number(q.negative_marks ?? 0),
+              String(q.section_name ?? 'Section A'),
+            ],
+          );
+          if (insQ[0]) {
+            importedQuestions.push(mapBankQuestion(insQ[0]));
+            qCount += 1;
+          }
+        }
+        if (insertedT[0]) {
+          importedTests.push(mapBankFolder({ ...insertedT[0], question_count: qCount }));
+          importedTestIds.push(newTid);
         }
       }
-      if (insertedT[0]) {
-        importedTests.push(mapBankFolder({ ...insertedT[0], question_count: qCount }));
-        importedTestIds.push(newTid);
+
+      // Resolve or auto-create destination Course Folder so creator floor price, validity, demo days & split % stay locked
+      if (!destFolderId && sourceType === 'folder' && sourceFolderRow && importedTestIds.length > 0) {
+        destFolderId = `mcqmf-${randomUUID().slice(0, 12)}`;
+        await tx.query(
+          `INSERT INTO mcq_studio_mart_folders (
+             id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+             sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+           ) VALUES ($1,$2,NULL,$3,$4,$5,$6,true,$7,false,0,false)`,
+          [
+            destFolderId,
+            user.id,
+            String(sourceFolderRow.name ?? 'Partner Course Pack'),
+            String(sourceFolderRow.description ?? ''),
+            String(sourceFolderRow.icon_key ?? 'folder'),
+            String(sourceFolderRow.logo_url ?? ''),
+            sourceFloorPricePaise,
+          ],
+        );
       }
-    }
 
-    // Resolve or auto-create destination Course Folder so creator floor price, validity, demo days & split % stay locked
-    let destFolderId = targetFolderId;
-    if (!destFolderId && sourceType === 'folder' && sourceFolderRow && importedTestIds.length > 0) {
-      destFolderId = `mcqmf-${randomUUID().slice(0, 12)}`;
-      await database.query(
-        `INSERT INTO mcq_studio_mart_folders (
-           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
-           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
-         ) VALUES ($1,$2,NULL,$3,$4,$5,$6,true,$7,false,0,false)`,
-        [
-          destFolderId,
-          user.id,
-          String(sourceFolderRow.name ?? 'Partner Course Pack'),
-          String(sourceFolderRow.description ?? ''),
-          String(sourceFolderRow.icon_key ?? 'folder'),
-          String(sourceFolderRow.logo_url ?? ''),
-          sourceFloorPricePaise,
-        ],
-      );
-    }
-
-    // Attach imported tests to destination Course Folder + enforce floor price & creator-locked metadata
-    if (destFolderId && importedTestIds.length > 0) {
-      if (importMode === 'partnership') {
-        if (sourceFloorPricePaise > 0) {
-          await database.query(
+      // Attach imported tests to destination Course Folder + enforce floor price & creator-locked metadata
+      if (destFolderId && importedTestIds.length > 0) {
+        if (importMode === 'partnership' && sourceFloorPricePaise > 0) {
+          await tx.query(
             `UPDATE mcq_studio_mart_folders
                 SET b2c_price_paise = GREATEST(COALESCE(b2c_price_paise, 0), $1),
                     sell_b2b = false,
@@ -7441,54 +7529,57 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             [sourceFloorPricePaise, destFolderId, user.id],
           );
         }
-        await upsertMartFolderB2bMeta(user.id, destFolderId, {
-          b2bSharePercent: creatorSharePercent,
-          validityDays: sourceValidityDays,
-          freeDemoDays: sourceFreeDemoDays,
-          minFloorPricePaise: sourceFloorPricePaise,
-          isImportedB2b: true,
-          sourceCreatorId: sellerId,
-          sourceFolderId: sourceId,
-        });
-      }
-      const targetFolderRes = await database.query(
-        'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
-        [destFolderId, user.id],
-      );
-      const tf = targetFolderRes.rows[0];
-      let syncFolderIds: string[] = [destFolderId];
-      if (tf && String(tf.icon_key ?? '') === 'folder:sync') {
-        const matchingRes = await database.query(
-          `SELECT id
-             FROM mcq_studio_mart_folders
-            WHERE teacher_id = $1
-              AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
-              AND (
-                id = $2
-                OR (
-                  icon_key = 'folder:sync'
-                  AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
-                  AND (
-                    COALESCE(TRIM(description), '') = ''
-                    OR COALESCE(TRIM($4::text), '') = ''
-                    OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
-                  )
-                )
-              )`,
-          [user.id, destFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
+        const targetFolderRes = await tx.query(
+          'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+          [destFolderId, user.id],
         );
-        syncFolderIds = matchingRes.rows.map((r) => String(r.id));
-      }
-      for (const fid of syncFolderIds) {
-        for (const tid of importedTestIds) {
-          await database.query(
-            `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
-            [`mcqmft-${randomUUID().slice(0, 12)}`, fid, tid, user.id],
+        const tf = targetFolderRes.rows[0];
+        let syncFolderIds: string[] = [destFolderId];
+        if (tf && String(tf.icon_key ?? '') === 'folder:sync') {
+          const matchingRes = await tx.query(
+            `SELECT id
+               FROM mcq_studio_mart_folders
+              WHERE teacher_id = $1
+                AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
+                AND (
+                  id = $2
+                  OR (
+                    icon_key = 'folder:sync'
+                    AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
+                    AND (
+                      COALESCE(TRIM(description), '') = ''
+                      OR COALESCE(TRIM($4::text), '') = ''
+                      OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
+                    )
+                  )
+                )`,
+            [user.id, destFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
           );
+          syncFolderIds = matchingRes.rows.map((r) => String(r.id));
+        }
+        for (const fid of syncFolderIds) {
+          for (const tid of importedTestIds) {
+            await tx.query(
+              `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+              [`mcqmft-${randomUUID().slice(0, 12)}`, fid, tid, user.id],
+            );
+          }
         }
       }
+    });
+
+    if (destFolderId && importedTestIds.length > 0 && importMode === 'partnership') {
+      await upsertMartFolderB2bMeta(user.id, destFolderId, {
+        b2bSharePercent: creatorSharePercent,
+        validityDays: sourceValidityDays,
+        freeDemoDays: sourceFreeDemoDays,
+        minFloorPricePaise: sourceFloorPricePaise,
+        isImportedB2b: true,
+        sourceCreatorId: sellerId,
+        sourceFolderId: sourceId,
+      });
     }
 
     const folders = await loadTeacherMartFolders(user.id);
@@ -7962,31 +8053,48 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const revenuePaise = isFreeTest ? 0 : Math.max(0, Number(folder.price_paise ?? 0));
     const attemptId = `mcql-${randomUUID().slice(0, 12)}`;
 
-    await database.query(
-      `INSERT INTO mcq_studio_student_test_ledger (
-         id, student_id, student_name, test_series_id, teacher_id,
-         is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
-         marks_obtained, max_marks, correct_count, wrong_count, skipped_count
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-      [
-        attemptId,
-        emailStudentId,
-        displayStudentName,
-        resolvedTestId,
-        teacherId,
-        isFreeTest,
-        revenuePaise,
-        score,
-        total,
-        percentage,
-        timeTakenSeconds,
-        marksObtained,
-        maxMarks,
-        correctCount,
-        wrongCount,
-        skippedCount,
-      ],
-    );
+    // Atomically lock (test_series_id, email) so concurrent auto/manual submits cannot create duplicate attempts
+    await withMcqTx(database, async (tx) => {
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`priv_attempt:${resolvedTestId}:${emailStudentId}`]);
+      const { rows: lockedDup } = await tx.query(
+        `SELECT id FROM mcq_studio_student_test_ledger
+          WHERE test_series_id = $1 AND LOWER(student_id) = LOWER($2)
+          LIMIT 1`,
+        [resolvedTestId, emailStudentId],
+      );
+      if (lockedDup[0]) {
+        throw new HttpError(
+          409,
+          'This test has already been submitted with this email ID. You cannot attempt it again.',
+          'ALREADY_ATTEMPTED',
+        );
+      }
+      await tx.query(
+        `INSERT INTO mcq_studio_student_test_ledger (
+           id, student_id, student_name, test_series_id, teacher_id,
+           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
+           marks_obtained, max_marks, correct_count, wrong_count, skipped_count
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [
+          attemptId,
+          emailStudentId,
+          displayStudentName,
+          resolvedTestId,
+          teacherId,
+          isFreeTest,
+          revenuePaise,
+          score,
+          total,
+          percentage,
+          timeTakenSeconds,
+          marksObtained,
+          maxMarks,
+          correctCount,
+          wrongCount,
+          skippedCount,
+        ],
+      );
+    });
 
     response.set('Cache-Control', 'no-store').json({
       attemptId,
