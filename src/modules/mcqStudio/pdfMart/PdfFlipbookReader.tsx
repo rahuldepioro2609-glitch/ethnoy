@@ -4,13 +4,13 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Download,
   FileText,
-  Layers,
+  LayoutGrid,
   ListTree,
   Lock,
   Maximize2,
@@ -21,6 +21,7 @@ import {
   Printer,
   ScrollText,
   Search,
+  Shield,
   ShoppingCart,
   Sun,
   Trash2,
@@ -54,45 +55,58 @@ export interface PdfFlipbookReaderProps {
 
 type SidebarTab = 'none' | 'thumbnails' | 'toc' | 'search' | 'bookmarks';
 type ReaderMode = 'flipbook' | 'scroll';
-type ReaderTheme = 'wood' | 'cream' | 'midnight' | 'light';
+type ReaderTheme = 'mahogany' | 'sepia' | 'light';
 
-const READER_BACKGROUNDS: Record<ReaderTheme, { label: string; swatch: string; stageClass: string; stageStyle?: React.CSSProperties; isDark: boolean; bookFrame: string }> = {
-  wood: {
-    label: 'Library Wood',
-    swatch: '#5C3A21',
-    stageClass: 'text-amber-50',
+const READER_THEMES: Record<
+  ReaderTheme,
+  {
+    label: string;
+    stageStyle: React.CSSProperties;
+    deskSurfaceStyle: React.CSSProperties;
+    pageFilter: string;
+    pageBg: string;
+    isDark: boolean;
+  }
+> = {
+  mahogany: {
+    label: 'Library Dark',
     stageStyle: {
-      backgroundImage: 'radial-gradient(ellipse at 50% 35%, rgba(146, 98, 57, 0.42) 0%, rgba(58, 35, 20, 0.94) 68%, #21130A 100%)',
+      background:
+        'radial-gradient(ellipse 65% 42% at 50% 18%, rgba(212, 175, 55, 0.22) 0%, rgba(89, 50, 29, 0.72) 44%, rgba(36, 17, 10, 0.98) 100%)',
     },
+    deskSurfaceStyle: {
+      background:
+        'linear-gradient(180deg, rgba(114, 66, 35, 0.85) 0%, rgba(74, 39, 20, 0.96) 55%, #2A140B 100%)',
+    },
+    pageFilter: 'none',
+    pageBg: '#FDFBF5',
     isDark: true,
-    bookFrame: 'border-[#7C5233]/70 bg-gradient-to-b from-[#3E2414] via-[#2C180D] to-[#1E1008] shadow-[0_28px_70px_rgba(0,0,0,0.65)]',
   },
-  cream: {
-    label: 'Warm Paper',
-    swatch: '#EFE6D5',
-    stageClass: 'text-[#2C241B]',
+  sepia: {
+    label: 'Warm Sepia',
     stageStyle: {
-      backgroundImage: 'radial-gradient(circle at 50% 30%, #FAF5EB 0%, #EFE6D5 65%, #E4D7BF 100%)',
+      background:
+        'radial-gradient(ellipse 65% 45% at 50% 20%, rgba(255, 244, 216, 0.92) 0%, rgba(226, 202, 165, 0.96) 62%, rgba(166, 107, 56, 0.92) 100%)',
     },
+    deskSurfaceStyle: {
+      background: 'linear-gradient(180deg, #A66B38 0%, #6F411E 100%)',
+    },
+    pageFilter: 'sepia(0.28) contrast(0.96)',
+    pageBg: '#F9F1DF',
     isDark: false,
-    bookFrame: 'border-[#CBB89D] bg-gradient-to-b from-[#7B5E42] via-[#5E452F] to-[#4A3523] shadow-[0_24px_60px_rgba(68,45,20,0.28)]',
-  },
-  midnight: {
-    label: 'Midnight',
-    swatch: '#131D42',
-    stageClass: 'text-white',
-    stageStyle: {
-      backgroundImage: 'radial-gradient(ellipse at 50% 25%, rgba(124, 58, 237, 0.25) 0%, rgba(16, 27, 63, 0.96) 60%, #070D1F 100%)',
-    },
-    isDark: true,
-    bookFrame: 'border-white/20 bg-gradient-to-b from-[#1A2756] via-[#101B3F] to-[#0B1228] shadow-[0_28px_70px_rgba(0,0,0,0.7)]',
   },
   light: {
-    label: 'Clean Studio',
-    swatch: '#F7F8FC',
-    stageClass: 'bg-[#F7F8FC] text-[#172033]',
+    label: 'Daylight',
+    stageStyle: {
+      background:
+        'radial-gradient(ellipse 70% 50% at 50% 25%, #FAF7F2 0%, #EFE6D8 70%, #DFCEB4 100%)',
+    },
+    deskSurfaceStyle: {
+      background: 'linear-gradient(180deg, #B58250 0%, #7C4D27 100%)',
+    },
+    pageFilter: 'none',
+    pageBg: '#FFFFFF',
     isDark: false,
-    bookFrame: 'border-slate-300 bg-gradient-to-b from-[#334155] via-[#1E293B] to-[#0F172A] shadow-[0_24px_55px_rgba(15,23,42,0.22)]',
   },
 };
 
@@ -153,16 +167,18 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
 
   const [currentPage, setCurrentPage] = useState(initialPage && initialPage > 0 ? initialPage : 1);
   const [pageInput, setPageInput] = useState(String(initialPage && initialPage > 0 ? initialPage : 1));
+  const [editingPageInput, setEditingPageInput] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [spreadMode, setSpreadMode] = useState<'double' | 'single'>('double');
   const [readerMode, setReaderMode] = useState<ReaderMode>('flipbook');
-  const [readerTheme, setReaderTheme] = useState<ReaderTheme>('wood');
+  const [readerTheme, setReaderTheme] = useState<ReaderTheme>('mahogany');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
   const [autoFlip, setAutoFlip] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('none');
+  const [chapterMenuOpen, setChapterMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [pageImgError, setPageImgError] = useState<Record<number, boolean>>({});
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -181,9 +197,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const stepSize = effectiveSpread === 'double' ? 2 : 1;
   const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;
   const furthestVisiblePage = rightPageNum ?? currentPage;
-  const watermarkText = `ELTNOY Technology · ${resolvedAcademy || 'ELTNOY Academy'}`;
-  const activeBg = READER_BACKGROUNDS[readerTheme];
-  const isDark = activeBg.isDark;
+  const watermarkText = `ELTNOY · ${resolvedAcademy || 'Digital Library'}`;
+  const themeObj = READER_THEMES[readerTheme];
 
   const showTempNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -248,7 +263,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         if (typeof data.hasFullAccess === 'boolean') setHasFullAccess(data.hasFullAccess);
         setMaxAllowedPage(data.maxAllowedPage ?? null);
 
-        // Resume reading from server progress or localStorage
         let resumePage = initialPage && initialPage > 0 ? initialPage : 1;
         if (!initialPage && data.readingProgress?.currentPage && data.readingProgress.currentPage > 1) {
           resumePage = data.readingProgress.currentPage;
@@ -266,7 +280,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           setPageInput(String(clamped));
         }
 
-        // Load bookmarks
         if (Array.isArray(data.bookmarks) && data.bookmarks.length > 0) {
           setBookmarks(data.bookmarks);
         } else {
@@ -332,7 +345,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         flipTimerRef.current = window.setTimeout(() => {
           setFlipDir(null);
           flipTimerRef.current = null;
-        }, 620);
+        }, 580);
       }
       if (dir && soundEnabled) {
         playPageTurnSound();
@@ -353,14 +366,12 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     goToPage(currentPage + stepSize, 'next');
   }, [currentPage, goToPage, pageCount, stepSize]);
 
-  // Clear flip animation timer on unmount
   useEffect(() => {
     return () => {
       if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
     };
   }, []);
 
-  // Auto-flip timer
   useEffect(() => {
     if (!autoFlip || !hasStoredPdf || pageCount <= 1 || readerMode !== 'flipbook') return;
     const timer = window.setInterval(() => {
@@ -370,7 +381,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     return () => window.clearInterval(timer);
   }, [autoFlip, currentPage, goToPage, hasStoredPdf, pageCount, stepSize, readerMode]);
 
-  // Lazy preload ONLY next 2 allowed pages (strict memory efficiency)
+  // Lazy preload ONLY next 2 allowed pages
   useEffect(() => {
     if (!hasStoredPdf || !pdfId || pageCount <= 0) return;
     const preload = [currentPage + 1, currentPage + 2].filter(
@@ -395,7 +406,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && key === 's') {
         e.preventDefault();
-        showTempNotice('Book download is disabled in ELTNOY PDF Mart reader.');
+        showTempNotice('Direct PDF download is disabled in Protected Flipbook mode.');
         return;
       }
       if ((e.ctrlKey || e.metaKey) && key === 'p' && !resolvedPrintable) {
@@ -404,6 +415,10 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         return;
       }
       if (e.key === 'Escape' && !document.fullscreenElement) {
+        if (chapterMenuOpen) {
+          setChapterMenuOpen(false);
+          return;
+        }
         onClose();
         return;
       }
@@ -425,9 +440,9 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNext, handlePrev, onClose, resolvedDownloadable, resolvedPrintable, showTempNotice]);
+  }, [chapterMenuOpen, handleNext, handlePrev, onClose, resolvedDownloadable, resolvedPrintable, showTempNotice]);
 
-  // Mobile swipe gestures
+  // Touch swipe gestures
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
   };
@@ -542,7 +557,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       body{background:#fff;font-family:Inter,system-ui,sans-serif;}
       .sheet{position:relative;page-break-after:always;display:flex;align-items:center;justify-content:center;min-height:98vh;padding:8px;}
       .sheet img{max-width:100%;max-height:95vh;object-fit:contain;}
-      .wm{position:absolute;bottom:10px;right:12px;font-size:10px;font-weight:700;color:rgba(16,27,63,0.45);}
+      .wm{position:absolute;bottom:10px;right:12px;font-size:10px;font-weight:700;color:rgba(50,25,15,0.45);}
     </style></head><body>${pagesHtml}</body></html>`);
     printWin.document.close();
     window.setTimeout(() => {
@@ -553,19 +568,30 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     }, 900);
   };
 
-  // Auto-generated chapter/section TOC markers for quick navigation
+  // Auto-generated chapter/section markers for quick dropdown navigation
   const tocItems = useMemo(() => {
     if (pageCount <= 0) return [];
-    const items: Array<{ label: string; page: number }> = [{ label: 'Cover & Front Matter', page: 1 }];
+    const items: Array<{ label: string; page: number }> = [{ label: 'Sec. 01 : Cover & Start', page: 1 }];
     if (pageCount >= 4) {
       const step = Math.max(5, Math.ceil(pageCount / 8));
+      let idx = 2;
       for (let p = step; p < pageCount; p += step) {
-        items.push({ label: `Section · Page ${p}`, page: p });
+        items.push({ label: `Sec. ${String(idx).padStart(2, '0')} : Page ${p}`, page: p });
+        idx += 1;
       }
-      items.push({ label: `End / Appendix · Page ${pageCount}`, page: pageCount });
+      items.push({ label: `End · Page ${pageCount}`, page: pageCount });
     }
     return items;
   }, [pageCount]);
+
+  const activeChapter = useMemo(() => {
+    if (tocItems.length === 0) return subject || 'Contents';
+    let best = tocItems[0];
+    for (const item of tocItems) {
+      if (item.page <= currentPage) best = item;
+    }
+    return best.label;
+  }, [tocItems, currentPage, subject]);
 
   const isPageLocked = useCallback(
     (pNum: number) => maxAllowedPage !== null && pNum > maxAllowedPage,
@@ -576,7 +602,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const progressPct = pageCount > 0 ? Math.min(100, Math.round((furthestVisiblePage / pageCount) * 100)) : 0;
   const isCurrentBookmarked = bookmarks.some((b) => b.pageNumber === currentPage);
 
-  // For conventional scroll mode, render a bounded window around currentPage to keep memory clean
   const scrollWindowPages = useMemo(() => {
     if (pageCount <= 0) return [];
     const start = Math.max(1, currentPage - 3);
@@ -593,268 +618,370 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       aria-modal="true"
       aria-label={`Flipbook Reader: ${title}`}
       onContextMenu={(e) => e.preventDefault()}
-      style={activeBg.stageStyle}
-      className={`fixed inset-0 z-50 flex flex-col select-none transition-colors duration-500 ${activeBg.stageClass}`}
+      style={themeObj.stageStyle}
+      className="fixed inset-0 z-50 flex flex-col select-none overflow-hidden text-[#FFF4D8] transition-all duration-300"
     >
       <style>{`
         @keyframes eltnoyPageTurnNext {
-          0% { transform: perspective(2400px) rotateY(-22deg) rotateX(2deg) scale(0.975); filter: brightness(0.92); }
-          45% { transform: perspective(2400px) rotateY(4deg) rotateX(0.6deg) scale(1.01); filter: brightness(1.03); }
+          0% { transform: perspective(2400px) rotateY(-20deg) rotateX(1.5deg) scale(0.98); filter: brightness(0.92); }
+          45% { transform: perspective(2400px) rotateY(3deg) rotateX(0.4deg) scale(1.008); filter: brightness(1.02); }
           100% { transform: perspective(2400px) rotateY(0deg) rotateX(0deg) scale(1); filter: brightness(1); }
         }
         @keyframes eltnoyPageTurnPrev {
-          0% { transform: perspective(2400px) rotateY(22deg) rotateX(2deg) scale(0.975); filter: brightness(0.92); }
-          45% { transform: perspective(2400px) rotateY(-4deg) rotateX(0.6deg) scale(1.01); filter: brightness(1.03); }
+          0% { transform: perspective(2400px) rotateY(20deg) rotateX(1.5deg) scale(0.98); filter: brightness(0.92); }
+          45% { transform: perspective(2400px) rotateY(-3deg) rotateX(0.4deg) scale(1.008); filter: brightness(1.02); }
           100% { transform: perspective(2400px) rotateY(0deg) rotateX(0deg) scale(1); filter: brightness(1); }
         }
         @keyframes eltnoyFlipLeafNext {
-          0% { transform: perspective(2200px) rotateY(0deg); opacity: 0.92; }
+          0% { transform: perspective(2200px) rotateY(0deg); opacity: 0.9; }
           50% { transform: perspective(2200px) rotateY(-95deg); opacity: 0.85; }
           100% { transform: perspective(2200px) rotateY(-180deg); opacity: 0; }
         }
         @keyframes eltnoyFlipLeafPrev {
-          0% { transform: perspective(2200px) rotateY(0deg); opacity: 0.92; }
+          0% { transform: perspective(2200px) rotateY(0deg); opacity: 0.9; }
           50% { transform: perspective(2200px) rotateY(95deg); opacity: 0.85; }
           100% { transform: perspective(2200px) rotateY(180deg); opacity: 0; }
         }
-        @keyframes eltnoyBookFloat {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-4px); }
+        .eltnoy-turn-next { animation: eltnoyPageTurnNext 0.56s cubic-bezier(0.22, 1, 0.36, 1); transform-style: preserve-3d; }
+        .eltnoy-turn-prev { animation: eltnoyPageTurnPrev 0.56s cubic-bezier(0.22, 1, 0.36, 1); transform-style: preserve-3d; }
+        .eltnoy-leaf-next { transform-origin: left center; animation: eltnoyFlipLeafNext 0.55s cubic-bezier(0.42, 0, 0.22, 1) forwards; }
+        .eltnoy-leaf-prev { transform-origin: right center; animation: eltnoyFlipLeafPrev 0.55s cubic-bezier(0.42, 0, 0.22, 1) forwards; }
+        .eltnoy-gold-slider::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          width: 18px;
+          height: 18px;
+          border-radius: 9999px;
+          background: radial-gradient(circle at 35% 35%, #FFF4D8, #E2B857 60%, #9E6D1F 100%);
+          border: 2px solid #FFF4D8;
+          box-shadow: 0 0 10px rgba(212,175,55,0.7);
+          cursor: pointer;
         }
-        .eltnoy-turn-next { animation: eltnoyPageTurnNext 0.62s cubic-bezier(0.22, 1, 0.36, 1); transform-style: preserve-3d; }
-        .eltnoy-turn-prev { animation: eltnoyPageTurnPrev 0.62s cubic-bezier(0.22, 1, 0.36, 1); transform-style: preserve-3d; }
-        .eltnoy-leaf-next { transform-origin: left center; animation: eltnoyFlipLeafNext 0.6s cubic-bezier(0.42, 0, 0.22, 1) forwards; }
-        .eltnoy-leaf-prev { transform-origin: right center; animation: eltnoyFlipLeafPrev 0.6s cubic-bezier(0.42, 0, 0.22, 1) forwards; }
-        .eltnoy-book-float { animation: eltnoyBookFloat 5.5s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .eltnoy-book-float, .eltnoy-turn-next, .eltnoy-turn-prev, .eltnoy-leaf-next, .eltnoy-leaf-prev { animation: none !important; }
+          .eltnoy-turn-next, .eltnoy-turn-prev, .eltnoy-leaf-next, .eltnoy-leaf-prev { animation: none !important; }
         }
       `}</style>
 
-      {/* Top Reader Toolbar */}
-      <header
-        className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 shadow-xs ${
-          isDark ? 'border-white/10 bg-[#101B3F] text-white' : 'border-[#E5E7EB] bg-white text-[#172033]'
-        }`}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#7C3AED] text-white shadow-xs">
-            <BookOpen className="h-4.5 w-4.5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="truncate text-xs font-extrabold sm:text-sm">{title}</h2>
-              <span className="rounded-full bg-[#7C3AED]/15 px-2 py-0.5 text-[10px] font-bold text-[#8B5CF6]">
-                {subject}
-              </span>
-              {!hasFullAccess && maxAllowedPage !== null && (
-                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-400">
-                  Preview ({maxAllowedPage} pages)
-                </span>
-              )}
-            </div>
-            <p className={`truncate text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-500'}`}>
-              {authorName ? `by ${authorName} · ` : ''}
-              {resolvedAcademy}
-              {sizeBytes ? ` · ${formatBytes(sizeBytes)}` : ''}
-            </p>
-          </div>
-        </div>
+      {/* Ambient Warm Desk Lamp Glow (Left) */}
+      {readerTheme === 'mahogany' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-24 top-16 h-96 w-96 rounded-full opacity-40 blur-3xl"
+          style={{ background: 'radial-gradient(circle, rgba(255,213,115,0.75) 0%, rgba(212,175,55,0.18) 55%, transparent 75%)' }}
+        />
+      )}
 
-        {/* Right Utility Controls */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Sidebar Panel Toggles */}
-          {hasStoredPdf && (
-            <div className={`flex items-center gap-0.5 rounded-xl p-0.5 ${isDark ? 'bg-white/10' : 'bg-slate-100'}`}>
-              {(
-                [
-                  { id: 'thumbnails', icon: Layers, label: 'Thumbnails' },
-                  { id: 'toc', icon: ListTree, label: 'Contents' },
-                  { id: 'search', icon: Search, label: 'Search' },
-                  { id: 'bookmarks', icon: Bookmark, label: 'Bookmarks' },
-                ] as const
-              ).map(({ id, icon: Icon, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={sidebarTab === id}
-                  onClick={() => setSidebarTab((cur) => (cur === id ? 'none' : id))}
-                  className={`rounded-lg p-1.5 transition cursor-pointer ${
-                    sidebarTab === id
-                      ? 'bg-[#7C3AED] text-white'
-                      : isDark
-                        ? 'text-slate-200 hover:bg-white/15'
-                        : 'text-slate-600 hover:bg-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                </button>
-              ))}
+      {/* ==================== TOP MAHOGANY & GOLD TOOLBAR ==================== */}
+      <header
+        className="relative z-30 flex flex-wrap items-center justify-between gap-2 border-b border-[#D4AF37]/40 px-3 py-2 sm:px-5 shadow-[0_6px_22px_rgba(0,0,0,0.45)]"
+        style={{ background: 'linear-gradient(180deg, #3A1D10 0%, #271208 100%)' }}
+      >
+        {/* Left: Brand + Book Title + Chapter Dropdown */}
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setSidebarTab((c) => (c === 'toc' ? 'none' : 'toc'))}
+            title="Table of Contents"
+            aria-label="Toggle Table of Contents"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#D4AF37]/40 bg-[#4B2512] text-[#FDE68A] hover:bg-[#5E3018] cursor-pointer"
+          >
+            <ListTree className="h-4 w-4" />
+          </button>
+
+          <div className="hidden items-center gap-2 lg:flex shrink-0">
+            <div className="grid h-8 w-8 place-items-center rounded-lg border border-[#D4AF37]/70 bg-gradient-to-b from-[#6B3B1E] to-[#32190F] text-[#FDE68A] shadow-inner">
+              <BookOpen className="h-4 w-4" />
+            </div>
+            <div className="leading-tight">
+              <p className="font-serif text-sm font-black tracking-wider text-[#FFF4D8]">ELTNOY</p>
+              <p className="text-[9.5px] font-semibold text-[#D4AF37]">Digital Library — Flipbook Reader</p>
+            </div>
+          </div>
+
+          {/* Book Title Pill */}
+          <div
+            title={`${title}${authorName ? ` · ${authorName}` : ''}`}
+            className="flex max-w-[200px] sm:max-w-[260px] items-center gap-1.5 rounded-xl border border-[#D4AF37]/50 bg-[#221008]/90 px-3 py-1.5 shadow-inner"
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+            <span className="truncate text-xs font-bold text-[#FFF4D8]">{title}</span>
+          </div>
+
+          {/* Chapter / Section Dropdown */}
+          {hasStoredPdf && tocItems.length > 0 && (
+            <div className="relative hidden md:block">
+              <button
+                type="button"
+                onClick={() => setChapterMenuOpen((o) => !o)}
+                className="inline-flex max-w-[190px] items-center gap-1.5 rounded-xl border border-[#D4AF37]/50 bg-[#221008]/90 px-3 py-1.5 text-xs font-semibold text-[#FFF4D8] hover:border-[#FDE68A] cursor-pointer"
+              >
+                <span className="truncate">{activeChapter}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
+              </button>
+              {chapterMenuOpen && (
+                <div className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-[#D4AF37]/60 bg-[#2B140A] p-1.5 shadow-2xl">
+                  {tocItems.map((item) => (
+                    <button
+                      key={item.page}
+                      type="button"
+                      onClick={() => {
+                        goToPage(item.page);
+                        setChapterMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold transition cursor-pointer ${
+                        currentPage === item.page
+                          ? 'bg-[#D4AF37] text-[#2B140A]'
+                          : 'text-[#FFF4D8] hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="truncate">{item.label}</span>
+                      <span className="ml-2 text-[10px] opacity-75">p.{item.page}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Flipbook vs Conventional Accessible Scroll View */}
+          {!hasFullAccess && maxAllowedPage !== null && (
+            <span className="hidden xl:inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+              Preview ({maxAllowedPage}p)
+            </span>
+          )}
+        </div>
+
+        {/* Right: Search, Zoom, Single/Double, Bookmark, Theme, Print/Buy, Fullscreen, Close */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Search Button */}
+          {hasStoredPdf && (
+            <button
+              type="button"
+              onClick={() => setSidebarTab((c) => (c === 'search' ? 'none' : 'search'))}
+              title="Search inside PDF"
+              aria-label="Search inside PDF"
+              className={`grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer ${
+                sidebarTab === 'search'
+                  ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                  : 'border-[#D4AF37]/50 bg-[#221008]/90 text-[#FDE68A] hover:bg-[#3E2012]'
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {/* Zoom Pill (- 100% +) */}
+          <div className="hidden sm:flex items-center gap-1 rounded-xl border border-[#D4AF37]/50 bg-[#221008]/90 px-1.5 py-1 text-xs font-bold text-[#FFF4D8]">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(70, z - 15))}
+              aria-label="Zoom out"
+              className="rounded-lg p-0.5 text-[#FDE68A] hover:bg-white/10 cursor-pointer"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(100)}
+              title="Reset zoom"
+              className="min-w-[40px] text-center text-[11px] font-extrabold text-[#FFF4D8] cursor-pointer"
+            >
+              {zoom}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(180, z + 15))}
+              aria-label="Zoom in"
+              className="rounded-lg p-0.5 text-[#FDE68A] hover:bg-white/10 cursor-pointer"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Single / Double Spread Segmented Pill */}
+          {hasStoredPdf && !isMobile && pageCount > 1 && readerMode === 'flipbook' && (
+            <div className="inline-flex items-center rounded-xl border border-[#D4AF37]/55 bg-[#221008]/90 p-0.5 text-[11px] font-extrabold">
+              <button
+                type="button"
+                onClick={() => setSpreadMode('single')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                  spreadMode === 'single'
+                    ? 'bg-gradient-to-b from-[#FDE68A] to-[#D4AF37] text-[#2B140A] shadow-xs'
+                    : 'text-[#FFF4D8]/80 hover:text-white'
+                }`}
+              >
+                <FileText className="h-3 w-3" /> Single
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpreadMode('double')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                  spreadMode === 'double'
+                    ? 'bg-gradient-to-b from-[#FDE68A] to-[#D4AF37] text-[#2B140A] shadow-xs'
+                    : 'text-[#FFF4D8]/80 hover:text-white'
+                }`}
+              >
+                <BookOpen className="h-3 w-3" /> Double
+              </button>
+            </div>
+          )}
+
+          {/* Accessible Scroll Mode Toggle */}
           {hasStoredPdf && (
             <button
               type="button"
               onClick={() => setReaderMode((m) => (m === 'flipbook' ? 'scroll' : 'flipbook'))}
-              title={readerMode === 'flipbook' ? 'Switch to Conventional Accessible PDF Scroll View' : 'Switch to Interactive Flipbook View'}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                isDark
-                  ? 'border-white/15 bg-white/10 text-slate-100 hover:bg-white/20'
-                  : 'border-[#E5E7EB] bg-white text-[#172033] hover:bg-slate-50'
+              title={readerMode === 'flipbook' ? 'Switch to Continuous Scroll Mode' : 'Switch to Flipbook Mode'}
+              className={`hidden md:inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                readerMode === 'scroll'
+                  ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                  : 'border-[#D4AF37]/50 bg-[#221008]/90 text-[#FFF4D8] hover:bg-[#3E2012]'
               }`}
             >
-              {readerMode === 'flipbook' ? <ScrollText className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{readerMode === 'flipbook' ? 'Scroll View' : 'Flipbook'}</span>
+              <ScrollText className="h-3.5 w-3.5" />
             </button>
           )}
 
-          {/* Book Background Switcher (Wood / Cream / Midnight / Clean) */}
-          <div
-            className={`flex items-center gap-1 rounded-xl border px-1.5 py-1 ${
-              isDark ? 'border-white/15 bg-white/10' : 'border-[#E5E7EB] bg-slate-100'
-            }`}
-            title="Change Book Background"
-          >
-            {(['wood', 'cream', 'midnight', 'light'] as const).map((bgKey) => {
-              const opt = READER_BACKGROUNDS[bgKey];
-              const active = readerTheme === bgKey;
-              return (
-                <button
-                  key={bgKey}
-                  type="button"
-                  onClick={() => setReaderTheme(bgKey)}
-                  title={`Background: ${opt.label}`}
-                  aria-label={`Set ${opt.label} background`}
-                  style={{ backgroundColor: opt.swatch }}
-                  className={`h-4 w-4 rounded-full border transition cursor-pointer ${
-                    active
-                      ? 'scale-110 border-[#7C3AED] ring-2 ring-[#7C3AED]/60'
-                      : 'border-white/50 opacity-75 hover:opacity-100'
-                  }`}
-                />
-              );
-            })}
-          </div>
-
-          {/* Auto Motion Flip Toggle */}
-          {hasStoredPdf && readerMode === 'flipbook' && pageCount > 1 && (
+          {/* Bookmark Button */}
+          {hasStoredPdf && (
             <button
               type="button"
-              onClick={() => setAutoFlip((v) => !v)}
-              title={autoFlip ? 'Pause Auto-Flip Motion' : 'Start Automatic Page-Flip Motion'}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                autoFlip
-                  ? 'border-emerald-400 bg-[#059669] text-white shadow-xs'
-                  : isDark
-                    ? 'border-white/15 bg-white/10 text-slate-100 hover:bg-white/20'
-                    : 'border-[#E5E7EB] bg-white text-[#172033] hover:bg-slate-50'
+              onClick={() => setSidebarTab((c) => (c === 'bookmarks' ? 'none' : 'bookmarks'))}
+              title="Bookmarks"
+              aria-label="Bookmarks"
+              className={`grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer ${
+                sidebarTab === 'bookmarks' || isCurrentBookmarked
+                  ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                  : 'border-[#D4AF37]/50 bg-[#221008]/90 text-[#FDE68A] hover:bg-[#3E2012]'
               }`}
             >
-              {autoFlip ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{autoFlip ? 'Motion On' : 'Auto Motion'}</span>
+              {isCurrentBookmarked ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
             </button>
           )}
 
-          {/* Optional Page-Turn Sound */}
+          {/* Dark / Sepia / Light Theme Toggle Pill */}
+          <div className="inline-flex items-center rounded-full border border-[#D4AF37]/55 bg-[#221008]/90 p-0.5">
+            <button
+              type="button"
+              onClick={() => setReaderTheme('mahogany')}
+              title="Dark Library Mode"
+              aria-label="Dark Library Mode"
+              className={`grid h-6 w-6 place-items-center rounded-full transition cursor-pointer ${
+                readerTheme === 'mahogany' ? 'bg-gradient-to-b from-[#FDE68A] to-[#D4AF37] text-[#2B140A]' : 'text-[#FDE68A]/75 hover:text-white'
+              }`}
+            >
+              <Moon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setReaderTheme('sepia')}
+              title="Warm Sepia Mode"
+              aria-label="Warm Sepia Mode"
+              className={`grid h-6 w-6 place-items-center rounded-full text-[9px] font-black transition cursor-pointer ${
+                readerTheme === 'sepia' ? 'bg-gradient-to-b from-[#FDE68A] to-[#D4AF37] text-[#2B140A]' : 'text-[#FDE68A]/75 hover:text-white'
+              }`}
+            >
+              S
+            </button>
+            <button
+              type="button"
+              onClick={() => setReaderTheme('light')}
+              title="Light Mode"
+              aria-label="Light Mode"
+              className={`grid h-6 w-6 place-items-center rounded-full transition cursor-pointer ${
+                readerTheme === 'light' ? 'bg-gradient-to-b from-[#FDE68A] to-[#D4AF37] text-[#2B140A]' : 'text-[#FDE68A]/75 hover:text-white'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Sound Toggle */}
           <button
             type="button"
             onClick={() => setSoundEnabled((s) => !s)}
-            title={soundEnabled ? 'Mute page-turn sound' : 'Enable subtle page-turn sound'}
-            aria-label="Toggle page-turn sound"
-            className={`rounded-xl border p-1.5 transition cursor-pointer ${
-              soundEnabled
-                ? 'border-[#7C3AED] bg-[#7C3AED]/20 text-[#8B5CF6]'
-                : isDark
-                  ? 'border-white/15 bg-white/10 text-slate-300 hover:bg-white/20'
-                  : 'border-[#E5E7EB] bg-white text-slate-600 hover:bg-slate-100'
-            }`}
+            title={soundEnabled ? 'Mute page turn sound' : 'Enable page turn sound'}
+            aria-label="Toggle sound"
+            className="hidden lg:grid h-8 w-8 place-items-center rounded-xl border border-[#D4AF37]/45 bg-[#221008]/90 text-[#FDE68A] hover:bg-[#3E2012] cursor-pointer"
           >
-            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 opacity-60" />}
           </button>
 
-          {/* Print Button (Permission Controlled) */}
+          {/* Print (if permitted) */}
           {resolvedPrintable && (
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#7C3AED] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#6D28D9] cursor-pointer"
+              title="Print"
+              className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-[#D4AF37]/60 bg-[#075E42] px-2.5 py-1.5 text-[11px] font-bold text-[#FFF4D8] hover:brightness-110 cursor-pointer"
             >
-              <Printer className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Print</span>
+              <Printer className="h-3.5 w-3.5" /> Print
             </button>
           )}
 
-          {/* Purchase CTA if preview-limited */}
+          {/* Purchase CTA if Preview-Limited */}
           {!hasFullAccess && priceInr > 0 && onRequestPurchase && (
             <button
               type="button"
               onClick={onRequestPurchase}
-              className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-black text-[#101B3F] hover:bg-amber-300 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#FDE68A] bg-gradient-to-b from-[#0A7B56] to-[#075E42] px-3 py-1.5 text-[11px] font-black text-[#FFF4D8] shadow-md hover:brightness-110 cursor-pointer"
             >
-              <ShoppingCart className="h-3.5 w-3.5" /> Buy ₹{priceInr}
+              <ShoppingCart className="h-3.5 w-3.5 text-[#FDE68A]" /> Buy ₹{priceInr}
             </button>
           )}
 
+          {/* Fullscreen */}
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
             aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-            className={`rounded-xl border p-1.5 cursor-pointer ${
-              isDark ? 'border-white/15 bg-white/10 text-slate-200 hover:bg-white/20' : 'border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-100'
-            }`}
+            className="hidden sm:grid h-8 w-8 place-items-center rounded-xl border border-[#D4AF37]/50 bg-[#221008]/90 text-[#FDE68A] hover:bg-[#3E2012] cursor-pointer"
           >
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
 
+          {/* Close Reader */}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close reader"
-            className="rounded-xl bg-rose-500/90 p-1.5 text-white hover:bg-rose-600 cursor-pointer"
+            className="grid h-8 w-8 place-items-center rounded-full border border-[#D4AF37]/65 bg-[#3A190C] text-[#FFF4D8] hover:bg-rose-700 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </header>
 
-      {/* Reading Progress Bar */}
+      {/* Thin Golden Progress Hairline */}
       {pageCount > 0 && (
-        <div className="h-1 w-full bg-slate-700/30">
+        <div className="h-[3px] w-full bg-[#2A140B]">
           <div
-            className="h-full bg-gradient-to-r from-[#7C3AED] to-[#059669] transition-all duration-300"
+            className="h-full bg-gradient-to-r from-[#D4AF37] via-[#FDE68A] to-[#D4AF37] transition-all duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
       )}
 
       {notice && (
-        <div className="mx-auto mt-2 rounded-full border border-[#7C3AED]/40 bg-[#7C3AED]/20 px-4 py-1 text-[11px] font-bold">
+        <div className="pointer-events-none absolute left-1/2 top-16 z-40 -translate-x-1/2 rounded-full border border-[#D4AF37]/70 bg-[#2B140A]/95 px-4 py-1.5 text-xs font-bold text-[#FFF4D8] shadow-xl">
           {notice}
         </div>
       )}
 
-      {/* Body: Optional Left Sidebar + Main Stage */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* ==================== MAIN BODY: SIDEBAR + READING DESK STAGE ==================== */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Wooden Drawer Sidebar (Thumbnails / TOC / Search / Bookmarks) */}
         {sidebarTab !== 'none' && hasStoredPdf && pdfId && (
-          <aside
-            className={`flex w-64 shrink-0 flex-col border-r overflow-y-auto p-3 ${
-              isDark ? 'border-white/10 bg-[#101B3F]/95' : 'border-[#E5E7EB] bg-white'
-            }`}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider">
+          <aside className="z-20 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-[#D4AF37]/35 bg-[#2A140B]/95 p-3 text-[#FFF4D8] shadow-2xl backdrop-blur-sm">
+            <div className="mb-3 flex items-center justify-between border-b border-[#D4AF37]/25 pb-2">
+              <span className="font-serif text-xs font-black tracking-wide text-[#FDE68A]">
                 {sidebarTab === 'thumbnails' && 'Page Thumbnails'}
-                {sidebarTab === 'toc' && 'Table of Contents'}
+                {sidebarTab === 'toc' && 'Chapters & Contents'}
                 {sidebarTab === 'search' && 'Search Inside PDF'}
-                {sidebarTab === 'bookmarks' && 'Bookmarks'}
+                {sidebarTab === 'bookmarks' && 'Saved Bookmarks'}
               </span>
               <button
                 type="button"
                 onClick={() => setSidebarTab('none')}
-                className="rounded-lg p-1 opacity-70 hover:opacity-100 cursor-pointer"
+                className="rounded-lg p-1 text-[#FDE68A]/70 hover:bg-white/10 hover:text-white cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -870,16 +997,14 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                       key={p}
                       type="button"
                       onClick={() => goToPage(p)}
-                      className={`group flex flex-col items-center rounded-xl border p-1.5 transition cursor-pointer ${
+                      className={`flex flex-col items-center rounded-xl border p-1.5 transition cursor-pointer ${
                         active
-                          ? 'border-[#7C3AED] bg-[#7C3AED]/15 ring-1 ring-[#7C3AED]'
-                          : isDark
-                            ? 'border-white/10 hover:border-white/30'
-                            : 'border-[#E5E7EB] hover:border-[#7C3AED]/40'
+                          ? 'border-[#FDE68A] bg-[#D4AF37]/25 ring-1 ring-[#FDE68A]'
+                          : 'border-[#D4AF37]/25 bg-black/25 hover:border-[#D4AF37]/60'
                       }`}
                     >
                       {locked ? (
-                        <div className="grid h-24 w-full place-items-center rounded-lg bg-slate-800/40 text-amber-400">
+                        <div className="grid h-24 w-full place-items-center rounded-lg bg-black/40 text-[#FDE68A]">
                           <Lock className="h-4 w-4" />
                         </div>
                       ) : (
@@ -887,10 +1012,10 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                           src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}`}
                           alt={`Thumbnail page ${p}`}
                           loading="lazy"
-                          className="h-24 w-full rounded-lg object-cover bg-white"
+                          className="h-24 w-full rounded-lg bg-white object-cover"
                         />
                       )}
-                      <span className="mt-1 text-[10px] font-bold">Page {p}</span>
+                      <span className="mt-1 text-[10px] font-bold text-[#FFF4D8]">Page {p}</span>
                     </button>
                   );
                 })}
@@ -906,14 +1031,12 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                     onClick={() => goToPage(item.page)}
                     className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition cursor-pointer ${
                       currentPage === item.page
-                        ? 'bg-[#7C3AED] text-white'
-                        : isDark
-                          ? 'hover:bg-white/10'
-                          : 'hover:bg-slate-100'
+                        ? 'bg-gradient-to-r from-[#D4AF37] to-[#B98D24] text-[#2B140A]'
+                        : 'bg-white/5 text-[#FFF4D8] hover:bg-white/10'
                     }`}
                   >
                     <span className="truncate">{item.label}</span>
-                    <span className="ml-2 text-[10px] opacity-75">p.{item.page}</span>
+                    <span className="ml-2 text-[10px] opacity-80">p.{item.page}</span>
                   </button>
                 ))}
               </div>
@@ -926,22 +1049,20 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search text..."
-                    className={`min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 text-xs focus:border-[#7C3AED] focus:outline-none ${
-                      isDark ? 'border-white/15 bg-white/10 text-white placeholder:text-slate-400' : 'border-[#E5E7EB] bg-slate-50 text-[#172033]'
-                    }`}
+                    className="min-w-0 flex-1 rounded-xl border border-[#D4AF37]/40 bg-black/35 px-2.5 py-1.5 text-xs text-[#FFF4D8] placeholder:text-[#FFF4D8]/45 focus:border-[#FDE68A] focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={searchLoading}
-                    className="rounded-xl bg-[#7C3AED] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9] cursor-pointer"
+                    className="rounded-xl bg-[#D4AF37] px-2.5 py-1.5 text-xs font-black text-[#2B140A] hover:brightness-110 cursor-pointer"
                   >
                     Go
                   </button>
                 </form>
                 {searchLoading ? (
-                  <p className="text-xs opacity-75">Searching pages…</p>
+                  <p className="text-xs text-[#FFF4D8]/70">Searching pages…</p>
                 ) : searchExecuted && searchMatches.length === 0 ? (
-                  <p className="text-xs opacity-75">No matching text found in accessible pages.</p>
+                  <p className="text-xs text-[#FFF4D8]/70">No matching text found in accessible pages.</p>
                 ) : (
                   <div className="space-y-2">
                     {searchMatches.map((m, i) => (
@@ -949,12 +1070,10 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                         key={`${m.page}-${i}`}
                         type="button"
                         onClick={() => goToPage(m.page)}
-                        className={`w-full rounded-xl border p-2.5 text-left text-xs transition cursor-pointer ${
-                          isDark ? 'border-white/10 bg-white/5 hover:bg-white/15' : 'border-[#E5E7EB] bg-slate-50 hover:bg-purple-50'
-                        }`}
+                        className="w-full rounded-xl border border-[#D4AF37]/25 bg-black/25 p-2.5 text-left text-xs transition hover:border-[#FDE68A] cursor-pointer"
                       >
-                        <p className="font-bold text-[#8B5CF6]">Page {m.page}</p>
-                        <p className="mt-0.5 line-clamp-3 text-[11px] opacity-85">{m.snippet}</p>
+                        <p className="font-bold text-[#FDE68A]">Page {m.page}</p>
+                        <p className="mt-0.5 line-clamp-3 text-[11px] text-[#FFF4D8]/85">{m.snippet}</p>
                       </button>
                     ))}
                   </div>
@@ -969,36 +1088,32 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                     value={bookmarkLabel}
                     onChange={(e) => setBookmarkLabel(e.target.value)}
                     placeholder={`Note for p.${currentPage}`}
-                    className={`min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 text-xs focus:border-[#7C3AED] focus:outline-none ${
-                      isDark ? 'border-white/15 bg-white/10 text-white placeholder:text-slate-400' : 'border-[#E5E7EB] bg-slate-50 text-[#172033]'
-                    }`}
+                    className="min-w-0 flex-1 rounded-xl border border-[#D4AF37]/40 bg-black/35 px-2.5 py-1.5 text-xs text-[#FFF4D8] placeholder:text-[#FFF4D8]/45 focus:border-[#FDE68A] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => void handleAddBookmark()}
-                    className="rounded-xl bg-[#7C3AED] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9] cursor-pointer"
+                    className="rounded-xl bg-[#D4AF37] px-2.5 py-1.5 text-xs font-black text-[#2B140A] hover:brightness-110 cursor-pointer"
                   >
                     Save
                   </button>
                 </div>
                 {bookmarks.length === 0 ? (
-                  <p className="text-xs opacity-70">No bookmarks saved yet. Click Save to bookmark this page.</p>
+                  <p className="text-xs text-[#FFF4D8]/65">No bookmarks yet. Save any page to jump back quickly.</p>
                 ) : (
                   <div className="space-y-1.5">
                     {bookmarks.map((bm) => (
                       <div
                         key={bm.id}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs ${
-                          isDark ? 'border-white/10 bg-white/5' : 'border-[#E5E7EB] bg-slate-50'
-                        }`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#D4AF37]/25 bg-black/25 px-2.5 py-2 text-xs"
                       >
                         <button
                           type="button"
                           onClick={() => goToPage(bm.pageNumber)}
                           className="min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <p className="truncate font-bold">{bm.label}</p>
-                          <p className="text-[10px] opacity-70">Page {bm.pageNumber}</p>
+                          <p className="truncate font-bold text-[#FFF4D8]">{bm.label}</p>
+                          <p className="text-[10px] text-[#FDE68A]/80">Page {bm.pageNumber}</p>
                         </button>
                         <button
                           type="button"
@@ -1017,54 +1132,61 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           </aside>
         )}
 
-        {/* Main Flipbook / Conventional Scroll Stage */}
+        {/* Main Wooden Desk Stage */}
         <main
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="relative flex flex-1 flex-col items-center justify-center overflow-auto p-3 sm:p-6"
+          className="relative flex flex-1 flex-col items-center justify-center overflow-auto px-3 py-4 sm:px-8"
         >
+          {/* Subtle Wooden Desk Tabletop Horizon Strip at Bottom */}
+          <div
+            aria-hidden="true"
+            style={themeObj.deskSurfaceStyle}
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 border-t border-[#D4AF37]/25 opacity-90 shadow-[inset_0_12px_28px_rgba(0,0,0,0.45)]"
+          />
+
           {loadingMeta ? (
-            <div className="flex flex-col items-center gap-3 text-center">
-              <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#7C3AED]/30 border-t-[#7C3AED]" />
-              <p className="text-xs font-bold opacity-80">Preparing flipbook pages…</p>
+            <div className="relative z-10 flex flex-col items-center gap-3 text-center">
+              <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#D4AF37]/30 border-t-[#FDE68A]" />
+              <p className="text-xs font-bold text-[#FFF4D8]">Opening hardcover flipbook…</p>
             </div>
           ) : loadError ? (
-            <div className="max-w-md rounded-2xl border border-rose-400/30 bg-rose-500/10 p-6 text-center">
+            <div className="relative z-10 max-w-md rounded-2xl border border-rose-400/40 bg-[#2B140A]/95 p-6 text-center shadow-2xl">
               <AlertCircle className="mx-auto h-8 w-8 text-rose-400" />
-              <p className="mt-2 text-sm font-bold">Publication Unavailable</p>
-              <p className="mt-1 text-xs opacity-80">{loadError}</p>
+              <p className="mt-2 text-sm font-bold text-[#FFF4D8]">Publication Unavailable</p>
+              <p className="mt-1 text-xs text-[#FFF4D8]/75">{loadError}</p>
             </div>
           ) : hasStoredPdf && pdfId && pageCount > 0 ? (
             readerMode === 'scroll' ? (
-              /* Accessible Conventional PDF Scroll View (Lazy Windowed) */
-              <div className="flex w-full max-w-3xl flex-col items-center gap-5 py-2">
+              /* Accessible Continuous Scroll Reading Mode */
+              <div className="relative z-10 flex w-full max-w-3xl flex-col items-center gap-5 py-2">
                 {scrollWindowPages.length > 0 && scrollWindowPages[0] > 1 && (
                   <button
                     type="button"
                     onClick={() => goToPage(Math.max(1, scrollWindowPages[0] - 1), 'prev')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#7C3AED]/30 bg-white px-4 py-2 text-xs font-extrabold text-[#7C3AED] shadow-xs hover:bg-purple-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/60 bg-[#2B140A] px-4 py-2 text-xs font-extrabold text-[#FDE68A] hover:bg-[#3E2012] cursor-pointer"
                   >
-                    <ChevronLeft className="h-3.5 w-3.5" /> Load Previous Pages (Page {Math.max(1, scrollWindowPages[0] - 1)})
+                    <ChevronLeft className="h-3.5 w-3.5" /> Load Previous Pages
                   </button>
                 )}
                 {scrollWindowPages.map((pNum) => (
-                  <div key={pNum} className="w-full overflow-hidden rounded-2xl border border-slate-300/40 bg-white shadow-md">
-                    <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-600">
+                  <div key={pNum} className="w-full overflow-hidden rounded-2xl border border-[#D4AF37]/35 bg-[#FDFBF5] shadow-2xl">
+                    <div className="flex items-center justify-between border-b border-[#E5D5B7] bg-[#FAF2E1] px-3.5 py-1.5 text-[11px] font-bold text-[#59321D]">
                       <span>Page {pNum} of {pageCount}</span>
                       <span>{watermarkText}</span>
                     </div>
                     {isPageLocked(pNum) ? (
-                      <div className="flex flex-col items-center justify-center gap-3 p-10 text-center text-[#172033]">
-                        <Lock className="h-8 w-8 text-[#7C3AED]" />
-                        <p className="text-sm font-extrabold">Sample Preview Ended at Page {maxAllowedPage}</p>
-                        <p className="text-xs text-slate-500">Purchase this publication to unlock all {pageCount} pages.</p>
+                      <div className="flex flex-col items-center justify-center gap-3 p-10 text-center text-[#32190F]">
+                        <Lock className="h-8 w-8 text-[#6528D7]" />
+                        <p className="text-sm font-extrabold">Free Preview Ended at Page {maxAllowedPage}</p>
+                        <p className="text-xs text-[#59321D]/80">Purchase this book to unlock all {pageCount} pages.</p>
                         {onRequestPurchase && (
                           <button
                             type="button"
                             onClick={onRequestPurchase}
-                            className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                            className="rounded-xl bg-[#075E42] px-5 py-2 text-xs font-extrabold text-[#FFF4D8] hover:brightness-110 cursor-pointer"
                           >
-                            Unlock Full Book — ₹{priceInr}
+                            Buy Full Book · ₹{priceInr}
                           </button>
                         )}
                       </div>
@@ -1073,7 +1195,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                         src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}`}
                         alt={`${title} — Page ${pNum}`}
                         loading="lazy"
-                        style={{ width: `${zoom}%`, margin: '0 auto' }}
+                        style={{ width: `${zoom}%`, margin: '0 auto', filter: themeObj.pageFilter }}
                         className="block max-w-full object-contain"
                       />
                     )}
@@ -1083,166 +1205,172 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                   <button
                     type="button"
                     onClick={() => goToPage(Math.min(pageCount, scrollWindowPages[scrollWindowPages.length - 1] + 1), 'next')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#D4AF37] to-[#B58A21] px-4 py-2 text-xs font-black text-[#2B140A] shadow-lg cursor-pointer"
                   >
-                    Load Next Pages (Page {Math.min(pageCount, scrollWindowPages[scrollWindowPages.length - 1] + 1)}) <ChevronRight className="h-3.5 w-3.5" />
+                    Load Next Pages <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
             ) : (
-              /* Interactive 3D Flipbook Spread Stage */
-              <div className="relative flex w-full max-w-6xl items-center justify-center gap-2 sm:gap-4">
+              /* Realistic Open Hardcover Book on Mahogany Desk */
+              <div className="relative z-10 flex w-full max-w-6xl items-center justify-center gap-3 sm:gap-6">
+                {/* Left Golden Circular Arrow */}
                 <button
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => { setAutoFlip(false); handlePrev(); }}
                   aria-label="Previous page"
-                  className={`z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border shadow-md transition disabled:opacity-25 cursor-pointer ${
-                    isDark ? 'border-white/15 bg-white/10 text-white hover:bg-white/25' : 'border-[#E5E7EB] bg-white text-[#172033] hover:bg-purple-50'
-                  }`}
+                  className="z-20 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#4E2A14] to-[#261108] text-[#FFF4D8] shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition hover:scale-105 hover:border-[#FFF4D8] disabled:opacity-25 cursor-pointer"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
 
+                {/* Open Hardcover Book Wrapper */}
                 <div
                   style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center', perspective: '2400px' }}
                   className="transition-transform duration-200"
                 >
-                <div className={flipDir ? '' : 'eltnoy-book-float'}>
-                <div
-                  key={`${currentPage}-${effectiveSpread}`}
-                  className={`relative flex items-stretch justify-center rounded-2xl border-2 p-2.5 sm:p-3.5 transition-all duration-300 ${activeBg.bookFrame} ${
-                    flipDir === 'next' ? 'eltnoy-turn-next' : flipDir === 'prev' ? 'eltnoy-turn-prev' : ''
-                  }`}
-                >
-                  {/* Realistic Stacked Paper Edges on Left & Right */}
                   <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-3 left-1 w-1.5 rounded-l-sm bg-[repeating-linear-gradient(90deg,#e2e8f0_0px,#cbd5e1_1px,#f8fafc_2px)] opacity-85"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-3 right-1 w-1.5 rounded-r-sm bg-[repeating-linear-gradient(90deg,#f8fafc_0px,#cbd5e1_1px,#e2e8f0_2px)] opacity-85"
-                  />
-
-                  <div
-                    className={`relative grid gap-0 overflow-hidden rounded-lg bg-[#FFFDF9] shadow-inner ${
-                      effectiveSpread === 'double' && rightPageNum ? 'grid-cols-2' : 'grid-cols-1'
+                    key={`${currentPage}-${effectiveSpread}`}
+                    className={`relative rounded-[18px] border-[3px] border-[#6A3B1E] bg-gradient-to-b from-[#4E2814] via-[#34190C] to-[#1D0D06] p-2.5 sm:p-3.5 shadow-[0_32px_70px_rgba(0,0,0,0.75)] ${
+                      flipDir === 'next' ? 'eltnoy-turn-next' : flipDir === 'prev' ? 'eltnoy-turn-prev' : ''
                     }`}
                   >
-                    {/* Realistic Center Book Spine Crease */}
-                    {effectiveSpread === 'double' && rightPageNum && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 left-1/2 z-30 w-7 -translate-x-1/2 bg-gradient-to-r from-transparent via-slate-950/30 to-transparent"
-                      />
-                    )}
+                    {/* Thick Stacked Page Edges (Left & Right) */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-3 left-1 w-2 rounded-l-sm bg-[repeating-linear-gradient(90deg,#d8ccb8_0px,#f5eee0_1px,#c8b99f_2px)] shadow-inner"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-3 right-1 w-2 rounded-r-sm bg-[repeating-linear-gradient(90deg,#c8b99f_0px,#f5eee0_1px,#d8ccb8_2px)] shadow-inner"
+                    />
 
-                    {/* Animated 3D Turning Page Leaf Overlay */}
-                    {flipDir === 'next' && (
-                      <div
-                        aria-hidden="true"
-                        className={`eltnoy-leaf-next pointer-events-none absolute inset-y-0 right-0 z-40 ${
-                          effectiveSpread === 'double' && rightPageNum ? 'w-1/2' : 'w-full'
-                        } bg-gradient-to-l from-amber-50/95 via-white/90 to-slate-300/80 shadow-[-16px_0_32px_rgba(0,0,0,0.28)]`}
-                      />
-                    )}
-                    {flipDir === 'prev' && (
-                      <div
-                        aria-hidden="true"
-                        className={`eltnoy-leaf-prev pointer-events-none absolute inset-y-0 left-0 z-40 ${
-                          effectiveSpread === 'double' && rightPageNum ? 'w-1/2' : 'w-full'
-                        } bg-gradient-to-r from-amber-50/95 via-white/90 to-slate-300/80 shadow-[16px_0_32px_rgba(0,0,0,0.28)]`}
-                      />
-                    )}
+                    {/* Cream Open Book Spread */}
+                    <div
+                      style={{ backgroundColor: themeObj.pageBg }}
+                      className={`relative grid gap-0 overflow-hidden rounded-[8px] shadow-inner ${
+                        effectiveSpread === 'double' && rightPageNum ? 'grid-cols-2' : 'grid-cols-1'
+                      }`}
+                    >
+                      {/* Realistic Center Spine Crease Shadow */}
+                      {effectiveSpread === 'double' && rightPageNum && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-1/2 z-30 w-9 -translate-x-1/2 bg-gradient-to-r from-transparent via-[#2A140B]/35 to-transparent"
+                        />
+                      )}
 
-                    {visiblePages.map((pNum, idx) => (
-                      <div
-                        key={pNum}
-                        className={`relative flex min-h-[52vh] min-w-[260px] items-center justify-center bg-white ${
-                          effectiveSpread === 'double' && idx === 0 && rightPageNum
-                            ? 'border-r border-slate-300/80 shadow-[inset_-14px_0_24px_-14px_rgba(15,23,42,0.28)]'
-                            : effectiveSpread === 'double' && idx === 1
-                              ? 'shadow-[inset_14px_0_24px_-14px_rgba(15,23,42,0.28)]'
-                              : ''
-                        }`}
-                      >
-                        {isPageLocked(pNum) ? (
-                          <div className="flex max-w-xs flex-col items-center justify-center gap-3 p-8 text-center text-[#172033]">
-                            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-purple-50 text-[#7C3AED]">
-                              <Lock className="h-6 w-6" />
+                      {/* 3D Turning Page Leaf */}
+                      {flipDir === 'next' && (
+                        <div
+                          aria-hidden="true"
+                          className={`eltnoy-leaf-next pointer-events-none absolute inset-y-0 right-0 z-40 ${
+                            effectiveSpread === 'double' && rightPageNum ? 'w-1/2' : 'w-full'
+                          } bg-gradient-to-l from-[#FFF4D8]/95 via-white/90 to-[#C8B99F]/80 shadow-[-18px_0_36px_rgba(0,0,0,0.32)]`}
+                        />
+                      )}
+                      {flipDir === 'prev' && (
+                        <div
+                          aria-hidden="true"
+                          className={`eltnoy-leaf-prev pointer-events-none absolute inset-y-0 left-0 z-40 ${
+                            effectiveSpread === 'double' && rightPageNum ? 'w-1/2' : 'w-full'
+                          } bg-gradient-to-r from-[#FFF4D8]/95 via-white/90 to-[#C8B99F]/80 shadow-[18px_0_36px_rgba(0,0,0,0.32)]`}
+                        />
+                      )}
+
+                      {visiblePages.map((pNum, idx) => (
+                        <div
+                          key={pNum}
+                          style={{ backgroundColor: themeObj.pageBg }}
+                          className={`relative flex min-h-[54vh] min-w-[260px] items-center justify-center ${
+                            effectiveSpread === 'double' && idx === 0 && rightPageNum
+                              ? 'border-r border-[#D6C7AF] shadow-[inset_-16px_0_26px_-14px_rgba(50,25,15,0.3)]'
+                              : effectiveSpread === 'double' && idx === 1
+                                ? 'shadow-[inset_16px_0_26px_-14px_rgba(50,25,15,0.3)]'
+                                : ''
+                          }`}
+                        >
+                          {isPageLocked(pNum) ? (
+                            <div className="flex max-w-xs flex-col items-center justify-center gap-3 p-8 text-center text-[#32190F]">
+                              <div className="grid h-12 w-12 place-items-center rounded-2xl border border-[#D4AF37]/60 bg-[#FFF4D8] text-[#59321D]">
+                                <Lock className="h-6 w-6" />
+                              </div>
+                              <h3 className="font-serif text-sm font-black">Free Preview Limit Reached</h3>
+                              <p className="text-xs text-[#59321D]/85">
+                                Preview includes the first {maxAllowedPage} pages. Purchase to unlock all {pageCount} pages.
+                              </p>
+                              {onRequestPurchase && (
+                                <button
+                                  type="button"
+                                  onClick={onRequestPurchase}
+                                  className="rounded-xl border border-[#D4AF37] bg-[#075E42] px-4 py-2 text-xs font-extrabold text-[#FFF4D8] shadow-md hover:brightness-110 cursor-pointer"
+                                >
+                                  Buy Full Book · ₹{priceInr}
+                                </button>
+                              )}
                             </div>
-                            <h3 className="text-sm font-black">Preview Limit Reached</h3>
-                            <p className="text-xs text-slate-600">
-                              Free preview includes the first {maxAllowedPage} pages. Purchase to read all {pageCount} pages.
-                            </p>
-                            {onRequestPurchase && (
-                              <button
-                                type="button"
-                                onClick={onRequestPurchase}
-                                className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#6D28D9] cursor-pointer"
-                              >
-                                Unlock Full Book — ₹{priceInr}
-                              </button>
-                            )}
-                          </div>
-                        ) : pageImgError[pNum] ? (
-                          <div className="flex flex-col items-center justify-center p-8 text-center text-slate-500">
-                            <FileText className="h-8 w-8 text-slate-300" />
-                            <p className="mt-2 text-xs font-bold">Page {pNum} could not be rendered.</p>
-                          </div>
-                        ) : (
-                          <img
-                            src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}`}
-                            alt={`${title} — Page ${pNum}`}
-                            draggable={false}
-                            onError={() => setPageImgError((prev) => ({ ...prev, [pNum]: true }))}
-                            className="block max-h-[64vh] w-auto max-w-[82vw] sm:max-w-[42vw] object-contain"
-                          />
-                        )}
+                          ) : pageImgError[pNum] ? (
+                            <div className="flex flex-col items-center justify-center p-8 text-center text-[#59321D]/70">
+                              <FileText className="h-8 w-8" />
+                              <p className="mt-2 text-xs font-bold">Page {pNum} could not be rendered.</p>
+                            </div>
+                          ) : (
+                            <img
+                              src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}`}
+                              alt={`${title} — Page ${pNum}`}
+                              draggable={false}
+                              style={{ filter: themeObj.pageFilter }}
+                              onError={() => setPageImgError((prev) => ({ ...prev, [pNum]: true }))}
+                              className="block max-h-[66vh] w-auto max-w-[82vw] sm:max-w-[42vw] object-contain"
+                            />
+                          )}
 
-                        <div className="pointer-events-none absolute bottom-2 right-2 z-20 rounded-md bg-[#101B3F]/65 px-2 py-0.5 text-[9px] font-bold text-white">
-                          {watermarkText} · p.{pNum}
+                          {/* Subtle Page Footer Watermark Pill */}
+                          <div
+                            className={`pointer-events-none absolute bottom-2 z-20 rounded-md bg-[#32190F]/75 px-2 py-0.5 text-[9.5px] font-bold text-[#FFF4D8] ${
+                              idx === 0 ? 'left-2.5' : 'right-2.5'
+                            }`}
+                          >
+                            {pNum} · {watermarkText}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
 
-                    {/* Interactive Clickable Page-Turn Corners */}
-                    {currentPage > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => { setAutoFlip(false); handlePrev(); }}
-                        title="Flip to previous page"
-                        aria-label="Flip to previous page"
-                        className="group/corner absolute bottom-0 left-0 z-30 h-14 w-14 cursor-pointer focus:outline-none"
-                      >
-                        <span className="block h-full w-full rounded-tr-2xl bg-gradient-to-tr from-slate-900/20 via-white/70 to-transparent opacity-0 transition-all duration-200 group-hover/corner:opacity-100 group-hover/corner:scale-110" />
-                      </button>
-                    )}
-                    {currentPage + stepSize <= pageCount && (
-                      <button
-                        type="button"
-                        onClick={() => { setAutoFlip(false); handleNext(); }}
-                        title="Flip to next page"
-                        aria-label="Flip to next page"
-                        className="group/corner absolute bottom-0 right-0 z-30 h-14 w-14 cursor-pointer focus:outline-none"
-                      >
-                        <span className="block h-full w-full rounded-tl-2xl bg-gradient-to-tl from-slate-900/20 via-white/70 to-transparent opacity-0 transition-all duration-200 group-hover/corner:opacity-100 group-hover/corner:scale-110" />
-                      </button>
-                    )}
+                      {/* Interactive Page-Turn Corners */}
+                      {currentPage > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => { setAutoFlip(false); handlePrev(); }}
+                          title="Previous page"
+                          aria-label="Flip to previous page"
+                          className="group/corner absolute bottom-0 left-0 z-30 h-14 w-14 cursor-pointer focus:outline-none"
+                        >
+                          <span className="block h-full w-full rounded-tr-2xl bg-gradient-to-tr from-[#32190F]/25 via-[#FFF4D8]/80 to-transparent opacity-0 transition-all duration-200 group-hover/corner:opacity-100" />
+                        </button>
+                      )}
+                      {currentPage + stepSize <= pageCount && (
+                        <button
+                          type="button"
+                          onClick={() => { setAutoFlip(false); handleNext(); }}
+                          title="Next page"
+                          aria-label="Flip to next page"
+                          className="group/corner absolute bottom-0 right-0 z-30 h-14 w-14 cursor-pointer focus:outline-none"
+                        >
+                          <span className="block h-full w-full rounded-tl-2xl bg-gradient-to-tl from-[#32190F]/25 via-[#FFF4D8]/80 to-transparent opacity-0 transition-all duration-200 group-hover/corner:opacity-100" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
-                </div>
-                </div>
 
+                {/* Right Golden Circular Arrow */}
                 <button
                   type="button"
                   disabled={currentPage + stepSize > pageCount}
                   onClick={() => { setAutoFlip(false); handleNext(); }}
                   aria-label="Next page"
-                  className={`z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border shadow-md transition disabled:opacity-25 cursor-pointer ${
-                    isDark ? 'border-white/15 bg-white/10 text-white hover:bg-white/25' : 'border-[#E5E7EB] bg-white text-[#172033] hover:bg-purple-50'
-                  }`}
+                  className="z-20 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#4E2A14] to-[#261108] text-[#FFF4D8] shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition hover:scale-105 hover:border-[#FFF4D8] disabled:opacity-25 cursor-pointer"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
@@ -1250,7 +1378,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
             )
           ) : (
             /* External Link Fallback */
-            <div className="relative flex h-[68vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xl">
+            <div className="relative z-10 flex h-[68vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-[#D4AF37]/50 bg-white shadow-2xl">
               <iframe
                 src={toEmbeddableExternalUrl(fileUrl)}
                 title={title}
@@ -1261,148 +1389,149 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           )}
 
           {description && (
-            <p className={`mt-2 max-w-2xl truncate text-center text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+            <p className="relative z-10 mt-2 max-w-2xl truncate text-center text-[11px] text-[#FFF4D8]/75">
               {description}
+              {sizeBytes ? ` · ${formatBytes(sizeBytes)}` : ''}
             </p>
           )}
         </main>
       </div>
 
-      {/* Bottom Controls Bar */}
+      {/* ==================== BOTTOM MAHOGANY & GOLD CONTROLS BAR ==================== */}
       {hasStoredPdf && pageCount > 0 && (
         <footer
-          className={`flex flex-col gap-2 border-t px-4 py-2.5 text-xs ${
-            isDark ? 'border-white/10 bg-[#101B3F]' : 'border-[#E5E7EB] bg-white'
-          }`}
+          className="relative z-30 border-t border-[#D4AF37]/40 px-3 py-2.5 sm:px-6 shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
+          style={{ background: 'linear-gradient(180deg, #3A1D10 0%, #241007 100%)' }}
         >
-          {pageCount > 1 && (
-            <div className="mx-auto flex w-full max-w-2xl items-center gap-3">
-              <span className="text-[10px] font-bold opacity-70">1</span>
-              <input
-                type="range"
-                min={1}
-                max={pageCount}
-                value={currentPage}
-                onChange={(e) => { setAutoFlip(false); goToPage(Number(e.target.value)); }}
-                aria-label="Page slider"
-                className="h-1.5 flex-1 cursor-pointer accent-[#7C3AED]"
-              />
-              <span className="text-[10px] font-bold opacity-70">{pageCount} ({progressPct}%)</span>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <div className="flex items-center gap-1">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+            {/* Left: « Previous */}
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => goToPage(1, 'prev')}
                 aria-label="First page"
-                className="rounded-lg bg-[#7C3AED]/15 p-1.5 hover:bg-[#7C3AED]/25 disabled:opacity-30 cursor-pointer"
+                className="hidden sm:grid h-8 w-8 place-items-center rounded-xl border border-[#D4AF37]/45 bg-[#221008] text-[#FDE68A] hover:bg-[#3E2012] disabled:opacity-30 cursor-pointer"
               >
                 <ChevronsLeft className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 disabled={currentPage <= 1}
-                onClick={handlePrev}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED]/15 px-2.5 py-1 text-[11px] font-bold hover:bg-[#7C3AED]/25 disabled:opacity-30 cursor-pointer"
+                onClick={() => { setAutoFlip(false); handlePrev(); }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/65 bg-[#221008] px-3.5 py-1.5 text-xs font-bold text-[#FFF4D8] hover:border-[#FDE68A] hover:bg-[#3E2012] disabled:opacity-30 cursor-pointer"
               >
-                <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                <ChevronsLeft className="h-3.5 w-3.5 text-[#FDE68A]" /> Previous
               </button>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const parsed = parseInt(pageInput, 10);
-                  if (Number.isFinite(parsed)) goToPage(parsed);
-                }}
-                className="flex items-center gap-1.5 rounded-lg bg-[#7C3AED]/10 px-2.5 py-1"
-              >
+            </div>
+
+            {/* Golden Page Progress Slider */}
+            {pageCount > 1 && (
+              <div className="flex min-w-[120px] flex-1 max-w-xs items-center gap-2">
                 <input
-                  type="number"
+                  type="range"
                   min={1}
                   max={pageCount}
-                  value={pageInput}
-                  onChange={(e) => setPageInput(e.target.value)}
-                  aria-label="Jump to page number"
-                  className={`w-11 rounded px-1 py-0.5 text-center text-[11px] font-extrabold focus:outline-none ${
-                    isDark ? 'bg-slate-900 text-white' : 'bg-white text-[#172033] border border-[#E5E7EB]'
-                  }`}
+                  value={currentPage}
+                  onChange={(e) => { setAutoFlip(false); goToPage(Number(e.target.value)); }}
+                  aria-label="Page slider"
+                  className="eltnoy-gold-slider h-2 flex-1 appearance-none rounded-full bg-[#4E2A14] accent-[#D4AF37]"
                 />
-                <span className="text-[11px] opacity-75">
-                  {rightPageNum ? `–${rightPageNum}` : ''} / {pageCount}
-                </span>
-              </form>
-              <button
-                type="button"
-                disabled={currentPage + stepSize > pageCount}
-                onClick={handleNext}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#7C3AED]/15 px-2.5 py-1 text-[11px] font-bold hover:bg-[#7C3AED]/25 disabled:opacity-30 cursor-pointer"
-              >
-                Next <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={currentPage + stepSize > pageCount}
-                onClick={() => goToPage(pageCount, 'next')}
-                aria-label="Last page"
-                className="rounded-lg bg-[#7C3AED]/15 p-1.5 hover:bg-[#7C3AED]/25 disabled:opacity-30 cursor-pointer"
-              >
-                <ChevronsRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => void handleAddBookmark()}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                isCurrentBookmarked
-                  ? 'border-[#059669] bg-[#059669]/15 text-[#059669]'
-                  : isDark
-                    ? 'border-white/15 bg-white/10 hover:bg-white/20'
-                    : 'border-[#E5E7EB] bg-slate-50 hover:bg-slate-100'
-              }`}
-            >
-              {isCurrentBookmarked ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
-              Bookmark
-            </button>
-
-            <div className="flex items-center gap-1 rounded-lg bg-[#7C3AED]/10 p-0.5">
-              <button type="button" onClick={() => setZoom((z) => Math.max(70, z - 15))} aria-label="Zoom out" className="rounded p-1 hover:bg-[#7C3AED]/20 cursor-pointer">
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <button type="button" onClick={() => setZoom(100)} className="px-1.5 text-[11px] font-bold cursor-pointer">
-                {zoom}%
-              </button>
-              <button type="button" onClick={() => setZoom((z) => Math.min(180, z + 15))} aria-label="Zoom in" className="rounded p-1 hover:bg-[#7C3AED]/20 cursor-pointer">
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {!isMobile && pageCount > 1 && readerMode === 'flipbook' && (
-              <>
+            {/* Center: Page X of Y (click to jump) + Thumbnails Grid + Next » */}
+            <div className="flex items-center gap-2">
+              {editingPageInput ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const parsed = parseInt(pageInput, 10);
+                    if (Number.isFinite(parsed)) goToPage(parsed);
+                    setEditingPageInput(false);
+                  }}
+                  className="flex items-center gap-1 rounded-xl border border-[#FDE68A] bg-[#221008] px-2.5 py-1 text-xs font-bold text-[#FFF4D8]"
+                >
+                  <span>Page</span>
+                  <input
+                    autoFocus
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    value={pageInput}
+                    onBlur={() => setEditingPageInput(false)}
+                    onChange={(e) => setPageInput(e.target.value)}
+                    aria-label="Jump to page number"
+                    className="w-12 rounded bg-black/50 px-1.5 py-0.5 text-center text-xs font-black text-[#FDE68A] focus:outline-none"
+                  />
+                  <span>of {pageCount}</span>
+                </form>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setSpreadMode((m) => (m === 'double' ? 'single' : 'double'))}
-                  className="rounded-lg border border-[#7C3AED]/30 bg-[#7C3AED]/10 px-2.5 py-1 text-[11px] font-bold hover:bg-[#7C3AED]/20 cursor-pointer"
+                  onClick={() => {
+                    setPageInput(String(currentPage));
+                    setEditingPageInput(true);
+                  }}
+                  title="Click to jump to a specific page"
+                  className="rounded-xl border border-[#D4AF37]/60 bg-[#221008] px-4 py-1.5 text-xs font-extrabold text-[#FFF4D8] hover:border-[#FDE68A] cursor-pointer"
                 >
-                  {effectiveSpread === 'double' ? '2-Page Spread' : '1-Page View'}
+                  Page {currentPage}
+                  {rightPageNum ? `–${rightPageNum}` : ''} of {pageCount}
                 </button>
+              )}
+
+              {/* Page Thumbnails Grid Button */}
+              <button
+                type="button"
+                onClick={() => setSidebarTab((c) => (c === 'thumbnails' ? 'none' : 'thumbnails'))}
+                title="Page Thumbnails"
+                aria-label="Page Thumbnails"
+                className={`grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer ${
+                  sidebarTab === 'thumbnails'
+                    ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                    : 'border-[#D4AF37]/55 bg-[#221008] text-[#FDE68A] hover:bg-[#3E2012]'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+
+              {/* Auto-flip play/pause */}
+              {!isMobile && pageCount > 1 && readerMode === 'flipbook' && (
                 <button
                   type="button"
                   onClick={() => setAutoFlip((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#7C3AED]/30 bg-[#7C3AED]/10 px-2.5 py-1 text-[11px] font-bold hover:bg-[#7C3AED]/20 cursor-pointer"
+                  title={autoFlip ? 'Pause Auto-Flip' : 'Auto-Flip Pages'}
+                  className={`hidden md:grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer ${
+                    autoFlip
+                      ? 'border-emerald-300 bg-[#075E42] text-white'
+                      : 'border-[#D4AF37]/50 bg-[#221008] text-[#FDE68A] hover:bg-[#3E2012]'
+                  }`}
                 >
-                  {autoFlip ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                  {autoFlip ? 'Pause' : 'Auto-Flip'}
+                  {autoFlip ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 </button>
-              </>
-            )}
-          </div>
+              )}
 
-          {(!resolvedDownloadable || !resolvedPrintable) && (
-            <p className="text-center text-[10px] opacity-60">{COPY_PROTECTION_HONEST_NOTE}</p>
-          )}
+              {/* Next » */}
+              <button
+                type="button"
+                disabled={currentPage + stepSize > pageCount}
+                onClick={() => { setAutoFlip(false); handleNext(); }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/65 bg-[#221008] px-3.5 py-1.5 text-xs font-bold text-[#FFF4D8] hover:border-[#FDE68A] hover:bg-[#3E2012] disabled:opacity-30 cursor-pointer"
+              >
+                Next <ChevronsRight className="h-3.5 w-3.5 text-[#FDE68A]" />
+              </button>
+            </div>
+
+            {/* Right: Protected Flipbook · ELTNOY Badge */}
+            <div
+              title={COPY_PROTECTION_HONEST_NOTE}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/45 bg-[#221008]/90 px-3 py-1.5 text-[11px] font-bold text-[#FFF4D8]"
+            >
+              <Shield className="h-3.5 w-3.5 text-[#D4AF37]" />
+              <span>Protected Flipbook · ELTNOY</span>
+            </div>
+          </div>
         </footer>
       )}
     </div>

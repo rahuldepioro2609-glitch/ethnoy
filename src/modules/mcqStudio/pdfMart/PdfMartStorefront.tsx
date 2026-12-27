@@ -6,8 +6,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Download,
   FileText,
+  Flame,
+  GraduationCap,
   Heart,
   Library,
   Lock,
@@ -21,11 +22,7 @@ import {
 } from 'lucide-react';
 import type { McqNoteItem, McqPdfMartItem, McqPdfReadingProgress, McqPdfStorefrontSettings } from '../types';
 import { PdfFlipbookReader } from './PdfFlipbookReader';
-import {
-  formatBytes,
-  getPdfThumbnailUrl,
-  getSubjectTheme,
-} from './pdfMartUtils';
+import { formatBytes, formatDateShort, getPdfThumbnailUrl, getSubjectTheme } from './pdfMartUtils';
 
 export interface PdfMartStudentStorefrontProps {
   channelName: string;
@@ -79,23 +76,32 @@ const StudentBookCover: React.FC<{ book: UnifiedStudentBook; className?: string 
         alt={book.title}
         loading="lazy"
         onError={() => setThumbErr(true)}
-        className={`h-full w-full object-cover bg-white ${className}`}
+        className={`h-full w-full bg-white object-cover ${className}`}
       />
     );
   }
   return (
-    <div className={`flex h-full w-full flex-col justify-between bg-gradient-to-br ${theme.gradient} p-3 text-white ${className}`}>
-      <span className="w-fit rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase">{book.subject}</span>
-      <BookOpen className="mx-auto h-6 w-6 text-white/80" />
-      <div>
-        <p className="line-clamp-2 text-[11px] font-black leading-snug">{book.title}</p>
-        <p className="truncate text-[9px] opacity-80">{book.authorName}</p>
+    <div
+      className={`flex h-full w-full flex-col justify-between bg-gradient-to-br ${theme.gradient} p-3 text-[#FFF4D8] ${className}`}
+    >
+      <span className="w-fit rounded bg-black/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#FDE68A]">
+        {book.subject}
+      </span>
+      <div className="my-auto text-center">
+        <p className="line-clamp-3 font-serif text-xs font-black leading-snug drop-shadow-xs">{book.title}</p>
+        <p className="mt-1 truncate text-[9px] text-[#FFF4D8]/80">{book.authorName}</p>
+      </div>
+      <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-full border border-[#FDE68A]/50 bg-black/20">
+        <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
       </div>
     </div>
   );
 };
 
-const StoreHorizontalShelf: React.FC<{
+/* ============================================================================
+ * WARM WOODEN BOOKCASE SHELF (Matches Luxurious Digital Bookstore Reference)
+ * ========================================================================== */
+const WoodenStorefrontShelf: React.FC<{
   title: string;
   subtitle?: string;
   books: UnifiedStudentBook[];
@@ -109,23 +115,38 @@ const StoreHorizontalShelf: React.FC<{
   if (books.length === 0) return null;
 
   const scroll = (dir: 'left' | 'right') => {
-    scrollerRef.current?.scrollBy({ left: dir === 'left' ? -360 : 360, behavior: 'smooth' });
+    scrollerRef.current?.scrollBy({ left: dir === 'left' ? -420 : 420, behavior: 'smooth' });
   };
 
   return (
-    <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-2xs">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-extrabold text-[#101B3F]">{title}</h3>
-          {subtitle && <p className="text-[11px] text-slate-500">{subtitle}</p>}
+    <section
+      className="relative overflow-hidden rounded-[22px] border-[4px] border-[#7A441B] shadow-[0_18px_40px_rgba(24,10,3,0.45)]"
+      style={{
+        background:
+          'radial-gradient(ellipse 35% 18% at 22% 0%, rgba(255,222,135,0.45), transparent 72%), radial-gradient(ellipse 35% 18% at 50% 0%, rgba(255,222,135,0.45), transparent 72%), radial-gradient(ellipse 35% 18% at 78% 0%, rgba(255,222,135,0.45), transparent 72%), linear-gradient(180deg, #4B250F 0%, #341809 78%, #251006 100%)',
+      }}
+    >
+      {/* Top Wooden Trim & Category Plaque Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 pb-1">
+        <div className="flex items-center gap-3">
+          {/* Dark Emerald & Gold Category Plaque */}
+          <div className="inline-flex items-center gap-2 rounded-full border-2 border-[#E2B857] bg-gradient-to-b from-[#0E3F30] to-[#062219] px-4 py-1.5 text-[#FFF4D8] shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
+            <BookOpen className="h-4 w-4 text-[#FDE68A]" />
+            <h3 className="font-serif text-sm font-black tracking-wide">{title}</h3>
+            <span className="rounded-full bg-[#FDE68A]/20 px-1.5 py-0.2 text-[10px] font-bold text-[#FDE68A]">
+              {books.length}
+            </span>
+          </div>
+          {subtitle && <p className="hidden sm:block text-xs font-medium text-[#FFF4D8]/75">{subtitle}</p>}
         </div>
-        {books.length > 3 && (
-          <div className="flex items-center gap-1">
+
+        {books.length > 4 && (
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => scroll('left')}
               aria-label={`Scroll ${title} left`}
-              className="rounded-lg border border-[#E5E7EB] p-1.5 text-slate-600 hover:border-[#7C3AED] hover:text-[#7C3AED] cursor-pointer"
+              className="grid h-8 w-8 place-items-center rounded-full border border-[#E2B857]/75 bg-[#2A1308] text-[#FDE68A] shadow-md hover:bg-[#492412] cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -133,7 +154,7 @@ const StoreHorizontalShelf: React.FC<{
               type="button"
               onClick={() => scroll('right')}
               aria-label={`Scroll ${title} right`}
-              className="rounded-lg border border-[#E5E7EB] p-1.5 text-slate-600 hover:border-[#7C3AED] hover:text-[#7C3AED] cursor-pointer"
+              className="grid h-8 w-8 place-items-center rounded-full border border-[#E2B857]/75 bg-[#2A1308] text-[#FDE68A] shadow-md hover:bg-[#492412] cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -141,7 +162,12 @@ const StoreHorizontalShelf: React.FC<{
         )}
       </div>
 
-      <div ref={scrollerRef} className="flex gap-5 overflow-x-auto px-1 pt-2 pb-4 scroll-smooth" style={{ scrollbarWidth: 'thin' }}>
+      {/* Standing 3D Hardcover Books Row */}
+      <div
+        ref={scrollerRef}
+        className="flex items-end gap-5 overflow-x-auto px-5 pt-4 pb-3 scroll-smooth"
+        style={{ scrollbarWidth: 'thin' }}
+      >
         {books.map((book) => {
           const theme = getSubjectTheme(book.subject);
           const owned = book.priceInr === 0 || (book.rawPdfId ? purchasedSet.has(book.rawPdfId) : false);
@@ -149,27 +175,57 @@ const StoreHorizontalShelf: React.FC<{
           const prog = book.rawPdfId ? progressMap.get(book.rawPdfId) : undefined;
 
           return (
-            <article key={book.id} className="group flex w-40 shrink-0 flex-col">
-              <div className="relative mx-auto h-52 w-36 transition-transform duration-200 group-hover:-translate-y-1.5">
-                <div style={{ backgroundColor: theme.spine }} className="absolute inset-y-0 left-0 w-2.5 rounded-l-md" />
-                <div className="absolute inset-y-1 -right-1.5 w-1.5 rounded-r-xs bg-[repeating-linear-gradient(90deg,#f8fafc_0px,#cbd5e1_1px,#e2e8f0_2px)] shadow-sm" />
+            <article key={book.id} className="group flex w-36 sm:w-40 shrink-0 flex-col items-center">
+              {/* Overhead Mini Spotlight Glow */}
+              <div
+                aria-hidden="true"
+                className="mb-1.5 h-1.5 w-16 rounded-full bg-[#FDE68A]/70 blur-[3px] transition-opacity group-hover:opacity-100 opacity-75"
+              />
+
+              {/* 3D Standing Hardcover Book */}
+              <div className="relative h-52 w-36 transition-transform duration-200 group-hover:-translate-y-2">
+                {/* Left Spine */}
+                <div
+                  style={{ backgroundColor: theme.spine }}
+                  className="absolute inset-y-0 left-0 w-3 rounded-l-md border-r border-black/30 shadow-inner"
+                />
+                {/* Right Stacked Pages */}
+                <div className="absolute inset-y-1 -right-1.5 w-1.5 rounded-r-xs bg-[repeating-linear-gradient(90deg,#f8f3e8_0px,#d6c7af_1px,#efe6d5_2px)] shadow-md" />
+
                 <button
                   type="button"
                   onClick={() => onSelectBook(book)}
-                  className="relative ml-2 h-full w-full overflow-hidden rounded-r-xl rounded-l-xs border border-slate-200 bg-white shadow-md cursor-pointer text-left"
+                  className="relative ml-2.5 h-full w-[calc(100%-10px)] overflow-hidden rounded-r-xl rounded-l-[2px] border border-[#E6C068]/50 bg-white shadow-[0_14px_24px_rgba(0,0,0,0.65)] cursor-pointer text-left"
                 >
                   <StudentBookCover book={book} />
-                  <span className="absolute right-1.5 top-1.5 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-black text-[#101B3F] shadow-xs">
-                    {owned && book.priceInr > 0 ? 'Owned' : book.priceInr > 0 ? `₹${book.priceInr}` : 'FREE'}
-                  </span>
+
+                  {/* Bottom Price / Free / Owned Pill Resting on Cover Base */}
+                  <div className="absolute inset-x-2 bottom-2 flex justify-center">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-[11px] font-black shadow-md ${
+                        book.priceInr === 0
+                          ? 'border-emerald-300 bg-[#DCFCE7] text-[#065F46]'
+                          : owned
+                            ? 'border-amber-300 bg-[#FEF3C7] text-[#78350F]'
+                            : 'border-[#D4AF37] bg-[#FFF4D8] text-[#32190F]'
+                      }`}
+                    >
+                      {book.priceInr > 0 && !owned && <ShoppingCart className="h-3 w-3 text-[#075E42]" />}
+                      {owned && book.priceInr > 0 ? 'Owned' : book.priceInr > 0 ? `₹${book.priceInr}` : 'Free'}
+                    </span>
+                  </div>
                 </button>
+
+                {/* Wishlist Heart Button */}
                 {book.rawPdfId && (
                   <button
                     type="button"
                     aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
                     onClick={() => onToggleWishlist(book)}
-                    className={`absolute left-4 top-1.5 rounded-full p-1 shadow-xs backdrop-blur-xs cursor-pointer ${
-                      wishlisted ? 'bg-rose-500 text-white' : 'bg-white/85 text-slate-600 hover:text-rose-500'
+                    className={`absolute right-2 top-2 rounded-full p-1.5 shadow-md backdrop-blur-xs transition cursor-pointer ${
+                      wishlisted
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-[#2B140A]/75 text-[#FFF4D8] opacity-85 hover:bg-rose-500 hover:text-white group-hover:opacity-100'
                     }`}
                   >
                     <Heart className={`h-3 w-3 ${wishlisted ? 'fill-current' : ''}`} />
@@ -177,21 +233,26 @@ const StoreHorizontalShelf: React.FC<{
                 )}
               </div>
 
+              {/* Reading Progress Bar if started */}
               {prog && prog.progressPercent > 0 && (
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full bg-[#7C3AED]" style={{ width: `${prog.progressPercent}%` }} />
+                <div className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-black/45">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#D4AF37] to-[#FDE68A]"
+                    style={{ width: `${prog.progressPercent}%` }}
+                  />
                 </div>
               )}
 
+              {/* Book Title & Author below book */}
               <button
                 type="button"
                 onClick={() => onSelectBook(book)}
-                className="mt-2 text-left cursor-pointer"
+                className="mt-2 w-full text-center cursor-pointer"
               >
-                <h4 className="line-clamp-2 text-xs font-extrabold leading-snug text-[#172033] group-hover:text-[#7C3AED]">
+                <h4 className="line-clamp-1 text-xs font-extrabold text-[#FFF4D8] group-hover:text-[#FDE68A]">
                   {book.title}
                 </h4>
-                <p className="mt-0.5 truncate text-[10.5px] text-slate-500">
+                <p className="truncate text-[10px] text-[#FFF4D8]/65">
                   {book.authorName}
                   {book.pageCount > 0 ? ` · ${book.pageCount}p` : ''}
                 </p>
@@ -201,7 +262,12 @@ const StoreHorizontalShelf: React.FC<{
         })}
       </div>
 
-      <div aria-hidden="true" className="h-2.5 w-full rounded-lg bg-gradient-to-b from-[#D7C3AA] via-[#B89B78] to-[#8C6D4B] shadow-xs" />
+      {/* Realistic Wooden Shelf Plank Lip */}
+      <div
+        aria-hidden="true"
+        className="h-4 w-full border-t border-[#E6B87A]/45 shadow-[inset_0_4px_8px_rgba(255,220,160,0.22),0_-4px_12px_rgba(0,0,0,0.5)]"
+        style={{ background: 'linear-gradient(180deg, #B5753C 0%, #864D20 55%, #5A2F11 100%)' }}
+      />
     </section>
   );
 };
@@ -220,6 +286,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   const [activeTab, setActiveTab] = useState<StoreTab>('browse');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
+  const [heroIndex, setHeroIndex] = useState(0);
 
   const [purchasedIds, setPurchasedIds] = useState<string[]>([]);
   const [pendingIds, setPendingIds] = useState<string[]>([]);
@@ -236,7 +303,6 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   const [purchaseState, setPurchaseState] = useState<'idle' | 'processing' | 'pending' | 'success' | 'error'>('idle');
   const [purchaseMsg, setPurchaseMsg] = useState('');
 
-  // Load authenticated student's personal library state (purchased, progress, wishlist)
   const loadStudentLibrary = useCallback(async () => {
     try {
       const res = await fetch('/api/mcq-studio/pdf-mart/student/library', { credentials: 'include' });
@@ -252,7 +318,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
       setWishlistedIds(data.wishlistedPdfIds ?? []);
       setReadingProgress(data.readingProgress ?? []);
     } catch {
-      // Guest viewer — silently stay in public browse mode
+      // Guest viewer
     }
   }, []);
 
@@ -260,7 +326,6 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
     void loadStudentLibrary();
   }, [loadStudentLibrary]);
 
-  // Fetch live creator storefront settings when rendered on a public student channel
   useEffect(() => {
     if (storefrontSettings || !channelHandle) return;
     let cancelled = false;
@@ -270,7 +335,9 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         if (!cancelled && d?.settings) setRemoteSettings(d.settings);
       })
       .catch(() => {});
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [channelHandle, storefrontSettings]);
 
   const allBooks: UnifiedStudentBook[] = useMemo(() => {
@@ -353,7 +420,6 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   }, [allBooks, searchQuery, subjectFilter]);
 
   const freeBooks = useMemo(() => filteredBooks.filter((b) => b.priceInr === 0), [filteredBooks]);
-  const premiumBooks = useMemo(() => filteredBooks.filter((b) => b.priceInr > 0), [filteredBooks]);
   const latestBooks = useMemo(
     () => [...filteredBooks].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 12),
     [filteredBooks],
@@ -389,13 +455,29 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
     [allBooks, wishlistSet],
   );
 
-  const featuredBook = useMemo(() => {
+  // Featured carousel list (up to 4 real books, pinned featured first)
+  const featuredList = useMemo(() => {
+    const list: UnifiedStudentBook[] = [];
     if (effectiveSettings?.featuredPdfId) {
-      const matched = allBooks.find((b) => b.rawPdfId === effectiveSettings.featuredPdfId);
-      if (matched) return matched;
+      const pinned = allBooks.find((b) => b.rawPdfId === effectiveSettings.featuredPdfId);
+      if (pinned) list.push(pinned);
     }
-    return allBooks[0] ?? null;
+    for (const b of allBooks) {
+      if (list.length >= 4) break;
+      if (!list.some((x) => x.id === b.id)) list.push(b);
+    }
+    return list;
   }, [allBooks, effectiveSettings?.featuredPdfId]);
+
+  const safeHeroIdx = featuredList.length > 0 ? heroIndex % featuredList.length : 0;
+  const heroBook = featuredList[safeHeroIdx] ?? null;
+
+  const relatedBooks = useMemo(() => {
+    if (!selectedBook) return [];
+    return allBooks
+      .filter((b) => b.id !== selectedBook.id && b.subject === selectedBook.subject)
+      .slice(0, 4);
+  }, [allBooks, selectedBook]);
 
   const handleToggleWishlist = async (book: UnifiedStudentBook) => {
     if (!book.rawPdfId) return;
@@ -411,7 +493,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         setWishlistedIds((prev) => (currently ? [...prev, pdfId] : prev.filter((id) => id !== pdfId)));
       }
     } catch {
-      // keep optimistic or ignore
+      // ignore
     }
   };
 
@@ -452,7 +534,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
 
       if (data.status === 'pending_verification') {
         setPurchaseState('pending');
-        setPurchaseMsg(data.message || 'UTR submitted. Your access will unlock as soon as payment is verified.');
+        setPurchaseMsg(data.message || 'UTR submitted. Your access will unlock once payment is verified.');
         await loadStudentLibrary();
         return;
       }
@@ -508,128 +590,341 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Academy Branding & Featured Banner */}
-      <div
-        className="relative overflow-hidden rounded-2xl border border-[#E5E7EB] bg-gradient-to-r from-[#101B3F] via-[#2E1065] to-[#7C3AED] p-6 text-white shadow-sm"
-        style={
-          academyBannerUrl
-            ? {
-                backgroundImage: `linear-gradient(95deg, rgba(16,27,63,0.92) 0%, rgba(124,58,237,0.78) 100%), url(${academyBannerUrl})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }
-            : undefined
-        }
+    <div
+      className="space-y-5 rounded-[26px] border-[4px] border-[#6E3C19] p-3 sm:p-5 text-[#FFF4D8] shadow-[0_24px_60px_rgba(24,10,3,0.45)]"
+      style={{ background: 'linear-gradient(180deg, #32190F 0%, #442212 35%, #2B140A 100%)' }}
+    >
+      {/* ==================== TOP DIGITAL BOOKSTORE HEADER BAR ==================== */}
+      <header
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/45 px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+        style={{ background: 'linear-gradient(180deg, #4B2512 0%, #2B1308 100%)' }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-100">
-              <Sparkles className="h-3 w-3 text-amber-300" /> Digital Bookstore · {channelName}
-            </span>
-            <h2 className="mt-2 text-xl font-black tracking-tight sm:text-2xl">
-              {effectiveSettings?.headline?.trim() || `${channelName} PDF Mart`}
-            </h2>
-            <p className="mt-1 text-xs text-purple-100/90">
-              {effectiveSettings?.subheadline?.trim() || 'Explore curated notes, formula books, and exam guides. Preview sample pages instantly and continue reading from where you left off.'}
-            </p>
+        {/* Left: ELTNOY Digital Bookstore + Academy Name */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <div className="grid h-9 w-9 place-items-center rounded-xl border border-[#D4AF37]/75 bg-gradient-to-b from-[#6B3B1E] to-[#32190F] text-[#FDE68A] shadow-inner">
+              <BookOpen className="h-4.5 w-4.5" />
+            </div>
+            <div className="leading-tight">
+              <p className="font-serif text-sm font-black tracking-wider text-[#FFF4D8]">ELTNOY</p>
+              <p className="text-[10px] font-semibold text-[#D4AF37]">Digital Bookstore</p>
+            </div>
           </div>
 
-          {featuredBook && (
-            <button
-              type="button"
-              onClick={() => setSelectedBook(featuredBook)}
-              className="flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 p-3 text-left backdrop-blur-xs transition hover:bg-white/20 cursor-pointer max-w-xs"
-            >
-              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg shadow-md">
-                <StudentBookCover book={featuredBook} />
-              </div>
-              <div className="min-w-0">
-                <span className="text-[9px] font-black uppercase tracking-wider text-amber-300">Featured</span>
-                <p className="line-clamp-1 text-xs font-extrabold text-white">{featuredBook.title}</p>
-                <p className="text-[10.5px] text-purple-100">
-                  {featuredBook.priceInr > 0 ? `₹${featuredBook.priceInr}` : 'Free'} · {featuredBook.subject}
-                </p>
-              </div>
-            </button>
-          )}
-        </div>
-      </div>
+          <span className="hidden sm:inline-block h-6 w-px bg-[#D4AF37]/35" />
 
-      {/* Storefront Navigation Tabs & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3 shadow-2xs">
-        <nav aria-label="Student Bookstore Sections" className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: 'browse', label: 'Storefront', icon: BookOpen, count: allBooks.length },
-              { id: 'continue', label: 'Continue Reading', icon: Clock, count: continueReadingBooks.length },
-              { id: 'purchased', label: 'My Books', icon: Library, count: purchasedBooks.length },
-              { id: 'wishlist', label: 'Wishlist', icon: Heart, count: wishlistedBooks.length },
-            ] as const
-          ).map(({ id, label, icon: Icon, count }) => (
+          <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-[#FFF4D8]">
+            <GraduationCap className="h-4 w-4 text-[#FDE68A]" />
+            <span>{channelName}</span>
+          </div>
+        </div>
+
+        {/* Center: Pill Search Bar */}
+        <div className="relative min-w-[200px] flex-1 max-w-md">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#D4AF37]" />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Books, Subjects, Exams..."
+            className="w-full rounded-full border border-[#D4AF37]/60 bg-[#221008]/90 py-2 pl-10 pr-4 text-xs text-[#FFF4D8] placeholder:text-[#FFF4D8]/55 focus:border-[#FDE68A] focus:outline-none"
+          />
+        </div>
+
+        {/* Right: My Purchased Books + Wishlist + Continue Reading */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab((t) => (t === 'purchased' ? 'browse' : 'purchased'))}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+              activeTab === 'purchased'
+                ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                : 'border-[#D4AF37]/70 bg-[#221008]/90 text-[#FFF4D8] hover:bg-[#3E2012]'
+            }`}
+          >
+            <Library className="h-3.5 w-3.5 text-[#FDE68A]" />
+            <span>My Purchased Books</span>
+            {purchasedBooks.length > 0 && (
+              <span className="rounded-full bg-[#075E42] px-1.5 py-0.2 text-[10px] text-white">
+                {purchasedBooks.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab((t) => (t === 'wishlist' ? 'browse' : 'wishlist'))}
+            title="Saved Wishlist"
+            aria-label="Wishlist"
+            className={`relative grid h-9 w-9 place-items-center rounded-xl border transition cursor-pointer ${
+              activeTab === 'wishlist'
+                ? 'border-[#FDE68A] bg-rose-600 text-white'
+                : 'border-[#D4AF37]/55 bg-[#221008]/90 text-[#FDE68A] hover:bg-[#3E2012]'
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${activeTab === 'wishlist' ? 'fill-current' : ''}`} />
+            {wishlistedBooks.length > 0 && (
+              <span className="absolute -right-1 -top-1 grid h-4 min-w-[16px] place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                {wishlistedBooks.length}
+              </span>
+            )}
+          </button>
+
+          {continueReadingBooks.length > 0 && (
             <button
-              key={id}
               type="button"
-              onClick={() => setActiveTab(id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                activeTab === id
-                  ? 'bg-[#7C3AED] text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-[#F7F8FC] hover:text-[#172033]'
+              onClick={() => setActiveTab((t) => (t === 'continue' ? 'browse' : 'continue'))}
+              title="Continue Reading"
+              className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                activeTab === 'continue'
+                  ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                  : 'border-[#D4AF37]/50 bg-[#221008]/90 text-[#FFF4D8] hover:bg-[#3E2012]'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
-              {label}
-              {count > 0 && (
-                <span className={`rounded-full px-1.5 py-0.2 text-[10px] ${activeTab === id ? 'bg-white/20' : 'bg-slate-100'}`}>
-                  {count}
-                </span>
-              )}
+              <Clock className="h-3.5 w-3.5 text-[#FDE68A]" />
+              <span className="hidden md:inline">Continue</span>
             </button>
-          ))}
-        </nav>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px]">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search books, authors, exams…"
-              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FC] py-1.5 pl-8 pr-3 text-xs focus:border-[#7C3AED] focus:bg-white focus:outline-none"
-            />
-          </div>
-          {subjects.length > 1 && activeTab === 'browse' && (
-            <select
-              value={subjectFilter}
-              onChange={(e) => setSubjectFilter(e.target.value)}
-              aria-label="Filter by subject"
-              className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#172033] focus:border-[#7C3AED] focus:outline-none"
-            >
-              <option value="ALL">All Subjects</option>
-              {subjects.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
           )}
         </div>
+      </header>
+
+      {/* ==================== HERO FEATURED BOOK SHOWCASE BANNER ==================== */}
+      {activeTab === 'browse' && heroBook && (
+        <section
+          className="relative overflow-hidden rounded-[22px] border-2 border-[#D4AF37]/50 shadow-[0_18px_42px_rgba(0,0,0,0.55)]"
+          style={{
+            background: academyBannerUrl
+              ? `linear-gradient(95deg, rgba(16,32,26,0.92) 0%, rgba(12,42,33,0.88) 55%, rgba(42,20,10,0.92) 100%), url(${academyBannerUrl}) center/cover`
+              : 'radial-gradient(ellipse 60% 80% at 32% 45%, rgba(212,175,55,0.22) 0%, rgba(7,46,35,0.92) 48%, rgba(26,14,8,0.98) 100%)',
+          }}
+        >
+          {/* Carousel Arrows */}
+          {featuredList.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setHeroIndex((i) => (i - 1 + featuredList.length) % featuredList.length)}
+                aria-label="Previous featured book"
+                className="absolute left-3 top-1/2 z-20 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-[#E2B857] bg-[#FFF4D8]/90 text-[#32190F] shadow-lg hover:bg-white cursor-pointer"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setHeroIndex((i) => (i + 1) % featuredList.length)}
+                aria-label="Next featured book"
+                className="absolute right-3 top-1/2 z-20 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-[#E2B857] bg-[#FFF4D8]/90 text-[#32190F] shadow-lg hover:bg-white cursor-pointer"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            </>
+          )}
+
+          <div className="relative z-10 grid grid-cols-1 items-center gap-6 px-10 py-6 md:grid-cols-[220px_minmax(0,1fr)] lg:px-16">
+            {/* 3D Hero Hardcover Book */}
+            <div className="mx-auto flex flex-col items-center">
+              <div className="relative h-60 w-44">
+                <div
+                  style={{ backgroundColor: getSubjectTheme(heroBook.subject).spine }}
+                  className="absolute inset-y-0 left-0 w-4 rounded-l-lg border-r border-black/35 shadow-inner"
+                />
+                <div className="absolute inset-y-1.5 -right-2 w-2 rounded-r-xs bg-[repeating-linear-gradient(90deg,#f8f3e8_0px,#d6c7af_1px,#efe6d5_2px)] shadow-md" />
+                <button
+                  type="button"
+                  onClick={() => setSelectedBook(heroBook)}
+                  className="relative ml-3.5 h-full w-[calc(100%-14px)] overflow-hidden rounded-r-xl rounded-l-[2px] border border-[#E6C068]/70 bg-white shadow-[0_20px_40px_rgba(0,0,0,0.7)] cursor-pointer text-left"
+                >
+                  <StudentBookCover book={heroBook} />
+                </button>
+              </div>
+            </div>
+
+            {/* Right Featured Details & CTAs */}
+            <div className="space-y-3 text-center md:text-left">
+              <div className="flex flex-wrap items-center justify-center gap-2 md:justify-start">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-gradient-to-r from-[#D4AF37] to-[#B8891F] px-3 py-0.5 text-[11px] font-black text-[#2B140A] shadow-sm">
+                  {heroBook.readerCount > 0 || heroBook.viewCount > 0 ? (
+                    <>
+                      <Flame className="h-3.5 w-3.5" /> Popular Pick
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" /> Featured Book
+                    </>
+                  )}
+                </span>
+                <span className="rounded-full border border-[#D4AF37]/45 bg-black/30 px-2.5 py-0.5 text-[10.5px] font-bold text-[#FDE68A]">
+                  {heroBook.subject}
+                </span>
+                {heroBook.examCategory && (
+                  <span className="rounded-full border border-white/15 bg-black/25 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FFF4D8]/85">
+                    {heroBook.examCategory}
+                  </span>
+                )}
+              </div>
+
+              <h2 className="font-serif text-xl font-black tracking-tight text-[#FFF4D8] sm:text-3xl drop-shadow-xs">
+                {heroBook.title}
+              </h2>
+
+              <p className="line-clamp-2 max-w-2xl text-xs sm:text-sm text-[#FFF4D8]/85">
+                {heroBook.description ||
+                  effectiveSettings?.subheadline?.trim() ||
+                  `Official digital study publication by ${heroBook.authorName} on ${channelName}.`}
+              </p>
+
+              {/* 2x2 Real Metadata Selling Points */}
+              <div className="grid max-w-xl grid-cols-1 gap-x-6 gap-y-1.5 text-xs font-semibold text-[#FFF4D8]/90 sm:grid-cols-2 mx-auto md:mx-0">
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+                  <span>Interactive 3D Flipbook Reader</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+                  <span>
+                    {heroBook.pageCount > 0 ? `${heroBook.pageCount} Full Pages` : 'Instant Online Reading'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+                  <span>Language: {heroBook.language || 'English'}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
+                  <span>
+                    {heroBook.priceInr === 0
+                      ? '100% Free Access'
+                      : `Free ${heroBook.previewPageLimit}-Page Sample Preview`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Action Buttons (Cream Preview + Emerald-Gold Buy) */}
+              {(() => {
+                const owned =
+                  heroBook.priceInr === 0 || (heroBook.rawPdfId ? purchasedSet.has(heroBook.rawPdfId) : false);
+                const pending = heroBook.rawPdfId ? pendingSet.has(heroBook.rawPdfId) : false;
+                return (
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1 md:justify-start">
+                    <button
+                      type="button"
+                      onClick={() => setReadingBook(heroBook)}
+                      className="inline-flex items-center gap-2 rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#FFF7E2] to-[#F3DFB1] px-5 py-2.5 text-xs sm:text-sm font-black text-[#32190F] shadow-lg transition hover:brightness-105 cursor-pointer"
+                    >
+                      <BookOpen className="h-4 w-4 text-[#59321D]" />
+                      {owned
+                        ? 'Read Full Book Now'
+                        : `Read Free Preview (${heroBook.previewPageLimit} Pages)`}
+                    </button>
+
+                    {!owned && heroBook.priceInr > 0 && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          setPurchaseState('idle');
+                          setPurchaseMsg('');
+                          setUtrInput('');
+                          setPurchaseBook(heroBook);
+                        }}
+                        className="inline-flex items-center gap-2 rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#0A7D58] to-[#064A34] px-5 py-2.5 text-xs sm:text-sm font-black text-[#FFF4D8] shadow-lg transition hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                      >
+                        <ShoppingCart className="h-4 w-4 text-[#FDE68A]" />
+                        {pending ? 'Verification Pending' : `Buy Full Book · ₹${heroBook.priceInr}`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* Pagination Dots + Wooden Tabletop Base */}
+          {featuredList.length > 1 && (
+            <div className="relative z-10 flex justify-center gap-1.5 pb-3">
+              {featuredList.map((b, i) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setHeroIndex(i)}
+                  aria-label={`View featured book ${i + 1}`}
+                  className={`h-2 rounded-full transition-all cursor-pointer ${
+                    i === safeHeroIdx ? 'w-6 bg-[#FDE68A]' : 'w-2 bg-[#FFF4D8]/40 hover:bg-[#FFF4D8]/75'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+          <div
+            aria-hidden="true"
+            className="h-3.5 w-full border-t border-[#E6B87A]/40"
+            style={{ background: 'linear-gradient(180deg, #B5753C 0%, #864D20 60%, #5A2F11 100%)' }}
+          />
+        </section>
+      )}
+
+      {/* Filter Pills Row (Subject Filter + Tab Indicator) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'browse', label: 'All Shelves', count: allBooks.length },
+              { id: 'continue', label: 'Continue Reading', count: continueReadingBooks.length },
+              { id: 'purchased', label: 'Purchased', count: purchasedBooks.length },
+              { id: 'wishlist', label: 'Wishlist', count: wishlistedBooks.length },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-full border px-3.5 py-1 text-xs font-bold transition cursor-pointer ${
+                activeTab === tab.id
+                  ? 'border-[#FDE68A] bg-[#D4AF37] text-[#2B140A]'
+                  : 'border-[#D4AF37]/40 bg-[#221008]/75 text-[#FFF4D8]/85 hover:border-[#FDE68A]'
+              }`}
+            >
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
+
+        {subjects.length > 1 && activeTab === 'browse' && (
+          <select
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            aria-label="Filter by subject"
+            className="rounded-full border border-[#D4AF37]/55 bg-[#221008] px-3.5 py-1 text-xs font-bold text-[#FFF4D8] focus:border-[#FDE68A] focus:outline-none"
+          >
+            <option value="ALL">All Subjects</option>
+            {subjects.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {/* Main Content Area */}
+      {/* ==================== MAIN WOODEN BOOKCASE SHELVES ==================== */}
       {allBooks.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#E5E7EB] bg-white p-12 text-center">
-          <BookOpen className="mx-auto h-10 w-10 text-slate-300" />
-          <p className="mt-3 text-sm font-extrabold text-[#101B3F]">No Publications Available Yet</p>
-          <p className="mt-1 text-xs text-slate-500">Check back soon for new PDF study materials from {channelName}.</p>
+        <div className="rounded-2xl border-2 border-dashed border-[#D4AF37]/40 bg-[#2A1308]/80 p-12 text-center">
+          <BookOpen className="mx-auto h-10 w-10 text-[#D4AF37]/70" />
+          <p className="mt-3 font-serif text-base font-black text-[#FFF4D8]">No Publications Available Yet</p>
+          <p className="mt-1 text-xs text-[#FFF4D8]/70">
+            Check back soon for new PDF study materials from {channelName}.
+          </p>
         </div>
       ) : activeTab === 'purchased' ? (
         purchasedBooks.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
-            <Library className="mx-auto h-9 w-9 text-slate-300" />
-            <p className="mt-2 text-sm font-extrabold text-[#101B3F]">No Purchased Books Yet</p>
-            <p className="mt-1 text-xs text-slate-500">Books you purchase or unlock will appear here for instant reading.</p>
+          <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#2A1308]/80 p-10 text-center">
+            <Library className="mx-auto h-9 w-9 text-[#D4AF37]/70" />
+            <p className="mt-2 font-serif text-sm font-extrabold text-[#FFF4D8]">No Purchased Books Yet</p>
+            <p className="mt-1 text-xs text-[#FFF4D8]/70">
+              Books you unlock will appear on your personal wooden shelf for instant reading.
+            </p>
           </div>
         ) : (
-          <StoreHorizontalShelf
+          <WoodenStorefrontShelf
             title="My Purchased Books"
             books={purchasedBooks}
             purchasedSet={purchasedSet}
@@ -641,13 +936,15 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         )
       ) : activeTab === 'continue' ? (
         continueReadingBooks.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
-            <Clock className="mx-auto h-9 w-9 text-slate-300" />
-            <p className="mt-2 text-sm font-extrabold text-[#101B3F]">Start Reading a Book</p>
-            <p className="mt-1 text-xs text-slate-500">Your reading progress and last page will automatically appear here.</p>
+          <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#2A1308]/80 p-10 text-center">
+            <Clock className="mx-auto h-9 w-9 text-[#D4AF37]/70" />
+            <p className="mt-2 font-serif text-sm font-extrabold text-[#FFF4D8]">Start Reading a Book</p>
+            <p className="mt-1 text-xs text-[#FFF4D8]/70">
+              Your last read page and progress bar will automatically appear here.
+            </p>
           </div>
         ) : (
-          <StoreHorizontalShelf
+          <WoodenStorefrontShelf
             title="Continue Reading"
             subtitle="Pick up right where you left off"
             books={continueReadingBooks}
@@ -660,13 +957,13 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         )
       ) : activeTab === 'wishlist' ? (
         wishlistedBooks.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
-            <Heart className="mx-auto h-9 w-9 text-slate-300" />
-            <p className="mt-2 text-sm font-extrabold text-[#101B3F]">Your Wishlist is Empty</p>
-            <p className="mt-1 text-xs text-slate-500">Tap the heart icon on any book to save it for later.</p>
+          <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#2A1308]/80 p-10 text-center">
+            <Heart className="mx-auto h-9 w-9 text-[#D4AF37]/70" />
+            <p className="mt-2 font-serif text-sm font-extrabold text-[#FFF4D8]">Your Wishlist is Empty</p>
+            <p className="mt-1 text-xs text-[#FFF4D8]/70">Tap the heart icon on any book to save it for later.</p>
           </div>
         ) : (
-          <StoreHorizontalShelf
+          <WoodenStorefrontShelf
             title="Saved Wishlist"
             books={wishlistedBooks}
             purchasedSet={purchasedSet}
@@ -677,14 +974,14 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
           />
         )
       ) : filteredBooks.length === 0 ? (
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
-          <p className="text-sm font-extrabold text-[#101B3F]">No matching publications found</p>
-          <p className="mt-1 text-xs text-slate-500">Try a different keyword or clear the subject filter.</p>
+        <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#2A1308]/80 p-10 text-center">
+          <p className="font-serif text-sm font-extrabold text-[#FFF4D8]">No matching publications found</p>
+          <p className="mt-1 text-xs text-[#FFF4D8]/70">Try a different keyword or clear the subject filter.</p>
         </div>
       ) : (
         <div className="space-y-5">
           {continueReadingBooks.length > 0 && (
-            <StoreHorizontalShelf
+            <WoodenStorefrontShelf
               title="Continue Reading"
               books={continueReadingBooks}
               purchasedSet={purchasedSet}
@@ -696,7 +993,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
           )}
 
           {effectiveSettings?.showPopularShelf !== false && popularBooks.length > 0 && (
-            <StoreHorizontalShelf
+            <WoodenStorefrontShelf
               title="Popular Publications"
               subtitle="Most read by students"
               books={popularBooks}
@@ -708,7 +1005,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
             />
           )}
 
-          <StoreHorizontalShelf
+          <WoodenStorefrontShelf
             title="Latest Publications"
             books={latestBooks}
             purchasedSet={purchasedSet}
@@ -719,7 +1016,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
           />
 
           {effectiveSettings?.showFreeShelf !== false && freeBooks.length > 0 && (
-            <StoreHorizontalShelf
+            <WoodenStorefrontShelf
               title="Free Study Materials"
               books={freeBooks}
               purchasedSet={purchasedSet}
@@ -730,20 +1027,8 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
             />
           )}
 
-          {premiumBooks.length > 0 && (
-            <StoreHorizontalShelf
-              title="Premium Publications"
-              books={premiumBooks}
-              purchasedSet={purchasedSet}
-              wishlistSet={wishlistSet}
-              progressMap={progressMap}
-              onSelectBook={setSelectedBook}
-              onToggleWishlist={handleToggleWishlist}
-            />
-          )}
-
           {booksBySubject.map(([subj, list]) => (
-            <StoreHorizontalShelf
+            <WoodenStorefrontShelf
               key={subj}
               title={subj}
               books={list}
@@ -757,260 +1042,345 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         </div>
       )}
 
-      {/* BOOK DETAILS MODAL */}
+      {/* ==================== BOOK DETAILS MODAL (WARM IVORY & MAHOGANY) ==================== */}
       {selectedBook && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={selectedBook.title}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101B3F]/75 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => setSelectedBook(null)}
         >
           <div
-            className="relative grid w-full max-w-2xl grid-cols-1 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl sm:grid-cols-[240px_minmax(0,1fr)]"
+            className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[22px] border-2 border-[#D4AF37] bg-[#FAF7F2] text-[#32190F] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setSelectedBook(null)}
               aria-label="Close book details"
-              className="absolute right-3 top-3 z-10 rounded-xl bg-slate-100 p-1.5 text-slate-500 hover:bg-slate-200 cursor-pointer"
+              className="absolute right-3.5 top-3.5 z-10 grid h-8 w-8 place-items-center rounded-full border border-[#D4AF37]/60 bg-[#32190F] text-[#FFF4D8] hover:bg-[#59321D] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
 
-            <div className="flex items-center justify-center bg-[#101B3F] p-6">
-              <div className="h-64 w-44 overflow-hidden rounded-r-xl rounded-l-xs shadow-2xl ring-1 ring-white/20">
-                <StudentBookCover book={selectedBook} />
-              </div>
-            </div>
-
-            <div className="flex flex-col justify-between p-6">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-1.5 pr-7">
-                  <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-[10px] font-bold text-[#7C3AED]">
-                    {selectedBook.subject}
-                  </span>
-                  {selectedBook.examCategory && (
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
-                      {selectedBook.examCategory}
-                    </span>
-                  )}
-                  {selectedBook.language && (
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                      {selectedBook.language}
-                    </span>
-                  )}
+            <div className="grid grid-cols-1 sm:grid-cols-[240px_minmax(0,1fr)]">
+              {/* Left Wooden Display Pedestal */}
+              <div
+                className="flex flex-col items-center justify-center p-6"
+                style={{ background: 'radial-gradient(circle at 50% 35%, #59321D 0%, #32190F 100%)' }}
+              >
+                <div className="relative h-64 w-44">
+                  <div
+                    style={{ backgroundColor: getSubjectTheme(selectedBook.subject).spine }}
+                    className="absolute inset-y-0 left-0 w-3.5 rounded-l-md border-r border-black/30"
+                  />
+                  <div className="relative ml-3 h-full w-[calc(100%-12px)] overflow-hidden rounded-r-xl rounded-l-xs border border-[#E6C068]/60 bg-white shadow-[0_20px_40px_rgba(0,0,0,0.65)]">
+                    <StudentBookCover book={selectedBook} />
+                  </div>
                 </div>
+                <div className="mt-3 h-3 w-48 rounded-full bg-gradient-to-b from-[#C78440] to-[#6B3A14] shadow-lg" />
+              </div>
 
-                <div>
-                  <h3 className="text-lg font-black text-[#101B3F]">{selectedBook.title}</h3>
-                  <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
-                    <User className="h-3.5 w-3.5 text-[#7C3AED]" /> {selectedBook.authorName}
+              {/* Right Details */}
+              <div className="flex flex-col justify-between p-6">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5 pr-8">
+                    <span className="rounded-full bg-[#FFF4D8] border border-[#D4AF37]/60 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#59321D]">
+                      {selectedBook.subject}
+                    </span>
+                    {selectedBook.examCategory && (
+                      <span className="rounded-full bg-[#F2E9DB] px-2.5 py-0.5 text-[10.5px] font-bold text-[#59321D]">
+                        {selectedBook.examCategory}
+                      </span>
+                    )}
+                    {selectedBook.language && (
+                      <span className="rounded-full bg-[#F2E9DB] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#59321D]">
+                        {selectedBook.language}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3 className="font-serif text-xl font-black text-[#32190F]">{selectedBook.title}</h3>
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[#59321D]/80">
+                      <User className="h-3.5 w-3.5 text-[#A66B38]" /> {selectedBook.authorName} · {channelName}
+                    </p>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-[#59321D]/90">
+                    {selectedBook.description || `Digital study material published by ${channelName}.`}
                   </p>
+
+                  <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-[#59321D]">
+                    {selectedBook.pageCount > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-[#E5D5B7] bg-white px-2.5 py-1">
+                        <FileText className="h-3.5 w-3.5 text-[#A66B38]" /> {selectedBook.pageCount} pages
+                      </span>
+                    )}
+                    {selectedBook.sizeBytes ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-[#E5D5B7] bg-white px-2.5 py-1">
+                        {formatBytes(selectedBook.sizeBytes)}
+                      </span>
+                    ) : null}
+                    {selectedBook.updatedAt && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-[#E5D5B7] bg-white px-2.5 py-1">
+                        Updated {formatDateShort(selectedBook.updatedAt)}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-[#E5D5B7] bg-white px-2.5 py-1">
+                      {selectedBook.allowPrint ? (
+                        <Printer className="h-3.5 w-3.5 text-[#075E42]" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5 text-[#A66B38]" />
+                      )}
+                      {selectedBook.allowPrint ? 'Print Allowed' : 'Protected Flipbook'}
+                    </span>
+                  </div>
                 </div>
 
-                <p className="text-xs leading-relaxed text-slate-600">
-                  {selectedBook.description || `Digital study material published by ${channelName}.`}
-                </p>
-
-                <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
-                  {selectedBook.pageCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F7F8FC] border border-[#E5E7EB] px-2.5 py-1">
-                      <FileText className="h-3.5 w-3.5 text-[#7C3AED]" /> {selectedBook.pageCount} pages
-                    </span>
-                  )}
-                  {selectedBook.sizeBytes ? (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#F7F8FC] border border-[#E5E7EB] px-2.5 py-1">
-                      {formatBytes(selectedBook.sizeBytes)}
-                    </span>
-                  ) : null}
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1 text-[#7C3AED]">
-                    <BookOpen className="h-3.5 w-3.5" /> Interactive 3D Flipbook
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#F7F8FC] border border-[#E5E7EB] px-2.5 py-1">
-                    {selectedBook.allowPrint ? <Printer className="h-3.5 w-3.5 text-[#059669]" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />}
-                    {selectedBook.allowPrint ? 'Print Allowed' : 'Read Only'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[#E5E7EB] pt-4">
-                {(() => {
-                  const owned = selectedBook.priceInr === 0 || (selectedBook.rawPdfId ? purchasedSet.has(selectedBook.rawPdfId) : false);
-                  const pending = selectedBook.rawPdfId ? pendingSet.has(selectedBook.rawPdfId) : false;
-                  return (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const target = selectedBook;
-                          setSelectedBook(null);
-                          setReadingBook(target);
-                        }}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] cursor-pointer"
-                      >
-                        <BookOpen className="h-4 w-4" />
-                        {owned ? 'Read Now' : `Preview Sample (${selectedBook.previewPageLimit}p)`}
-                      </button>
-
-                      {!owned && selectedBook.priceInr > 0 && (
+                {/* Action Row */}
+                <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#E5D5B7] pt-4">
+                  {(() => {
+                    const owned =
+                      selectedBook.priceInr === 0 ||
+                      (selectedBook.rawPdfId ? purchasedSet.has(selectedBook.rawPdfId) : false);
+                    const pending = selectedBook.rawPdfId ? pendingSet.has(selectedBook.rawPdfId) : false;
+                    return (
+                      <>
                         <button
                           type="button"
-                          disabled={pending}
                           onClick={() => {
                             const target = selectedBook;
                             setSelectedBook(null);
-                            setPurchaseState('idle');
-                            setPurchaseMsg('');
-                            setUtrInput('');
-                            setPurchaseBook(target);
+                            setReadingBook(target);
                           }}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#059669] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37] bg-[#FFF4D8] px-4 py-2.5 text-xs font-black text-[#32190F] shadow-xs hover:brightness-95 cursor-pointer"
                         >
-                          <ShoppingCart className="h-4 w-4" />
-                          {pending ? 'Verification Pending' : `Buy ₹${selectedBook.priceInr}`}
+                          <BookOpen className="h-4 w-4 text-[#59321D]" />
+                          {owned ? 'Read Full Book' : `Free Preview (${selectedBook.previewPageLimit}p)`}
                         </button>
-                      )}
-                    </>
-                  );
-                })()}
 
-                {onShare && (
-                  <button
-                    type="button"
-                    onClick={() => onShare('PDF Book', window.location.pathname + window.location.search, `Check out "${selectedBook.title}" on ELTNOY PDF Mart`)}
-                    aria-label="Share book"
-                    className="rounded-xl border border-[#E5E7EB] p-2.5 text-slate-600 hover:border-[#7C3AED] hover:text-[#7C3AED] cursor-pointer"
-                  >
-                    <Share2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+                        {!owned && selectedBook.priceInr > 0 && (
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => {
+                              const target = selectedBook;
+                              setSelectedBook(null);
+                              setPurchaseState('idle');
+                              setPurchaseMsg('');
+                              setUtrInput('');
+                              setPurchaseBook(target);
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37] bg-[#075E42] px-4 py-2.5 text-xs font-black text-[#FFF4D8] shadow-sm hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                          >
+                            <ShoppingCart className="h-4 w-4 text-[#FDE68A]" />
+                            {pending ? 'Pending' : `Buy ₹${selectedBook.priceInr}`}
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
 
-      {/* SECURE SERVER-VALIDATED PURCHASE MODAL */}
-      {purchaseBook && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Purchase ${purchaseBook.title}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101B3F]/75 p-4 backdrop-blur-xs"
-          onClick={() => purchaseState !== 'processing' && setPurchaseBook(null)}
-        >
-          <div className="w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#101B3F]">Unlock Full Publication</h3>
-              <button
-                type="button"
-                onClick={() => setPurchaseBook(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+                  {selectedBook.rawPdfId && (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleWishlist(selectedBook)}
+                      aria-label="Toggle wishlist"
+                      className={`rounded-xl border p-2.5 cursor-pointer ${
+                        wishlistSet.has(selectedBook.rawPdfId)
+                          ? 'border-rose-400 bg-rose-50 text-rose-600'
+                          : 'border-[#E5D5B7] bg-white text-[#59321D] hover:text-rose-500'
+                      }`}
+                    >
+                      <Heart
+                        className={`h-4 w-4 ${wishlistSet.has(selectedBook.rawPdfId) ? 'fill-current' : ''}`}
+                      />
+                    </button>
+                  )}
 
-            <div className="mt-3 rounded-xl bg-[#F7F8FC] border border-[#E5E7EB] p-3.5 text-xs">
-              <p className="font-extrabold text-[#172033]">{purchaseBook.title}</p>
-              <p className="mt-0.5 text-slate-500">by {purchaseBook.authorName}</p>
-              <p className="mt-2 text-base font-black text-[#059669]">₹{purchaseBook.priceInr}</p>
-            </div>
-
-            {purchaseState === 'success' ? (
-              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
-                <CheckCircle2 className="mx-auto h-8 w-8 text-[#059669]" />
-                <p className="mt-2 text-xs font-bold text-[#059669]">{purchaseMsg}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = purchaseBook;
-                    setPurchaseBook(null);
-                    setReadingBook(target);
-                  }}
-                  className="mt-3 w-full rounded-xl bg-[#7C3AED] py-2 text-xs font-extrabold text-white cursor-pointer"
-                >
-                  Open Full Flipbook
-                </button>
-              </div>
-            ) : purchaseState === 'pending' ? (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-center">
-                <Clock className="mx-auto h-8 w-8 text-amber-600" />
-                <p className="mt-2 text-xs font-bold text-amber-800">{purchaseMsg}</p>
-                <button
-                  type="button"
-                  onClick={() => setPurchaseBook(null)}
-                  className="mt-3 w-full rounded-xl bg-[#101B3F] py-2 text-xs font-bold text-white cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F7F8FC] p-1 border border-[#E5E7EB]">
-                  <button
-                    type="button"
-                    onClick={() => setPurchaseMethod('razorpay')}
-                    className={`rounded-lg py-1.5 text-xs font-bold cursor-pointer ${
-                      purchaseMethod === 'razorpay' ? 'bg-white text-[#7C3AED] shadow-2xs' : 'text-slate-600'
-                    }`}
-                  >
-                    Instant Checkout
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPurchaseMethod('upi_utr')}
-                    className={`rounded-lg py-1.5 text-xs font-bold cursor-pointer ${
-                      purchaseMethod === 'upi_utr' ? 'bg-white text-[#7C3AED] shadow-2xs' : 'text-slate-600'
-                    }`}
-                  >
-                    UPI / UTR Verify
-                  </button>
+                  {onShare && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onShare(
+                          'PDF Book',
+                          window.location.pathname + window.location.search,
+                          `Check out "${selectedBook.title}" on ELTNOY Digital Bookstore`,
+                        )
+                      }
+                      aria-label="Share book"
+                      className="rounded-xl border border-[#E5D5B7] bg-white p-2.5 text-[#59321D] hover:border-[#D4AF37] cursor-pointer"
+                    >
+                      <Share2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
+              </div>
+            </div>
 
-                {purchaseMethod === 'upi_utr' && (
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600">UPI Transaction / UTR Reference *</label>
-                    <input
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value)}
-                      placeholder="Enter 12-digit UTR number"
-                      className="mt-1 w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs focus:border-[#7C3AED] focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                {purchaseState === 'error' && purchaseMsg && (
-                  <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{purchaseMsg}</span>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={purchaseState === 'processing'}
-                  onClick={() => void handleConfirmPurchase()}
-                  className="w-full rounded-xl bg-[#7C3AED] py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#6D28D9] disabled:opacity-50 cursor-pointer"
-                >
-                  {purchaseState === 'processing'
-                    ? 'Verifying with Server…'
-                    : purchaseMethod === 'razorpay'
-                      ? `Pay ₹${purchaseBook.priceInr} Securely`
-                      : `Submit UTR for ₹${purchaseBook.priceInr}`}
-                </button>
-                <p className="text-center text-[10.5px] text-slate-400">
-                  Access is granted only after server-side payment verification.
+            {/* Related Books Strip */}
+            {relatedBooks.length > 0 && (
+              <div className="border-t border-[#E5D5B7] bg-[#F5EFE4] px-6 py-4">
+                <p className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-[#59321D]">
+                  More in {selectedBook.subject}
                 </p>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {relatedBooks.map((rb) => (
+                    <button
+                      key={rb.id}
+                      type="button"
+                      onClick={() => setSelectedBook(rb)}
+                      className="flex items-center gap-2 rounded-xl border border-[#E5D5B7] bg-white p-2 text-left transition hover:border-[#D4AF37] cursor-pointer"
+                    >
+                      <div className="h-12 w-9 shrink-0 overflow-hidden rounded">
+                        <StudentBookCover book={rb} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="line-clamp-2 text-[11px] font-bold text-[#32190F]">{rb.title}</p>
+                        <p className="text-[10px] font-extrabold text-[#075E42]">
+                          {rb.priceInr > 0 ? `₹${rb.priceInr}` : 'Free'}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* INTEGRATED FLIPBOOK READER */}
+      {/* ==================== SERVER-VALIDATED PURCHASE MODAL ==================== */}
+      {purchaseBook && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Purchase ${purchaseBook.title}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => purchaseState !== 'processing' && setPurchaseBook(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-[22px] border-2 border-[#D4AF37] bg-[#FAF7F2] text-[#32190F] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="flex items-center justify-between px-5 py-3.5 text-[#FFF4D8]"
+              style={{ background: 'linear-gradient(90deg, #32190F 0%, #59321D 100%)' }}
+            >
+              <h3 className="font-serif text-base font-black">Unlock Full Publication</h3>
+              <button
+                type="button"
+                onClick={() => setPurchaseBook(null)}
+                className="rounded-full p-1 text-[#FDE68A] hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5">
+              <div className="rounded-xl border border-[#E5D5B7] bg-white p-3.5 text-xs">
+                <p className="font-extrabold text-[#32190F]">{purchaseBook.title}</p>
+                <p className="mt-0.5 text-[#59321D]/75">by {purchaseBook.authorName}</p>
+                <p className="mt-2 text-lg font-black text-[#075E42]">₹{purchaseBook.priceInr}</p>
+              </div>
+
+              {purchaseState === 'success' ? (
+                <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
+                  <CheckCircle2 className="mx-auto h-8 w-8 text-[#075E42]" />
+                  <p className="mt-2 text-xs font-bold text-[#075E42]">{purchaseMsg}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = purchaseBook;
+                      setPurchaseBook(null);
+                      setReadingBook(target);
+                    }}
+                    className="mt-3 w-full rounded-xl bg-[#075E42] py-2.5 text-xs font-extrabold text-[#FFF4D8] cursor-pointer"
+                  >
+                    Open Full Flipbook
+                  </button>
+                </div>
+              ) : purchaseState === 'pending' ? (
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-center">
+                  <Clock className="mx-auto h-8 w-8 text-amber-700" />
+                  <p className="mt-2 text-xs font-bold text-amber-900">{purchaseMsg}</p>
+                  <button
+                    type="button"
+                    onClick={() => setPurchaseBook(null)}
+                    className="mt-3 w-full rounded-xl bg-[#32190F] py-2 text-xs font-bold text-[#FFF4D8] cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5D5B7] bg-[#F2E9DB] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setPurchaseMethod('razorpay')}
+                      className={`rounded-lg py-1.5 text-xs font-bold cursor-pointer ${
+                        purchaseMethod === 'razorpay' ? 'bg-white text-[#32190F] shadow-2xs' : 'text-[#59321D]/75'
+                      }`}
+                    >
+                      Razorpay Checkout
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPurchaseMethod('upi_utr')}
+                      className={`rounded-lg py-1.5 text-xs font-bold cursor-pointer ${
+                        purchaseMethod === 'upi_utr' ? 'bg-white text-[#32190F] shadow-2xs' : 'text-[#59321D]/75'
+                      }`}
+                    >
+                      UPI / UTR Verify
+                    </button>
+                  </div>
+
+                  {purchaseMethod === 'upi_utr' && (
+                    <div>
+                      <label className="text-[11px] font-bold text-[#59321D]">
+                        UPI Transaction / UTR Reference *
+                      </label>
+                      <input
+                        value={utrInput}
+                        onChange={(e) => setUtrInput(e.target.value)}
+                        placeholder="Enter 12-digit UTR number"
+                        className="mt-1 w-full rounded-xl border border-[#D8C6A8] bg-white px-3 py-2 text-xs text-[#32190F] focus:border-[#A66B38] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {purchaseState === 'error' && purchaseMsg && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{purchaseMsg}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={purchaseState === 'processing'}
+                    onClick={() => void handleConfirmPurchase()}
+                    className="w-full rounded-xl border border-[#D4AF37] bg-gradient-to-b from-[#0A7D58] to-[#064A34] py-2.5 text-xs font-black text-[#FFF4D8] shadow-md hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                  >
+                    {purchaseState === 'processing'
+                      ? 'Verifying with Server…'
+                      : purchaseMethod === 'razorpay'
+                        ? `Pay ₹${purchaseBook.priceInr} Securely`
+                        : `Submit UTR for ₹${purchaseBook.priceInr}`}
+                  </button>
+                  <p className="text-center text-[10.5px] text-[#59321D]/70">
+                    Access unlocks only after server-side payment verification.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== INTEGRATED OPEN-BOOK FLIPBOOK READER ==================== */}
       {readingBook && (
         <PdfFlipbookReader
           pdfId={readingBook.rawPdfId}
