@@ -10,10 +10,6 @@ services:
       ELTNOY_LIVE_STREAM_SECRET: ${ELTNOY_LIVE_STREAM_SECRET:-}
       ELTNOY_LIVE_RTMP_HOST: ${ELTNOY_LIVE_RTMP_HOST:-eltnoy.com}
 
-  nginx_public:
-    volumes:
-      - ./deploy/mediamtx/nginx-live-locations.conf:/etc/nginx/includes/live-locations.conf:ro
-
   mediamtx:
     image: bluenviron/mediamtx:1.11.3
     restart: unless-stopped

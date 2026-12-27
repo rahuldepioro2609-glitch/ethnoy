@@ -13,12 +13,14 @@ import {
   ChevronRight,
   Clock,
   CloudUpload,
+  Copy,
   Eye,
   EyeOff,
   FileText,
   Film,
   FolderOpen,
   HelpCircle,
+  KeyRound,
   Layers,
   ListChecks,
   Maximize2,
@@ -36,7 +38,9 @@ import {
   Plus,
   Radio,
   RotateCcw,
+  Server,
   Share2,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Square,
@@ -45,6 +49,7 @@ import {
   Video,
   VideoOff,
   Wand2,
+  Wifi,
   Youtube,
 } from 'lucide-react';
 import {
@@ -199,6 +204,240 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   const autoAdvanceLockRef = useRef(false);
   const chromaCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Direct Eltnoy Live Server (MediaMTX WebRTC WHIP) + Optional YouTube Live state
+  const [broadcastMode, setBroadcastMode] = useState<'eltnoy_server' | 'youtube_optional'>('eltnoy_server');
+  const [broadcastSource, setBroadcastSource] = useState<'camera' | 'screen'>('camera');
+  const [serverStreamStatus, setServerStreamStatus] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+  const [serverStreamError, setServerStreamError] = useState<string | null>(null);
+  const [serverLiveSeconds, setServerLiveSeconds] = useState(0);
+  const [obsCredentials, setObsCredentials] = useState<{ rtmpServerUrl: string; rtmpStreamKey: string; expiresAt: string } | null>(null);
+  const [showObsPanel, setShowObsPanel] = useState(false);
+  const [loadingObsKey, setLoadingObsKey] = useState(false);
+  const [copiedField, setCopiedField] = useState<'url' | 'key' | null>(null);
+  const [youtubeOptionalUrl, setYoutubeOptionalUrl] = useState('');
+  const whipPcRef = useRef<RTCPeerConnection | null>(null);
+  const ownBroadcastStreamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    setYoutubeOptionalUrl(activeSession?.youtubeUrl ?? '');
+  }, [activeSession?.id, activeSession?.youtubeUrl]);
+
+  useEffect(() => {
+    if (serverStreamStatus !== 'live') return;
+    const id = window.setInterval(() => {
+      setServerLiveSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [serverStreamStatus]);
+
+  const stopDirectServerBroadcast = (alsoEndSession = false) => {
+    try {
+      whipPcRef.current?.close();
+    } catch {
+      // ignore close errors
+    }
+    whipPcRef.current = null;
+    if (ownBroadcastStreamRef.current) {
+      for (const track of ownBroadcastStreamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      }
+      ownBroadcastStreamRef.current = null;
+    }
+    setServerStreamStatus('idle');
+    setServerLiveSeconds(0);
+    if (alsoEndSession && activeSession?.status === 'live') {
+      onEndSession();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      try {
+        whipPcRef.current?.close();
+      } catch {
+        // ignore
+      }
+      if (ownBroadcastStreamRef.current) {
+        for (const track of ownBroadcastStreamRef.current.getTracks()) {
+          try {
+            track.stop();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+  }, []);
+
+  const fetchBroadcastToken = async (sessionId: string) => {
+    const res = await fetch(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(sessionId)}/broadcast-token`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      whipUrl?: string;
+      rtmpServerUrl?: string;
+      rtmpStreamKey?: string;
+      expiresAt?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.whipUrl) {
+      throw new Error(data.error || `Unable to initialize live broadcast (${res.status}).`);
+    }
+    return {
+      whipUrl: data.whipUrl,
+      rtmpServerUrl: data.rtmpServerUrl ?? '',
+      rtmpStreamKey: data.rtmpStreamKey ?? '',
+      expiresAt: data.expiresAt ?? '',
+    };
+  };
+
+  const startDirectServerBroadcast = async (sourceOverride?: 'camera' | 'screen') => {
+    if (!activeSession) {
+      onNotify?.('err', 'Select or create a session first to go live.');
+      return;
+    }
+    const source = sourceOverride ?? broadcastSource;
+    setServerStreamError(null);
+    setServerStreamStatus('connecting');
+    try {
+      const tokenData = await fetchBroadcastToken(activeSession.id);
+      setObsCredentials({
+        rtmpServerUrl: tokenData.rtmpServerUrl,
+        rtmpStreamKey: tokenData.rtmpStreamKey,
+        expiresAt: tokenData.expiresAt,
+      });
+
+      let mediaStream: MediaStream;
+      if (source === 'screen') {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 20, max: 30 } },
+          audio: true,
+        });
+        try {
+          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          for (const t of micStream.getAudioTracks()) displayStream.addTrack(t);
+        } catch {
+          // Proceed with display audio or silent screen share
+        }
+        mediaStream = displayStream;
+        ownBroadcastStreamRef.current = displayStream;
+      } else if (webcamStream && webcamStream.getTracks().some((t) => t.readyState === 'live')) {
+        mediaStream = webcamStream;
+      } else {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } },
+          audio: true,
+        });
+        mediaStream = camStream;
+        ownBroadcastStreamRef.current = camStream;
+      }
+
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      });
+      whipPcRef.current = pc;
+
+      for (const track of mediaStream.getTracks()) {
+        const sender = pc.addTrack(track, mediaStream);
+        if (track.kind === 'video') {
+          try {
+            const params = sender.getParameters();
+            if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+            params.encodings[0].maxBitrate = 750_000;
+            await sender.setParameters(params);
+          } catch {
+            // Some browsers restrict bitrate parameters before negotiation
+          }
+        }
+      }
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+          setServerStreamError('Connection interrupted. Click Start Direct Server Live to reconnect.');
+          setServerStreamStatus('error');
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      await new Promise<void>((resolve) => {
+        if (pc.iceGatheringState === 'complete') {
+          resolve();
+          return;
+        }
+        const timeout = window.setTimeout(resolve, 2000);
+        pc.onicegatheringstatechange = () => {
+          if (pc.iceGatheringState === 'complete') {
+            window.clearTimeout(timeout);
+            resolve();
+          }
+        };
+      });
+
+      const localSdp = pc.localDescription?.sdp || offer.sdp || '';
+      const whipResp = await fetch(tokenData.whipUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: localSdp,
+      });
+      if (!whipResp.ok) {
+        const errText = await whipResp.text().catch(() => '');
+        throw new Error(errText || `Live server rejected stream (${whipResp.status}).`);
+      }
+      const answerSdp = await whipResp.text();
+      await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+
+      setServerLiveSeconds(0);
+      setServerStreamStatus('live');
+      if (activeSession.status !== 'live') {
+        onGoLive(activeSession.id);
+      }
+      onNotify?.('ok', 'You are now LIVE on Eltnoy Direct Server (Low-Latency LMS).');
+    } catch (err) {
+      stopDirectServerBroadcast(false);
+      const msg = err instanceof Error ? err.message : 'Unable to start direct server broadcast.';
+      setServerStreamError(msg);
+      setServerStreamStatus('error');
+      onNotify?.('err', msg);
+    }
+  };
+
+  const handleLoadObsCredentials = async () => {
+    if (!activeSession) return;
+    if (showObsPanel && obsCredentials) {
+      setShowObsPanel(false);
+      return;
+    }
+    setLoadingObsKey(true);
+    try {
+      const tokenData = await fetchBroadcastToken(activeSession.id);
+      setObsCredentials({
+        rtmpServerUrl: tokenData.rtmpServerUrl,
+        rtmpStreamKey: tokenData.rtmpStreamKey,
+        expiresAt: tokenData.expiresAt,
+      });
+      setShowObsPanel(true);
+    } catch (err) {
+      onNotify?.('err', err instanceof Error ? err.message : 'Failed to generate OBS stream key.');
+    } finally {
+      setLoadingObsKey(false);
+    }
+  };
+
+  const copyStudioField = (field: 'url' | 'key', value: string) => {
+    void navigator.clipboard.writeText(value);
+    setCopiedField(field);
+    window.setTimeout(() => setCopiedField(null), 1800);
+  };
+
   // Reset auto-advance lock whenever timeLeft rises above 0
   useEffect(() => {
     if (timeLeft > 0) {
@@ -345,7 +584,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
               </span>
             </div>
             <p className="truncate text-[10.5px] font-medium text-purple-200/70">
-              Record Locally · Live on YouTube · Multi-Source · MCQ Studio · Instant Student Sync
+              Direct Eltnoy Live Server · Optional YouTube Live · Instant Student Sync · Auto-Recording
             </p>
           </div>
         </div>
@@ -381,27 +620,40 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
             <BarChart3 className="h-3.5 w-3.5 text-emerald-400" /> Analytics
           </button>
 
-          {activeSession && activeSession.status !== 'live' && (
+          {activeSession && serverStreamStatus !== 'live' && activeSession.status !== 'live' && (
             <button
               type="button"
-              onClick={() => onGoLive(activeSession.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white shadow-[0_0_14px_rgba(225,29,72,0.5)] hover:bg-rose-500 cursor-pointer"
+              disabled={serverStreamStatus === 'connecting'}
+              onClick={() => {
+                if (broadcastMode === 'eltnoy_server') {
+                  void startDirectServerBroadcast();
+                } else {
+                  onGoLive(activeSession.id);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3.5 py-1.5 text-[11px] font-black text-white shadow-[0_0_16px_rgba(225,29,72,0.55)] hover:brightness-110 disabled:opacity-60 cursor-pointer"
             >
-              <Youtube className="h-3.5 w-3.5" /> Go Live
+              {broadcastMode === 'eltnoy_server' ? <Radio className="h-3.5 w-3.5" /> : <Youtube className="h-3.5 w-3.5" />}
+              {serverStreamStatus === 'connecting'
+                ? 'Connecting...'
+                : broadcastMode === 'eltnoy_server'
+                  ? 'Go Live · Eltnoy Server'
+                  : 'Go Live · YouTube'}
             </button>
           )}
 
-          {activeSession && activeSession.status === 'live' && (
+          {activeSession && (activeSession.status === 'live' || serverStreamStatus === 'live') && (
             <button
               type="button"
               onClick={() => {
-                if (window.confirm('End this live class and auto-publish its Test Series?')) {
-                  onEndSession();
+                if (window.confirm('End this live broadcast and auto-publish its Test Series?')) {
+                  stopDirectServerBroadcast(true);
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/60 bg-rose-600/90 px-3 py-1.5 text-[11px] font-black text-white shadow-[0_0_14px_rgba(225,29,72,0.5)] hover:bg-rose-500 cursor-pointer"
             >
-              <Square className="h-3 w-3 fill-current" /> End Live
+              <Square className="h-3 w-3 fill-current" />
+              {serverStreamStatus === 'live' ? `End Broadcast (${formatTimerMMSS(serverLiveSeconds)})` : 'End Live'}
             </button>
           )}
 
@@ -650,19 +902,21 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                     </span>
                     <span
                       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-black uppercase tracking-wider ${
-                        activeSession.status === 'live'
+                        serverStreamStatus === 'live' || activeSession.status === 'live'
                           ? 'bg-rose-600 text-white shadow-[0_0_16px_rgba(225,29,72,0.75)]'
                           : activeSession.status === 'ended'
                             ? 'bg-slate-600 text-slate-100'
                             : 'bg-amber-500 text-slate-950'
                       }`}
                     >
-                      {activeSession.status === 'live' && <Radio className="h-3 w-3 animate-pulse" />}
-                      {activeSession.status === 'live'
-                        ? 'LIVE ON AIR'
-                        : activeSession.status === 'ended'
-                          ? 'CLASS ENDED'
-                          : 'PREVIEW MODE'}
+                      {(serverStreamStatus === 'live' || activeSession.status === 'live') && <Radio className="h-3 w-3 animate-pulse" />}
+                      {serverStreamStatus === 'live'
+                        ? `LIVE ON AIR · ${formatTimerMMSS(serverLiveSeconds)}`
+                        : activeSession.status === 'live'
+                          ? 'LIVE ON AIR'
+                          : activeSession.status === 'ended'
+                            ? 'CLASS ENDED'
+                            : 'PREVIEW MODE'}
                     </span>
                     {layoutMode === 'presentation' && (
                       <button
@@ -1284,8 +1538,181 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
               </div>
             </div>
 
-            {/* RIGHT 3 COLS: 5 DARK GLASS STUDIO CONTROL CARDS */}
+            {/* RIGHT 3 COLS: DARK GLASS STUDIO CONTROL CARDS */}
             <div className="space-y-3 xl:col-span-3">
+              {/* 0. Direct Broadcast Engine (Eltnoy Server Default + Optional YouTube) */}
+              <div className="rounded-2xl border border-fuchsia-500/35 bg-gradient-to-b from-[#1B0E3B]/95 to-[#120929]/95 p-3.5 shadow-[0_0_24px_rgba(139,92,246,0.18)]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
+                    <Server className="h-3.5 w-3.5 text-fuchsia-400" /> Broadcast Engine
+                  </h3>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                      serverStreamStatus === 'live'
+                        ? 'border border-emerald-400/40 bg-emerald-500/25 text-emerald-300'
+                        : 'border border-purple-400/30 bg-purple-500/20 text-purple-200'
+                    }`}
+                  >
+                    <Wifi className="h-2.5 w-2.5" />
+                    {serverStreamStatus === 'live' ? 'Direct Live' : broadcastMode === 'eltnoy_server' ? 'LMS Server' : 'YouTube Opt.'}
+                  </span>
+                </div>
+
+                {/* Mode Switcher: Eltnoy Direct Server vs Optional YouTube Live */}
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl border border-purple-400/20 bg-black/30 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBroadcastMode('eltnoy_server')}
+                    className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                      broadcastMode === 'eltnoy_server'
+                        ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] text-white shadow-xs'
+                        : 'text-purple-200/75 hover:text-white'
+                    }`}
+                  >
+                    <Radio className="h-3 w-3" /> Eltnoy Server
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBroadcastMode('youtube_optional')}
+                    className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                      broadcastMode === 'youtube_optional'
+                        ? 'bg-rose-600 text-white shadow-xs'
+                        : 'text-purple-200/75 hover:text-white'
+                    }`}
+                  >
+                    <Youtube className="h-3 w-3" /> YouTube (Opt.)
+                  </button>
+                </div>
+
+                {broadcastMode === 'eltnoy_server' ? (
+                  <div className="mt-2.5 space-y-2">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={serverStreamStatus === 'live'}
+                        onClick={() => setBroadcastSource('camera')}
+                        className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                          broadcastSource === 'camera'
+                            ? 'border-purple-400/70 bg-purple-500/25 text-white'
+                            : 'border-purple-400/15 bg-white/5 text-purple-200/75 hover:text-white'
+                        }`}
+                      >
+                        <Camera className="h-3 w-3" /> Camera + Mic
+                      </button>
+                      <button
+                        type="button"
+                        disabled={serverStreamStatus === 'live'}
+                        onClick={() => setBroadcastSource('screen')}
+                        className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                          broadcastSource === 'screen'
+                            ? 'border-purple-400/70 bg-purple-500/25 text-white'
+                            : 'border-purple-400/15 bg-white/5 text-purple-200/75 hover:text-white'
+                        }`}
+                      >
+                        <Monitor className="h-3 w-3" /> Screen Share
+                      </button>
+                    </div>
+
+                    {serverStreamStatus !== 'live' ? (
+                      <button
+                        type="button"
+                        disabled={serverStreamStatus === 'connecting'}
+                        onClick={() => void startDirectServerBroadcast()}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 via-fuchsia-600 to-purple-600 px-3 py-2 text-[11px] font-black text-white shadow-[0_0_16px_rgba(217,70,239,0.4)] hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                      >
+                        <Radio className="h-3.5 w-3.5" />
+                        {serverStreamStatus === 'connecting' ? 'Connecting to Eltnoy Server...' : 'Start Direct Server Live'}
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200">
+                          <span className="inline-flex items-center gap-1">
+                            <ShieldCheck className="h-3 w-3 text-emerald-400" /> LMS Gated · 480p HD
+                          </span>
+                          <span className="font-mono text-emerald-300">{formatTimerMMSS(serverLiveSeconds)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => stopDirectServerBroadcast(false)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-600/85 px-3 py-1.5 text-[11px] font-black text-white hover:bg-rose-500 cursor-pointer"
+                        >
+                          <Square className="h-3 w-3 fill-current" /> Stop Server Stream
+                        </button>
+                      </div>
+                    )}
+
+                    {serverStreamError && (
+                      <p className="rounded-lg border border-rose-400/30 bg-rose-950/50 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200">
+                        {serverStreamError}
+                      </p>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadObsCredentials()}
+                      className="flex w-full items-center justify-between rounded-lg border border-purple-400/20 bg-white/5 px-2.5 py-1.5 text-[10px] font-bold text-purple-200 hover:bg-purple-500/15 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <KeyRound className="h-3 w-3 text-purple-300" /> OBS Studio / Digital Board Key
+                      </span>
+                      <span className="text-[9.5px] text-purple-300">{loadingObsKey ? '...' : showObsPanel ? 'Hide' : 'Show'}</span>
+                    </button>
+
+                    {showObsPanel && obsCredentials && (
+                      <div className="space-y-1.5 rounded-xl border border-purple-400/25 bg-black/40 p-2.5 text-[10px]">
+                        <div>
+                          <div className="flex items-center justify-between text-purple-300">
+                            <span className="font-bold">RTMP Server</span>
+                            <button
+                              type="button"
+                              onClick={() => copyStudioField('url', obsCredentials.rtmpServerUrl)}
+                              className="inline-flex items-center gap-1 text-[9.5px] font-bold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                            >
+                              <Copy className="h-2.5 w-2.5" /> {copiedField === 'url' ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[9.5px] text-purple-100">{obsCredentials.rtmpServerUrl}</p>
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between text-purple-300">
+                            <span className="font-bold">Stream Key (Signed)</span>
+                            <button
+                              type="button"
+                              onClick={() => copyStudioField('key', obsCredentials.rtmpStreamKey)}
+                              className="inline-flex items-center gap-1 text-[9.5px] font-bold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                            >
+                              <Copy className="h-2.5 w-2.5" /> {copiedField === 'key' ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[9.5px] text-purple-100">••••••••••••••••••••••••</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mt-2.5 space-y-2">
+                    <p className="text-[10px] leading-relaxed text-purple-200/80">
+                      Optional YouTube Live mode for academies streaming to open/public YouTube audiences.
+                    </p>
+                    <input
+                      type="url"
+                      value={youtubeOptionalUrl}
+                      onChange={(e) => setYoutubeOptionalUrl(e.target.value)}
+                      placeholder="https://youtube.com/live/..."
+                      className="w-full rounded-xl border border-purple-400/25 bg-black/35 px-2.5 py-1.5 text-[10.5px] text-white placeholder:text-purple-300/45 focus:border-rose-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onGoLive(activeSession.id)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-[11px] font-black text-white hover:bg-rose-500 cursor-pointer"
+                    >
+                      <Youtube className="h-3.5 w-3.5" />
+                      {activeSession.status === 'live' ? 'YouTube Class is Live' : 'Go Live via YouTube'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* 1. MCQ Background */}
               <div className="rounded-2xl border border-purple-500/25 bg-[#130A2B]/90 p-3.5">
                 <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
