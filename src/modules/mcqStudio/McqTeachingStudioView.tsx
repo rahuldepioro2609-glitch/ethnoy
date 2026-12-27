@@ -2236,7 +2236,24 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                     />
                     <button
                       type="button"
-                      onClick={() => onGoLive(activeSession.id)}
+                      onClick={() => {
+                        void (async () => {
+                          const trimmedUrl = youtubeOptionalUrl.trim();
+                          if (trimmedUrl && trimmedUrl !== (activeSession.youtubeUrl || '')) {
+                            try {
+                              await fetch(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(activeSession.id)}`, {
+                                method: 'PATCH',
+                                credentials: 'include',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ streamMode: 'youtube', youtubeUrl: trimmedUrl }),
+                              });
+                            } catch {
+                              // Continue to go live check below
+                            }
+                          }
+                          await onGoLive(activeSession.id);
+                        })();
+                      }}
                       className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-[11px] font-black text-white hover:bg-rose-500 cursor-pointer"
                     >
                       <Youtube className="h-3.5 w-3.5" />

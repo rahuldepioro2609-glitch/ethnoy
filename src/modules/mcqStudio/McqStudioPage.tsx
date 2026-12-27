@@ -2042,6 +2042,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       notify('err', 'Enter PDF title and link.');
       return;
     }
+    const rawUrl = noteUrl.trim();
+    const resolvedFileUrl = rawUrl.startsWith('/') ? `${window.location.origin}${rawUrl}` : rawUrl;
     try {
       const res = await apiRequest<{ note: McqNoteItem }>(
         `/api/mcq-studio/sessions/${encodeURIComponent(activeSession.id)}/notes`,
@@ -2049,7 +2051,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           method: 'POST',
           body: JSON.stringify({
             title: noteTitle.trim(),
-            fileUrl: noteUrl.trim(),
+            fileUrl: resolvedFileUrl,
             priceInr: Number(notePriceInr) || 0,
           }),
         },
