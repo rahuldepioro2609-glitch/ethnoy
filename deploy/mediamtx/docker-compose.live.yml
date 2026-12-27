@@ -1,9 +1,19 @@
 # ELTNOY Self-Hosted LMS Live Streaming Overlay (MediaMTX)
 # Usage on VPS alongside core docker-compose.yml:
 #   docker compose -p eltnoy-production --env-file /etc/eltnoy/.env.production \
-#     -f docker-compose.yml -f deploy/mediamtx/docker-compose.live.yml up -d mediamtx
+#     -f docker-compose.yml -f deploy/mediamtx/docker-compose.live.yml \
+#     up -d --no-deps api_public api_admin mediamtx nginx_public
 
 services:
+  api_public:
+    environment:
+      ELTNOY_LIVE_STREAM_SECRET: ${ELTNOY_LIVE_STREAM_SECRET:-}
+      ELTNOY_LIVE_RTMP_HOST: ${ELTNOY_LIVE_RTMP_HOST:-eltnoy.com}
+
+  nginx_public:
+    volumes:
+      - ./deploy/mediamtx/nginx-live-locations.conf:/etc/nginx/includes/live-locations.conf:ro
+
   mediamtx:
     image: bluenviron/mediamtx:1.11.3
     restart: unless-stopped
@@ -23,5 +33,6 @@ services:
       - "1935:1935/tcp"
     networks:
       - public_app
+      - public_ingress
     depends_on:
       - api_public
