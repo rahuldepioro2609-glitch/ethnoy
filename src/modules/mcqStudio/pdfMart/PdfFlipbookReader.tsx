@@ -32,7 +32,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { McqPdfBookmark } from '../types';
-import { COPY_PROTECTION_HONEST_NOTE, formatBytes, playPageTurnSound } from './pdfMartUtils';
+import { COPY_PROTECTION_HONEST_NOTE, formatBytes, playBookOpenSound, playBookmarkSound, playPageTurnSound } from './pdfMartUtils';
 
 export interface PdfFlipbookReaderProps {
   pdfId?: string;
@@ -255,8 +255,10 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       }) => {
         if (cancelled) return;
         const total = Math.max(0, Number(data.pageCount ?? 0));
-        setHasStoredPdf(Boolean(data.hasStoredPdf && total > 0));
+        const ready = Boolean(data.hasStoredPdf && total > 0);
+        setHasStoredPdf(ready);
         setPageCount(total);
+        if (ready) playBookOpenSound();
         if (typeof data.allowPrint === 'boolean') setResolvedPrintable(data.allowPrint);
         else if (typeof data.isPrintable === 'boolean') setResolvedPrintable(data.isPrintable);
         if (typeof data.allowDownload === 'boolean') setResolvedDownloadable(data.allowDownload);
@@ -348,7 +350,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         }, 580);
       }
       if (clamped !== currentPage && soundEnabled) {
-        playPageTurnSound();
+        playPageTurnSound(dir ?? (clamped > currentPage ? 'next' : 'prev'));
       }
       setCurrentPage(clamped);
       setPageInput(String(clamped));
@@ -473,10 +475,11 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     const el = e.currentTarget;
     const threshold = Math.max(220, el.clientHeight * 0.55);
     const now = Date.now();
-    if (Math.abs(el.scrollTop - lastScrollTopRef.current) >= threshold && now - lastScrollSoundRef.current >= 600) {
+    const deltaY = el.scrollTop - lastScrollTopRef.current;
+    if (Math.abs(deltaY) >= threshold && now - lastScrollSoundRef.current >= 600) {
       lastScrollTopRef.current = el.scrollTop;
       lastScrollSoundRef.current = now;
-      playPageTurnSound();
+      playPageTurnSound(deltaY >= 0 ? 'next' : 'prev');
     }
   };
 
@@ -531,6 +534,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
       setBookmarks(next);
       window.localStorage.setItem(localBookmarksKey(pdfId), JSON.stringify(next));
       setBookmarkLabel('');
+      if (soundEnabled) playBookmarkSound();
       showTempNotice(`Bookmarked Page ${currentPage}`);
     } catch {
       const next = [...bookmarks, optimistic].sort((a, b) => a.pageNumber - b.pageNumber);
@@ -920,7 +924,13 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           {/* Sound Toggle */}
           <button
             type="button"
-            onClick={() => setSoundEnabled((s) => !s)}
+            onClick={() => {
+              setSoundEnabled((s) => {
+                const next = !s;
+                if (next) playBookmarkSound();
+                return next;
+              });
+            }}
             title={soundEnabled ? 'Mute page turn sound' : 'Enable page turn sound'}
             aria-label="Toggle sound"
             className="hidden lg:grid h-8 w-8 place-items-center rounded-xl border border-[#D4AF37]/45 bg-[#221008]/90 text-[#FDE68A] hover:bg-[#3E2012] cursor-pointer"

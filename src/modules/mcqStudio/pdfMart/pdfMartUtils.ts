@@ -163,37 +163,143 @@ export function saveViewMode(mode: PdfMartViewMode): void {
   }
 }
 
-/** Synthesize a soft paper-turn rustle sound using Web Audio API (zero external audio files). */
-export function playPageTurnSound(): void {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
     }
-    const duration = 0.16;
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Synthesize a realistic 2-layer hardcover paper page-turn sound (lift swoosh + soft settle). */
+export function playPageTurnSound(dir: 'next' | 'prev' = 'next'): void {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
     const sampleRate = ctx.sampleRate;
-    const buffer = ctx.createBuffer(1, Math.floor(sampleRate * duration), sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i += 1) {
-      const t = i / data.length;
-      const env = Math.sin(t * Math.PI) * Math.pow(1 - t, 0.35);
-      data[i] = (Math.random() * 2 - 1) * env * 0.28;
+
+    // Layer 1: Warm paper lift & air swoosh (pink-weighted noise)
+    const liftDur = 0.19;
+    const liftLen = Math.floor(sampleRate * liftDur);
+    const liftBuf = ctx.createBuffer(1, liftLen, sampleRate);
+    const liftData = liftBuf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < liftLen; i += 1) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      const pink = (b0 + b1 + b2 + white * 0.18) * 0.7;
+      const t = i / liftLen;
+      const env = Math.pow(Math.sin(t * Math.PI), 1.15) * Math.pow(1 - t * 0.45, 0.7);
+      liftData[i] = pink * env * 0.42;
     }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+
+    const liftSrc = ctx.createBufferSource();
+    liftSrc.buffer = liftBuf;
+    const liftFilter = ctx.createBiquadFilter();
+    liftFilter.type = 'bandpass';
+    liftFilter.frequency.setValueAtTime(dir === 'next' ? 850 : 1050, now);
+    liftFilter.frequency.exponentialRampToValueAtTime(dir === 'next' ? 2550 : 2150, now + liftDur * 0.8);
+    liftFilter.Q.value = 0.75;
+
+    const liftGain = ctx.createGain();
+    liftGain.gain.setValueAtTime(0.9, now);
+    liftSrc.connect(liftFilter);
+    liftFilter.connect(liftGain);
+    liftGain.connect(ctx.destination);
+    liftSrc.start(now);
+
+    // Layer 2: Soft paper settle on open book (~120ms after lift)
+    const settleDur = 0.11;
+    const settleLen = Math.floor(sampleRate * settleDur);
+    const settleBuf = ctx.createBuffer(1, settleLen, sampleRate);
+    const settleData = settleBuf.getChannelData(0);
+    for (let i = 0; i < settleLen; i += 1) {
+      const t = i / settleLen;
+      const env = Math.sin(t * Math.PI) * Math.pow(1 - t, 1.4);
+      settleData[i] = (Math.random() * 2 - 1) * env * 0.22;
+    }
+
+    const settleSrc = ctx.createBufferSource();
+    settleSrc.buffer = settleBuf;
+    const settleFilter = ctx.createBiquadFilter();
+    settleFilter.type = 'lowpass';
+    settleFilter.frequency.setValueAtTime(680, now + 0.12);
+    settleFilter.frequency.exponentialRampToValueAtTime(260, now + 0.12 + settleDur);
+
+    settleSrc.connect(settleFilter);
+    settleFilter.connect(ctx.destination);
+    settleSrc.start(now + 0.12);
+  } catch {
+    // Audio playback blocked or unavailable
+  }
+}
+
+/** Synthesize a warm hardcover book-open rustle when the reader opens. */
+export function playBookOpenSound(): void {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.26;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * Math.pow(1 - t * 0.3, 0.8);
+      data[i] = (Math.random() * 2 - 1) * env * 0.22;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(900, ctx.currentTime);
-    filter.frequency.exponentialRampToValueAtTime(2400, ctx.currentTime + duration * 0.85);
-    filter.Q.value = 0.85;
-    noise.connect(filter);
+    filter.frequency.setValueAtTime(480, now);
+    filter.frequency.exponentialRampToValueAtTime(1450, now + dur * 0.55);
+    filter.frequency.exponentialRampToValueAtTime(620, now + dur);
+    filter.Q.value = 0.9;
+    src.connect(filter);
     filter.connect(ctx.destination);
-    noise.start();
-    noise.onended = () => {
-      void ctx.close().catch(() => {});
-    };
+    src.start(now);
+  } catch {
+    // Audio playback blocked or unavailable
+  }
+}
+
+/** Synthesize a subtle warm acoustic chime for bookmarking or toggling sound ON. */
+export function playBookmarkSound(): void {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [659.25, 880];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.055 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.055 + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + idx * 0.055 + 0.15);
+    });
   } catch {
     // Audio playback blocked or unavailable
   }
