@@ -162,6 +162,9 @@ export const LiveWhiteboardCanvas: React.FC<LiveWhiteboardCanvasProps> = ({
     [activePage.actions, draftAction],
   );
 
+  const redrawRef = useRef(redraw);
+  redrawRef.current = redraw;
+
   useEffect(() => {
     if (!open) return;
     const syncSize = () => {
@@ -170,15 +173,19 @@ export const LiveWhiteboardCanvas: React.FC<LiveWhiteboardCanvasProps> = ({
       if (!canvas || !parent) return;
       const rect = parent.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        canvas.width = Math.round(rect.width);
-        canvas.height = Math.round(rect.height);
-        redraw();
+        const nextW = Math.round(rect.width);
+        const nextH = Math.round(rect.height);
+        if (canvas.width !== nextW || canvas.height !== nextH) {
+          canvas.width = nextW;
+          canvas.height = nextH;
+        }
+        redrawRef.current();
       }
     };
     syncSize();
     window.addEventListener('resize', syncSize);
     return () => window.removeEventListener('resize', syncSize);
-  }, [open, redraw]);
+  }, [open]);
 
   useEffect(() => {
     if (open) redraw();
