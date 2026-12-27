@@ -157,6 +157,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const wheelLockRef = useRef<number>(0);
   const lastScrollSoundRef = useRef<number>(0);
   const lastScrollTopRef = useRef<number>(0);
+  const soundEnabledRef = useRef<boolean>(true);
+  const chapterMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [loadingMeta, setLoadingMeta] = useState(Boolean(pdfId));
   const [loadError, setLoadError] = useState('');
@@ -183,6 +185,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const [chapterMenuOpen, setChapterMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [pageImgError, setPageImgError] = useState<Record<number, boolean>>({});
+  const [pageRetryNonce, setPageRetryNonce] = useState<Record<number, number>>({});
   const [reducedMotion, setReducedMotion] = useState(false);
 
   // Search state
@@ -218,6 +221,21 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   }, []);
 
   useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    if (!chapterMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (chapterMenuRef.current && !chapterMenuRef.current.contains(e.target as Node)) {
+        setChapterMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [chapterMenuOpen]);
+
+  useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -233,6 +251,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     }
     setLoadingMeta(true);
     setLoadError('');
+    setPageImgError({});
+    setPageRetryNonce({});
     fetch(`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/pages`, { credentials: 'include' })
       .then(async (r) => {
         if (!r.ok) {
@@ -258,7 +278,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         const ready = Boolean(data.hasStoredPdf && total > 0);
         setHasStoredPdf(ready);
         setPageCount(total);
-        if (ready) playBookOpenSound();
+        if (ready && soundEnabledRef.current) playBookOpenSound();
         if (typeof data.allowPrint === 'boolean') setResolvedPrintable(data.allowPrint);
         else if (typeof data.isPrintable === 'boolean') setResolvedPrintable(data.isPrintable);
         if (typeof data.allowDownload === 'boolean') setResolvedDownloadable(data.allowDownload);
@@ -277,7 +297,11 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           }
         }
         if (total > 0) {
-          const clamped = Math.max(1, Math.min(total, resumePage));
+          let clamped = Math.max(1, Math.min(total, resumePage));
+          const willUseDouble = window.innerWidth >= 768 && total > 1;
+          if (willUseDouble && clamped % 2 === 0 && clamped > 1) {
+            clamped -= 1;
+          }
           setCurrentPage(clamped);
           setPageInput(String(clamped));
         }
@@ -735,7 +759,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
 
           {/* Chapter / Section Dropdown */}
           {hasStoredPdf && tocItems.length > 0 && (
-            <div className="relative hidden md:block">
+            <div ref={chapterMenuRef} className="relative hidden md:block">
               <button
                 type="button"
                 onClick={() => setChapterMenuOpen((o) => !o)}
@@ -839,7 +863,10 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setSpreadMode('double')}
+                onClick={() => {
+                  setSpreadMode('double');
+                  setCurrentPage((p) => (p % 2 === 0 && p > 1 ? p - 1 : p));
+                }}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                   spreadMode === 'double'
                     ? 'bg-gradient-to-b from-[#FDE68A] to-[#D4AF37] text-[#2B140A] shadow-xs'
@@ -1171,7 +1198,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           onTouchEnd={handleTouchEnd}
           onWheel={handleWheel}
           onScroll={handleMainScroll}
-          className="relative flex flex-1 flex-col items-center justify-center overflow-auto px-2 py-2 sm:px-4"
+          className={`relative flex flex-1 flex-col overflow-auto px-2 py-2 sm:px-4 ${zoom > 100 && readerMode === 'flipbook' ? 'items-start justify-start' : 'items-center justify-center'}`}
         >
           {/* Subtle Wooden Desk Tabletop Horizon Strip at Bottom */}
           <div
@@ -1247,7 +1274,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
               </div>
             ) : (
               /* Realistic Open Hardcover Book on Mahogany Desk */
-              <div className="relative z-10 flex w-full max-w-[98vw] items-center justify-center gap-2 sm:gap-3">
+              <div className={`relative z-10 flex items-center justify-center gap-2 sm:gap-3 ${zoom > 100 ? 'm-auto w-max px-12 py-4' : 'w-full max-w-[98vw]'}`}>
                 {/* Left Golden Circular Arrow */}
                 <button
                   type="button"
@@ -1261,8 +1288,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
 
                 {/* Open Hardcover Book Wrapper */}
                 <div
-                  style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'center center', perspective: '2400px' }}
-                  className="transition-transform duration-200"
+                  style={{ perspective: '2400px' }}
+                  className="transition-all duration-200"
                 >
                   <div
                     key={`${currentPage}-${effectiveSpread}`}
@@ -1345,18 +1372,37 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                               )}
                             </div>
                           ) : pageImgError[pNum] ? (
-                            <div className="flex flex-col items-center justify-center p-8 text-center text-[#59321D]/70">
+                            <div className="flex flex-col items-center justify-center gap-2.5 p-8 text-center text-[#59321D]/80">
                               <FileText className="h-8 w-8" />
-                              <p className="mt-2 text-xs font-bold">Page {pNum} could not be rendered.</p>
+                              <p className="text-xs font-bold">Page {pNum} could not be rendered.</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPageImgError((prev) => ({ ...prev, [pNum]: false }));
+                                  setPageRetryNonce((prev) => ({ ...prev, [pNum]: (prev[pNum] ?? 0) + 1 }));
+                                }}
+                                className="rounded-lg border border-[#D4AF37] bg-[#3A1D10] px-3 py-1 text-[11px] font-bold text-[#FFF4D8] hover:brightness-110 cursor-pointer"
+                              >
+                                Retry Page
+                              </button>
                             </div>
                           ) : (
                             <img
-                              src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}?v=240`}
+                              src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}?v=240${pageRetryNonce[pNum] ? `&r=${pageRetryNonce[pNum]}` : ''}`}
                               alt={`${title} — Page ${pNum}`}
                               draggable={false}
-                              style={{ filter: themeObj.pageFilter }}
+                              style={{
+                                filter: themeObj.pageFilter,
+                                ...(zoom !== 100
+                                  ? {
+                                      height: `${Math.round((effectiveSpread === 'double' && rightPageNum ? 80 : 82) * (zoom / 100))}vh`,
+                                      maxHeight: 'none',
+                                      maxWidth: 'none',
+                                    }
+                                  : {}),
+                              }}
                               onError={() => setPageImgError((prev) => ({ ...prev, [pNum]: true }))}
-                              className={`block w-auto object-contain ${effectiveSpread === 'double' && rightPageNum ? 'max-h-[80vh] max-w-[46vw]' : 'max-h-[82vh] max-w-[92vw]'}`}
+                              className={`block w-auto object-contain ${zoom === 100 ? (effectiveSpread === 'double' && rightPageNum ? 'max-h-[80vh] max-w-[46vw]' : 'max-h-[82vh] max-w-[92vw]') : ''}`}
                             />
                           )}
 

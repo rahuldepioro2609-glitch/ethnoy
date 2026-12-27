@@ -564,9 +564,9 @@ async function compressPdfWithGhostscript(
   // Adaptive quality so 5MB, 10MB, 50MB, 60MB, 100MB+ PDFs shrink dramatically while staying readable.
   const isHuge = originalBytes > 40 * 1024 * 1024;
   const isLarge = originalBytes > 10 * 1024 * 1024;
-  const pdfSetting = isHuge ? '/screen' : '/ebook';
-  const colorDpi = isHuge ? '110' : isLarge ? '125' : '140';
-  const monoDpi = isHuge ? '150' : isLarge ? '180' : '200';
+  const pdfSetting = isHuge ? '/ebook' : '/printer';
+  const colorDpi = isHuge ? '180' : isLarge ? '200' : '240';
+  const monoDpi = isHuge ? '240' : isLarge ? '280' : '300';
 
   const gsArgs = [
     '-sDEVICE=pdfwrite',

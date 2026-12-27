@@ -143,7 +143,8 @@ export function evaluatePdfAccess(input: PdfAccessCheckInput): PdfAccessDecision
   }
   const isFree = Math.max(0, Number(input.pricePaise) || 0) === 0;
   const hasFullAccess = isFree || Boolean(input.hasPaidEntitlement);
-  const previewLimit = Math.max(0, Math.min(50, Math.floor(Number(input.previewPageLimit) || 3)));
+  const parsedLimit = Number(input.previewPageLimit);
+  const previewLimit = Math.max(0, Math.min(50, Math.floor(Number.isFinite(parsedLimit) ? parsedLimit : 3)));
   return {
     canViewMetadata: true,
     hasFullAccess,
@@ -782,6 +783,9 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
       response.setHeader('Content-Length', String(stat.size));
       response.setHeader('Cache-Control', row.is_active && visibility === 'public' ? 'public, max-age=86400' : 'private, no-store');
       const stream = createReadStream(imgPath);
+      response.on('close', () => {
+        if (!stream.destroyed) stream.destroy();
+      });
       stream.on('error', () => { if (!response.headersSent) response.status(404).end(); });
       stream.pipe(response);
     } catch {
