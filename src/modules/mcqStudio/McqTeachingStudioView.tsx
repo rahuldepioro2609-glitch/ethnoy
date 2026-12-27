@@ -190,6 +190,8 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   onNotify,
 }) => {
   const [layoutMode, setLayoutMode] = useState<BroadcastLayoutMode>('mcq-focus');
+  const [camOverlayMode, setCamOverlayMode] = useState<'circle-sm' | 'circle-lg' | 'side-card'>('circle-sm');
+  const [camCorner, setCamCorner] = useState<'bottom-right' | 'top-right' | 'bottom-left'>('bottom-right');
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
   const [autoNext, setAutoNext] = useState(true);
   const [shuffleMode, setShuffleMode] = useState(false);
@@ -930,20 +932,20 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                   </div>
                 </div>
 
-                {/* STAGE CENTER CONTENT (MCQ GLASS CARD + RIGHT CAMERA & QUICK CONTROLS) */}
-                <div className="grid grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-12">
-                  {/* LEFT MCQ QUESTION GLASS CARD */}
+                {/* STAGE CENTER CONTENT (MCQ GLASS CARD + TEACHER CAMERA OVERLAY / SPLIT) */}
+                <div className="relative grid grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-12">
+                  {/* LEFT / FULL MCQ QUESTION GLASS CARD */}
                   {layoutMode !== 'camera-focus' && (
                     <div
                       className={`${
-                        layoutMode === 'presentation'
+                        layoutMode === 'presentation' || camOverlayMode !== 'side-card'
                           ? 'lg:col-span-12'
                           : layoutMode === 'split'
                             ? 'lg:col-span-6'
                             : layoutMode === 'custom'
                               ? 'lg:col-span-8'
                               : 'lg:col-span-7'
-                      } relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-2xl border border-purple-400/50 p-4 sm:p-5 shadow-[0_0_24px_rgba(139,92,246,0.22),inset_0_0_24px_rgba(139,92,246,0.12)] ${innerMcqThemeBg}`}
+                      } relative flex min-h-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-purple-400/50 p-4 sm:p-5 shadow-[0_0_24px_rgba(139,92,246,0.22),inset_0_0_24px_rgba(139,92,246,0.12)] ${innerMcqThemeBg}`}
                     >
                       {/* Subtle Neon Wave Accent at Bottom of Question Card */}
                       {!isLightTheme && (
@@ -1049,11 +1051,11 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                     </div>
                   )}
 
-                  {/* RIGHT CAMERA PANEL + VIEW MODE + QUICK CONTROLS */}
+                  {/* TEACHER CAMERA (PW/UNACADEMY CIRCLE OVERLAY OR SIDE CARD / FULL) + VIEW MODE + QUICK CONTROLS */}
                   {layoutMode !== 'presentation' && (
                     <div
                       className={`${
-                        layoutMode === 'camera-focus'
+                        layoutMode === 'camera-focus' || camOverlayMode !== 'side-card'
                           ? 'lg:col-span-12'
                           : layoutMode === 'split'
                             ? 'lg:col-span-6'
@@ -1062,11 +1064,33 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                               : 'lg:col-span-5'
                       } flex flex-col justify-between gap-2.5`}
                     >
-                      {/* Teacher Camera Preview Box */}
-                      <div className="relative overflow-hidden rounded-2xl border border-purple-400/40 bg-[#140B2E] shadow-lg">
-                        <div className="relative">
+                      {/* Teacher Camera Preview Box — morphs smoothly between Circle (PW/Unacademy), Big Circle, Side Card, and Full Screen without unmounting video */}
+                      <div
+                        className={
+                          layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card'
+                            ? `group absolute z-20 overflow-hidden rounded-full border-[3px] border-fuchsia-400/90 bg-[#140B2E] shadow-[0_0_28px_rgba(217,70,239,0.55)] ring-4 ring-purple-500/25 transition-all duration-200 ${
+                                camOverlayMode === 'circle-lg'
+                                  ? 'h-44 w-44 sm:h-52 sm:w-52'
+                                  : 'h-32 w-32 sm:h-36 sm:w-36'
+                              } ${
+                                camCorner === 'top-right'
+                                  ? 'right-6 top-6'
+                                  : camCorner === 'bottom-left'
+                                    ? 'bottom-20 left-6'
+                                    : 'bottom-20 right-6'
+                              }`
+                            : 'relative overflow-hidden rounded-2xl border border-purple-400/40 bg-[#140B2E] shadow-lg'
+                        }
+                      >
+                        <div className={`relative ${layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card' ? 'h-full w-full' : ''}`}>
                           {webcamStream ? (
-                            <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-[#1A0E3D] via-[#0F172A] to-[#0B061E]">
+                            <div
+                              className={`relative overflow-hidden bg-gradient-to-br from-[#1A0E3D] via-[#0F172A] to-[#0B061E] ${
+                                layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card'
+                                  ? 'h-full w-full'
+                                  : 'aspect-video w-full'
+                              }`}
+                            >
                               <video
                                 ref={webcamVideoRef}
                                 autoPlay
@@ -1084,61 +1108,138 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                               )}
                             </div>
                           ) : (
-                            <TeacherCamChromaBox
-                              academyName={academyName}
-                              academyLogoUrl={myChannel?.logoUrl}
-                            />
+                            <div className={layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card' ? 'flex h-full w-full items-center justify-center' : ''}>
+                              <TeacherCamChromaBox
+                                academyName={academyName}
+                                academyLogoUrl={myChannel?.logoUrl}
+                              />
+                            </div>
                           )}
 
-                          {/* Status Pill Top-Left + Fullscreen Top-Right */}
+                          {/* Status Pill */}
                           <span
-                            className={`pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase shadow-sm ${
-                              activeSession.status === 'live'
+                            className={`pointer-events-none absolute inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase shadow-sm ${
+                              layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card'
+                                ? 'bottom-2 left-1/2 -translate-x-1/2'
+                                : 'left-2.5 top-2.5'
+                            } ${
+                              activeSession.status === 'live' || serverStreamStatus === 'live'
                                 ? 'bg-rose-600 text-white'
                                 : activeSession.status === 'ended'
                                   ? 'bg-slate-600 text-white'
                                   : 'bg-amber-500 text-slate-950'
                             }`}
                           >
-                            {activeSession.status === 'live' && (
+                            {(activeSession.status === 'live' || serverStreamStatus === 'live') && (
                               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                             )}
-                            {activeSession.status === 'live' ? 'LIVE' : activeSession.status === 'ended' ? 'ENDED' : 'PREVIEW'}
+                            {activeSession.status === 'live' || serverStreamStatus === 'live' ? 'LIVE' : activeSession.status === 'ended' ? 'ENDED' : 'PREVIEW'}
                           </span>
-                          <button
-                            type="button"
-                            onClick={onToggleFullscreen}
-                            title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
-                            className="absolute right-2.5 top-2.5 rounded-lg bg-black/55 p-1.5 text-white hover:bg-black/80 cursor-pointer"
-                          >
-                            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                          </button>
+                          {(layoutMode === 'camera-focus' || camOverlayMode === 'side-card') && (
+                            <button
+                              type="button"
+                              onClick={onToggleFullscreen}
+                              title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+                              className="absolute right-2.5 top-2.5 rounded-lg bg-black/55 p-1.5 text-white hover:bg-black/80 cursor-pointer"
+                            >
+                              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      {/* View Mode Switcher */}
-                      <div>
-                        <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-purple-200/75">
-                          View Mode
-                        </p>
-                        <div className="grid grid-cols-2 gap-2">
+                      {/* Teacher Camera Frame & View Mode Switcher (PW / Unacademy Circle + Large + Side + Full) */}
+                      <div className="rounded-xl border border-purple-400/20 bg-black/25 p-2.5">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-purple-200/80">
+                            Teacher Camera Frame &amp; View Mode
+                          </p>
+                          {layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card' && (
+                            <div className="flex items-center gap-1 text-[9.5px] font-bold text-purple-200">
+                              <span className="text-purple-300/75">Corner:</span>
+                              {(
+                                [
+                                  { id: 'bottom-right', label: 'Bottom Right' },
+                                  { id: 'top-right', label: 'Top Right' },
+                                  { id: 'bottom-left', label: 'Bottom Left' },
+                                ] as const
+                              ).map((c) => (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() => setCamCorner(c.id)}
+                                  className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                                    camCorner === c.id
+                                      ? 'bg-fuchsia-600 text-white'
+                                      : 'bg-white/10 text-purple-200 hover:bg-white/20'
+                                  }`}
+                                >
+                                  {c.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLayoutMode('mcq-focus');
+                              setCamOverlayMode('circle-sm');
+                            }}
+                            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                              layoutMode !== 'camera-focus' && camOverlayMode === 'circle-sm'
+                                ? 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-[0_0_12px_rgba(217,70,239,0.5)]'
+                                : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            ● Circle Cam
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLayoutMode('mcq-focus');
+                              setCamOverlayMode('circle-lg');
+                            }}
+                            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                              layoutMode !== 'camera-focus' && camOverlayMode === 'circle-lg'
+                                ? 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-[0_0_12px_rgba(217,70,239,0.5)]'
+                                : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            ⬤ Big Circle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLayoutMode('mcq-focus');
+                              setCamOverlayMode('side-card');
+                            }}
+                            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                              layoutMode !== 'camera-focus' && camOverlayMode === 'side-card'
+                                ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
+                                : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            ▭ Side Card
+                          </button>
                           <button
                             type="button"
                             onClick={() => setLayoutMode('presentation')}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2.5 py-2 text-[11px] font-extrabold text-purple-100 transition hover:bg-purple-500/15 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 rounded-xl border border-purple-400/25 bg-white/5 px-2 py-1.5 text-[10.5px] font-extrabold text-purple-100 transition hover:bg-purple-500/15 cursor-pointer"
                           >
-                            <Monitor className="h-3.5 w-3.5" /> MCQ Full Screen
+                            <Monitor className="h-3 w-3" /> MCQ Only
                           </button>
                           <button
                             type="button"
                             onClick={() => setLayoutMode(layoutMode === 'camera-focus' ? 'mcq-focus' : 'camera-focus')}
-                            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-extrabold transition cursor-pointer ${
+                            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[10.5px] font-extrabold transition cursor-pointer ${
                               layoutMode === 'camera-focus'
                                 ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_16px_rgba(139,92,246,0.55)] ring-1 ring-purple-300/60'
                                 : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
                           >
-                            <Camera className="h-3.5 w-3.5" /> {layoutMode === 'camera-focus' ? 'Exit Camera Full' : 'Camera Full Screen'}
+                            <Camera className="h-3 w-3" /> {layoutMode === 'camera-focus' ? 'Exit Full' : 'Full Cam'}
                           </button>
                         </div>
                       </div>

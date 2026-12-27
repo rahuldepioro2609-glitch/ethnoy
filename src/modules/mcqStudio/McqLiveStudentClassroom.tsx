@@ -92,6 +92,22 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
 
+  // Synced Live MCQ Stage + PW/Unacademy Circle Cam mode
+  const [liveMcqSnap, setLiveMcqSnap] = useState<{
+    currentQuestionIndex: number;
+    selectedOptionIndex: number | null;
+    showExplanation: boolean;
+    tickerText?: string;
+    questions: Array<{
+      id: string;
+      questionText: string;
+      options: string[];
+      correctIndex?: number | null;
+      explanation?: string;
+    }>;
+  } | null>(null);
+  const [studentViewMode, setStudentViewMode] = useState<'circle-sm' | 'circle-lg' | 'split' | 'full-video'>('circle-sm');
+
   // Polls & Chat
   const [polls, setPolls] = useState<StudentPoll[]>([]);
   const [votedMap, setVotedMap] = useState<Record<string, number>>({});
@@ -203,13 +219,18 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
     void Promise.all([
       apiRequest<{ polls: StudentPoll[] }>(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(sid)}/polls`).then((r) => setPolls(r.polls || [])).catch(() => undefined),
       apiRequest<{ messages: StudentChatMsg[] }>(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(sid)}/chat`).then((r) => setChatMsgs(r.messages || [])).catch(() => undefined),
+      apiRequest<{ session?: typeof liveMcqSnap }>(`/api/public/mcq-studio/sessions/${encodeURIComponent(sid)}`).then((r) => {
+        if (r.session) setLiveMcqSnap(r.session);
+      }).catch(() => undefined),
     ]);
 
     const es = new EventSource(`/api/public/mcq-studio/sessions/${encodeURIComponent(sid)}/stream`);
     es.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);
-        if (data.type === 'poll_opened' || data.type === 'poll_updated' || data.type === 'poll_closed') {
+        if (data.type === 'snapshot' && data.session) {
+          setLiveMcqSnap(data.session);
+        } else if (data.type === 'poll_opened' || data.type === 'poll_updated' || data.type === 'poll_closed') {
           setPolls((prev) => {
             const exists = prev.some((p) => p.id === data.poll.id);
             return exists ? prev.map((p) => (p.id === data.poll.id ? data.poll : p)) : [data.poll, ...prev];
@@ -311,19 +332,53 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
   // Active Live Classroom View
   if (activeWatch) {
     const openPoll = polls.find((p) => p.status === 'open') || polls[0];
+    const activeMcqQ =
+      liveMcqSnap && liveMcqSnap.questions?.length > 0
+        ? liveMcqSnap.questions[liveMcqSnap.currentQuestionIndex] ?? liveMcqSnap.questions[0]
+        : null;
+    const hasLiveMcq = Boolean(activeMcqQ);
+    const effectiveMode = hasLiveMcq ? studentViewMode : 'full-video';
+    const isCircle = effectiveMode === 'circle-sm' || effectiveMode === 'circle-lg';
+    const optLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3 text-white">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Radio className="h-4 w-4 animate-pulse text-rose-500" />
             <h3 className="text-sm font-bold">{activeTitle}</h3>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px]">
               <Users className="h-3 w-3" /> {activeWatch.activeViewers}/{activeWatch.maxConcurrentViewers}
             </span>
           </div>
-          <button type="button" onClick={leaveClassroom} className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700">
-            Leave Classroom
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasLiveMcq && (
+              <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 p-1 text-[10.5px] font-bold">
+                {(
+                  [
+                    { id: 'circle-sm', label: '● Circle' },
+                    { id: 'circle-lg', label: '⬤ Big Circle' },
+                    { id: 'split', label: '▭ Split' },
+                    { id: 'full-video', label: 'Full Video' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setStudentViewMode(m.id)}
+                    className={`rounded-lg px-2 py-1 transition cursor-pointer ${
+                      studentViewMode === m.id ? 'bg-fuchsia-600 text-white' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button type="button" onClick={leaveClassroom} className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer">
+              Leave Classroom
+            </button>
+          </div>
         </div>
 
         {playerState === 'superseded' && (
@@ -334,20 +389,99 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
         )}
 
         <div className="grid gap-4 lg:grid-cols-12">
-          {/* Video + Live Poll */}
+          {/* Live Stage (PW/Unacademy Live MCQ + Circle/Big/Full Teacher Video) + Live Poll */}
           <div className="space-y-4 lg:col-span-8">
-            <div className="aspect-video w-full overflow-hidden rounded-2xl bg-black shadow">
-              {activeWatch.streamMode === 'youtube' && activeWatch.youtubeVideoId ? (
-                <iframe
-                  title={activeTitle}
-                  src={`https://www.youtube-nocookie.com/embed/${activeWatch.youtubeVideoId}?autoplay=1`}
-                  className="h-full w-full"
-                  allow="autoplay; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <video ref={videoRef} autoPlay playsInline controls className="h-full w-full object-contain" />
+            <div
+              className={`relative overflow-hidden rounded-2xl border border-purple-500/35 bg-[#0C0620] shadow-xl ${
+                effectiveMode === 'split' ? 'grid grid-cols-1 gap-3 p-3.5 md:grid-cols-12' : ''
+              }`}
+            >
+              {/* Live Synced MCQ Board (shown in Circle & Split modes when teacher has MCQs) */}
+              {hasLiveMcq && effectiveMode !== 'full-video' && activeMcqQ && (
+                <div
+                  className={`${
+                    effectiveMode === 'split' ? 'md:col-span-7' : 'min-h-[360px] p-5 sm:p-6'
+                  } flex flex-col justify-between rounded-2xl border border-purple-400/30 bg-gradient-to-br from-[#160B36] via-[#0F0828] to-[#0B061E] p-4 text-white`}
+                >
+                  <div>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-slate-950">
+                        Q.{(liveMcqSnap?.currentQuestionIndex ?? 0) + 1} / {liveMcqSnap?.questions.length ?? 1}
+                      </span>
+                      <span className="rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-fuchsia-200">
+                        LIVE MCQ SYNC
+                      </span>
+                    </div>
+                    <h4 className="text-base font-extrabold leading-snug text-white sm:text-lg">
+                      {activeMcqQ.questionText}
+                    </h4>
+                    <div className="mt-4 space-y-2">
+                      {activeMcqQ.options.map((opt, idx) => {
+                        const isRevealedCorrect =
+                          typeof activeMcqQ.correctIndex === 'number' && activeMcqQ.correctIndex === idx;
+                        const isTeacherSelected = liveMcqSnap?.selectedOptionIndex === idx;
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-bold sm:text-sm ${
+                              isRevealedCorrect
+                                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.25)]'
+                                : isTeacherSelected
+                                  ? 'border-fuchsia-400 bg-fuchsia-500/20 text-white'
+                                  : 'border-purple-400/25 bg-white/5 text-purple-100'
+                            }`}
+                          >
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
+                                isRevealedCorrect ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-purple-200'
+                              }`}
+                            >
+                              {optLetters[idx] ?? idx + 1}
+                            </span>
+                            <span>{opt}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {liveMcqSnap?.showExplanation && activeMcqQ.explanation && (
+                      <div className="mt-3 rounded-xl border border-emerald-400/40 bg-emerald-950/60 px-3.5 py-2 text-xs text-emerald-100">
+                        <strong className="text-emerald-300">Explanation:</strong> {activeMcqQ.explanation}
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
+
+              {/* Teacher Live Video — single persistent video element morphing smoothly between PW Circle, Big Circle, Split, and Full Video */}
+              <div
+                className={
+                  isCircle
+                    ? `absolute bottom-4 right-4 z-20 overflow-hidden rounded-full border-[3px] border-fuchsia-400 bg-black shadow-[0_0_28px_rgba(217,70,239,0.55)] ring-4 ring-purple-500/25 transition-all duration-200 ${
+                        effectiveMode === 'circle-lg' ? 'h-40 w-40 sm:h-48 sm:w-48' : 'h-28 w-28 sm:h-36 sm:w-36'
+                      }`
+                    : effectiveMode === 'split'
+                      ? 'aspect-video w-full overflow-hidden rounded-xl bg-black md:col-span-5 md:aspect-auto md:min-h-[320px]'
+                      : 'aspect-video w-full overflow-hidden bg-black'
+                }
+              >
+                {activeWatch.streamMode === 'youtube' && activeWatch.youtubeVideoId ? (
+                  <iframe
+                    title={activeTitle}
+                    src={`https://www.youtube-nocookie.com/embed/${activeWatch.youtubeVideoId}?autoplay=1`}
+                    className="h-full w-full"
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : (
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    controls={!isCircle}
+                    className={`h-full w-full ${isCircle ? 'object-cover' : 'object-contain'}`}
+                  />
+                )}
+              </div>
             </div>
 
             {openPoll && (
