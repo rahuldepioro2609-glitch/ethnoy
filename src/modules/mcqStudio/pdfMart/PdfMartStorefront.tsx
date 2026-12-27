@@ -479,6 +479,20 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
       .slice(0, 4);
   }, [allBooks, selectedBook]);
 
+  useEffect(() => {
+    if (readingBook || (!selectedBook && !purchaseBook)) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (purchaseBook) {
+        if (purchaseState !== 'processing') setPurchaseBook(null);
+      } else if (selectedBook) {
+        setSelectedBook(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [readingBook, selectedBook, purchaseBook, purchaseState]);
+
   const handleToggleWishlist = async (book: UnifiedStudentBook) => {
     if (!book.rawPdfId) return;
     const pdfId = book.rawPdfId;
@@ -493,7 +507,7 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
         setWishlistedIds((prev) => (currently ? [...prev, pdfId] : prev.filter((id) => id !== pdfId)));
       }
     } catch {
-      // ignore
+      setWishlistedIds((prev) => (currently ? [...prev, pdfId] : prev.filter((id) => id !== pdfId)));
     }
   };
 
@@ -1272,8 +1286,10 @@ export const PdfMartStorefront: React.FC<PdfMartStudentStorefrontProps> = ({
               <h3 className="font-serif text-base font-black">Unlock Full Publication</h3>
               <button
                 type="button"
-                onClick={() => setPurchaseBook(null)}
-                className="rounded-full p-1 text-[#FDE68A] hover:bg-white/10 cursor-pointer"
+                disabled={purchaseState === 'processing'}
+                aria-label="Close purchase dialog"
+                onClick={() => purchaseState !== 'processing' && setPurchaseBook(null)}
+                className="rounded-full p-1 text-[#FDE68A] hover:bg-white/10 disabled:opacity-40 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>

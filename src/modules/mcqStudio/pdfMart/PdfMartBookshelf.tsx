@@ -348,6 +348,7 @@ const StandingBookSpine: React.FC<{
   const [expanded, setExpanded] = useState(false);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   const palette = SPINE_PALETTE[(displayIndex - 1) % SPINE_PALETTE.length];
   const SpineIcon = getBookSpineIcon(item.subject, item.title);
@@ -377,6 +378,30 @@ const StandingBookSpine: React.FC<{
     };
   }, []);
 
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExpanded(false);
+        setShowMoveMenu(false);
+      }
+    };
+    const onOutsidePointer = (e: MouseEvent | TouchEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setExpanded(false);
+        setShowMoveMenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onOutsidePointer);
+    document.addEventListener('touchstart', onOutsidePointer, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onOutsidePointer);
+      document.removeEventListener('touchstart', onOutsidePointer);
+    };
+  }, [expanded]);
+
   // Smart horizontal alignment so expanded card never clips outside the bookcase
   const popoverPositionClass =
     slotIndex <= 1
@@ -387,6 +412,7 @@ const StandingBookSpine: React.FC<{
 
   return (
     <div
+      ref={containerRef}
       className={`relative min-w-[70px] flex-1 max-w-[92px] ${expanded ? 'z-50' : 'z-10'}`}
       onMouseEnter={openCard}
       onMouseLeave={scheduleClose}
@@ -868,26 +894,30 @@ const WoodenRackRow: React.FC<{
             </div>
             <span className="text-[11px] font-black tracking-wide text-[#FFF3D1] drop-shadow-xs">{rangeLabel}</span>
             <div className="flex items-center gap-1.5">
-              {Array.from({ length: Math.min(5, Math.max(5, totalPages)) }).map((_, dotIdx) => {
-                const isClickable = dotIdx < totalPages;
-                const isActiveDot = safePage === dotIdx;
-                return (
-                  <button
-                    key={dotIdx}
-                    type="button"
-                    disabled={!isClickable}
-                    onClick={() => isClickable && setPage(dotIdx)}
-                    aria-label={`Page ${dotIdx + 1}`}
-                    className={`h-2 w-2 rounded-full transition ${
-                      isActiveDot
-                        ? 'bg-[#FACC15] scale-110 shadow-[0_0_6px_rgba(250,204,21,0.9)]'
-                        : isClickable
-                          ? 'bg-[#D9B684]/80 hover:bg-[#FFF3D1] cursor-pointer'
-                          : 'bg-[#D9B684]/40 cursor-default'
-                    }`}
-                  />
-                );
-              })}
+              {(() => {
+                const windowStart = totalPages > 5 ? Math.max(0, Math.min(safePage - 2, totalPages - 5)) : 0;
+                return Array.from({ length: 5 }).map((_, idx) => {
+                  const targetPage = windowStart + idx;
+                  const isClickable = targetPage < totalPages;
+                  const isActiveDot = safePage === targetPage;
+                  return (
+                    <button
+                      key={targetPage}
+                      type="button"
+                      disabled={!isClickable}
+                      onClick={() => isClickable && setPage(targetPage)}
+                      aria-label={`Page ${targetPage + 1}`}
+                      className={`h-2 w-2 rounded-full transition ${
+                        isActiveDot
+                          ? 'bg-[#FACC15] scale-110 shadow-[0_0_6px_rgba(250,204,21,0.9)]'
+                          : isClickable
+                            ? 'bg-[#D9B684]/80 hover:bg-[#FFF3D1] cursor-pointer'
+                            : 'bg-[#D9B684]/40 cursor-default'
+                      }`}
+                    />
+                  );
+                });
+              })()}
             </div>
           </div>
         </div>

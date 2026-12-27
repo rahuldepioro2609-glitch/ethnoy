@@ -138,6 +138,7 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
 }) => {
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastPublishIntentRef = useRef<boolean>(true);
 
   const [step, setStep] = useState<WizardStep>(1);
   const [sourceMode, setSourceMode] = useState<SourceMode>('upload');
@@ -204,24 +205,6 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
     };
   }, [localPdfBlobUrl]);
 
-  if (!open) return null;
-
-  const targetCollectionName = collectionId
-    ? collections.find((c) => c.id === collectionId)?.name || ''
-    : '';
-
-  const effectivePrice = pricingType === 'paid' ? Math.max(1, Math.min(50000, Number(priceInr) || 0)) : 0;
-  const payout = computeCreatorPayoutInr(effectivePrice, MCQ_PLATFORM_COMMISSION_PERCENT);
-  const previewPagesNum = Math.max(0, Math.min(50, Number(previewPageLimit) || 0));
-  const parsedTags = tagsInput
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 15);
-
-  const activeTemplate = COVER_TEMPLATES[templateIdx % COVER_TEMPLATES.length];
-  const currentYear = new Date().getFullYear();
-
   const resetAndClose = () => {
     if (xhrRef.current) {
       xhrRef.current.abort();
@@ -256,8 +239,46 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
     onClose();
   };
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (fullscreenCover) {
+        setFullscreenCover(false);
+      } else if (!submitting) {
+        resetAndClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, fullscreenCover, submitting]);
+
+  if (!open) return null;
+
+  const targetCollectionName = collectionId
+    ? collections.find((c) => c.id === collectionId)?.name || ''
+    : '';
+
+  const parsedPrice = Number(priceInr);
+  const isPaidPriceValid =
+    pricingType === 'free' ||
+    (priceInr.trim() !== '' && Number.isFinite(parsedPrice) && parsedPrice >= 1 && parsedPrice <= 50000);
+  const effectivePrice = pricingType === 'paid' ? (isPaidPriceValid ? Math.round(parsedPrice) : 0) : 0;
+  const payout = computeCreatorPayoutInr(effectivePrice, MCQ_PLATFORM_COMMISSION_PERCENT);
+  const previewPagesNum = Math.max(0, Math.min(50, Number(previewPageLimit) || 0));
+  const parsedTags = tagsInput
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 15);
+
+  const activeTemplate = COVER_TEMPLATES[templateIdx % COVER_TEMPLATES.length];
+  const currentYear = new Date().getFullYear();
+
   const handleSelectFile = (file: File | null) => {
     if (!file) return;
+    setUploadState('idle');
+    setUploadPct(0);
     setUploadError('');
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
       setUploadError('Only valid .pdf files are supported.');
@@ -309,6 +330,7 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
 
   const handleFinalSubmit = async (publishNow: boolean) => {
     if (submitting) return;
+    lastPublishIntentRef.current = publishNow;
     if (!canProceedStep1) {
       setStep(1);
       setUploadError(
@@ -321,6 +343,10 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
     if (!canProceedStep2) {
       setStep(2);
       setUploadError('Please enter a book title (at least 2 characters).');
+      return;
+    }
+    if (!isPaidPriceValid) {
+      setUploadError('Please enter a valid selling price between ₹1 and ₹50,000, or switch to Free.');
       return;
     }
     if (publishNow && !rightsConfirmed) {
@@ -789,7 +815,7 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
               {uploadState === 'error' && (
                 <button
                   type="button"
-                  onClick={() => void handleFinalSubmit(true)}
+                  onClick={() => void handleFinalSubmit(lastPublishIntentRef.current)}
                   className="inline-flex items-center gap-1 rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-800 cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" /> Retry
@@ -805,7 +831,12 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
               <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5D5BC] bg-[#FAF7F2] p-1">
                 <button
                   type="button"
-                  onClick={() => setSourceMode('upload')}
+                  onClick={() => {
+                    setSourceMode('upload');
+                    setUploadState('idle');
+                    setUploadPct(0);
+                    setUploadError('');
+                  }}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
                     sourceMode === 'upload'
                       ? 'bg-[#32190F] text-[#FFF4D8] shadow-xs'
@@ -816,7 +847,12 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSourceMode('link')}
+                  onClick={() => {
+                    setSourceMode('link');
+                    setUploadState('idle');
+                    setUploadPct(0);
+                    setUploadError('');
+                  }}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
                     sourceMode === 'link'
                       ? 'bg-[#32190F] text-[#FFF4D8] shadow-xs'
@@ -887,7 +923,12 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => setSelectedFile(null)}
+                        onClick={() => {
+                          setSelectedFile(null);
+                          setUploadState('idle');
+                          setUploadPct(0);
+                          setUploadError('');
+                        }}
                         className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" /> Remove
@@ -1494,31 +1535,32 @@ export const PdfPublishWizard: React.FC<PdfPublishWizardProps> = ({
                     </span>
                   </label>
 
-                  {/* Upload & Compression Progress Bar */}
-                  {(uploadState === 'uploading' || uploadState === 'compressing') && (
-                    <div className="rounded-xl border border-[#D4AF37] bg-[#FFF4D8] p-3.5 space-y-2">
-                      <div className="flex items-center justify-between text-xs font-extrabold text-[#32190F]">
-                        <span>
-                          {uploadState === 'uploading'
-                            ? `Uploading PDF… ${uploadPct}%`
-                            : 'Compressing PDF & generating Page-1 cover on server…'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={cancelUpload}
-                          className="text-rose-700 hover:underline cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#E6D1A8]">
-                        <div
-                          className="h-full bg-[#075E42] transition-all duration-200"
-                          style={{ width: `${uploadPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
+                </div>
+              )}
+
+              {/* Upload & Compression Progress Bar (visible on all steps including Save as Draft) */}
+              {(uploadState === 'uploading' || uploadState === 'compressing') && (
+                <div className="rounded-xl border border-[#D4AF37] bg-[#FFF4D8] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-[#32190F]">
+                    <span>
+                      {uploadState === 'uploading'
+                        ? `Uploading PDF… ${uploadPct}%`
+                        : 'Compressing PDF & generating Page-1 cover on server…'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={cancelUpload}
+                      className="text-rose-700 hover:underline cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#E6D1A8]">
+                    <div
+                      className="h-full bg-[#075E42] transition-all duration-200"
+                      style={{ width: `${uploadPct}%` }}
+                    />
+                  </div>
                 </div>
               )}
 
