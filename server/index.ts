@@ -118,6 +118,7 @@ import {
   issueSubmissionCapability,
   setInstitutionSubmissionCookie,
 } from './institutionSubmission.js';
+import { evaluateMediaMtxAuthRequest } from './mcqLiveLms.js';
 
 export const app = express();
 const sessionSeconds = Math.floor(SESSION_TTL_MS / 1000);
@@ -131,6 +132,28 @@ export const surfaceGate = createSurfaceGate({
   onReject: (reason) => surfaceRejectionLog.record(reason),
 });
 app.set('trust proxy', false);
+
+// Internal-only MediaMTX HTTP auth callback (Docker internal network / loopback peers only).
+app.post('/api/internal/mediamtx/auth', express.json({ limit: '16kb' }), (request, response) => {
+  const rawIp = String(request.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
+  const isInternalPeer =
+    rawIp === '127.0.0.1' ||
+    rawIp === '::1' ||
+    rawIp.startsWith('10.') ||
+    rawIp.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(rawIp);
+  if (!isInternalPeer) {
+    response.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  const result = evaluateMediaMtxAuthRequest((request.body ?? {}) as Record<string, unknown>);
+  if (!result.allowed) {
+    response.status(401).json({ error: result.reason });
+    return;
+  }
+  response.status(200).json({ ok: true });
+});
+
 app.use(surfaceGate.identify);
 app.use(helmet({
   contentSecurityPolicy: {

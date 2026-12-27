@@ -130,6 +130,8 @@ import {
   type McqBinItem,
 } from './McqBinWorkspace';
 import { McqTeachingStudioView } from './McqTeachingStudioView';
+import { McqLiveLmsWorkspace } from './McqLiveLmsWorkspace';
+import { McqLiveStudentClassroom } from './McqLiveStudentClassroom';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
 
@@ -147,6 +149,8 @@ type StudioTab =
   | 'auth'
   | 'explore'
   | 'studio'
+  | 'live-lms'
+  | 'live-classroom'
   | 'converter'
   | 'mcq-question-bank'
   | 'question-bank'
@@ -476,7 +480,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [viewedChannelMcqMart, setViewedChannelMcqMart] = useState<McqMartBankItem[]>([]);
   const [viewedChannelPdfMart, setViewedChannelPdfMart] = useState<McqPdfMartItem[]>([]);
   const [viewedChannelMartFolders, setViewedChannelMartFolders] = useState<McqMartFolderItem[]>([]);
-  const [channelSubTab, setChannelSubTab] = useState<'overview' | 'mcq-mart' | 'pdf-mart'>('overview');
+  const [channelSubTab, setChannelSubTab] = useState<'overview' | 'mcq-mart' | 'pdf-mart' | 'live-lms'>('overview');
   const [channelLoading, setChannelLoading] = useState(false);
 
   // Teacher Custom Taxonomy (Auto-Saved Courses & Subjects) & Live MCQ Mart Nested Folders
@@ -3161,6 +3165,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Back to Feed
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('live-classroom')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                    tab === 'live-classroom'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                  }`}
+                >
+                  <Radio className="h-3.5 w-3.5" /> Live LMS
+                </button>
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-extrabold text-teal-900">
                   <Users className="h-3.5 w-3.5 text-teal-600" />
                   <span className="max-w-[110px] truncate">{studentAccount.fullName}</span>
@@ -3392,6 +3407,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     [
                       { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
                       { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
+                      { id: 'live-lms' as StudioTab, label: 'Live LMS & Batches', icon: <Radio className="h-4 w-4" /> },
                       { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
                       { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
                       { id: 'recordings' as StudioTab, label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
@@ -4918,6 +4934,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           >
                             <FileText className="h-3.5 w-3.5" /> PDF Mart ({viewedChannelPdfMart.length + viewedChannelNotes.length})
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setChannelSubTab('live-lms')}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                              channelSubTab === 'live-lms'
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                            }`}
+                          >
+                            <Radio className="h-3.5 w-3.5" /> Live LMS Batches
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -5308,9 +5335,42 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         onShare={shareLink}
                       />
                     )}
+
+                    {/* STUDENT-FACING LIVE LMS CLASSROOM & BATCHES TAB ON TEACHER CHANNEL */}
+                    {channelSubTab === 'live-lms' && (
+                      <McqLiveStudentClassroom
+                        isLoggedIn={isAnySignedIn}
+                        onRequireLogin={() => {
+                          setAuthMode('student');
+                          setTab('auth');
+                        }}
+                      />
+                    )}
                   </>
                 )}
               </div>
+            )}
+
+            {/* ================= LIVE LMS WORKSPACE (TEACHER) ================= */}
+            {tab === 'live-lms' && (
+              <McqLiveLmsWorkspace
+                existingSessions={mySessions}
+                onSessionCreated={() => {
+                  void loadAuthenticatedData();
+                  void loadCatalog();
+                }}
+              />
+            )}
+
+            {/* ================= LIVE LMS CLASSROOM (STUDENT) ================= */}
+            {tab === 'live-classroom' && (
+              <McqLiveStudentClassroom
+                isLoggedIn={isAnySignedIn}
+                onRequireLogin={() => {
+                  setAuthMode('student');
+                  setTab('auth');
+                }}
+              />
             )}
 
             {/* ================= 3. TEACHING STUDIO (NEON BROADCAST STAGE) ================= */}
@@ -6101,6 +6161,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-rose-700 cursor-pointer"
                       >
                         <Radio className="h-3.5 w-3.5" /> Go Live Studio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('live-lms')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#162B66] cursor-pointer"
+                      >
+                        <Tv className="h-3.5 w-3.5" /> Live LMS &amp; Batches
                       </button>
                       <button
                         type="button"

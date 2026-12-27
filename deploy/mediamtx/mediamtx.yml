@@ -1,0 +1,50 @@
+# ELTNOY Self-Hosted LMS Live MediaMTX Configuration
+# Lightweight, zero-transcoding WHIP (WebRTC ingest), WHEP (WebRTC playback),
+# LL-HLS (low-latency HLS fallback), and optional OBS RTMP ingest.
+# Every publish & read request is strictly authenticated via signed HMAC tokens
+# against the internal ELTNOY API callback (never exposed publicly).
+
+logLevel: info
+logDestinations: [stdout]
+
+# Strict HTTP Token Authentication against internal api_public container
+authMethod: http
+authHTTPAddress: http://api_public:4000/api/internal/mediamtx/auth
+authHTTPExclude: []
+
+# Disable unused protocols to keep attack surface & memory minimal (~25 MB RAM)
+rtsp: no
+srt: no
+api: no
+metrics: no
+pprof: no
+
+# Optional OBS Studio RTMP ingest (still token-authenticated via ?token=...)
+rtmp: yes
+rtmpAddress: :1935
+
+# Low-Latency HLS (LL-HLS) for universal browser / iOS / Android playback
+hls: yes
+hlsAddress: :8888
+hlsAllowOrigin: '*'
+hlsVariant: lowLatency
+hlsSegmentCount: 5
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsAlwaysRemux: no
+
+# WebRTC WHIP (Browser Teacher Publish) & WHEP (Browser Student Ultra-Low-Latency Watch)
+webrtc: yes
+webrtcAddress: :8889
+webrtcAllowOrigin: '*'
+webrtcLocalUDPAddress: :8189
+webrtcIPsFromInterfaces: yes
+webrtcAdditionalHosts:
+  - eltnoy.com
+  - exam.eltnoy.com
+
+paths:
+  # Only paths under live/<sessionId> are permitted; authHTTPAddress enforces exact session & role match
+  "~^live/mcq-[a-zA-Z0-9_-]+$":
+    source: publisher
+    maxReaders: 250

@@ -731,5 +731,141 @@ CREATE TABLE IF NOT EXISTS mcq_studio_pdf_storefront_settings (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- ============================================================================
+-- Self-Hosted LMS Live Classroom (MediaMTX WHIP/WHEP/LL-HLS + YouTube Fallback)
+-- Gated Batches, Enrollments, Attendance, Live Polls & Live Doubt/Chat
+-- ============================================================================
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS batch_id text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS stream_mode text NOT NULL DEFAULT 'eltnoy_live';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS access_mode text NOT NULL DEFAULT 'batch_only';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS stream_key_hash text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS stream_path text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS max_concurrent_viewers integer NOT NULL DEFAULT 60 CHECK (max_concurrent_viewers BETWEEN 1 AND 1000);
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS invite_code text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS scheduled_at timestamptz;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS allow_chat boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS allow_polls boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS recording_saved_id text;
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_sessions_batch
+  ON mcq_studio_sessions (batch_id, status, updated_at DESC)
+  WHERE batch_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS mcq_studio_lms_batches (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  teacher_name text NOT NULL DEFAULT 'Educator',
+  title text NOT NULL,
+  subject text NOT NULL DEFAULT 'General',
+  exam_category text NOT NULL DEFAULT '',
+  description text NOT NULL DEFAULT '',
+  cover_image_url text NOT NULL DEFAULT '',
+  price_paise integer NOT NULL DEFAULT 0 CHECK (price_paise >= 0),
+  validity_days integer NOT NULL DEFAULT 90 CHECK (validity_days BETWEEN 1 AND 1825),
+  max_students integer NOT NULL DEFAULT 100 CHECK (max_students BETWEEN 1 AND 5000),
+  auto_approve_free boolean NOT NULL DEFAULT true,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'draft', 'archived')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_lms_batches_teacher
+  ON mcq_studio_lms_batches (teacher_id, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_lms_enrollments (
+  id text PRIMARY KEY,
+  batch_id text NOT NULL REFERENCES mcq_studio_lms_batches(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  student_id text NOT NULL,
+  student_name text NOT NULL DEFAULT 'Student',
+  student_email text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),
+  payment_mode text NOT NULL DEFAULT 'free' CHECK (payment_mode IN ('free', 'upi_utr', 'razorpay', 'teacher_added')),
+  amount_paise integer NOT NULL DEFAULT 0 CHECK (amount_paise >= 0),
+  utr_number text,
+  expires_at timestamptz,
+  enrolled_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (batch_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_lms_enrollments_batch
+  ON mcq_studio_lms_enrollments (batch_id, status, enrolled_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_lms_enrollments_student
+  ON mcq_studio_lms_enrollments (student_id, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_attendance (
+  id text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES mcq_studio_sessions(id) ON DELETE CASCADE,
+  batch_id text,
+  student_id text NOT NULL,
+  student_name text NOT NULL DEFAULT 'Student',
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  last_ping_at timestamptz NOT NULL DEFAULT now(),
+  left_at timestamptz,
+  watch_seconds integer NOT NULL DEFAULT 0 CHECK (watch_seconds >= 0),
+  device_session_id text NOT NULL DEFAULT '',
+  UNIQUE (session_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_attendance_session
+  ON mcq_studio_live_attendance (session_id, last_ping_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_polls (
+  id text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES mcq_studio_sessions(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  question_id text,
+  question_text text NOT NULL,
+  options_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+  correct_index integer CHECK (correct_index IS NULL OR (correct_index BETWEEN 0 AND 5)),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_polls_session
+  ON mcq_studio_live_polls (session_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_poll_votes (
+  poll_id text NOT NULL REFERENCES mcq_studio_live_polls(id) ON DELETE CASCADE,
+  student_id text NOT NULL,
+  student_name text NOT NULL DEFAULT 'Student',
+  selected_index integer NOT NULL CHECK (selected_index BETWEEN 0 AND 5),
+  response_ms integer NOT NULL DEFAULT 0 CHECK (response_ms >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (poll_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_chat (
+  id text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES mcq_studio_sessions(id) ON DELETE CASCADE,
+  sender_id text NOT NULL,
+  sender_role text NOT NULL DEFAULT 'student' CHECK (sender_role IN ('teacher', 'student')),
+  sender_name text NOT NULL DEFAULT 'Student',
+  message text NOT NULL,
+  is_doubt boolean NOT NULL DEFAULT false,
+  is_pinned boolean NOT NULL DEFAULT false,
+  is_resolved boolean NOT NULL DEFAULT false,
+  is_deleted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_chat_session
+  ON mcq_studio_live_chat (session_id, is_deleted, created_at DESC);
+
+
 
 

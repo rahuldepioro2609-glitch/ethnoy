@@ -21,6 +21,7 @@ import { authenticateRequest, requireAuth, requireRoles, requireSuperAdmin, type
 import { pool } from './db.js';
 import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 import { evaluatePdfAccess, HttpError, registerPdfMartV2Routes } from './pdfMart.js';
+import { registerMcqLiveLmsRoutes } from './mcqLiveLms.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
@@ -4942,6 +4943,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     },
     getPdfPageCount,
     renderPdfPageJpeg,
+  });
+
+  // Register Self-Hosted LMS Live Classroom routes (Batches, Enrollments, MediaMTX Tokens, Attendance, Polls, Chat)
+  registerMcqLiveLmsRoutes({
+    router,
+    database,
+    publicLimiter,
+    writeLimiter,
+    requireMcqAuth,
+    requireMcqTeacher,
+    asyncRoute,
+    userOf,
+    resolveActorFromCookies: resolvePdfActor,
+    broadcastSessionEvent,
   });
 
   router.get('/mcq-studio/pdf-mart', requireMcqTeacher, asyncRoute(async (request, response) => {
