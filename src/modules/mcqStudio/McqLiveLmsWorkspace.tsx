@@ -131,12 +131,54 @@ const QUALITY_CONFIG: Record<QualityPreset, { label: string; width: number; heig
   audio_only: { label: 'Audio + MCQ Board Only', width: 0, height: 0, fps: 0, maxBitrate: 64_000, desc: '~64 kbps · Lowest bandwidth (100+ students)' },
 };
 
+type LmsSubTab = 'overview' | 'live' | 'students' | 'attendance' | 'engagement' | 'content';
+const VALID_LMS_SUBTABS = new Set<LmsSubTab>(['overview', 'live', 'students', 'attendance', 'engagement', 'content']);
+
 export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
   existingSessions = [],
   onSessionCreated,
   onNavigateTab,
 }) => {
-  const [subTab, setSubTab] = useState<'overview' | 'live' | 'students' | 'attendance' | 'engagement' | 'content'>('overview');
+  const [subTab, setSubTabRaw] = useState<LmsSubTab>(() => {
+    const param = new URLSearchParams(window.location.search).get('lmsTab') as LmsSubTab | null;
+    return param && VALID_LMS_SUBTABS.has(param) ? param : 'overview';
+  });
+  const subTabRef = useRef<LmsSubTab>(subTab);
+  subTabRef.current = subTab;
+
+  const setSubTab = useCallback((next: LmsSubTab) => {
+    if (next === subTabRef.current) return;
+    subTabRef.current = next;
+    setSubTabRaw(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', 'live-lms');
+    if (next === 'overview') url.searchParams.delete('lmsTab');
+    else url.searchParams.set('lmsTab', next);
+    window.history.pushState(
+      { ...(window.history.state || {}), mcqStudioTab: 'live-lms', lmsSubTab: next },
+      '',
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, []);
+
+  useEffect(() => {
+    const onPopState = (ev: PopStateEvent) => {
+      const stateSub = ev.state?.lmsSubTab as LmsSubTab | undefined;
+      const querySub = new URLSearchParams(window.location.search).get('lmsTab') as LmsSubTab | null;
+      const target: LmsSubTab =
+        stateSub && VALID_LMS_SUBTABS.has(stateSub)
+          ? stateSub
+          : querySub && VALID_LMS_SUBTABS.has(querySub)
+            ? querySub
+            : 'overview';
+      if (target !== subTabRef.current) {
+        subTabRef.current = target;
+        setSubTabRaw(target);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [showCreateBatch, setShowCreateBatch] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [announcementText, setAnnouncementText] = useState('');

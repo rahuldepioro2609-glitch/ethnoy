@@ -389,6 +389,35 @@ const McqCastLogo: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   </div>
 );
 
+const VALID_STUDIO_TABS = new Set<StudioTab>([
+  'dashboard',
+  'auth',
+  'explore',
+  'studio',
+  'live-lms',
+  'live-classroom',
+  'converter',
+  'mcq-question-bank',
+  'question-bank',
+  'create-mcq-ai',
+  'test-list',
+  'mcq-mart',
+  'mcq-universe-mela',
+  'private-test-history',
+  'mcq-bin',
+  'pdf-mart',
+  'exam-analytics',
+  'mock-tests',
+  'pyq',
+  'recordings',
+  'my-channel',
+  'channel-view',
+  'viewer',
+  'test',
+  'earnings',
+  'recharge',
+]);
+
 export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   initialChannelHandle,
   initialBankSlug,
@@ -397,9 +426,80 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   onNavigate,
   loggedInUser,
 }) => {
-  const [tab, setTab] = useState<StudioTab>(
-    initialBankSlug ? 'explore' : initialChannelHandle ? 'channel-view' : 'explore',
+  const [tab, setTabRaw] = useState<StudioTab>(() => {
+    if (initialBankSlug) return 'explore';
+    if (initialChannelHandle) return 'channel-view';
+    const urlTab = new URLSearchParams(window.location.search).get('tab') as StudioTab | null;
+    if (urlTab && VALID_STUDIO_TABS.has(urlTab)) return urlTab;
+    return 'explore';
+  });
+  const tabRef = useRef<StudioTab>(tab);
+  tabRef.current = tab;
+
+  const setTab = useCallback(
+    (
+      next: StudioTab | ((prev: StudioTab) => StudioTab),
+      opts?: { replace?: boolean; skipHistory?: boolean },
+    ) => {
+      const resolved = typeof next === 'function' ? next(tabRef.current) : next;
+      const changed = resolved !== tabRef.current;
+      tabRef.current = resolved;
+      setTabRaw(resolved);
+
+      if (opts?.skipHistory || !changed) return;
+
+      const url = new URL(window.location.href);
+      if (resolved !== 'channel-view' && url.pathname !== '/mcq-studio') {
+        url.pathname = '/mcq-studio';
+      }
+      if (resolved === 'explore' || resolved === 'channel-view') {
+        url.searchParams.delete('tab');
+        url.searchParams.delete('lmsTab');
+      } else {
+        url.searchParams.set('tab', resolved);
+        if (resolved !== 'live-lms') url.searchParams.delete('lmsTab');
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      const nextState = { ...(window.history.state || {}), mcqStudioTab: resolved };
+      if (opts?.replace) {
+        window.history.replaceState(nextState, '', nextUrl);
+      } else {
+        window.history.pushState(nextState, '', nextUrl);
+      }
+    },
+    [],
   );
+
+  // Keep browser Back/Forward inside MCQCast tabs instead of exiting to home page
+  useEffect(() => {
+    if (!window.history.state?.mcqStudioTab) {
+      window.history.replaceState(
+        { ...(window.history.state || {}), mcqStudioTab: tabRef.current },
+        '',
+        window.location.href,
+      );
+    }
+    const handlePopState = (ev: PopStateEvent) => {
+      const path = window.location.pathname;
+      if (!/^\/mcq-studio(?:\/|$)/i.test(path)) return;
+      const stateTab = ev.state?.mcqStudioTab as StudioTab | undefined;
+      const queryTab = new URLSearchParams(window.location.search).get('tab') as StudioTab | null;
+      let targetTab: StudioTab = 'explore';
+      if (stateTab && VALID_STUDIO_TABS.has(stateTab)) {
+        targetTab = stateTab;
+      } else if (queryTab && VALID_STUDIO_TABS.has(queryTab)) {
+        targetTab = queryTab;
+      } else if (/^\/mcq-studio\/channel\/([a-z0-9-]+)\/?$/i.test(path)) {
+        targetTab = 'channel-view';
+      }
+      if (targetTab !== tabRef.current) {
+        tabRef.current = targetTab;
+        setTabRaw(targetTab);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
   const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'student'>('login');
@@ -452,13 +552,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const isAnySignedIn = Boolean(isSignedIn || studentAccount);
   const activeUserName = teacherAccount?.fullName || loggedInUser?.name || '';
 
-  const openTeacherAuth = useCallback((mode: 'login' | 'register' = 'login') => {
-    setAuthMode(mode);
-    setTab('auth');
-    if (window.location.pathname !== '/mcq-studio') {
-      window.history.pushState({}, '', '/mcq-studio');
-    }
-  }, []);
+  const openTeacherAuth = useCallback(
+    (mode: 'login' | 'register' = 'login') => {
+      setAuthMode(mode);
+      setTab('auth');
+    },
+    [setTab],
+  );
 
   const [sessions, setSessions] = useState<McqSessionSummary[]>([]);
   const [testSeriesList, setTestSeriesList] = useState<McqTestSeriesSummary[]>([]);
@@ -1287,11 +1387,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         setViewedChannelPdfMart(res.pdfMartItems ?? []);
         setViewedChannelMartFolders(res.martFolders ?? []);
         setChannelSubTab(initialSubTab);
-        setTab('channel-view');
         if (pushUrl) {
+          setTab('channel-view', { skipHistory: true });
           const nextPath = `/mcq-studio/channel/${encodeURIComponent(res.channel.handle)}`;
-          if (onNavigate) onNavigate(nextPath);
-          else window.history.pushState({}, '', nextPath);
+          const chState = { ...(window.history.state || {}), mcqStudioTab: 'channel-view', channelHandle: res.channel.handle };
+          if (onNavigate) {
+            onNavigate(nextPath);
+            window.history.replaceState(chState, '', nextPath);
+          } else {
+            window.history.pushState(chState, '', nextPath);
+          }
+        } else {
+          setTab('channel-view', { replace: true });
         }
       } catch (err) {
         notify('err', err instanceof Error ? err.message : 'Channel page not found.');
@@ -1386,13 +1493,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   useEffect(() => {
     if (!teacherAuthChecked) return;
     if (isSignedIn && tab === 'auth') {
-      setTab('dashboard');
+      setTab('dashboard', { replace: true });
       return;
     }
     if (studentAccount && !isSignedIn && tab === 'auth' && authMode === 'student' && !studentNeedsPasswordSetup) {
-      setTab('explore');
+      setTab('explore', { replace: true });
     }
-  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup]);
+  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup, setTab]);
 
   // Handle initial deep links ONCE per route target (never yank user back when auth state settles)
   const handledDeepLinkKeyRef = useRef<string>('');
@@ -3319,10 +3426,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {/* 1. Dashboard */}
                   <button
                     type="button"
-                    onClick={() => {
-                      setTab('dashboard');
-                      if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
-                    }}
+                    onClick={() => setTab('dashboard')}
                     className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
                       tab === 'dashboard'
                         ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
@@ -3344,7 +3448,6 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         } else {
                           setSidebarMcqMartOpen(true);
                           setTab('mcq-mart');
-                          if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
                         }
                       }}
                       className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
@@ -3383,10 +3486,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             <button
                               key={subItem.id}
                               type="button"
-                              onClick={() => {
-                                setTab(subItem.id);
-                                if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
-                              }}
+                              onClick={() => setTab(subItem.id)}
                               className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-[11.5px] font-bold transition cursor-pointer ${
                                 isSubActive
                                   ? 'bg-[#8B5CF6] text-white shadow-[0_3px_10px_rgba(139,92,246,0.35)]'
@@ -3422,10 +3522,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => {
-                          setTab(item.id);
-                          if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
-                        }}
+                        onClick={() => setTab(item.id)}
                         className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
                           isActive
                             ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
