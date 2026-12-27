@@ -1985,7 +1985,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleGoLive = async (sessionId: string) => {
+  const handleGoLive = async (sessionId: string): Promise<boolean> => {
     try {
       const res = await apiRequest<{ session: McqSessionDetail; wallet: McqWallet }>(
         `/api/mcq-studio/sessions/${encodeURIComponent(sessionId)}/start`,
@@ -1995,8 +1995,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setWallet(res.wallet);
       await loadCatalog();
       notify('ok', res.session.isFreeTrial ? 'LIVE started (Free Trial: 30 min max)!' : 'LIVE broadcast started!');
+      return true;
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not start live session.');
+      return false;
     }
   };
 
@@ -5840,7 +5842,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onSetTimerRunning={setTimerRunning}
                 onSetLiveTickerEdit={setLiveTickerEdit}
                 onOpenTeacherSession={(sessionId) => void openTeacherSession(sessionId)}
-                onGoLive={(sessionId) => void handleGoLive(sessionId)}
+                onGoLive={(sessionId) => handleGoLive(sessionId)}
                 onEndSession={() => void handleEndSession()}
                 onSendControl={(payload, opts) => void sendControl(payload, opts)}
                 onToggleWebcam={() => void toggleWebcam()}

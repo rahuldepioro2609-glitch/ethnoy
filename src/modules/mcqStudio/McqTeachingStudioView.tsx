@@ -118,7 +118,7 @@ export interface McqTeachingStudioViewProps {
   onSetTimerRunning: (running: boolean) => void;
   onSetLiveTickerEdit: (text: string) => void;
   onOpenTeacherSession: (sessionId: string) => void;
-  onGoLive: (sessionId: string) => void;
+  onGoLive: (sessionId: string) => Promise<boolean> | void;
   onEndSession: () => void;
   onSendControl: (
     payload: {
@@ -444,10 +444,24 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
       onNotify?.('err', 'Select or create a session first to go live.');
       return;
     }
+    if (activeSession.status !== 'live' && (!activeSession.questions || activeSession.questions.length === 0)) {
+      const msg = 'Import an MCQ Series (at least 1 question) before going live.';
+      setServerStreamError(msg);
+      setServerStreamStatus('error');
+      onNotify?.('err', msg);
+      return;
+    }
     const source = sourceOverride ?? broadcastSource;
     setServerStreamError(null);
     setServerStreamStatus('connecting');
     try {
+      if (activeSession.status !== 'live') {
+        const started = await onGoLive(activeSession.id);
+        if (started === false) {
+          setServerStreamStatus('idle');
+          return;
+        }
+      }
       const tokenData = await fetchBroadcastToken(activeSession.id);
       setObsCredentials({
         rtmpServerUrl: tokenData.rtmpServerUrl,
@@ -563,9 +577,6 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
 
       setServerLiveSeconds(0);
       setServerStreamStatus('live');
-      if (activeSession.status !== 'live') {
-        onGoLive(activeSession.id);
-      }
       onNotify?.('ok', 'You are now LIVE on Eltnoy Direct Server (Low-Latency LMS).');
     } catch (err) {
       stopDirectServerBroadcast(false);
