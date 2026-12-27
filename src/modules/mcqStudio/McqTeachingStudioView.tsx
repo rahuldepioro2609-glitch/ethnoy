@@ -67,6 +67,7 @@ import {
   type McqWallet,
 } from './types';
 import { TeacherCamChromaBox } from './TeacherCamChromaBox';
+import { acquireCameraStream, formatMediaError } from './cameraHelper';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
@@ -485,13 +486,23 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
           mediaStream = combined;
         }
       } else {
-        const camStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } },
+        const acquired = await acquireCameraStream({
+          width: 854,
+          height: 480,
+          frameRate: 24,
+          deviceId: selectedCamId || undefined,
           audio: true,
+          allowVideoOnlyFallback: true,
+          allowAudioOnlyFallback: true,
         });
-        mediaStream = camStream;
-        ownBroadcastStreamRef.current = camStream;
-        setLocalCamStream(camStream);
+        mediaStream = acquired.stream;
+        ownBroadcastStreamRef.current = acquired.stream;
+        if (acquired.hasVideo) {
+          setLocalCamStream(acquired.stream);
+        }
+        if (acquired.warning) {
+          onNotify?.('ok', acquired.warning);
+        }
       }
 
       const pc = new RTCPeerConnection({
@@ -558,7 +569,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
       onNotify?.('ok', 'You are now LIVE on Eltnoy Direct Server (Low-Latency LMS).');
     } catch (err) {
       stopDirectServerBroadcast(false);
-      const msg = err instanceof Error ? err.message : 'Unable to start direct server broadcast.';
+      const msg = formatMediaError(err);
       setServerStreamError(msg);
       setServerStreamStatus('error');
       onNotify?.('err', msg);
@@ -627,9 +638,9 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
     }
   }, [timeLeft, autoNext, timerRunning, activeSession, shuffleMode, timerDuration, onSendControl, onSetTimeLeft, onSetTimerRunning]);
 
-  // Live green-screen chroma key processing on active webcamStream when chromaActive is ON
+  // Live green-screen chroma key processing on active effectiveWebcamStream when chromaActive is ON
   useEffect(() => {
-    if (!webcamStream || !chromaActive) return;
+    if (!effectiveWebcamStream || !chromaActive) return;
     let rafId = 0;
     const renderChroma = () => {
       const video = webcamVideoRef.current;
@@ -657,7 +668,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
     };
     rafId = requestAnimationFrame(renderChroma);
     return () => cancelAnimationFrame(rafId);
-  }, [webcamStream, chromaActive, webcamVideoRef]);
+  }, [effectiveWebcamStream, chromaActive, webcamVideoRef]);
 
   const academyName = myChannel?.channelName || activeSession?.teacherName || 'ELTNOY Academy';
   const academyInitial = (academyName.trim()[0] || 'E').toUpperCase();
@@ -1493,6 +1504,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                               <TeacherCamChromaBox
                                 academyName={academyName}
                                 academyLogoUrl={myChannel?.logoUrl}
+                                onRequestCamera={onToggleWebcam}
                               />
                             </div>
                           )}
@@ -1633,26 +1645,54 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                         <div className="grid grid-cols-6 gap-1.5">
                           <button
                             type="button"
-                            onClick={onToggleMic}
+                            onClick={() => {
+                              if (!webcamStream && localCamStream) {
+                                const audioTracks = localCamStream.getAudioTracks();
+                                if (audioTracks.length === 0) {
+                                  onNotify('err', 'No microphone audio track active on this live stream.');
+                                  return;
+                                }
+                                const nextEnabled = !audioTracks[0].enabled;
+                                audioTracks.forEach((t) => {
+                                  t.enabled = nextEnabled;
+                                });
+                                onNotify('ok', nextEnabled ? 'Live microphone unmuted.' : 'Live microphone muted.');
+                                return;
+                              }
+                              onToggleMic();
+                            }}
                             className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
-                              micMuted || !webcamStream
+                              micMuted || !effectiveWebcamStream
                                 ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
                                 : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
                           >
-                            {micMuted || !webcamStream ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-emerald-400" />}
+                            {micMuted || !effectiveWebcamStream ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-emerald-400" />}
                             <span>Mic</span>
                           </button>
                           <button
                             type="button"
-                            onClick={onToggleWebcam}
+                            onClick={() => {
+                              if (!webcamStream && localCamStream) {
+                                const videoTracks = localCamStream.getVideoTracks();
+                                if (videoTracks.length > 0) {
+                                  const nextEnabled = !videoTracks[0].enabled;
+                                  videoTracks.forEach((t) => {
+                                    t.enabled = nextEnabled;
+                                  });
+                                  onNotify('ok', nextEnabled ? 'Live camera resumed.' : 'Live camera paused.');
+                                  return;
+                                }
+                              }
+                              onToggleWebcam();
+                            }}
                             className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
-                              webcamStream
+                              effectiveWebcamStream
                                 ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
                                 : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
                           >
-                            {webcamStream ? <Video className="h-3.5 w-3.5" /> : <VideoOff className="h-3.5 w-3.5" />}
+                            {effectiveWebcamStream ? <Video className="h-3.5 w-3.5" /> : <VideoOff className="h-3.5 w-3.5" />}
                             <span>Camera</span>
                           </button>
                           <button
@@ -1682,7 +1722,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              if (!webcamStream) {
+                              if (!effectiveWebcamStream) {
                                 onNotify('err', 'Turn on Camera first to activate Green Screen chroma key.');
                                 return;
                               }
@@ -1691,7 +1731,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                               onNotify('ok', next ? 'Green screen chroma key active on camera.' : 'Green screen chroma key off.');
                             }}
                             className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
-                              chromaActive && webcamStream
+                              chromaActive && effectiveWebcamStream
                                 ? 'border-emerald-400 bg-emerald-600/35 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
                                 : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}

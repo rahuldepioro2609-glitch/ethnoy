@@ -144,6 +144,7 @@ import { ScheduleClassModal, type LiveStudioBatchOption } from './ScheduleClassM
 import { PreLiveSetupModal } from './PreLiveSetupModal';
 import { McqLiveLmsWorkspace } from './McqLiveLmsWorkspace';
 import { McqLiveStudentClassroom } from './McqLiveStudentClassroom';
+import { acquireCameraStream, formatMediaError } from './cameraHelper';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
 
@@ -1667,18 +1668,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       return;
     }
     try {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        setMicMuted(false);
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        setMicMuted(true);
-        notify('ok', 'Camera started (microphone unavailable or permission denied).');
+      const res = await acquireCameraStream({
+        audio: true,
+        allowVideoOnlyFallback: true,
+        allowAudioOnlyFallback: false,
+      });
+      setWebcamStream(res.stream);
+      setMicMuted(!res.hasAudio);
+      if (res.warning) {
+        notify('ok', res.warning);
       }
-      setWebcamStream(stream);
-    } catch {
-      notify('err', 'Camera permission denied or unavailable.');
+    } catch (err) {
+      notify('err', formatMediaError(err));
     }
   };
 

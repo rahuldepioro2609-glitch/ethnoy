@@ -33,6 +33,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { acquireCameraStream, formatMediaError } from './cameraHelper';
 
 export interface LmsBatchItem {
   id: string;
@@ -459,6 +460,9 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
       const preset = QUALITY_CONFIG[qualityPreset];
       let stream: MediaStream;
       if (qualityPreset === 'audio_only') {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Microphone requires HTTPS (https://eltnoy.com) and a supported browser.');
+        }
         stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       } else if (useScreen) {
         const screen = await navigator.mediaDevices.getDisplayMedia({
@@ -472,10 +476,19 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
         ]);
         setSharingScreen(true);
       } else {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: preset.width }, height: { ideal: preset.height }, frameRate: { ideal: preset.fps } },
-          audio: { echoCancellation: true, noiseSuppression: true },
+        const acquired = await acquireCameraStream({
+          width: preset.width,
+          height: preset.height,
+          frameRate: preset.fps,
+          audio: true,
+          audioConstraints: { echoCancellation: true, noiseSuppression: true },
+          allowVideoOnlyFallback: true,
+          allowAudioOnlyFallback: true,
         });
+        stream = acquired.stream;
+        if (acquired.warning) {
+          showNotice('ok', acquired.warning);
+        }
       }
 
       localStreamRef.current = stream;
@@ -532,7 +545,7 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
     } catch (err) {
       stopBroadcast();
       setBroadcastStatus('error');
-      showNotice('err', err instanceof Error ? err.message : 'Broadcast failed.');
+      showNotice('err', formatMediaError(err));
     }
   };
 

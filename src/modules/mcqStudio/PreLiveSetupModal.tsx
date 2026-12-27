@@ -15,6 +15,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { acquireCameraStream, formatMediaError } from './cameraHelper';
 import type { LiveStudioSessionItem } from './types';
 
 interface PreLiveSetupModalProps {
@@ -94,17 +95,27 @@ export const PreLiveSetupModal: React.FC<PreLiveSetupModalProps> = ({
     setLoadingDevices(true);
     setMediaError('');
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setMediaError('Camera and microphone preview requires HTTPS or a modern browser.');
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: vId ? { deviceId: { exact: vId }, width: { ideal: 854 }, height: { ideal: 480 } } : { width: { ideal: 854 }, height: { ideal: 480 } },
-        audio: aId ? { deviceId: { exact: aId }, echoCancellation: true, noiseSuppression: true } : { echoCancellation: true, noiseSuppression: true },
+      const acquired = await acquireCameraStream({
+        width: 854,
+        height: 480,
+        deviceId: vId || undefined,
+        audioDeviceId: aId || undefined,
+        audio: true,
+        audioConstraints: { echoCancellation: true, noiseSuppression: true },
+        allowVideoOnlyFallback: true,
+        allowAudioOnlyFallback: true,
       });
+      const stream = acquired.stream;
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+      }
+      if (!acquired.hasVideo) {
+        setCamEnabled(false);
+        if (acquired.warning) setMediaError(acquired.warning);
+      }
+      if (!acquired.hasAudio) {
+        setMicEnabled(false);
       }
 
       const devices = await navigator.mediaDevices.enumerateDevices();
@@ -139,8 +150,7 @@ export const PreLiveSetupModal: React.FC<PreLiveSetupModalProps> = ({
         tick();
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Camera/microphone permission denied.';
-      setMediaError(msg);
+      setMediaError(formatMediaError(err));
     } finally {
       setLoadingDevices(false);
     }
