@@ -866,6 +866,34 @@ CREATE TABLE IF NOT EXISTS mcq_studio_live_chat (
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_chat_session
   ON mcq_studio_live_chat (session_id, is_deleted, created_at DESC);
 
+-- ============================================================================
+-- Live Studio Redesign: Schedule Metadata, Conflict Windows & Cancellation
+-- ============================================================================
+ALTER TABLE mcq_studio_sessions
+  DROP CONSTRAINT IF EXISTS mcq_studio_sessions_status_check;
+ALTER TABLE mcq_studio_sessions
+  ADD CONSTRAINT mcq_studio_sessions_status_check
+  CHECK (status IN ('draft', 'live', 'ended', 'cancelled'));
+
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS chapter text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS duration_minutes integer NOT NULL DEFAULT 30 CHECK (duration_minutes BETWEEN 5 AND 480);
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT 'Asia/Kolkata';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS recurring_rule text NOT NULL DEFAULT 'none';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS recording_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS attached_pdf_id text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_sessions_teacher_schedule
+  ON mcq_studio_sessions (teacher_id, status, scheduled_at ASC NULLS LAST, updated_at DESC);
+
+
 
 
 

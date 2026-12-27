@@ -225,6 +225,7 @@ const createLmsLiveSessionSchema = z.object({
   batchId: z.string().trim().min(4).max(80).optional().nullable(),
   title: z.string().trim().min(3, 'Class title must be at least 3 characters.').max(160),
   subject: z.string().trim().min(2).max(80).default('General'),
+  chapter: z.string().trim().max(120).default(''),
   description: z.string().trim().max(2000).default(''),
   streamMode: z.enum(['eltnoy_live', 'youtube', 'audio_board']).default('eltnoy_live'),
   accessMode: z.enum(['batch_only', 'invite_code', 'public_youtube']).default('batch_only'),
@@ -232,11 +233,19 @@ const createLmsLiveSessionSchema = z.object({
   maxConcurrentViewers: z.number().int().min(1).max(250).default(60),
   inviteCode: z.string().trim().max(32).optional().nullable(),
   scheduledAt: z.string().datetime().optional().nullable(),
+  durationMinutes: z.number().int().min(5).max(480).default(30),
+  timezone: z.string().trim().min(2).max(64).default('Asia/Kolkata'),
+  recurringRule: z.enum(['none', 'daily', 'weekdays', 'weekly']).default('none'),
+  recurringCount: z.number().int().min(1).max(12).optional(),
+  recordingEnabled: z.boolean().default(true),
   allowChat: z.boolean().default(true),
   allowPolls: z.boolean().default(true),
   themeKey: z.string().trim().max(40).default('emerald'),
   tickerText: z.string().trim().max(240).default(''),
   timerSeconds: z.number().int().min(10).max(300).default(30),
+  questionBankFolderId: z.string().trim().min(4).max(80).optional().nullable(),
+  attachedPdfId: z.string().trim().min(4).max(80).optional().nullable(),
+  forceOverlap: z.boolean().default(false),
   questions: z
     .array(
       z.object({
@@ -248,6 +257,28 @@ const createLmsLiveSessionSchema = z.object({
     )
     .max(200)
     .default([]),
+});
+
+const updateLmsLiveSessionSchema = z.object({
+  batchId: z.string().trim().min(4).max(80).optional().nullable(),
+  title: z.string().trim().min(3).max(160).optional(),
+  subject: z.string().trim().min(2).max(80).optional(),
+  chapter: z.string().trim().max(120).optional(),
+  description: z.string().trim().max(2000).optional(),
+  streamMode: z.enum(['eltnoy_live', 'youtube', 'audio_board']).optional(),
+  accessMode: z.enum(['batch_only', 'invite_code', 'public_youtube']).optional(),
+  youtubeUrl: z.string().trim().max(400).optional().nullable(),
+  maxConcurrentViewers: z.number().int().min(1).max(250).optional(),
+  scheduledAt: z.string().datetime().optional().nullable(),
+  durationMinutes: z.number().int().min(5).max(480).optional(),
+  timezone: z.string().trim().min(2).max(64).optional(),
+  recurringRule: z.enum(['none', 'daily', 'weekdays', 'weekly']).optional(),
+  recordingEnabled: z.boolean().optional(),
+  allowChat: z.boolean().optional(),
+  allowPolls: z.boolean().optional(),
+  attachedPdfId: z.string().trim().min(4).max(80).optional().nullable(),
+  status: z.enum(['draft', 'cancelled']).optional(),
+  forceOverlap: z.boolean().default(false),
 });
 
 const watchTokenSchema = z.object({
@@ -781,8 +812,120 @@ export function registerMcqLiveLmsRoutes(deps: McqLiveLmsDeps): void {
   }));
 
   // -------------------------------------------------------------------------
-  // 3. Self-Hosted LMS Live Session Create + Broadcast/Watch Signed Tokens
+  // 3. Self-Hosted LMS Live Session CRUD + Broadcast/Watch Signed Tokens
   // -------------------------------------------------------------------------
+
+  async function findScheduleConflicts(
+    teacherId: string,
+    scheduledAtIso: string,
+    durationMinutes: number,
+    excludeSessionId?: string,
+  ): Promise<Array<{ id: string; title: string; scheduledAt: string; durationMinutes: number }>> {
+    const startMs = new Date(scheduledAtIso).getTime();
+    if (!Number.isFinite(startMs)) return [];
+    const endMs = startMs + durationMinutes * 60_000;
+    const { rows } = await database.query(
+      `SELECT id, title, scheduled_at, COALESCE(duration_minutes, 30) AS duration_minutes
+         FROM mcq_studio_sessions
+        WHERE teacher_id = $1
+          AND status IN ('draft', 'live')
+          AND scheduled_at IS NOT NULL
+          ${excludeSessionId ? 'AND id <> $2' : ''}`,
+      excludeSessionId ? [teacherId, excludeSessionId] : [teacherId],
+    );
+    const conflicts: Array<{ id: string; title: string; scheduledAt: string; durationMinutes: number }> = [];
+    for (const r of rows) {
+      const sStart = new Date(String(r.scheduled_at)).getTime();
+      if (!Number.isFinite(sStart)) continue;
+      const sDur = Number(r.duration_minutes ?? 30);
+      const sEnd = sStart + sDur * 60_000;
+      if (startMs < sEnd && sStart < endMs) {
+        conflicts.push({
+          id: String(r.id),
+          title: String(r.title),
+          scheduledAt: String(r.scheduled_at),
+          durationMinutes: sDur,
+        });
+      }
+    }
+    return conflicts;
+  }
+
+  function mapStudioSessionRow(s: Row) {
+    return {
+      id: String(s.id),
+      batchId: s.batch_id ? String(s.batch_id) : null,
+      batchName: s.batch_name ? String(s.batch_name) : null,
+      teacherId: String(s.teacher_id),
+      teacherName: String(s.teacher_name ?? 'Educator'),
+      title: String(s.title),
+      subject: String(s.subject ?? 'General'),
+      chapter: String(s.chapter ?? ''),
+      description: String(s.description ?? ''),
+      streamMode: String(s.stream_mode ?? 'eltnoy_live'),
+      accessMode: String(s.access_mode ?? 'batch_only'),
+      youtubeUrl: s.youtube_url ? String(s.youtube_url) : null,
+      youtubeVideoId: s.youtube_video_id ? String(s.youtube_video_id) : null,
+      inviteCode: s.invite_code ? String(s.invite_code) : null,
+      status: String(s.status ?? 'draft'),
+      scheduledAt: s.scheduled_at ? String(s.scheduled_at) : null,
+      durationMinutes: Number(s.duration_minutes ?? 30),
+      timezone: String(s.timezone ?? 'Asia/Kolkata'),
+      recurringRule: String(s.recurring_rule ?? 'none'),
+      recordingEnabled: s.recording_enabled === undefined ? true : Boolean(s.recording_enabled),
+      attachedPdfId: s.attached_pdf_id ? String(s.attached_pdf_id) : null,
+      allowChat: s.allow_chat === undefined ? true : Boolean(s.allow_chat),
+      allowPolls: s.allow_polls === undefined ? true : Boolean(s.allow_polls),
+      maxConcurrentViewers: Number(s.max_concurrent_viewers ?? 60),
+      questionCount: Number(s.question_count ?? 0),
+      activeViewers: getActiveViewerCount(String(s.id)),
+      startedAt: s.started_at ? String(s.started_at) : null,
+      endedAt: s.ended_at ? String(s.ended_at) : null,
+      cancelledAt: s.cancelled_at ? String(s.cancelled_at) : null,
+      createdAt: s.created_at ? String(s.created_at) : null,
+      updatedAt: s.updated_at ? String(s.updated_at) : null,
+    };
+  }
+
+  router.get('/mcq-studio/live-lms/sessions', requireMcqTeacher, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const statusFilter = typeof request.query.status === 'string' ? request.query.status.trim().toLowerCase() : '';
+    const search = typeof request.query.search === 'string' ? request.query.search.trim().toLowerCase() : '';
+    const batchId = typeof request.query.batchId === 'string' ? request.query.batchId.trim() : '';
+
+    const params: unknown[] = [user.id];
+    const clauses = ['s.teacher_id = $1'];
+    if (batchId && ID_RE.test(batchId)) {
+      params.push(batchId);
+      clauses.push(`s.batch_id = $${params.length}`);
+    }
+    if (statusFilter === 'live' || statusFilter === 'ended' || statusFilter === 'cancelled' || statusFilter === 'draft') {
+      params.push(statusFilter);
+      clauses.push(`s.status = $${params.length}`);
+    } else if (statusFilter === 'upcoming') {
+      clauses.push(`s.status = 'draft' AND s.scheduled_at IS NOT NULL`);
+    } else if (statusFilter === 'drafts') {
+      clauses.push(`s.status = 'draft' AND s.scheduled_at IS NULL`);
+    }
+    if (search) {
+      params.push(`%${search}%`);
+      clauses.push(`(LOWER(s.title) LIKE $${params.length} OR LOWER(s.subject) LIKE $${params.length} OR LOWER(COALESCE(s.chapter,'')) LIKE $${params.length})`);
+    }
+
+    const { rows } = await database.query(
+      `SELECT s.*, b.title AS batch_name,
+              (SELECT count(*)::int FROM mcq_studio_questions q WHERE q.session_id = s.id AND q.is_active = true) AS question_count
+         FROM mcq_studio_sessions s
+         LEFT JOIN mcq_studio_lms_batches b ON b.id = s.batch_id
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY CASE WHEN s.status = 'live' THEN 0 WHEN s.status = 'draft' AND s.scheduled_at IS NOT NULL THEN 1 WHEN s.status = 'draft' THEN 2 WHEN s.status = 'ended' THEN 3 ELSE 4 END,
+                 s.scheduled_at ASC NULLS LAST, s.updated_at DESC
+        LIMIT 200`,
+      params,
+    );
+
+    response.json({ sessions: rows.map(mapStudioSessionRow) });
+  }));
 
   router.post('/mcq-studio/live-lms/sessions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
@@ -794,15 +937,17 @@ export function registerMcqLiveLmsRoutes(deps: McqLiveLmsDeps): void {
     if (data.accessMode === 'public_youtube' && data.streamMode !== 'youtube') {
       throw new HttpError(400, 'Open/public mode is only allowed with YouTube Live to protect server bandwidth.', 'SELF_HOSTED_MUST_BE_GATED');
     }
+    let batchName: string | null = null;
     if (data.batchId) {
       const { rows: bRows } = await database.query(
-        'SELECT teacher_id FROM mcq_studio_lms_batches WHERE id = $1 LIMIT 1',
+        'SELECT teacher_id, title FROM mcq_studio_lms_batches WHERE id = $1 LIMIT 1',
         [data.batchId],
       );
       if (!bRows[0]) throw new HttpError(404, 'Selected LMS batch not found.', 'BATCH_NOT_FOUND');
       if (String(bRows[0].teacher_id) !== user.id && !user.isSuperAdmin) {
         throw new HttpError(403, 'You can only schedule classes in your own LMS batches.', 'FORBIDDEN');
       }
+      batchName = String(bRows[0].title ?? '');
     }
 
     const ytId = extractYouTubeId(data.youtubeUrl);
@@ -810,72 +955,452 @@ export function registerMcqLiveLmsRoutes(deps: McqLiveLmsDeps): void {
       throw new HttpError(400, 'Enter a valid YouTube Live URL when YouTube mode is selected.', 'INVALID_YOUTUBE_URL');
     }
 
-    const sessionId = `mcq-${randomUUID().slice(0, 12)}`;
-    const streamPath = `live/${sessionId}`;
-    const inviteCode =
-      data.accessMode === 'invite_code'
-        ? (data.inviteCode?.trim() || randomUUID().slice(0, 8).toUpperCase())
-        : null;
+    const computeRecurrenceDates = (baseIso: string, rule: 'none' | 'daily' | 'weekdays' | 'weekly', count: number): string[] => {
+      if (rule === 'none' || count <= 1) return [baseIso];
+      const dates: string[] = [baseIso];
+      const cursor = new Date(baseIso);
+      if (Number.isNaN(cursor.getTime())) return [baseIso];
+      while (dates.length < count) {
+        if (rule === 'daily') {
+          cursor.setUTCDate(cursor.getUTCDate() + 1);
+          dates.push(cursor.toISOString());
+        } else if (rule === 'weekly') {
+          cursor.setUTCDate(cursor.getUTCDate() + 7);
+          dates.push(cursor.toISOString());
+        } else if (rule === 'weekdays') {
+          cursor.setUTCDate(cursor.getUTCDate() + 1);
+          const day = cursor.getUTCDay();
+          if (day !== 0 && day !== 6) {
+            dates.push(cursor.toISOString());
+          }
+        }
+      }
+      return dates;
+    };
 
-    await database.query(
-      `INSERT INTO mcq_studio_sessions (
-         id, teacher_id, teacher_name, title, subject, description,
-         youtube_url, youtube_video_id, theme_key, ticker_text, timer_seconds,
-         batch_id, stream_mode, access_mode, stream_path, max_concurrent_viewers,
-         invite_code, scheduled_at, allow_chat, allow_polls, status
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'draft')`,
-      [
-        sessionId,
-        user.id,
-        user.name || 'Educator',
-        data.title,
-        data.subject,
-        data.description,
-        data.youtubeUrl || null,
-        ytId,
-        data.themeKey,
-        data.tickerText,
-        data.timerSeconds,
-        data.batchId || null,
-        data.streamMode,
-        data.accessMode,
-        streamPath,
-        data.maxConcurrentViewers,
-        inviteCode,
-        data.scheduledAt || null,
-        data.allowChat,
-        data.allowPolls,
-      ],
-    );
+    const totalOccurrences =
+      data.recurringRule !== 'none' && data.scheduledAt
+        ? Math.max(1, Math.min(12, data.recurringCount ?? (data.recurringRule === 'weekly' ? 4 : 5)))
+        : 1;
+    const occurrenceDates: (string | null)[] = data.scheduledAt
+      ? computeRecurrenceDates(data.scheduledAt, data.recurringRule, totalOccurrences)
+      : [null];
 
+    if (data.scheduledAt && !data.forceOverlap) {
+      for (const occDate of occurrenceDates) {
+        if (!occDate) continue;
+        const conflicts = await findScheduleConflicts(user.id, occDate, data.durationMinutes);
+        if (conflicts.length > 0) {
+          response.status(409).json({
+            error: `Scheduling conflict with "${conflicts[0].title}".`,
+            code: 'SCHEDULE_CONFLICT',
+            conflicts,
+            conflictingDate: occDate,
+          });
+          return;
+        }
+      }
+    }
+
+    // Pre-validate inline questions and load Question Bank / PDF Mart once so all occurrences share them
     for (let i = 0; i < data.questions.length; i += 1) {
       const q = data.questions[i];
       if (q.correctIndex >= q.options.length) {
         throw new HttpError(400, `Question #${i + 1}: correctIndex out of range.`, 'INVALID_QUESTION');
       }
+    }
+
+    let bankQuestionsToClone: Array<{ questionText: string; options: string[]; correctIndex: number; explanation: string }> = [];
+    if (data.questionBankFolderId && ID_RE.test(data.questionBankFolderId)) {
+      const { rows: bankRows } = await database.query(
+        `SELECT question_text, options_json, correct_index, explanation
+           FROM mcq_studio_bank_questions
+          WHERE folder_id = $1 AND teacher_id = $2
+          ORDER BY created_at ASC
+          LIMIT 200`,
+        [data.questionBankFolderId, user.id],
+      );
+      bankQuestionsToClone = bankRows
+        .map((bq) => {
+          const opts = Array.isArray(bq.options_json) ? bq.options_json.map(String) : [];
+          if (opts.length < 2) return null;
+          return {
+            questionText: String(bq.question_text),
+            options: opts,
+            correctIndex: Math.max(0, Math.min(opts.length - 1, Number(bq.correct_index ?? 0))),
+            explanation: String(bq.explanation ?? ''),
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+    }
+
+    let pdfToAttach: { title: string; description: string; fileUrl: string; pricePaise: number } | null = null;
+    if (data.attachedPdfId && ID_RE.test(data.attachedPdfId)) {
+      const { rows: pdfRows } = await database.query(
+        'SELECT title, description, file_url, default_price_paise FROM mcq_studio_pdf_mart WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        [data.attachedPdfId, user.id],
+      );
+      if (pdfRows[0]) {
+        pdfToAttach = {
+          title: String(pdfRows[0].title),
+          description: String(pdfRows[0].description ?? ''),
+          fileUrl: String(pdfRows[0].file_url),
+          pricePaise: Number(pdfRows[0].default_price_paise ?? 0),
+        };
+      }
+    }
+
+    const createdSessions: Array<Record<string, unknown>> = [];
+
+    for (let occIdx = 0; occIdx < occurrenceDates.length; occIdx += 1) {
+      const occScheduledAt = occurrenceDates[occIdx];
+      const sessionId = `mcq-${randomUUID().slice(0, 12)}`;
+      const streamPath = `live/${sessionId}`;
+      const inviteCode =
+        data.accessMode === 'invite_code'
+          ? (occIdx === 0 && data.inviteCode?.trim() ? data.inviteCode.trim() : randomUUID().slice(0, 8).toUpperCase())
+          : null;
+      const occTitle =
+        occurrenceDates.length > 1 ? `${data.title} (Part ${occIdx + 1}/${occurrenceDates.length})` : data.title;
+
+      await database.query(
+        `INSERT INTO mcq_studio_sessions (
+           id, teacher_id, teacher_name, title, subject, chapter, description,
+           youtube_url, youtube_video_id, theme_key, ticker_text, timer_seconds,
+           batch_id, stream_mode, access_mode, stream_path, max_concurrent_viewers,
+           invite_code, scheduled_at, duration_minutes, timezone, recurring_rule,
+           recording_enabled, attached_pdf_id, allow_chat, allow_polls, status
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,'draft')`,
+        [
+          sessionId,
+          user.id,
+          user.name || 'Educator',
+          occTitle,
+          data.subject,
+          data.chapter,
+          data.description,
+          data.youtubeUrl || null,
+          ytId,
+          data.themeKey,
+          data.tickerText,
+          data.timerSeconds,
+          data.batchId || null,
+          data.streamMode,
+          data.accessMode,
+          streamPath,
+          data.maxConcurrentViewers,
+          inviteCode,
+          occScheduledAt,
+          data.durationMinutes,
+          data.timezone,
+          data.recurringRule,
+          data.recordingEnabled,
+          data.attachedPdfId || null,
+          data.allowChat,
+          data.allowPolls,
+        ],
+      );
+
+      let questionOrder = 0;
+      for (const bq of bankQuestionsToClone) {
+        await database.query(
+          `INSERT INTO mcq_studio_questions (id, session_id, order_index, question_text, options_json, correct_index, explanation)
+           VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
+          [
+            `mcqq-${randomUUID().slice(0, 12)}`,
+            sessionId,
+            questionOrder,
+            bq.questionText,
+            JSON.stringify(bq.options),
+            bq.correctIndex,
+            bq.explanation,
+          ],
+        );
+        questionOrder += 1;
+      }
+
+      for (const q of data.questions) {
+        await database.query(
+          `INSERT INTO mcq_studio_questions (id, session_id, order_index, question_text, options_json, correct_index, explanation)
+           VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
+          [`mcqq-${randomUUID().slice(0, 12)}`, sessionId, questionOrder, q.questionText, JSON.stringify(q.options), q.correctIndex, q.explanation],
+        );
+        questionOrder += 1;
+      }
+
+      if (pdfToAttach) {
+        await database.query(
+          `INSERT INTO mcq_studio_notes (id, session_id, teacher_id, title, description, file_url, price_paise)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [
+            `mcqn-${randomUUID().slice(0, 12)}`,
+            sessionId,
+            user.id,
+            pdfToAttach.title,
+            pdfToAttach.description,
+            pdfToAttach.fileUrl,
+            pdfToAttach.pricePaise,
+          ],
+        );
+      }
+
+      createdSessions.push({
+        id: sessionId,
+        batchId: data.batchId || null,
+        batchName,
+        teacherId: user.id,
+        teacherName: user.name || 'Educator',
+        title: occTitle,
+        subject: data.subject,
+        chapter: data.chapter,
+        description: data.description,
+        streamMode: data.streamMode,
+        accessMode: data.accessMode,
+        streamPath,
+        inviteCode,
+        scheduledAt: occScheduledAt,
+        durationMinutes: data.durationMinutes,
+        timezone: data.timezone,
+        recurringRule: data.recurringRule,
+        recordingEnabled: data.recordingEnabled,
+        attachedPdfId: data.attachedPdfId || null,
+        maxConcurrentViewers: data.maxConcurrentViewers,
+        allowChat: data.allowChat,
+        allowPolls: data.allowPolls,
+        questionCount: questionOrder,
+        status: 'draft',
+      });
+    }
+
+    response.status(201).json({
+      session: createdSessions[0],
+      generatedSessions: createdSessions,
+      recurrenceCount: createdSessions.length,
+    });
+  }));
+
+  router.patch('/mcq-studio/live-lms/sessions/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!ID_RE.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    const user = userOf(request);
+    const data = parseBody(updateLmsLiveSessionSchema, request);
+
+    const { rows: existingRows } = await database.query(
+      'SELECT * FROM mcq_studio_sessions WHERE id = $1 LIMIT 1',
+      [id],
+    );
+    const existing = existingRows[0];
+    if (!existing) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    if (String(existing.teacher_id) !== user.id && !user.isSuperAdmin) {
+      throw new HttpError(403, 'Not authorized to edit this session.', 'FORBIDDEN');
+    }
+
+    const nextStreamMode = data.streamMode ?? String(existing.stream_mode ?? 'eltnoy_live');
+    const nextAccessMode = data.accessMode ?? String(existing.access_mode ?? 'batch_only');
+    const nextBatchId = data.batchId !== undefined ? data.batchId : (existing.batch_id ? String(existing.batch_id) : null);
+    const nextYoutubeUrl = data.youtubeUrl !== undefined ? data.youtubeUrl : (existing.youtube_url ? String(existing.youtube_url) : null);
+    const nextYoutubeId = extractYouTubeId(nextYoutubeUrl);
+
+    if (nextAccessMode === 'batch_only' && !nextBatchId) {
+      throw new HttpError(400, 'Select an LMS Batch for batch-gated live classes.', 'BATCH_REQUIRED');
+    }
+    if (nextAccessMode === 'public_youtube' && nextStreamMode !== 'youtube') {
+      throw new HttpError(400, 'Open/public mode is only allowed with YouTube Live to protect server bandwidth.', 'SELF_HOSTED_MUST_BE_GATED');
+    }
+    if (nextStreamMode === 'youtube' && !nextYoutubeId) {
+      throw new HttpError(400, 'Enter a valid YouTube Live URL when YouTube mode is selected.', 'INVALID_YOUTUBE_URL');
+    }
+
+    const nextScheduledAt = data.scheduledAt !== undefined ? data.scheduledAt : (existing.scheduled_at ? String(existing.scheduled_at) : null);
+    const nextDuration = data.durationMinutes ?? Number(existing.duration_minutes ?? 30);
+    const nextStatus = data.status ?? String(existing.status ?? 'draft');
+
+    if (nextScheduledAt && nextStatus !== 'cancelled' && !data.forceOverlap && (data.scheduledAt !== undefined || data.durationMinutes !== undefined)) {
+      const conflicts = await findScheduleConflicts(user.id, nextScheduledAt, nextDuration, id);
+      if (conflicts.length > 0) {
+        response.status(409).json({
+          error: `Scheduling conflict with "${conflicts[0].title}".`,
+          code: 'SCHEDULE_CONFLICT',
+          conflicts,
+        });
+        return;
+      }
+    }
+
+    const nextInviteCode =
+      nextAccessMode === 'invite_code'
+        ? (existing.invite_code ? String(existing.invite_code) : randomUUID().slice(0, 8).toUpperCase())
+        : existing.invite_code;
+
+    const cancelledAt =
+      data.status === 'cancelled'
+        ? new Date().toISOString()
+        : data.status === 'draft'
+          ? null
+          : existing.cancelled_at ?? null;
+
+    const { rows } = await database.query(
+      `UPDATE mcq_studio_sessions
+          SET title = $2,
+              subject = $3,
+              chapter = $4,
+              description = $5,
+              batch_id = $6,
+              stream_mode = $7,
+              access_mode = $8,
+              youtube_url = $9,
+              youtube_video_id = $10,
+              invite_code = $11,
+              scheduled_at = $12,
+              duration_minutes = $13,
+              timezone = $14,
+              recurring_rule = $15,
+              recording_enabled = $16,
+              allow_chat = $17,
+              allow_polls = $18,
+              max_concurrent_viewers = $19,
+              attached_pdf_id = $20,
+              status = $21,
+              cancelled_at = $22,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [
+        id,
+        data.title ?? existing.title,
+        data.subject ?? existing.subject,
+        data.chapter ?? existing.chapter ?? '',
+        data.description ?? existing.description ?? '',
+        nextBatchId,
+        nextStreamMode,
+        nextAccessMode,
+        nextYoutubeUrl,
+        nextYoutubeId,
+        nextInviteCode,
+        nextScheduledAt,
+        nextDuration,
+        data.timezone ?? existing.timezone ?? 'Asia/Kolkata',
+        data.recurringRule ?? existing.recurring_rule ?? 'none',
+        data.recordingEnabled ?? (existing.recording_enabled === undefined ? true : Boolean(existing.recording_enabled)),
+        data.allowChat ?? Boolean(existing.allow_chat ?? true),
+        data.allowPolls ?? Boolean(existing.allow_polls ?? true),
+        data.maxConcurrentViewers ?? Number(existing.max_concurrent_viewers ?? 60),
+        data.attachedPdfId !== undefined ? data.attachedPdfId : (existing.attached_pdf_id ?? null),
+        nextStatus,
+        cancelledAt,
+      ],
+    );
+
+    response.json({ session: mapStudioSessionRow(rows[0]) });
+  }));
+
+  router.post('/mcq-studio/live-lms/sessions/:id/duplicate', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!ID_RE.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    const user = userOf(request);
+
+    const { rows: existingRows } = await database.query(
+      'SELECT * FROM mcq_studio_sessions WHERE id = $1 LIMIT 1',
+      [id],
+    );
+    const src = existingRows[0];
+    if (!src) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    if (String(src.teacher_id) !== user.id && !user.isSuperAdmin) {
+      throw new HttpError(403, 'Not authorized to duplicate this session.', 'FORBIDDEN');
+    }
+
+    const newId = `mcq-${randomUUID().slice(0, 12)}`;
+    const newStreamPath = `live/${newId}`;
+    const newInviteCode =
+      String(src.access_mode ?? '') === 'invite_code' ? randomUUID().slice(0, 8).toUpperCase() : null;
+    const copyTitle = `${String(src.title)} (Copy)`.slice(0, 160);
+
+    const { rows: inserted } = await database.query(
+      `INSERT INTO mcq_studio_sessions (
+         id, teacher_id, teacher_name, title, subject, chapter, description,
+         youtube_url, youtube_video_id, theme_key, ticker_text, timer_seconds,
+         batch_id, stream_mode, access_mode, stream_path, max_concurrent_viewers,
+         invite_code, scheduled_at, duration_minutes, timezone, recurring_rule,
+         recording_enabled, attached_pdf_id, allow_chat, allow_polls, status
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NULL,$19,$20,$21,$22,$23,$24,$25,'draft')
+       RETURNING *`,
+      [
+        newId,
+        user.id,
+        String(src.teacher_name ?? user.name ?? 'Educator'),
+        copyTitle,
+        String(src.subject ?? 'General'),
+        String(src.chapter ?? ''),
+        String(src.description ?? ''),
+        src.youtube_url ?? null,
+        src.youtube_video_id ?? null,
+        String(src.theme_key ?? 'emerald'),
+        String(src.ticker_text ?? ''),
+        Number(src.timer_seconds ?? 30),
+        src.batch_id ?? null,
+        String(src.stream_mode ?? 'eltnoy_live'),
+        String(src.access_mode ?? 'batch_only'),
+        newStreamPath,
+        Number(src.max_concurrent_viewers ?? 60),
+        newInviteCode,
+        Number(src.duration_minutes ?? 30),
+        String(src.timezone ?? 'Asia/Kolkata'),
+        String(src.recurring_rule ?? 'none'),
+        src.recording_enabled === undefined ? true : Boolean(src.recording_enabled),
+        src.attached_pdf_id ?? null,
+        Boolean(src.allow_chat ?? true),
+        Boolean(src.allow_polls ?? true),
+      ],
+    );
+
+    const { rows: qRows } = await database.query(
+      'SELECT order_index, question_text, options_json, correct_index, explanation FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true ORDER BY order_index ASC',
+      [id],
+    );
+    for (const q of qRows) {
       await database.query(
         `INSERT INTO mcq_studio_questions (id, session_id, order_index, question_text, options_json, correct_index, explanation)
          VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
-        [`mcqq-${randomUUID().slice(0, 12)}`, sessionId, i, q.questionText, JSON.stringify(q.options), q.correctIndex, q.explanation],
+        [
+          `mcqq-${randomUUID().slice(0, 12)}`,
+          newId,
+          Number(q.order_index ?? 0),
+          String(q.question_text),
+          JSON.stringify(Array.isArray(q.options_json) ? q.options_json : []),
+          Number(q.correct_index ?? 0),
+          String(q.explanation ?? ''),
+        ],
       );
     }
 
     response.status(201).json({
       session: {
-        id: sessionId,
-        batchId: data.batchId || null,
-        title: data.title,
-        subject: data.subject,
-        streamMode: data.streamMode,
-        accessMode: data.accessMode,
-        streamPath,
-        inviteCode,
-        maxConcurrentViewers: data.maxConcurrentViewers,
-        allowChat: data.allowChat,
-        allowPolls: data.allowPolls,
-        status: 'draft',
+        ...mapStudioSessionRow(inserted[0]),
+        questionCount: qRows.length,
       },
     });
+  }));
+
+  router.delete('/mcq-studio/live-lms/sessions/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!ID_RE.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    const user = userOf(request);
+
+    const { rows: existingRows } = await database.query(
+      'SELECT id, teacher_id, status FROM mcq_studio_sessions WHERE id = $1 LIMIT 1',
+      [id],
+    );
+    const existing = existingRows[0];
+    if (!existing) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    if (String(existing.teacher_id) !== user.id && !user.isSuperAdmin) {
+      throw new HttpError(403, 'Not authorized to delete this session.', 'FORBIDDEN');
+    }
+    if (String(existing.status) === 'live') {
+      throw new HttpError(409, 'End the live class before deleting it.', 'CANNOT_DELETE_LIVE');
+    }
+
+    await database.query('DELETE FROM mcq_studio_sessions WHERE id = $1', [id]);
+    response.json({ ok: true, deletedId: id });
   }));
 
   router.post('/mcq-studio/live-lms/sessions/:id/broadcast-token', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {

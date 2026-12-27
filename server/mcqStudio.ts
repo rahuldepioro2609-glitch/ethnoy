@@ -778,6 +778,7 @@ const endSessionSchema = z.object({
   durationMinutes: z.coerce.number().int().min(0).max(300).optional().default(0),
   marksPerQuestion: z.coerce.number().min(0.25).max(100).optional().default(1),
   negativeMarks: z.coerce.number().min(0).max(100).optional().default(0),
+  failedStart: z.boolean().optional().default(false),
 }).strict();
 
 const testSeriesSettingsSchema = z.object({
@@ -3053,23 +3054,44 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const qCountRes = await database.query('SELECT count(*)::int AS n FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true', [id]);
     const questionCount = Number(qCountRes.rows[0]?.n ?? 0);
 
-    // Atomically transition to 'ended' and deduct wallet seconds at most once
-    const endedNow = await withMcqTx(database, async (tx) => {
+    // Atomically transition to 'ended' (or 'cancelled' on failedStart within 60s with automatic refund) and deduct wallet seconds at most once
+    const endOutcome = await withMcqTx(database, async (tx) => {
+      const elapsedSec = sess.started_at
+        ? Math.max(0, Math.ceil((Date.now() - new Date(String(sess.started_at)).getTime()) / 1000))
+        : 0;
+      const eligibleForRefund = Boolean(data.failedStart) && elapsedSec <= 60;
+      const nextStatus = eligibleForRefund ? 'cancelled' : 'ended';
+
       const upd = await tx.query(
         `UPDATE mcq_studio_sessions
-            SET status = 'ended',
+            SET status = $2,
                 ended_at = NOW(),
-                show_explanation = TRUE,
+                cancelled_at = CASE WHEN $2 = 'cancelled' THEN NOW() ELSE cancelled_at END,
+                show_explanation = CASE WHEN $2 = 'ended' THEN TRUE ELSE show_explanation END,
                 updated_at = NOW()
-          WHERE id = $1 AND status <> 'ended'
+          WHERE id = $1 AND status NOT IN ('ended', 'cancelled')
           RETURNING id`,
-        [id],
+        [id, nextStatus],
       );
       if (!upd.rows[0]) {
-        return false;
+        return { endedNow: false, refunded: false, deductedSeconds: 0 };
       }
+
+      if (eligibleForRefund) {
+        if (sess.is_free_trial) {
+          await tx.query(
+            `UPDATE mcq_studio_wallets
+                SET free_trials_remaining = LEAST($2, free_trials_remaining + 1),
+                    updated_at = NOW()
+              WHERE user_id = $1`,
+            [String(sess.teacher_id), MCQ_FREE_TRIAL_VIDEOS],
+          );
+        }
+        return { endedNow: true, refunded: true, deductedSeconds: 0 };
+      }
+
       if (!sess.is_free_trial && sess.started_at) {
-        const elapsedSec = Math.max(1, Math.ceil((Date.now() - new Date(String(sess.started_at)).getTime()) / 1000));
+        const billableSec = Math.max(1, elapsedSec);
         await tx.query(
           `UPDATE mcq_studio_wallets
               SET credits_seconds = GREATEST(0, credits_seconds - $2),
@@ -3077,20 +3099,33 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
                   total_sessions_completed = total_sessions_completed + 1,
                   updated_at = NOW()
             WHERE user_id = $1`,
-          [String(sess.teacher_id), elapsedSec],
+          [String(sess.teacher_id), billableSec],
         );
-      } else {
-        await tx.query(
-          'UPDATE mcq_studio_wallets SET total_sessions_completed = total_sessions_completed + 1, updated_at = NOW() WHERE user_id = $1',
-          [String(sess.teacher_id)],
-        );
+        return { endedNow: true, refunded: false, deductedSeconds: billableSec };
       }
-      return true;
+
+      await tx.query(
+        'UPDATE mcq_studio_wallets SET total_sessions_completed = total_sessions_completed + 1, updated_at = NOW() WHERE user_id = $1',
+        [String(sess.teacher_id)],
+      );
+      return { endedNow: true, refunded: false, deductedSeconds: 0 };
     });
-    if (!endedNow) {
+    if (!endOutcome.endedNow) {
       response.json({
         session: await loadSessionDetail(id, true),
         message: 'Session was already ended.',
+      });
+      return;
+    }
+    if (endOutcome.refunded) {
+      const publicSnap = await loadSessionDetail(id, false);
+      broadcastSessionEvent(id, { type: 'snapshot', session: publicSnap });
+      response.json({
+        session: await loadSessionDetail(id, true),
+        wallet: await ensureWallet(user.id),
+        refunded: true,
+        deductedSeconds: 0,
+        message: 'Failed broadcast aborted within 60s; streaming credit/trial was refunded.',
       });
       return;
     }

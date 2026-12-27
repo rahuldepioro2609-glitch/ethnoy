@@ -52,6 +52,7 @@ import {
   Wifi,
   Youtube,
 } from 'lucide-react';
+import { LiveWhiteboardCanvas } from './LiveWhiteboardCanvas';
 import {
   MCQ_PLATFORM_COMMISSION_PERCENT,
   MCQ_THEMES,
@@ -140,6 +141,7 @@ export interface McqTeachingStudioViewProps {
   onSetNotePriceInr: (v: string) => void;
   onAttachNote: () => void;
   onNavigateTab: (tab: string) => void;
+  onBackToDashboard?: () => void;
   onNotify: (kind: 'ok' | 'err', msg: string) => void;
 }
 
@@ -187,6 +189,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   onSetNotePriceInr,
   onAttachNote,
   onNavigateTab,
+  onBackToDashboard,
   onNotify,
 }) => {
   const [layoutMode, setLayoutMode] = useState<BroadcastLayoutMode>('mcq-focus');
@@ -196,6 +199,82 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   const [autoNext, setAutoNext] = useState(true);
   const [shuffleMode, setShuffleMode] = useState(false);
   const [chromaActive, setChromaActive] = useState(false);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
+  const [whiteboardOpen, setWhiteboardOpen] = useState(false);
+  const [camShape, setCamShape] = useState<'circle' | 'rect'>('circle');
+  const [camSizePx, setCamSizePx] = useState<number>(148);
+  const [camOffset, setCamOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const camDragRef = useRef<{ dragging: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCamId, setSelectedCamId] = useState<string>('');
+  const [netRttMs, setNetRttMs] = useState<number | null>(null);
+
+  // Sync camera overlay preset size when toggling between Circle Cam & Big Circle
+  useEffect(() => {
+    if (camOverlayMode === 'circle-lg') setCamSizePx(204);
+    else if (camOverlayMode === 'circle-sm') setCamSizePx(148);
+  }, [camOverlayMode]);
+
+  // Enumerate available camera devices for camera switching
+  useEffect(() => {
+    let active = true;
+    const loadCams = async () => {
+      try {
+        if (!navigator.mediaDevices?.enumerateDevices) return;
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        if (!active) return;
+        const cams = devs.filter((d) => d.kind === 'videoinput');
+        setVideoDevices(cams);
+        if (cams.length > 0) {
+          setSelectedCamId((prev) => prev || cams[0].deviceId);
+        }
+      } catch {
+        // Ignore permission-gated enumeration errors
+      }
+    };
+    void loadCams();
+    return () => {
+      active = false;
+    };
+  }, [webcamStream]);
+
+  // Live network quality (RTT) monitor
+  useEffect(() => {
+    let active = true;
+    const measure = async () => {
+      const start = performance.now();
+      try {
+        await fetch('/api/health', { method: 'GET', cache: 'no-store' });
+        if (active) setNetRttMs(Math.round(performance.now() - start));
+      } catch {
+        if (active) setNetRttMs(null);
+      }
+    };
+    void measure();
+    const timer = window.setInterval(() => void measure(), 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // Prevent accidental page unload/navigation while live broadcast is active
+  useEffect(() => {
+    const isLive = activeSession?.status === 'live';
+    if (!isLive) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [activeSession?.status]);
   const [tickerPaused, setTickerPaused] = useState(false);
   const [showTickerEditor, setShowTickerEditor] = useState(false);
   const [showStatusPopover, setShowStatusPopover] = useState(false);
@@ -564,6 +643,16 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
       {/* ==================== 1. TOP STUDIO HEADER BAR ==================== */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-purple-500/20 bg-[#120A29]/90 px-4 py-3 backdrop-blur-md">
         <div className="flex items-center gap-3 min-w-0">
+          {onBackToDashboard && (
+            <button
+              type="button"
+              onClick={onBackToDashboard}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-purple-400/30 bg-white/5 px-3 text-xs font-bold text-purple-100 transition hover:border-purple-400/60 hover:bg-purple-500/20 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Live Studio</span>
+            </button>
+          )}
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_16px_rgba(139,92,246,0.6)]">
             <Radio className="h-5 w-5" />
           </div>
@@ -647,11 +736,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
           {activeSession && (activeSession.status === 'live' || serverStreamStatus === 'live') && (
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm('End this live broadcast and auto-publish its Test Series?')) {
-                  stopDirectServerBroadcast(true);
-                }
-              }}
+              onClick={() => setConfirmEndOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/60 bg-rose-600/90 px-3 py-1.5 text-[11px] font-black text-white shadow-[0_0_14px_rgba(225,29,72,0.5)] hover:bg-rose-500 cursor-pointer"
             >
               <Square className="h-3 w-3 fill-current" />
@@ -858,6 +943,15 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                   </div>
                 )}
 
+                {/* INTERACTIVE LIVE WHITEBOARD & PDF/MCQ ANNOTATION OVERLAY */}
+                <LiveWhiteboardCanvas
+                  open={whiteboardOpen}
+                  defaultBackground="transparent"
+                  pdfOverlayUrl={activeSession.notes?.[0]?.fileUrl ?? null}
+                  pdfOverlayTitle={activeSession.notes?.[0]?.title ?? null}
+                  onClose={() => setWhiteboardOpen(false)}
+                />
+
                 {/* STAGE TOP HUD BAR */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-400/20 bg-[#130A2E]/90 px-4 py-2.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -878,6 +972,75 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                     <span className="rounded-full bg-[#FACC15] px-3 py-1 text-[10.5px] font-black uppercase tracking-wide text-[#18100A] shadow-xs">
                       {activeSession.subject || 'GENERAL SCIENCE'} – LIVE CLASS
                     </span>
+                    {/* Live Network Quality Indicator */}
+                    <span
+                      title="Live connection RTT to ELTNOY server"
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                        netRttMs === null
+                          ? 'border-purple-400/30 bg-white/5 text-purple-200'
+                          : netRttMs < 180
+                            ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                            : netRttMs < 450
+                              ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                              : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                      }`}
+                    >
+                      <Wifi className="h-3 w-3" />
+                      {netRttMs === null ? 'Net: checking' : netRttMs < 180 ? `Good · ${netRttMs}ms` : netRttMs < 450 ? `Fair · ${netRttMs}ms` : `Poor · ${netRttMs}ms`}
+                    </span>
+                    {/* Remaining Streaming Time Pill */}
+                    {wallet && (
+                      <span
+                        title="Remaining streaming time / trial allowance"
+                        className="inline-flex items-center gap-1 rounded-full border border-purple-400/30 bg-white/5 px-2.5 py-0.5 text-[10px] font-bold text-purple-100"
+                      >
+                        <Clock className="h-3 w-3 text-purple-300" />
+                        {wallet.freeTrialsRemaining > 0
+                          ? `${wallet.freeTrialsRemaining} trial${wallet.freeTrialsRemaining === 1 ? '' : 's'} · 30m`
+                          : `${Math.max(0, Math.floor((wallet.creditsSeconds - serverLiveSeconds) / 60))}m left`}
+                      </span>
+                    )}
+                    {/* Camera Shape & Size Quick Controls when floating overlay is active */}
+                    {layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card' && (
+                      <div className="hidden items-center gap-1 rounded-full border border-purple-400/25 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-purple-100 md:inline-flex">
+                        <button
+                          type="button"
+                          onClick={() => setCamShape((s) => (s === 'circle' ? 'rect' : 'circle'))}
+                          className="rounded px-1.5 py-0.5 hover:bg-purple-500/30 cursor-pointer"
+                          title="Toggle Circular / Rectangular teacher camera"
+                        >
+                          {camShape === 'circle' ? '● Circle' : '▭ Rect'}
+                        </button>
+                        <span className="text-purple-400/40">|</span>
+                        <input
+                          type="range"
+                          min={112}
+                          max={240}
+                          step={8}
+                          value={camSizePx}
+                          onChange={(e) => setCamSizePx(Number(e.target.value))}
+                          aria-label="Teacher camera size"
+                          className="h-1.5 w-14 accent-purple-400 cursor-pointer"
+                        />
+                        {videoDevices.length > 1 && (
+                          <>
+                            <span className="text-purple-400/40">|</span>
+                            <select
+                              value={selectedCamId}
+                              onChange={(e) => setSelectedCamId(e.target.value)}
+                              aria-label="Switch camera device"
+                              className="max-w-[90px] truncate bg-transparent text-[10px] font-bold text-purple-100 outline-none cursor-pointer"
+                            >
+                              {videoDevices.map((d, idx) => (
+                                <option key={d.deviceId || idx} value={d.deviceId} className="bg-[#140B2E] text-white">
+                                  {d.label || `Cam ${idx + 1}`}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1064,15 +1227,44 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                               : 'lg:col-span-5'
                       } flex flex-col justify-between gap-2.5`}
                     >
-                      {/* Teacher Camera Preview Box — morphs smoothly between Circle (PW/Unacademy), Big Circle, Side Card, and Full Screen without unmounting video */}
+                      {/* Teacher Camera Preview Box — Draggable, Resizable, Circular/Rectangular Overlay, Side Card, and Full Screen */}
                       <div
+                        onPointerDown={(e) => {
+                          if (layoutMode === 'camera-focus' || camOverlayMode === 'side-card') return;
+                          camDragRef.current = {
+                            dragging: true,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            origX: camOffset.x,
+                            origY: camOffset.y,
+                          };
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        }}
+                        onPointerMove={(e) => {
+                          if (!camDragRef.current.dragging) return;
+                          setCamOffset({
+                            x: camDragRef.current.origX + (e.clientX - camDragRef.current.startX),
+                            y: camDragRef.current.origY + (e.clientY - camDragRef.current.startY),
+                          });
+                        }}
+                        onPointerUp={() => {
+                          camDragRef.current.dragging = false;
+                        }}
+                        style={
+                          layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card'
+                            ? {
+                                width: `${camShape === 'rect' ? Math.round(camSizePx * 1.45) : camSizePx}px`,
+                                height: `${camSizePx}px`,
+                                transform: `translate(${camOffset.x}px, ${camOffset.y}px)`,
+                              }
+                            : undefined
+                        }
+                        title={layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card' ? 'Drag to reposition camera' : undefined}
                         className={
                           layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card'
-                            ? `group absolute z-20 overflow-hidden rounded-full border-[3px] border-fuchsia-400/90 bg-[#140B2E] shadow-[0_0_28px_rgba(217,70,239,0.55)] ring-4 ring-purple-500/25 transition-all duration-200 ${
-                                camOverlayMode === 'circle-lg'
-                                  ? 'h-44 w-44 sm:h-52 sm:w-52'
-                                  : 'h-32 w-32 sm:h-36 sm:w-36'
-                              } ${
+                            ? `group absolute z-20 cursor-grab active:cursor-grabbing overflow-hidden ${
+                                camShape === 'rect' ? 'rounded-2xl' : 'rounded-full'
+                              } border-[3px] border-fuchsia-400/90 bg-[#140B2E] shadow-[0_0_28px_rgba(217,70,239,0.55)] ring-4 ring-purple-500/25 ${
                                 camCorner === 'top-right'
                                   ? 'right-6 top-6'
                                   : camCorner === 'bottom-left'
@@ -1288,9 +1480,9 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onSendControl({ action: 'toggle_explanation' })}
+                            onClick={() => setWhiteboardOpen((v) => !v)}
                             className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
-                              activeSession.showExplanation
+                              whiteboardOpen
                                 ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
                                 : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
@@ -2109,6 +2301,45 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
           </button>
         </div>
       </footer>
+
+      {/* Explicit End Class Confirmation Modal */}
+      {confirmEndOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-purple-500/30 bg-[#140B2D] p-6 text-white shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-300">
+                <Square className="h-5 w-5 fill-current" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-white">End live class?</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-purple-200/80">
+                  This will stop the live broadcast for all connected students, save your session state, and auto-publish the class MCQ Test Series for practice.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmEndOpen(false)}
+                className="inline-flex h-11 items-center rounded-xl border border-purple-400/30 bg-white/5 px-4 text-xs font-bold text-purple-100 transition hover:bg-white/10 cursor-pointer"
+              >
+                Keep teaching
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmEndOpen(false);
+                  stopDirectServerBroadcast(true);
+                }}
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-500 cursor-pointer"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                End live class
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

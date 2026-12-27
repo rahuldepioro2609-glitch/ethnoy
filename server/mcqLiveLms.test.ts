@@ -133,7 +133,7 @@ function createInMemoryLmsDispatcher(
   });
 
   return function dispatch(
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     url: string,
     body: Record<string, unknown> = {},
   ): Promise<MockDispatchResponse> {
@@ -332,9 +332,280 @@ test('MediaMTX overlay config and surface.ts route registry are consistent', () 
   for (const route of [
     '/api/mcq-studio/live-lms/batches',
     '/api/public/mcq-studio/live-lms/batches',
+    '/api/mcq-studio/live-lms/sessions',
+    '/api/mcq-studio/live-lms/sessions/:id',
+    '/api/mcq-studio/live-lms/sessions/:id/duplicate',
     '/api/mcq-studio/live-lms/sessions/:id/broadcast-token',
     '/api/mcq-studio/live-lms/sessions/:id/watch-token',
   ]) {
     assert.ok(surfaceTs.includes(route), `Missing route in server/surface.ts: ${route}`);
   }
 });
+
+test('Live Studio session scheduling detects overlapping classes and supports forceOverlap, cancel, duplicate, and delete', async () => {
+  const existingStart = '2026-12-28T11:30:00.000Z';
+  let deleted = false;
+  let updatedStatus = 'draft';
+
+  const mockQuery: McqLiveLmsQueryClient['query'] = async (sql, params) => {
+    if (sql.includes('SELECT id, title, scheduled_at')) {
+      return {
+        rows: [
+          {
+            id: 'mcq-existing-1',
+            title: 'Indian Polity • Fundamental Rights',
+            scheduled_at: existingStart,
+            duration_minutes: 45,
+          },
+        ],
+      };
+    }
+    if (sql.includes('INSERT INTO mcq_studio_sessions')) {
+      return {
+        rows: [
+          {
+            id: String(params?.[0] ?? 'mcq-copy-1'),
+            teacher_id: 'teacher-1',
+            teacher_name: 'Rahul Dhakad',
+            title: String(params?.[3] ?? 'Class Copy'),
+            subject: 'Polity',
+            chapter: 'Fundamental Rights',
+            description: '',
+            stream_mode: 'eltnoy_live',
+            access_mode: 'invite_code',
+            status: 'draft',
+            duration_minutes: 30,
+          },
+        ],
+      };
+    }
+    if (sql.includes('SELECT * FROM mcq_studio_sessions WHERE id = $1')) {
+      return {
+        rows: [
+          {
+            id: 'mcq-existing-1',
+            teacher_id: 'teacher-1',
+            teacher_name: 'Rahul Dhakad',
+            title: 'Indian Polity • Fundamental Rights',
+            subject: 'Polity',
+            chapter: 'Fundamental Rights',
+            description: '',
+            stream_mode: 'eltnoy_live',
+            access_mode: 'invite_code',
+            invite_code: 'POL12345',
+            status: updatedStatus,
+            scheduled_at: existingStart,
+            duration_minutes: 45,
+            timezone: 'Asia/Kolkata',
+            recurring_rule: 'none',
+            recording_enabled: true,
+            allow_chat: true,
+            allow_polls: true,
+            max_concurrent_viewers: 60,
+          },
+        ],
+      };
+    }
+    if (sql.includes('SELECT id, teacher_id, status FROM mcq_studio_sessions WHERE id = $1')) {
+      return {
+        rows: [{ id: String(params?.[0] ?? ''), teacher_id: 'teacher-1', status: String(params?.[0]) === 'mcq-live-now' ? 'live' : 'draft' }],
+      };
+    }
+    if (sql.includes('UPDATE mcq_studio_sessions')) {
+      updatedStatus = String(params?.[20] ?? 'draft');
+      return {
+        rows: [
+          {
+            id: 'mcq-existing-1',
+            teacher_id: 'teacher-1',
+            teacher_name: 'Rahul Dhakad',
+            title: String(params?.[1] ?? 'Indian Polity'),
+            subject: String(params?.[2] ?? 'Polity'),
+            status: updatedStatus,
+            duration_minutes: Number(params?.[12] ?? 45),
+          },
+        ],
+      };
+    }
+    if (sql.includes('DELETE FROM mcq_studio_sessions')) {
+      deleted = true;
+      return { rows: [] };
+    }
+    return { rows: [] };
+  };
+
+  const dispatch = createInMemoryLmsDispatcher(mockQuery, {
+    id: 'teacher-1',
+    loginId: 't@eltnoy.in',
+    name: 'Rahul Dhakad',
+    role: 'teacher',
+    isSuperAdmin: false,
+  });
+
+  // 1. Overlapping schedule returns 409 SCHEDULE_CONFLICT
+  const conflictRes = await dispatch('POST', '/mcq-studio/live-lms/sessions', {
+    title: 'Percentage & Profit',
+    subject: 'Quant',
+    streamMode: 'eltnoy_live',
+    accessMode: 'invite_code',
+    scheduledAt: '2026-12-28T11:45:00.000Z',
+    durationMinutes: 30,
+  });
+  assert.equal(conflictRes.status, 409);
+  assert.equal(conflictRes.body.code, 'SCHEDULE_CONFLICT');
+
+  // 2. forceOverlap=true succeeds with 201
+  const okRes = await dispatch('POST', '/mcq-studio/live-lms/sessions', {
+    title: 'Percentage & Profit',
+    subject: 'Quant',
+    streamMode: 'eltnoy_live',
+    accessMode: 'invite_code',
+    scheduledAt: '2026-12-28T11:45:00.000Z',
+    durationMinutes: 30,
+    forceOverlap: true,
+  });
+  assert.equal(okRes.status, 201);
+
+  // 3. Cancel session via PATCH
+  const cancelRes = await dispatch('PATCH', '/mcq-studio/live-lms/sessions/mcq-existing-1', {
+    status: 'cancelled',
+  });
+  assert.equal(cancelRes.status, 200);
+  assert.equal((cancelRes.body.session as Record<string, unknown>).status, 'cancelled');
+
+  // 4. Duplicate session via POST
+  const dupRes = await dispatch('POST', '/mcq-studio/live-lms/sessions/mcq-existing-1/duplicate', {});
+  assert.equal(dupRes.status, 201);
+  assert.ok(String((dupRes.body.session as Record<string, unknown>).title).includes('(Copy)'));
+
+  // 5. Delete live session blocked with 409; delete draft succeeds with 200
+  const delLive = await dispatch('DELETE', '/mcq-studio/live-lms/sessions/mcq-live-now');
+  assert.equal(delLive.status, 409);
+  assert.equal(delLive.body.code, 'CANNOT_DELETE_LIVE');
+
+  const delDraft = await dispatch('DELETE', '/mcq-studio/live-lms/sessions/mcq-existing-1');
+  assert.equal(delDraft.status, 200);
+  assert.equal(deleted, true);
+});
+
+test('Recurring class scheduling generates actual future sessions (weekly & weekdays) and clones MCQs to every occurrence', async () => {
+  const insertedSessions: Array<{ id: string; title: string; scheduledAt: string | null }> = [];
+  const insertedQuestions: Array<{ sessionId: string; text: string }> = [];
+
+  const mockQuery = async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('INSERT INTO mcq_studio_sessions')) {
+      insertedSessions.push({
+        id: String(params[0]),
+        title: String(params[3]),
+        scheduledAt: params[18] ? String(params[18]) : null,
+      });
+      return { rows: [] };
+    }
+    if (sql.includes('INSERT INTO mcq_studio_questions')) {
+      insertedQuestions.push({
+        sessionId: String(params[1]),
+        text: String(params[3]),
+      });
+      return { rows: [] };
+    }
+    return { rows: [] };
+  };
+
+  const dispatch = createInMemoryLmsDispatcher(mockQuery, {
+    id: 'teacher-rec-1',
+    loginId: 'rec@eltnoy.in',
+    name: 'Dr. Verma',
+    role: 'teacher',
+    isSuperAdmin: false,
+  });
+
+  // 1. Weekly recurrence (4 occurrences) with 1 inline MCQ
+  const weeklyRes = await dispatch('POST', '/mcq-studio/live-lms/sessions', {
+    title: 'Indian Polity Weekly',
+    subject: 'Polity',
+    streamMode: 'eltnoy_live',
+    accessMode: 'invite_code',
+    scheduledAt: '2026-12-28T11:30:00.000Z',
+    durationMinutes: 45,
+    recurringRule: 'weekly',
+    recurringCount: 4,
+    questions: [
+      {
+        questionText: 'Which Article guarantees Equality before Law?',
+        options: ['Article 14', 'Article 19', 'Article 21', 'Article 32'],
+        correctIndex: 0,
+        explanation: 'Article 14 guarantees equality before law.',
+      },
+    ],
+  });
+  assert.equal(weeklyRes.status, 201);
+  assert.equal(weeklyRes.body.recurrenceCount, 4);
+  assert.equal(insertedSessions.length, 4);
+  assert.equal(insertedQuestions.length, 4);
+  // Verify dates advance by exactly 7 days each
+  const d0 = new Date(insertedSessions[0].scheduledAt!).getTime();
+  const d1 = new Date(insertedSessions[1].scheduledAt!).getTime();
+  const d3 = new Date(insertedSessions[3].scheduledAt!).getTime();
+  assert.equal((d1 - d0) / (24 * 3600 * 1000), 7);
+  assert.equal((d3 - d0) / (24 * 3600 * 1000), 21);
+
+  // 2. Weekdays recurrence starting Friday 2027-01-01 skips Sat/Sun
+  insertedSessions.length = 0;
+  const weekdaysRes = await dispatch('POST', '/mcq-studio/live-lms/sessions', {
+    title: 'Daily Quant Drill',
+    subject: 'Quant',
+    streamMode: 'eltnoy_live',
+    accessMode: 'invite_code',
+    scheduledAt: '2027-01-01T10:00:00.000Z', // Friday
+    durationMinutes: 30,
+    recurringRule: 'weekdays',
+    recurringCount: 4,
+  });
+  assert.equal(weekdaysRes.status, 201);
+  assert.equal(insertedSessions.length, 4);
+  for (const s of insertedSessions) {
+    const dow = new Date(s.scheduledAt!).getUTCDay();
+    assert.notEqual(dow, 0, 'Weekdays rule must skip Sunday');
+    assert.notEqual(dow, 6, 'Weekdays rule must skip Saturday');
+  }
+});
+
+test('Academy isolation blocks Teacher B from editing, duplicating, or deleting Teacher A sessions', async () => {
+  const mockQuery = async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('FROM mcq_studio_sessions WHERE id = $1')) {
+      return {
+        rows: [
+          {
+            id: String(params[0]),
+            teacher_id: 'teacher-academy-A',
+            teacher_name: 'Academy A Educator',
+            title: 'Academy A Private Class',
+            subject: 'Physics',
+            status: 'draft',
+            duration_minutes: 45,
+          },
+        ],
+      };
+    }
+    return { rows: [] };
+  };
+
+  const dispatchTeacherB = createInMemoryLmsDispatcher(mockQuery, {
+    id: 'teacher-academy-B',
+    loginId: 'b@eltnoy.in',
+    name: 'Academy B Educator',
+    role: 'teacher',
+    isSuperAdmin: false,
+  });
+
+  const patchRes = await dispatchTeacherB('PATCH', '/mcq-studio/live-lms/sessions/mcq-a-1', { title: 'Hijacked' });
+  assert.equal(patchRes.status, 403);
+
+  const dupRes = await dispatchTeacherB('POST', '/mcq-studio/live-lms/sessions/mcq-a-1/duplicate', {});
+  assert.equal(dupRes.status, 403);
+
+  const delRes = await dispatchTeacherB('DELETE', '/mcq-studio/live-lms/sessions/mcq-a-1');
+  assert.equal(delRes.status, 403);
+});
+
+

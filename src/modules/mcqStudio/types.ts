@@ -115,13 +115,14 @@ export interface McqSessionSummary {
   teacherName: string;
   title: string;
   subject: string;
+  chapter?: string;
   description: string;
   youtubeUrl: string | null;
   youtubeVideoId: string | null;
   themeKey: McqThemeKey;
   tickerText: string;
   timerSeconds: number;
-  status: 'draft' | 'live' | 'ended';
+  status: 'draft' | 'live' | 'ended' | 'cancelled';
   currentQuestionIndex: number;
   revealedOptionIndex: number | null;
   showExplanation: boolean;
@@ -130,9 +131,59 @@ export interface McqSessionSummary {
   questionCount: number;
   noteCount: number;
   testSeriesId: string | null;
+  batchId?: string | null;
+  batchName?: string | null;
+  streamMode?: 'eltnoy_live' | 'youtube' | 'audio_board' | string;
+  accessMode?: 'batch_only' | 'invite_code' | 'public_youtube' | string;
+  inviteCode?: string | null;
+  scheduledAt?: string | null;
+  durationMinutes?: number;
+  timezone?: string;
+  recurringRule?: 'none' | 'daily' | 'weekdays' | 'weekly' | string;
+  recordingEnabled?: boolean;
+  attachedPdfId?: string | null;
+  allowChat?: boolean;
+  allowPolls?: boolean;
+  maxConcurrentViewers?: number;
+  activeViewers?: number;
   startedAt: string | null;
   endedAt: string | null;
+  cancelledAt?: string | null;
   createdAt: string;
+}
+
+export interface LiveStudioSessionItem {
+  id: string;
+  batchId: string | null;
+  batchName: string | null;
+  teacherId: string;
+  teacherName: string;
+  title: string;
+  subject: string;
+  chapter: string;
+  description: string;
+  streamMode: 'eltnoy_live' | 'youtube' | 'audio_board' | string;
+  accessMode: 'batch_only' | 'invite_code' | 'public_youtube' | string;
+  youtubeUrl: string | null;
+  youtubeVideoId: string | null;
+  inviteCode: string | null;
+  status: 'draft' | 'live' | 'ended' | 'cancelled';
+  scheduledAt: string | null;
+  durationMinutes: number;
+  timezone: string;
+  recurringRule: 'none' | 'daily' | 'weekdays' | 'weekly' | string;
+  recordingEnabled: boolean;
+  attachedPdfId: string | null;
+  allowChat: boolean;
+  allowPolls: boolean;
+  maxConcurrentViewers: number;
+  questionCount: number;
+  activeViewers: number;
+  startedAt: string | null;
+  endedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
 }
 
 export interface McqSessionDetail extends McqSessionSummary {

@@ -4,9 +4,11 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   Bell,
   BellRing,
   BookOpen,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,7 +29,9 @@ import {
   Folder,
   FolderPlus,
   Globe,
+  GraduationCap,
   HardDrive,
+  HelpCircle,
   History,
   ShoppingBag,
   IndianRupee,
@@ -40,7 +44,10 @@ import {
   LogOut,
   Mail,
   Maximize2,
+  Menu,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Phone,
   Play,
@@ -48,6 +55,7 @@ import {
   Radio,
   RefreshCw,
   RotateCcw,
+  Settings,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -76,6 +84,7 @@ import {
   MCQ_STUDENT_FREE_TESTS,
   MCQ_STUDENT_MONTHLY_PASS_INR,
   MCQ_THEMES,
+  type LiveStudioSessionItem,
   type McqBankQuestionItem,
   type McqChannelProfile,
   type McqLeaderboardEntry,
@@ -130,6 +139,9 @@ import {
   type McqBinItem,
 } from './McqBinWorkspace';
 import { McqTeachingStudioView } from './McqTeachingStudioView';
+import { LiveStudioDashboard } from './LiveStudioDashboard';
+import { ScheduleClassModal, type LiveStudioBatchOption } from './ScheduleClassModal';
+import { PreLiveSetupModal } from './PreLiveSetupModal';
 import { McqLiveLmsWorkspace } from './McqLiveLmsWorkspace';
 import { McqLiveStudentClassroom } from './McqLiveStudentClassroom';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
@@ -753,6 +765,31 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [qbQuestions, setQbQuestions] = useState<McqBankQuestionItem[]>([]);
   const [qbQuestionReports, setQbQuestionReports] = useState<McqQuestionReportItem[]>([]);
   const [sidebarMcqMartOpen, setSidebarMcqMartOpen] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('eltnoy_mcq_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [headerNotifOpen, setHeaderNotifOpen] = useState(false);
+  const [headerProfileOpen, setHeaderProfileOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [studioViewMode, setStudioViewMode] = useState<'dashboard' | 'broadcast'>('dashboard');
+  const [liveStudioSessions, setLiveStudioSessions] = useState<LiveStudioSessionItem[]>([]);
+  const [loadingLiveStudioSessions, setLoadingLiveStudioSessions] = useState(false);
+  const [liveStudioBatches, setLiveStudioBatches] = useState<LiveStudioBatchOption[]>([]);
+  const [scheduleModal, setScheduleModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit' | 'reschedule';
+    session: LiveStudioSessionItem | null;
+  }>({ open: false, mode: 'create', session: null });
+  const [preLiveModal, setPreLiveModal] = useState<{
+    open: boolean;
+    session: LiveStudioSessionItem | null;
+    testOnly: boolean;
+  }>({ open: false, session: null, testOnly: false });
   const [selectedQbFolderId, setSelectedQbFolderId] = useState<string>('');
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('General Science');
@@ -1364,6 +1401,30 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   }, [activeUserName, isSignedIn, notify, teacherAccount?.channelName]);
 
+  const loadLiveStudioData = useCallback(async () => {
+    if (!isSignedIn) return;
+    setLoadingLiveStudioSessions(true);
+    try {
+      const [sessRes, batchRes] = await Promise.all([
+        apiRequest<{ sessions: LiveStudioSessionItem[] }>('/api/mcq-studio/live-lms/sessions').catch(() => ({ sessions: [] })),
+        apiRequest<{ batches: LiveStudioBatchOption[] }>('/api/mcq-studio/live-lms/batches').catch(() => ({ batches: [] })),
+      ]);
+      setLiveStudioSessions(sessRes.sessions ?? []);
+      setLiveStudioBatches(batchRes.batches ?? []);
+    } finally {
+      setLoadingLiveStudioSessions(false);
+    }
+  }, [isSignedIn]);
+
+  useEffect(() => {
+    if (isSignedIn) {
+      void loadLiveStudioData();
+    } else {
+      setLiveStudioSessions([]);
+      setLiveStudioBatches([]);
+    }
+  }, [isSignedIn, loadLiveStudioData]);
+
   const openChannelPage = useCallback(
     async (handle: string, pushUrl = true, initialSubTab: 'overview' | 'mcq-mart' | 'pdf-mart' = 'overview') => {
       setChannelLoading(true);
@@ -1846,6 +1907,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setTimerDuration(res.session.timerSeconds || 30);
       setTimeLeft(res.session.timerSeconds || 30);
       setTimerRunning(false);
+      setStudioViewMode('broadcast');
       setTab('studio');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not open studio controls.');
@@ -3192,74 +3254,258 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   }
 
   return (
-    <div className={`flex flex-col bg-[#F4F3FB] text-slate-900 ${isSignedIn && tab !== 'auth' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'}`}>
-      {/* ================= TOP HEADER ================= */}
-      <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex items-center gap-3">
+    <div
+      style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif" }}
+      className={`flex flex-col bg-[#F6F8FC] text-[#111B3C] ${isSignedIn && tab !== 'auth' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'}`}
+    >
+      {/* ================= PHASE 2: SINGLE CLEAN GLOBAL HEADER ================= */}
+      <header className="sticky top-0 z-30 shrink-0 border-b border-[#E2E8F0] bg-white">
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+          {/* Left: Mobile Drawer Trigger + Back to ELTNOY + MCQ Cast Logo + Academy Switcher */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {isSignedIn && (
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Open navigation menu"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#111B3C] transition hover:bg-slate-50 lg:hidden cursor-pointer"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onHome}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-[#0B1942] hover:bg-slate-100 cursor-pointer"
+              title="Back to ELTNOY"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2 text-sm font-black tracking-tight text-[#111B3C] transition hover:bg-slate-100 cursor-pointer"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> ELTNOY
+              <ArrowLeft className="h-3.5 w-3.5 text-[#64748B]" />
+              <span>ELTNOY</span>
             </button>
-            <McqCastLogo />
+
+            <span className="hidden h-5 w-px bg-[#E2E8F0] sm:inline-block" aria-hidden="true" />
+
+            <div className="shrink-0">
+              <McqCastLogo />
+            </div>
+
+            {isSignedIn && (
+              <>
+                <span className="hidden h-5 w-px bg-[#E2E8F0] md:inline-block" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => setTab('my-channel')}
+                  title="Manage Academy & Channel"
+                  className="hidden h-10 max-w-[210px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111B3C] transition hover:border-[#C4B5FD] hover:bg-[#F3EEFF]/50 md:inline-flex cursor-pointer"
+                >
+                  <GraduationCap className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                  <span className="truncate">
+                    {myChannel?.channelName || teacherAccount?.channelName || activeUserName || 'My Academy'}
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                </button>
+              </>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right: Trial/Hours Pill + Recharge + Notifications + Profile Dropdown */}
+          <div className="flex items-center gap-2 shrink-0">
             {isSignedIn ? (
               <>
+                {/* Trial Classes / Streaming Hours Green Pill (Real Wallet Data) */}
                 <button
                   type="button"
                   onClick={() => setTab('recharge')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
+                  title={balanceLabel}
+                  className="hidden h-10 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 text-xs font-bold text-[#047857] transition hover:bg-[#D1FAE5] sm:inline-flex cursor-pointer"
                 >
-                  <Clock className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>{balanceLabel}</span>
+                  <GraduationCap className="h-4 w-4 shrink-0 text-[#10B981]" />
+                  <span className="whitespace-nowrap">
+                    {wallet
+                      ? wallet.freeTrialsRemaining > 0
+                        ? `${wallet.freeTrialsRemaining} trial ${wallet.freeTrialsRemaining === 1 ? 'class' : 'classes'} left`
+                        : `${formatDurationFromSeconds(wallet.creditsSeconds)} left`
+                      : balanceLabel}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('recharge')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#5B21B6] cursor-pointer"
-                >
-                  <Wallet className="h-3.5 w-3.5" /> Recharge ₹199
-                </button>
-                <div className="flex items-center gap-1.5">
+
+                {/* Recharge CTA when credits are low or trial exhausted (also accessible in Settings & Profile) */}
+                {wallet && (wallet.freeTrialsRemaining === 0 || wallet.creditsSeconds <= MCQ_LOW_BALANCE_THRESHOLD_SECONDS) && (
                   <button
                     type="button"
-                    onClick={() => setTab('dashboard')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-[#231059] hover:bg-purple-100 cursor-pointer"
+                    onClick={() => setTab('recharge')}
+                    className="hidden h-10 items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3 text-xs font-bold text-white shadow-xs transition hover:bg-[#5B21B6] xl:inline-flex cursor-pointer"
                   >
-                    <LayoutDashboard className="h-3.5 w-3.5 text-[#6D28D9]" />
-                    <span className="max-w-[120px] truncate">{activeUserName}</span>
-                    {teacherAccount && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                          teacherAccount.status === 'approved'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : teacherAccount.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {teacherAccount.status === 'approved'
-                          ? 'Approved'
-                          : teacherAccount.status === 'rejected'
-                            ? 'Action Needed'
-                            : 'Pending'}
-                      </span>
+                    <Wallet className="h-3.5 w-3.5" />
+                    <span>Recharge</span>
+                  </button>
+                )}
+
+                {/* Notifications Popover */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderNotifOpen((prev) => !prev);
+                      setHeaderProfileOpen(false);
+                    }}
+                    aria-label="Notifications"
+                    className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#334155] transition hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer"
+                  >
+                    <Bell className="h-[18px] w-[18px]" />
+                    {liveStudioSessions.some((s) => s.status === 'live' || (s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now())) && (
+                      <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#6D28D9] ring-2 ring-white" />
                     )}
                   </button>
-                  {teacherAccount && (
-                    <button
-                      type="button"
-                      onClick={() => void handleTeacherLogout()}
-                      title="Logout"
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                    </button>
+
+                  {headerNotifOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setHeaderNotifOpen(false)} />
+                      <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
+                          <span className="text-xs font-extrabold text-[#111B3C]">Live Studio Alerts</span>
+                          <span className="text-[11px] font-semibold text-[#64748B]">
+                            {liveStudioSessions.filter((s) => s.status === 'live' || (s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now())).length} active
+                          </span>
+                        </div>
+                        <div className="max-h-72 divide-y divide-[#F1F5F9] overflow-y-auto">
+                          {liveStudioSessions
+                            .filter((s) => s.status === 'live' || (s.status === 'draft' && s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now()))
+                            .slice(0, 5)
+                            .map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => {
+                                  setHeaderNotifOpen(false);
+                                  setTab('studio');
+                                  setStudioViewMode('dashboard');
+                                }}
+                                className="flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-[#F8FAFC] cursor-pointer"
+                              >
+                                <span
+                                  className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                                    s.status === 'live' ? 'bg-rose-500 animate-pulse' : 'bg-[#6D28D9]'
+                                  }`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-bold text-[#111B3C]">{s.title}</p>
+                                  <p className="mt-0.5 text-[11px] text-[#64748B]">
+                                    {s.status === 'live'
+                                      ? 'Live right now'
+                                      : s.scheduledAt
+                                        ? `Scheduled · ${new Date(s.scheduledAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+                                        : 'Upcoming class'}
+                                  </p>
+                                </div>
+                              </button>
+                            ))}
+                          {liveStudioSessions.filter(
+                            (s) => s.status === 'live' || (s.status === 'draft' && s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now()),
+                          ).length === 0 && (
+                            <div className="px-4 py-6 text-center text-xs text-[#64748B]">
+                              No live or upcoming class alerts right now.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Profile Dropdown */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderProfileOpen((prev) => !prev);
+                      setHeaderNotifOpen(false);
+                    }}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white pl-1.5 pr-2.5 text-xs font-bold text-[#111B3C] transition hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EDE9FE] text-[11px] font-extrabold text-[#6D28D9]">
+                      {(activeUserName || 'ED')
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || '')
+                        .join('') || 'ED'}
+                    </span>
+                    <span className="hidden max-w-[120px] truncate sm:inline">{activeUserName || 'Educator'}</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
+                  </button>
+
+                  {headerProfileOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setHeaderProfileOpen(false)} />
+                      <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+                        <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-extrabold text-[#111B3C]">{activeUserName || 'Educator'}</p>
+                            {teacherAccount && (
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  teacherAccount.status === 'approved'
+                                    ? 'bg-[#ECFDF5] text-[#047857]'
+                                    : teacherAccount.status === 'rejected'
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {teacherAccount.status === 'approved'
+                                  ? 'Verified'
+                                  : teacherAccount.status === 'rejected'
+                                    ? 'Action Needed'
+                                    : 'Pending'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-[#64748B]">
+                            {myChannel?.channelName || teacherAccount?.channelName || teacherAccount?.email || 'ELTNOY Educator'}
+                          </p>
+                          <p className="mt-1.5 text-[11px] font-semibold text-[#047857]">{balanceLabel}</p>
+                        </div>
+
+                        <div className="p-1.5 space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderProfileOpen(false);
+                              setTab('my-channel');
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer"
+                          >
+                            <Building2 className="h-4 w-4 text-[#64748B]" />
+                            <span>Academy &amp; Channel</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderProfileOpen(false);
+                              setTab('recharge');
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer"
+                          >
+                            <Wallet className="h-4 w-4 text-[#64748B]" />
+                            <span>Plan &amp; Recharge</span>
+                          </button>
+                          {teacherAccount && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHeaderProfileOpen(false);
+                                void handleTeacherLogout();
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <LogOut className="h-4 w-4" />
+                              <span>Sign out</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
                   )}
                 </div>
               </>
@@ -3268,25 +3514,25 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('explore')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] hover:bg-slate-50 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Back to Feed
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('live-classroom')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition cursor-pointer ${
                     tab === 'live-classroom'
-                      ? 'bg-rose-600 text-white shadow-xs'
-                      : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'border border-purple-200 bg-[#F3EEFF] text-[#6D28D9] hover:bg-purple-100'
                   }`}
                 >
                   <Radio className="h-3.5 w-3.5" /> Live LMS
                 </button>
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-extrabold text-teal-900">
-                  <Users className="h-3.5 w-3.5 text-teal-600" />
+                <span className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#047857]">
+                  <Users className="h-3.5 w-3.5 text-[#10B981]" />
                   <span className="max-w-[110px] truncate">{studentAccount.fullName}</span>
-                  <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-black text-teal-800">
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
                     {studentAccount.hasActivePass
                       ? 'Pass Active'
                       : `${studentAccount.freeTestsRemaining}/${MCQ_STUDENT_FREE_TESTS} Free`}
@@ -3296,7 +3542,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   type="button"
                   onClick={() => void handleStudentLogout()}
                   title="Student Logout"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-2.5 text-xs font-bold text-[#64748B] hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
@@ -3305,7 +3551,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('explore')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#334155] hover:bg-slate-100 cursor-pointer"
               >
                 <Radio className="h-3.5 w-3.5 text-[#6D28D9]" /> Public Channels
               </button>
@@ -3314,16 +3560,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 <button
                   type="button"
                   onClick={() => openTeacherAuth('login')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#162B66] cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#111B3C] px-3.5 text-xs font-extrabold text-white hover:bg-[#1E293B] cursor-pointer"
                 >
                   <LogIn className="h-3.5 w-3.5" /> Teacher Login
                 </button>
                 <button
                   type="button"
                   onClick={() => openTeacherAuth('register')}
-                  className="hidden items-center gap-1.5 rounded-xl border border-[#00B889] bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#0B1942] hover:bg-emerald-100 sm:inline-flex cursor-pointer"
+                  className="hidden h-10 items-center gap-1.5 rounded-xl border border-[#10B981] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#047857] hover:bg-[#D1FAE5] sm:inline-flex cursor-pointer"
                 >
-                  <UserPlus className="h-3.5 w-3.5 text-[#00B889]" /> Register
+                  <UserPlus className="h-3.5 w-3.5 text-[#10B981]" /> Register
                 </button>
               </div>
             )}
@@ -3372,77 +3618,73 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         </div>
       )}
 
-      {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
-      <div className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F4F7FC]'}`}>
-        {/* Top Daily Current Affairs & Latest Updates Ticker Bar (Light Purple Theme) */}
-        {isSignedIn && (
-          <div className="shrink-0 border-b border-[#DFD1FF] bg-gradient-to-r from-[#F5F0FF] via-white to-[#FAF5FF] shadow-[0_1px_4px_rgba(124,58,237,0.06)]">
-            <style>{`@keyframes mcqAffairsScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } } .mcq-affairs-track { display: flex; width: max-content; animation: mcqAffairsScroll 38s linear infinite; } .mcq-affairs-track:hover { animation-play-state: paused; }`}</style>
-            <div className="flex w-full items-center justify-between gap-3 px-4 sm:px-6 py-2">
-              <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#8B5CF6] px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-white shadow-2xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-purple-200 animate-pulse" />
-                  Daily Current Affairs
-                </span>
-                <div className="relative min-w-0 flex-1 overflow-hidden">
-                  <div className="mcq-affairs-track items-center gap-8 text-xs font-bold text-[#2E1065]">
-                    {[
-                      'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
-                      'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
-                      'Student Question Reporting is now live — check Test List -> Report to fix any flagged question in 1 click',
-                      'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
-                      'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
-                      'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
-                      'Student Question Reporting is now live — check Test List -> Report to fix any flagged question in 1 click',
-                      'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
-                    ].map((headline, i) => (
-                      <span key={i} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]" />
-                        {headline}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+      {/* ================= SHELL: CLEAN WHITE COLLAPSIBLE SIDEBAR + MAIN WORKSPACE ================= */}
+      <div className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F6F8FC]'}`}>
+        {/* Body Shell: Collapsible White Sidebar (Mobile Drawer on <1024px) + Independently Scrollable Main Workspace */}
+        <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+          {/* Mobile Sidebar Backdrop */}
+          {isSignedIn && mobileSidebarOpen && (
+            <div
+              className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+          )}
+
+          {isSignedIn && (
+            <aside
+              className={`fixed inset-y-0 left-0 z-50 flex flex-col justify-between border-r border-[#E2E8F0] bg-white text-[#111B3C] transition-all duration-200 lg:static lg:z-auto lg:h-full lg:shrink-0 lg:translate-x-0 ${
+                mobileSidebarOpen ? 'translate-x-0 w-64 shadow-2xl' : '-translate-x-full w-64 lg:shadow-none'
+              } ${sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-60'}`}
+            >
+              {/* Mobile Drawer Top Bar */}
+              <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 lg:hidden">
+                <McqCastLogo />
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#64748B] hover:bg-slate-100 hover:text-[#111B3C] cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setTab('recharge')}
-                className="hidden shrink-0 items-center gap-1.5 rounded-xl bg-[#8B5CF6] px-3.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#7C3AED] xl:inline-flex cursor-pointer"
-              >
-                <Wallet className="h-3.5 w-3.5" />
-                <span>₹199 = 30 Hrs</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Body Shell: Fixed Left Light-Purple Sidebar + Independently Scrollable Main Workspace */}
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-          {isSignedIn && (
-            <aside className="relative flex shrink-0 flex-col justify-between border-r border-[#D8C7FF] bg-gradient-to-b from-[#F5F0FF] via-[#EDE6FF] to-[#E4D9FF] text-[#2E1065] lg:h-full lg:w-56 lg:overflow-y-auto">
-              <div className="relative z-10 p-3">
-                <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+              <div className="flex-1 overflow-y-auto px-3 py-4">
+                <nav className="flex flex-col gap-1" aria-label="Educator workspace navigation">
                   {/* 1. Dashboard */}
                   <button
                     type="button"
-                    onClick={() => setTab('dashboard')}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                    title="Dashboard"
+                    onClick={() => {
+                      setTab('dashboard');
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold transition-all duration-200 cursor-pointer ${
                       tab === 'dashboard'
-                        ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
-                        : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
-                    }`}
+                        ? 'bg-[#F3EEFF] text-[#6D28D9] font-bold'
+                        : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
+                    } ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''}`}
                   >
-                    <LayoutDashboard className="h-4 w-4" />
-                    <span>Dashboard</span>
+                    <LayoutDashboard className={`h-[18px] w-[18px] shrink-0 ${tab === 'dashboard' ? 'text-[#6D28D9]' : 'text-[#475569]'}`} />
+                    <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>Dashboard</span>
                   </button>
 
-                  {/* 2. MCQ Mart (Expandable Sub-Menu: Create Test/MCQ, Test List, Live MCQ Mart — PYQ & Instructions merged into Create Test) */}
-                  <div className="shrink-0 space-y-1">
+                  {/* 2. MCQ Mart (Expandable Sub-Menu preserving all 8 sub-routes) */}
+                  <div className="space-y-1">
                     <button
                       type="button"
+                      title="MCQ Mart"
                       onClick={() => {
                         const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab);
+                        if (sidebarCollapsed) {
+                          setSidebarCollapsed(false);
+                          try {
+                            window.localStorage.setItem('eltnoy_mcq_sidebar_collapsed', '0');
+                          } catch {}
+                          setSidebarMcqMartOpen(true);
+                          if (!isInMartGroup) setTab('mcq-mart');
+                          return;
+                        }
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
@@ -3450,35 +3692,42 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           setTab('mcq-mart');
                         }
                       }}
-                      className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                      className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold transition-all duration-200 cursor-pointer ${
                         ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab)
-                          ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
-                          : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
-                      }`}
+                          ? 'bg-[#F3EEFF] text-[#6D28D9] font-bold'
+                          : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
+                      } ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''}`}
                     >
-                      <span className="flex items-center gap-2.5">
-                        <BookOpen className="h-4 w-4 text-[#7C3AED]" />
-                        <span>MCQ Mart</span>
+                      <span className="flex items-center gap-3 min-w-0">
+                        <ShoppingBag
+                          className={`h-[18px] w-[18px] shrink-0 ${
+                            ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab)
+                              ? 'text-[#6D28D9]'
+                              : 'text-[#475569]'
+                          }`}
+                        />
+                        <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>MCQ Mart</span>
                       </span>
-                      {sidebarMcqMartOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5 text-[#6D28D9]" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 text-[#6D28D9]" />
-                      )}
+                      {!sidebarCollapsed &&
+                        (sidebarMcqMartOpen ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-[#64748B]" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B]" />
+                        ))}
                     </button>
 
-                    {sidebarMcqMartOpen && (
-                      <div className="flex gap-1 lg:ml-3 lg:flex-col lg:border-l-2 lg:border-[#C4B5FD] lg:pl-2">
+                    {sidebarMcqMartOpen && !sidebarCollapsed && (
+                      <div className="ml-4 flex flex-col gap-0.5 border-l border-[#E2E8F0] pl-2.5">
                         {(
                           [
-                            { id: 'mcq-question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5" /> },
-                            { id: 'question-bank' as StudioTab, label: 'Create MCQ', icon: <Plus className="h-3.5 w-3.5" /> },
-                            { id: 'create-mcq-ai' as StudioTab, label: 'Create MCQ by AI', icon: <Sparkles className="h-3.5 w-3.5" /> },
-                            { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
-                            { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
-                            { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5" /> },
-                            { id: 'private-test-history' as StudioTab, label: 'Private Test History', icon: <History className="h-3.5 w-3.5" /> },
-                            { id: 'mcq-bin' as StudioTab, label: mcqBinItems.length > 0 ? `MCQ Bin (${mcqBinItems.length})` : 'MCQ Bin', icon: <Trash2 className="h-3.5 w-3.5" /> },
+                            { id: 'mcq-question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'question-bank' as StudioTab, label: 'Create MCQ', icon: <Plus className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'create-mcq-ai' as StudioTab, label: 'Create MCQ by AI', icon: <Sparkles className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'private-test-history' as StudioTab, label: 'Private Test History', icon: <History className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'mcq-bin' as StudioTab, label: mcqBinItems.length > 0 ? `MCQ Bin (${mcqBinItems.length})` : 'MCQ Bin', icon: <Trash2 className="h-3.5 w-3.5 shrink-0" /> },
                           ] as const
                         ).map((subItem) => {
                           const isSubActive = tab === subItem.id;
@@ -3486,15 +3735,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             <button
                               key={subItem.id}
                               type="button"
-                              onClick={() => setTab(subItem.id)}
-                              className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-[11.5px] font-bold transition cursor-pointer ${
+                              onClick={() => {
+                                setTab(subItem.id);
+                                setMobileSidebarOpen(false);
+                              }}
+                              className={`flex min-h-[38px] items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-all duration-150 cursor-pointer ${
                                 isSubActive
-                                  ? 'bg-[#8B5CF6] text-white shadow-[0_3px_10px_rgba(139,92,246,0.35)]'
-                                  : 'text-[#3B0764] hover:bg-[#DDD0FF]/70'
+                                  ? 'bg-[#6D28D9] text-white font-bold shadow-xs'
+                                  : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
                               }`}
                             >
                               {subItem.icon}
-                              <span>{subItem.label}</span>
+                              <span className="truncate">{subItem.label}</span>
                             </button>
                           );
                         })}
@@ -3502,84 +3754,101 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     )}
                   </div>
 
-                  {/* 3. Remaining Sidebar Tabs */}
+                  {/* 3. Remaining Primary Sidebar Navigation */}
                   {(
                     [
-                      { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
-                      { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
-                      { id: 'live-lms' as StudioTab, label: 'Live LMS & Batches', icon: <Radio className="h-4 w-4" /> },
-                      { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
-                      { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
-                      { id: 'recordings' as StudioTab, label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
-                      { id: 'earnings' as StudioTab, label: 'Earnings', icon: <IndianRupee className="h-4 w-4" /> },
-                      { id: 'recharge' as StudioTab, label: 'Settings & Plan', icon: <Wallet className="h-4 w-4" /> },
+                      { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', Icon: FileText },
+                      { id: 'studio' as StudioTab, label: 'Live Studio', Icon: Radio },
+                      { id: 'live-lms' as StudioTab, label: 'Batches', Icon: Layers },
+                      { id: 'recordings' as StudioTab, label: 'Recordings', Icon: Video },
+                      { id: 'exam-analytics' as StudioTab, label: 'Analytics', Icon: BarChart3 },
+                      { id: 'my-channel' as StudioTab, label: 'My Channel', Icon: Tv },
+                      { id: 'earnings' as StudioTab, label: 'Earnings', Icon: IndianRupee },
+                      { id: 'recharge' as StudioTab, label: 'Settings', Icon: Settings },
                     ] as const
-                  ).map((item) => {
+                  ).map(({ id, label, Icon }) => {
                     const isViewingOwnChannel =
                       tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
-                    const isActive = tab === item.id || (item.id === 'my-channel' && isViewingOwnChannel);
+                    const isActive = tab === id || (id === 'my-channel' && isViewingOwnChannel);
                     return (
                       <button
-                        key={item.id}
+                        key={id}
                         type="button"
-                        onClick={() => setTab(item.id)}
-                        className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                        title={label}
+                        onClick={() => {
+                          if (id === 'studio') setStudioViewMode('dashboard');
+                          setTab(id);
+                          setMobileSidebarOpen(false);
+                        }}
+                        className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold transition-all duration-200 cursor-pointer ${
                           isActive
-                            ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
-                            : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
-                        }`}
+                            ? 'bg-[#F3EEFF] text-[#6D28D9] font-bold'
+                            : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
+                        } ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''}`}
                       >
-                        {item.icon}
-                        <span>{item.label}</span>
+                        <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-[#6D28D9]' : 'text-[#475569]'}`} />
+                        <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>{label}</span>
                       </button>
                     );
                   })}
                 </nav>
               </div>
 
-              {/* Soft Light-Purple Wave at Bottom of Left Sidebar */}
-              <div className="pointer-events-none relative z-0 hidden h-28 overflow-hidden lg:block">
-                <svg viewBox="0 0 220 120" preserveAspectRatio="none" className="absolute bottom-0 left-0 h-full w-full">
-                  <path d="M0,75 C70,40 140,105 220,30 L220,120 L0,120 Z" fill="#C4B5FD" opacity="0.8" />
-                  <path d="M0,95 C80,65 150,115 220,55 L220,120 L0,120 Z" fill="#A78BFA" opacity="0.9" />
-                </svg>
-                <p className="relative z-10 px-4 pt-16 text-center text-[10px] font-extrabold text-[#3B0764]">
-                  by ELTNOY Technology
-                </p>
+              {/* Sidebar Footer: Help & Support + Desktop Collapse Toggle */}
+              <div className="border-t border-[#E2E8F0] p-3 space-y-1">
+                <button
+                  type="button"
+                  title="Help & support"
+                  onClick={() => {
+                    setHelpModalOpen(true);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold text-[#334155] transition-all duration-200 hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer ${
+                    sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''
+                  }`}
+                >
+                  <HelpCircle className="h-[18px] w-[18px] shrink-0 text-[#475569]" />
+                  <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>Help &amp; support</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarCollapsed((prev) => {
+                      const next = !prev;
+                      try {
+                        window.localStorage.setItem('eltnoy_mcq_sidebar_collapsed', next ? '1' : '0');
+                      } catch {}
+                      return next;
+                    });
+                  }}
+                  title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                  className={`hidden min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold text-[#64748B] transition-all duration-200 hover:bg-[#F8FAFC] hover:text-[#111B3C] lg:flex cursor-pointer ${
+                    sidebarCollapsed ? 'justify-center px-2' : ''
+                  }`}
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <>
+                      <PanelLeftClose className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Collapse sidebar</span>
+                    </>
+                  )}
+                </button>
               </div>
             </aside>
           )}
 
         {/* Main Content Area (Only Inner Workspace Scrolls on Desktop) */}
         <div className="flex min-h-0 flex-1 flex-col min-w-0 lg:h-full lg:overflow-hidden">
-          {/* Website Ads Monetization Banner (Explicitly Excluded from Recording) */}
-          {tab !== 'auth' && tab !== 'question-bank' && (
-            <div className="shrink-0 border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
-              <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 font-black text-[#1B0C47]">
-                    <Sparkles className="h-3.5 w-3.5 text-[#6D28D9]" />
-                    ELTNOY TECHNOLOGY
-                  </span>
-                  <span className="rounded-md border border-purple-300 bg-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#6D28D9]">
-                    Advertisement
-                  </span>
-                  <span className="text-[11px] font-medium text-slate-600">
-                    Launch your Coaching Channel on <strong>MCQCast</strong> — 3 Free 30-min classes, ₹199 for 30 hrs!
-                  </span>
-                </div>
-                <span className="text-[10.5px] font-semibold text-slate-500">Excluded from recording</span>
-              </div>
-            </div>
-          )}
-
           <main
             className={`w-full min-h-0 flex-1 ${
               tab === 'auth'
                 ? 'mx-auto max-w-6xl flex items-center px-4 sm:px-6 py-8 sm:py-12'
                 : tab === 'mcq-question-bank'
                   ? 'bg-white px-4 sm:px-6 lg:px-8 py-3 lg:overflow-y-auto'
-                  : 'px-4 sm:px-6 lg:px-8 py-5 lg:overflow-y-auto'
+                  : 'px-4 sm:px-6 lg:px-8 py-6 lg:overflow-y-auto'
             }`}
           >
             {/* ================= 0A. INSTITUTE & STUDENT AUTH PORTAL ================= */}
@@ -5471,8 +5740,44 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               />
             )}
 
-            {/* ================= 3. TEACHING STUDIO (NEON BROADCAST STAGE) ================= */}
-            {tab === 'studio' && (
+            {/* ================= 3. LIVE STUDIO (DASHBOARD + BROADCAST STAGE) ================= */}
+            {tab === 'studio' && studioViewMode === 'dashboard' && (
+              <LiveStudioDashboard
+                sessions={liveStudioSessions}
+                loadingSessions={loadingLiveStudioSessions}
+                batches={liveStudioBatches}
+                recordings={myRecordings}
+                onRefreshSessions={() => {
+                  void loadLiveStudioData();
+                  void loadAuthenticatedData();
+                }}
+                onScheduleNew={() => setScheduleModal({ open: true, mode: 'create', session: null })}
+                onStartInstantClass={() => setPreLiveModal({ open: true, session: null, testOnly: false })}
+                onOpenStudio={(session) => {
+                  if (session.status === 'live') {
+                    void openTeacherSession(session.id);
+                    setStudioViewMode('broadcast');
+                  } else {
+                    setPreLiveModal({ open: true, session, testOnly: false });
+                  }
+                }}
+                onEditSession={(session) => setScheduleModal({ open: true, mode: 'edit', session })}
+                onRescheduleSession={(session) => setScheduleModal({ open: true, mode: 'reschedule', session })}
+                onOpenTestCameraMic={() => setPreLiveModal({ open: true, session: null, testOnly: true })}
+                onNavigateTool={(tool) => {
+                  if (tool === 'create_mcq') setTab('question-bank');
+                  else if (tool === 'select_mcq') setTab('mcq-question-bank');
+                  else if (tool === 'import_pdf' || tool === 'upload_material') setTab('pdf-mart');
+                  else if (tool === 'import_word') setTab('converter');
+                  else if (tool === 'ai_mcq') setTab('create-mcq-ai');
+                  else if (tool === 'whiteboard') setPreLiveModal({ open: true, session: null, testOnly: false });
+                  else if (tool === 'view_recordings') setTab('recordings');
+                }}
+                onPlayRecording={() => setTab('recordings')}
+              />
+            )}
+
+            {tab === 'studio' && studioViewMode === 'broadcast' && (
               <McqTeachingStudioView
                 activeSession={activeSession}
                 mySessions={mySessions}
@@ -5525,6 +5830,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onSetNotePriceInr={setNotePriceInr}
                 onAttachNote={() => void handleAttachNote()}
                 onNavigateTab={(nextTab) => setTab(nextTab as StudioTab)}
+                onBackToDashboard={() => {
+                  setStudioViewMode('dashboard');
+                  void loadLiveStudioData();
+                }}
                 onNotify={notify}
               />
             )}
@@ -7093,13 +7402,153 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </main>
 
           {/* Persistent Footer Branding */}
-          <footer className="border-t border-slate-200 bg-white px-4 py-3 text-center text-[11px] font-semibold text-slate-500">
-            <span className="font-black text-[#0B1942]">MCQCast</span> — Create. Teach. Broadcast. ·{' '}
+          <footer className="border-t border-[#E2E8F0] bg-white px-4 py-3 text-center text-[11px] font-semibold text-[#64748B]">
+            <span className="font-black text-[#111B3C]">MCQCast</span> — Create. Teach. Broadcast. ·{' '}
             <span className="font-extrabold text-[#6D28D9]">Powered by ELTNOY Technology</span>
           </footer>
         </div>
         </div>
       </div>
+
+      {/* ================= LIVE STUDIO 5-STEP SCHEDULE CLASS MODAL ================= */}
+      {isSignedIn && (
+        <ScheduleClassModal
+          open={scheduleModal.open}
+          mode={scheduleModal.mode}
+          initialSession={scheduleModal.session}
+          teacherName={activeUserName || myChannel?.channelName || 'Educator'}
+          batches={liveStudioBatches}
+          questionBankFolders={qbFolders}
+          pdfMartItems={pdfMartItems}
+          onClose={() => setScheduleModal({ open: false, mode: 'create', session: null })}
+          onSaved={(savedSession, openStudioAfter) => {
+            setScheduleModal({ open: false, mode: 'create', session: null });
+            void loadLiveStudioData();
+            void loadAuthenticatedData();
+            notify(
+              'ok',
+              scheduleModal.mode === 'create'
+                ? `Class "${savedSession.title}" scheduled successfully.`
+                : `Class "${savedSession.title}" updated.`,
+            );
+            if (openStudioAfter) {
+              setPreLiveModal({ open: true, session: savedSession, testOnly: false });
+            }
+          }}
+        />
+      )}
+
+      {/* ================= PRE-LIVE GREEN ROOM / CAMERA & MIC SETUP MODAL ================= */}
+      {isSignedIn && (
+        <PreLiveSetupModal
+          open={preLiveModal.open}
+          session={preLiveModal.session}
+          testOnly={preLiveModal.testOnly}
+          onClose={() => setPreLiveModal({ open: false, session: null, testOnly: false })}
+          onConfirmStartStudio={async ({ session }) => {
+            setPreLiveModal({ open: false, session: null, testOnly: false });
+            if (session) {
+              await openTeacherSession(session.id);
+              setStudioViewMode('broadcast');
+              setTab('studio');
+            } else {
+              // Instant class: create a ready-to-go live studio session and open broadcast
+              try {
+                const res = await apiRequest<{ session: LiveStudioSessionItem }>('/api/mcq-studio/live-lms/sessions', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    title: `Instant Live Class — ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
+                    subject: teacherSubjects[0] || 'General',
+                    teacherName: activeUserName || myChannel?.channelName || 'Educator',
+                    status: 'draft',
+                    durationMinutes: 60,
+                    recordingEnabled: true,
+                    scheduledAt: new Date().toISOString(),
+                    forceOverlap: true,
+                  }),
+                });
+                void loadLiveStudioData();
+                void loadAuthenticatedData();
+                await openTeacherSession(res.session.id);
+                setStudioViewMode('broadcast');
+                setTab('studio');
+              } catch (err) {
+                notify('err', err instanceof Error ? err.message : 'Could not start instant class.');
+              }
+            }
+          }}
+        />
+      )}
+
+      {/* ================= HELP & SUPPORT MODAL ================= */}
+      {helpModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => setHelpModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F3EEFF] text-[#6D28D9]">
+                  <HelpCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#111B3C]">Help &amp; Support</h3>
+                  <p className="text-xs text-[#64748B]">MCQ Cast · ELTNOY Technology</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                aria-label="Close help modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs text-[#334155]">
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <p className="font-bold text-[#111B3C]">Quick Live Class Checklist</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[#64748B]">
+                  <li>Use <strong>Test camera &amp; mic</strong> in Live Studio before going live.</li>
+                  <li>Attach an MCQ deck from <strong>MCQ Mart</strong> or upload PDF notes from <strong>PDF Mart</strong>.</li>
+                  <li>Choose <strong>ELTNOY Direct Server</strong> for zero-config low-latency classes, or add an optional YouTube Live URL.</li>
+                </ul>
+              </div>
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <p className="font-bold text-[#111B3C]">Educator Support Desk</p>
+                <p className="mt-1 text-[#64748B]">
+                  Email <a href="mailto:support@eltnoy.com" className="font-bold text-[#6D28D9] hover:underline">support@eltnoy.com</a> for billing, academy verification, or live streaming assistance.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpModalOpen(false);
+                  setPreLiveModal({ open: true, session: null, testOnly: true });
+                }}
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+              >
+                Test Camera &amp; Mic
+              </button>
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                className="inline-flex h-11 items-center rounded-xl bg-[#6D28D9] px-4 text-xs font-bold text-white hover:bg-[#5B21B6] cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

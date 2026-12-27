@@ -956,7 +956,11 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/mcq-studio/live-lms/batches/:id/enroll', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/enrollments/:id/decision', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/mcq-studio/live-lms/my-batches', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/mcq-studio/live-lms/sessions', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('PATCH', '/api/mcq-studio/live-lms/sessions/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/mcq-studio/live-lms/sessions/:id/duplicate', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('DELETE', '/api/mcq-studio/live-lms/sessions/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions/:id/broadcast-token', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions/:id/watch-token', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions/:id/heartbeat', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
@@ -1520,6 +1524,59 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('PATCH', '/api/mobile/v1/school/homework/submissions/:id/review', 'auth', only('institution', allow('anonymous'))),
   entry('GET', '/api/mobile/v1/school/tests/attempts', 'auth', only('institution', allow('anonymous'))),
   entry('POST', '/api/mobile/v1/school/tests/:id/attempts', 'auth', only('institution', allow('anonymous'))),
+  // BalaTalent.ai Phase 004 foundation (server/balatalent/router.ts): Candidate on Exam surface only.
+  exam('GET', '/api/balatalent/me/profile'),
+  exam('PATCH', '/api/balatalent/me/profile'),
+  exam('GET', '/api/balatalent/me/capabilities'),
+  exam('GET', '/api/balatalent/me/consents'),
+  exam('POST', '/api/balatalent/me/consents'),
+  // BalaTalent.ai Phase 006 learning paths & skill progress (Candidate on Exam surface only).
+  exam('GET', '/api/balatalent/learning/paths'),
+  exam('GET', '/api/balatalent/learning/paths/:pathId'),
+  exam('GET', '/api/balatalent/me/enrollments'),
+  exam('POST', '/api/balatalent/learning/paths/:pathId/enroll'),
+  exam('PUT', '/api/balatalent/learning/paths/:pathId/modules/:moduleId/progress'),
+  // BalaTalent.ai Phase 008 learning path authoring (Institution surface, tenant-scoped).
+  institution('GET', '/api/center/balatalent/skills'),
+  institution('GET', '/api/center/balatalent/learning/paths'),
+  institution('POST', '/api/center/balatalent/learning/paths'),
+  institution('PATCH', '/api/center/balatalent/learning/paths/:pathId'),
+  institution('POST', '/api/center/balatalent/learning/paths/:pathId/status'),
+  institution('POST', '/api/center/balatalent/learning/paths/:pathId/modules'),
+  institution('PATCH', '/api/center/balatalent/learning/paths/:pathId/modules/:moduleId'),
+  // BalaTalent.ai Phase 008 platform catalog authoring (Admin surface, Super Admin only).
+  superAdmin('GET', '/api/admin/balatalent/skills'),
+  superAdmin('POST', '/api/admin/balatalent/skills'),
+  superAdmin('GET', '/api/admin/balatalent/learning/paths'),
+  superAdmin('POST', '/api/admin/balatalent/learning/paths'),
+  superAdmin('PATCH', '/api/admin/balatalent/learning/paths/:pathId'),
+  superAdmin('POST', '/api/admin/balatalent/learning/paths/:pathId/status'),
+  superAdmin('POST', '/api/admin/balatalent/learning/paths/:pathId/modules'),
+  superAdmin('PATCH', '/api/admin/balatalent/learning/paths/:pathId/modules/:moduleId'),
+  // BalaTalent.ai Phase 009 coding challenge bank & practice submissions (Candidate on Exam surface).
+  exam('GET', '/api/balatalent/coding/challenges'),
+  exam('GET', '/api/balatalent/coding/challenges/:challengeId'),
+  exam('POST', '/api/balatalent/coding/challenges/:challengeId/submissions'),
+  exam('GET', '/api/balatalent/me/code-submissions'),
+  // BalaTalent.ai Phase 009 coding challenge authoring (Institution surface, tenant-scoped).
+  institution('GET', '/api/center/balatalent/coding/challenges'),
+  institution('POST', '/api/center/balatalent/coding/challenges'),
+  institution('PATCH', '/api/center/balatalent/coding/challenges/:challengeId'),
+  institution('POST', '/api/center/balatalent/coding/challenges/:challengeId/status'),
+  institution('POST', '/api/center/balatalent/coding/challenges/:challengeId/test-cases'),
+  // BalaTalent.ai Phase 009 coding challenge platform authoring (Admin surface, Super Admin only).
+  superAdmin('GET', '/api/admin/balatalent/coding/challenges'),
+  superAdmin('POST', '/api/admin/balatalent/coding/challenges'),
+  superAdmin('PATCH', '/api/admin/balatalent/coding/challenges/:challengeId'),
+  superAdmin('POST', '/api/admin/balatalent/coding/challenges/:challengeId/status'),
+  superAdmin('POST', '/api/admin/balatalent/coding/challenges/:challengeId/test-cases'),
+  // BalaTalent.ai Phase 012 AI career mentor & study coach (Candidate on Exam surface, ADR-004).
+  exam('GET', '/api/balatalent/mentor/status'),
+  exam('GET', '/api/balatalent/mentor/sessions'),
+  exam('POST', '/api/balatalent/mentor/sessions'),
+  exam('GET', '/api/balatalent/mentor/sessions/:sessionId'),
+  exam('POST', '/api/balatalent/mentor/sessions/:sessionId/messages'),
+  exam('POST', '/api/balatalent/mentor/sessions/:sessionId/archive'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */
@@ -1528,10 +1585,10 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
   marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio', '/balatalent/app']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
-  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio']),
-  admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff']),
+  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio', '/balatalent/center-authoring']),
+  admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff', '/balatalent/admin-authoring']),
 });
 
 /** Built static assets (dist/assets, dist/fonts) and the shell file itself; GET/HEAD only. */
