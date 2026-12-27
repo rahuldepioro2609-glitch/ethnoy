@@ -5747,6 +5747,37 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 loadingSessions={loadingLiveStudioSessions}
                 batches={liveStudioBatches}
                 recordings={myRecordings}
+                questionBankFolders={qbFolders}
+                onStartClassWithFolder={async (folder) => {
+                  try {
+                    const res = await apiRequest<{ session: LiveStudioSessionItem }>('/api/mcq-studio/live-lms/sessions', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        title: folder.name,
+                        subject: folder.subject || teacherSubjects[0] || 'General',
+                        teacherName: activeUserName || myChannel?.channelName || 'Educator',
+                        status: 'draft',
+                        durationMinutes: 60,
+                        recordingEnabled: true,
+                        scheduledAt: new Date().toISOString(),
+                        forceOverlap: true,
+                      }),
+                    });
+                    await apiRequest(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(res.session.id)}/import-folder`, {
+                      method: 'POST',
+                      body: JSON.stringify({ folderId: folder.id, replaceExisting: true }),
+                    });
+                    void loadLiveStudioData();
+                    void loadAuthenticatedData();
+                    await openTeacherSession(res.session.id);
+                    if (!webcamStream) void toggleWebcam();
+                    setStudioViewMode('broadcast');
+                    setTab('studio');
+                    notify('ok', `Loaded "${folder.name}" into Live Studio.`);
+                  } catch (err) {
+                    notify('err', err instanceof Error ? err.message : 'Could not start class with MCQ Series.');
+                  }
+                }}
                 onRefreshSessions={() => {
                   void loadLiveStudioData();
                   void loadAuthenticatedData();
@@ -5832,6 +5863,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onNavigateTab={(nextTab) => setTab(nextTab as StudioTab)}
                 onBackToDashboard={() => {
                   setStudioViewMode('dashboard');
+                  void loadLiveStudioData();
+                }}
+                questionBankFolders={qbFolders}
+                onReloadActiveSession={() => {
+                  if (activeSession) void openTeacherSession(activeSession.id);
                   void loadLiveStudioData();
                 }}
                 onNotify={notify}
@@ -7447,6 +7483,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           onClose={() => setPreLiveModal({ open: false, session: null, testOnly: false })}
           onConfirmStartStudio={async ({ session }) => {
             setPreLiveModal({ open: false, session: null, testOnly: false });
+            if (!webcamStream) {
+              void toggleWebcam();
+            }
             if (session) {
               await openTeacherSession(session.id);
               setStudioViewMode('broadcast');

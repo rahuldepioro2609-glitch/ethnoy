@@ -89,13 +89,16 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
   const [activeWatch, setActiveWatch] = useState<WatchTokenResponse | null>(null);
   const [activeTitle, setActiveTitle] = useState('');
   const [playerState, setPlayerState] = useState<'idle' | 'connecting' | 'playing' | 'fallback_hls' | 'superseded' | 'error'>('idle');
+  const [audioMutedByAutoplay, setAudioMutedByAutoplay] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
 
   // Synced Live MCQ Stage + PW/Unacademy Circle Cam mode
   const [liveMcqSnap, setLiveMcqSnap] = useState<{
     currentQuestionIndex: number;
-    selectedOptionIndex: number | null;
+    revealedOptionIndex?: number | null;
+    selectedOptionIndex?: number | null;
     showExplanation: boolean;
     tickerText?: string;
     questions: Array<{
@@ -107,6 +110,7 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
     }>;
   } | null>(null);
   const [studentViewMode, setStudentViewMode] = useState<'circle-sm' | 'circle-lg' | 'split' | 'full-video'>('circle-sm');
+  const [studentAnswers, setStudentAnswers] = useState<Record<string, number>>({});
 
   // Polls & Chat
   const [polls, setPolls] = useState<StudentPoll[]>([]);
@@ -119,6 +123,28 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
     setNotice({ kind, text });
     window.setTimeout(() => setNotice((prev) => (prev?.text === text ? null : prev)), 5000);
   };
+
+  const attachRemoteStream = useCallback(() => {
+    const video = videoRef.current;
+    const stream = remoteStreamRef.current;
+    if (!video || !stream) return;
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
+    }
+    video.playsInline = true;
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise
+        .then(() => {
+          if (!video.muted) setAudioMutedByAutoplay(false);
+        })
+        .catch(() => {
+          video.muted = true;
+          setAudioMutedByAutoplay(true);
+          void video.play().catch(() => undefined);
+        });
+    }
+  }, []);
 
   const loadBatchesAndClasses = useCallback(async () => {
     try {
@@ -146,23 +172,35 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
       pcRef.current.close();
       pcRef.current = null;
     }
+    remoteStreamRef.current = null;
     if (videoRef.current) {
       videoRef.current.srcObject = null;
       videoRef.current.removeAttribute('src');
     }
     setActiveWatch(null);
+    setLiveMcqSnap(null);
+    setStudentAnswers({});
+    setAudioMutedByAutoplay(false);
     setPlayerState('idle');
   }, []);
 
   useEffect(() => () => leaveClassroom(), [leaveClassroom]);
 
-  // Connect WebRTC WHEP with automatic HLS fallback
+  // Connect WebRTC WHEP with automatic HLS fallback (runs after <video> mounts)
   const connectStream = useCallback(async (watch: WatchTokenResponse) => {
     if (watch.streamMode === 'youtube') {
       setPlayerState('playing');
       return;
     }
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
     setPlayerState('connecting');
+    setAudioMutedByAutoplay(false);
+    const combinedStream = new MediaStream();
+    remoteStreamRef.current = combinedStream;
+
     try {
       const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
       pcRef.current = pc;
@@ -170,11 +208,17 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
       pc.addTransceiver('audio', { direction: 'recvonly' });
 
       pc.ontrack = (ev) => {
-        if (videoRef.current && ev.streams[0]) {
-          videoRef.current.srcObject = ev.streams[0];
-          void videoRef.current.play().catch(() => undefined);
-          setPlayerState('playing');
+        if (!remoteStreamRef.current) {
+          remoteStreamRef.current = new MediaStream();
         }
+        const incomingTracks = ev.streams?.[0]?.getTracks()?.length ? ev.streams[0].getTracks() : [ev.track];
+        for (const track of incomingTracks) {
+          if (track && !remoteStreamRef.current.getTracks().some((t) => t.id === track.id)) {
+            remoteStreamRef.current.addTrack(track);
+          }
+        }
+        attachRemoteStream();
+        setPlayerState('playing');
       };
 
       const offer = await pc.createOffer();
@@ -204,24 +248,49 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
         pcRef.current.close();
         pcRef.current = null;
       }
+      remoteStreamRef.current = null;
       if (videoRef.current) {
+        videoRef.current.srcObject = null;
         videoRef.current.src = watch.hlsUrl;
-        void videoRef.current.play().catch(() => undefined);
+        void videoRef.current.play().catch(() => {
+          if (videoRef.current) {
+            videoRef.current.muted = true;
+            setAudioMutedByAutoplay(true);
+            void videoRef.current.play().catch(() => undefined);
+          }
+        });
       }
       setPlayerState('fallback_hls');
     }
-  }, []);
+  }, [attachRemoteStream]);
+
+  // Trigger WebRTC/HLS stream connection AFTER activeWatch mounts <video ref={videoRef} />
+  useEffect(() => {
+    if (!activeWatch) return;
+    void connectStream(activeWatch);
+  }, [activeWatch, connectStream]);
+
+  // Re-attach remote MediaStream whenever view mode or video element updates
+  useEffect(() => {
+    if (!activeWatch || activeWatch.streamMode === 'youtube') return;
+    attachRemoteStream();
+  }, [activeWatch, studentViewMode, playerState, liveMcqSnap?.questions?.length, attachRemoteStream]);
 
   // SSE + 15s Attendance Heartbeat while inside a classroom
   useEffect(() => {
     if (!activeWatch) return;
     const sid = activeWatch.sessionId;
+    const fetchLiveSnapshot = () =>
+      apiRequest<{ session?: typeof liveMcqSnap }>(`/api/public/mcq-studio/sessions/${encodeURIComponent(sid)}`)
+        .then((r) => {
+          if (r.session) setLiveMcqSnap(r.session);
+        })
+        .catch(() => undefined);
+
     void Promise.all([
       apiRequest<{ polls: StudentPoll[] }>(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(sid)}/polls`).then((r) => setPolls(r.polls || [])).catch(() => undefined),
       apiRequest<{ messages: StudentChatMsg[] }>(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(sid)}/chat`).then((r) => setChatMsgs(r.messages || [])).catch(() => undefined),
-      apiRequest<{ session?: typeof liveMcqSnap }>(`/api/public/mcq-studio/sessions/${encodeURIComponent(sid)}`).then((r) => {
-        if (r.session) setLiveMcqSnap(r.session);
-      }).catch(() => undefined),
+      fetchLiveSnapshot(),
     ]);
 
     const es = new EventSource(`/api/public/mcq-studio/sessions/${encodeURIComponent(sid)}/stream`);
@@ -230,6 +299,8 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
         const data = JSON.parse(ev.data);
         if (data.type === 'snapshot' && data.session) {
           setLiveMcqSnap(data.session);
+        } else if (data.type === 'questions_imported') {
+          void fetchLiveSnapshot();
         } else if (data.type === 'poll_opened' || data.type === 'poll_updated' || data.type === 'poll_closed') {
           setPolls((prev) => {
             const exists = prev.some((p) => p.id === data.poll.id);
@@ -294,9 +365,8 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
         `/api/mcq-studio/live-lms/sessions/${encodeURIComponent(sess.id)}/watch-token`,
         { method: 'POST', body: JSON.stringify({}) },
       );
-      setActiveWatch(watch);
       setActiveTitle(sess.title);
-      await connectStream(watch);
+      setActiveWatch(watch);
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Cannot join live class.');
     }
@@ -340,6 +410,49 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
     const effectiveMode = hasLiveMcq ? studentViewMode : 'full-video';
     const isCircle = effectiveMode === 'circle-sm' || effectiveMode === 'circle-lg';
     const optLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const teacherRevealedIdx =
+      typeof liveMcqSnap?.revealedOptionIndex === 'number'
+        ? liveMcqSnap.revealedOptionIndex
+        : typeof liveMcqSnap?.selectedOptionIndex === 'number'
+          ? liveMcqSnap.selectedOptionIndex
+          : null;
+    const studentSelectedIdx = activeMcqQ ? studentAnswers[activeMcqQ.id] : undefined;
+    const revealedCorrectIdx =
+      teacherRevealedIdx !== null
+        ? teacherRevealedIdx
+        : typeof activeMcqQ?.correctIndex === 'number'
+          ? activeMcqQ.correctIndex
+          : null;
+
+    const answeredCount = Object.keys(studentAnswers).length;
+    const scoredCorrect = (liveMcqSnap?.questions ?? []).reduce((acc, q) => {
+      const picked = studentAnswers[q.id];
+      if (picked === undefined) return acc;
+      const keyIdx =
+        typeof q.correctIndex === 'number'
+          ? q.correctIndex
+          : activeMcqQ?.id === q.id && teacherRevealedIdx !== null
+            ? teacherRevealedIdx
+            : null;
+      return keyIdx !== null && picked === keyIdx ? acc + 1 : acc;
+    }, 0);
+
+    const handleSelectLiveOption = (idx: number) => {
+      if (!activeMcqQ) return;
+      if (teacherRevealedIdx !== null && studentAnswers[activeMcqQ.id] !== undefined) return;
+      setStudentAnswers((prev) => ({ ...prev, [activeMcqQ.id]: idx }));
+      if (openPoll && openPoll.status === 'open' && votedMap[openPoll.id] === undefined && idx < openPoll.options.length) {
+        void handleVotePoll(openPoll.id, idx);
+      }
+    };
+
+    const handleUnmuteVideo = () => {
+      if (videoRef.current) {
+        videoRef.current.muted = false;
+        void videoRef.current.play().catch(() => undefined);
+      }
+      setAudioMutedByAutoplay(false);
+    };
 
     return (
       <div className="space-y-4">
@@ -396,53 +509,103 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
                 effectiveMode === 'split' ? 'grid grid-cols-1 gap-3 p-3.5 md:grid-cols-12' : ''
               }`}
             >
-              {/* Live Synced MCQ Board (shown in Circle & Split modes when teacher has MCQs) */}
+              {/* Live Synced Interactive MCQ Board (shown in Circle & Split modes when teacher has MCQs) */}
               {hasLiveMcq && effectiveMode !== 'full-video' && activeMcqQ && (
                 <div
                   className={`${
-                    effectiveMode === 'split' ? 'md:col-span-7' : 'min-h-[360px] p-5 sm:p-6'
+                    effectiveMode === 'split' ? 'md:col-span-7' : 'min-h-[380px] p-5 sm:p-6'
                   } flex flex-col justify-between rounded-2xl border border-purple-400/30 bg-gradient-to-br from-[#160B36] via-[#0F0828] to-[#0B061E] p-4 text-white`}
                 >
                   <div>
-                    <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-slate-950">
                         Q.{(liveMcqSnap?.currentQuestionIndex ?? 0) + 1} / {liveMcqSnap?.questions.length ?? 1}
                       </span>
-                      <span className="rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-fuchsia-200">
-                        LIVE MCQ SYNC
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {answeredCount > 0 && (
+                          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-200">
+                            Score: {scoredCorrect}/{answeredCount}
+                          </span>
+                        )}
+                        <span className="rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-fuchsia-200">
+                          LIVE MCQ · TAP TO ANSWER
+                        </span>
+                      </div>
                     </div>
                     <h4 className="text-base font-extrabold leading-snug text-white sm:text-lg">
                       {activeMcqQ.questionText}
                     </h4>
                     <div className="mt-4 space-y-2">
                       {activeMcqQ.options.map((opt, idx) => {
-                        const isRevealedCorrect =
-                          typeof activeMcqQ.correctIndex === 'number' && activeMcqQ.correctIndex === idx;
-                        const isTeacherSelected = liveMcqSnap?.selectedOptionIndex === idx;
+                        const isStudentPick = studentSelectedIdx === idx;
+                        const isRevealed = teacherRevealedIdx !== null;
+                        const isCorrectOpt = isRevealed && revealedCorrectIdx === idx;
+                        const isWrongStudentPick = isRevealed && isStudentPick && revealedCorrectIdx !== null && revealedCorrectIdx !== idx;
                         return (
-                          <div
+                          <button
                             key={idx}
-                            className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-bold sm:text-sm ${
-                              isRevealedCorrect
-                                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.25)]'
-                                : isTeacherSelected
-                                  ? 'border-fuchsia-400 bg-fuchsia-500/20 text-white'
-                                  : 'border-purple-400/25 bg-white/5 text-purple-100'
+                            type="button"
+                            onClick={() => handleSelectLiveOption(idx)}
+                            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition cursor-pointer sm:text-sm ${
+                              isCorrectOpt
+                                ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                                : isWrongStudentPick
+                                  ? 'border-rose-400 bg-rose-500/25 text-rose-100'
+                                  : isStudentPick
+                                    ? 'border-fuchsia-400 bg-fuchsia-500/25 text-white shadow-[0_0_14px_rgba(217,70,239,0.25)]'
+                                    : 'border-purple-400/25 bg-white/5 text-purple-100 hover:border-fuchsia-400/60 hover:bg-white/10'
                             }`}
                           >
-                            <span
-                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
-                                isRevealedCorrect ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-purple-200'
-                              }`}
-                            >
-                              {optLetters[idx] ?? idx + 1}
+                            <div className="flex items-center gap-3">
+                              <span
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
+                                  isCorrectOpt
+                                    ? 'bg-emerald-400 text-slate-950'
+                                    : isWrongStudentPick
+                                      ? 'bg-rose-400 text-slate-950'
+                                      : isStudentPick
+                                        ? 'bg-fuchsia-400 text-slate-950'
+                                        : 'bg-white/10 text-purple-200'
+                                }`}
+                              >
+                                {optLetters[idx] ?? idx + 1}
+                              </span>
+                              <span>{opt}</span>
+                            </div>
+                            <span className="shrink-0 text-[10px] font-black uppercase">
+                              {isCorrectOpt && isStudentPick
+                                ? '✓ Correct'
+                                : isCorrectOpt
+                                  ? '✓ Answer'
+                                  : isWrongStudentPick
+                                    ? '✗ Your Pick'
+                                    : isStudentPick
+                                      ? 'Your Answer'
+                                      : ''}
                             </span>
-                            <span>{opt}</span>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                      {studentSelectedIdx === undefined ? (
+                        <span className="text-purple-200/80">
+                          Tap any option ({optLetters.slice(0, activeMcqQ.options.length).join('/')}) to submit your live answer.
+                        </span>
+                      ) : teacherRevealedIdx === null ? (
+                        <span className="text-fuchsia-200">
+                          Your Answer: <strong>{optLetters[studentSelectedIdx]}</strong> · Waiting for teacher to reveal answer…
+                        </span>
+                      ) : revealedCorrectIdx === studentSelectedIdx ? (
+                        <span className="text-emerald-300">✓ Correct Answer! Great job.</span>
+                      ) : (
+                        <span className="text-rose-300">
+                          ✗ Incorrect · Correct Answer is <strong>{revealedCorrectIdx !== null ? optLetters[revealedCorrectIdx] : '—'}</strong>
+                        </span>
+                      )}
+                    </div>
+
                     {liveMcqSnap?.showExplanation && activeMcqQ.explanation && (
                       <div className="mt-3 rounded-xl border border-emerald-400/40 bg-emerald-950/60 px-3.5 py-2 text-xs text-emerald-100">
                         <strong className="text-emerald-300">Explanation:</strong> {activeMcqQ.explanation}
@@ -460,8 +623,8 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
                         effectiveMode === 'circle-lg' ? 'h-40 w-40 sm:h-48 sm:w-48' : 'h-28 w-28 sm:h-36 sm:w-36'
                       }`
                     : effectiveMode === 'split'
-                      ? 'aspect-video w-full overflow-hidden rounded-xl bg-black md:col-span-5 md:aspect-auto md:min-h-[320px]'
-                      : 'aspect-video w-full overflow-hidden bg-black'
+                      ? 'relative aspect-video w-full overflow-hidden rounded-xl bg-black md:col-span-5 md:aspect-auto md:min-h-[320px]'
+                      : 'relative aspect-video w-full overflow-hidden bg-black'
                 }
               >
                 {activeWatch.streamMode === 'youtube' && activeWatch.youtubeVideoId ? (
@@ -473,13 +636,29 @@ export const McqLiveStudentClassroom: React.FC<{ isLoggedIn: boolean; onRequireL
                     allowFullScreen
                   />
                 ) : (
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    controls={!isCircle}
-                    className={`h-full w-full ${isCircle ? 'object-cover' : 'object-contain'}`}
-                  />
+                  <>
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      controls={!isCircle}
+                      className={`h-full w-full ${isCircle ? 'object-cover' : 'object-contain'}`}
+                    />
+                    {playerState === 'connecting' && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/70 text-[10px] font-bold text-purple-200">
+                        Connecting video…
+                      </div>
+                    )}
+                    {audioMutedByAutoplay && (
+                      <button
+                        type="button"
+                        onClick={handleUnmuteVideo}
+                        className="absolute bottom-2 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950 shadow-lg hover:bg-amber-300 cursor-pointer"
+                      >
+                        Tap to Unmute
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>

@@ -58,6 +58,7 @@ import {
   MCQ_THEMES,
   type McqChannelProfile,
   type McqPdfMartItem,
+  type McqQuestionBankFolder,
   type McqQuestionView,
   type McqSessionDetail,
   type McqSessionSummary,
@@ -142,6 +143,8 @@ export interface McqTeachingStudioViewProps {
   onAttachNote: () => void;
   onNavigateTab: (tab: string) => void;
   onBackToDashboard?: () => void;
+  questionBankFolders?: McqQuestionBankFolder[];
+  onReloadActiveSession?: () => void;
   onNotify: (kind: 'ok' | 'err', msg: string) => void;
 }
 
@@ -190,6 +193,8 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   onAttachNote,
   onNavigateTab,
   onBackToDashboard,
+  questionBankFolders = [],
+  onReloadActiveSession,
   onNotify,
 }) => {
   const [layoutMode, setLayoutMode] = useState<BroadcastLayoutMode>('mcq-focus');
@@ -298,6 +303,59 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   const [youtubeOptionalUrl, setYoutubeOptionalUrl] = useState('');
   const whipPcRef = useRef<RTCPeerConnection | null>(null);
   const ownBroadcastStreamRef = useRef<MediaStream | null>(null);
+  const [localCamStream, setLocalCamStream] = useState<MediaStream | null>(null);
+  const [importFolderId, setImportFolderId] = useState('');
+  const [importingSeries, setImportingSeries] = useState(false);
+  const effectiveWebcamStream = webcamStream || localCamStream;
+
+  useEffect(() => {
+    const video = webcamVideoRef.current;
+    if (!video) return;
+    if (effectiveWebcamStream) {
+      if (video.srcObject !== effectiveWebcamStream) {
+        video.srcObject = effectiveWebcamStream;
+      }
+      void video.play().catch(() => undefined);
+    } else {
+      video.srcObject = null;
+    }
+  }, [effectiveWebcamStream, webcamVideoRef, layoutMode, camOverlayMode]);
+
+  const handleQuickImportSeries = async () => {
+    if (!activeSession) return;
+    const fid =
+      importFolderId ||
+      questionBankFolders.find((f) => f.questionCount > 0)?.id ||
+      questionBankFolders[0]?.id ||
+      '';
+    if (!fid) {
+      onNotify('err', 'Please select an MCQ Series to import.');
+      return;
+    }
+    setImportingSeries(true);
+    try {
+      const res = await fetch(
+        `/api/mcq-studio/live-lms/sessions/${encodeURIComponent(activeSession.id)}/import-folder`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folderId: fid, replaceExisting: true }),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to import MCQ Series.');
+      onNotify(
+        'ok',
+        `Imported ${data.importedCount ?? 0} MCQs from "${data.folderName || 'Series'}" into live class.`,
+      );
+      onReloadActiveSession?.();
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : 'Unable to import MCQ Series.');
+    } finally {
+      setImportingSeries(false);
+    }
+  };
 
   useEffect(() => {
     setYoutubeOptionalUrl(activeSession?.youtubeUrl ?? '');
@@ -328,6 +386,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
       }
       ownBroadcastStreamRef.current = null;
     }
+    setLocalCamStream(null);
     setServerStreamStatus('idle');
     setServerLiveSeconds(0);
     if (alsoEndSession && activeSession?.status === 'live') {
@@ -409,8 +468,22 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
         }
         mediaStream = displayStream;
         ownBroadcastStreamRef.current = displayStream;
-      } else if (webcamStream && webcamStream.getTracks().some((t) => t.readyState === 'live')) {
-        mediaStream = webcamStream;
+      } else if (webcamStream && webcamStream.getVideoTracks().some((t) => t.readyState === 'live')) {
+        const liveVideoTracks = webcamStream.getVideoTracks().filter((t) => t.readyState === 'live');
+        const liveAudioTracks = webcamStream.getAudioTracks().filter((t) => t.readyState === 'live');
+        if (liveAudioTracks.length > 0) {
+          mediaStream = webcamStream;
+        } else {
+          const combined = new MediaStream([...liveVideoTracks]);
+          try {
+            const micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            for (const t of micStream.getAudioTracks()) combined.addTrack(t);
+            ownBroadcastStreamRef.current = micStream;
+          } catch {
+            // Proceed with video-only if mic unavailable
+          }
+          mediaStream = combined;
+        }
       } else {
         const camStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } },
@@ -418,6 +491,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
         });
         mediaStream = camStream;
         ownBroadcastStreamRef.current = camStream;
+        setLocalCamStream(camStream);
       }
 
       const pc = new RTCPeerConnection({
@@ -1275,7 +1349,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                         }
                       >
                         <div className={`relative ${layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card' ? 'h-full w-full' : ''}`}>
-                          {webcamStream ? (
+                          {effectiveWebcamStream ? (
                             <div
                               className={`relative overflow-hidden bg-gradient-to-br from-[#1A0E3D] via-[#0F172A] to-[#0B061E] ${
                                 layoutMode !== 'camera-focus' && camOverlayMode !== 'side-card'
@@ -2068,7 +2142,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                 </div>
               )}
 
-              {/* 3. Question Queue */}
+              {/* 3. Question Queue + 1-Click Import MCQ Series */}
               <div className="rounded-2xl border border-purple-500/25 bg-[#130A2B]/90 p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-black text-white">
@@ -2083,6 +2157,34 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                     Manage
                   </button>
                 </div>
+                {questionBankFolders.length > 0 && (
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <select
+                      value={
+                        importFolderId ||
+                        questionBankFolders.find((f) => f.questionCount > 0)?.id ||
+                        questionBankFolders[0]?.id ||
+                        ''
+                      }
+                      onChange={(e) => setImportFolderId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-xl border border-purple-400/35 bg-[#1D1142] px-2 py-1.5 text-[10.5px] font-bold text-purple-100"
+                    >
+                      {questionBankFolders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name} ({f.questionCount} Qs)
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={importingSeries}
+                      onClick={() => void handleQuickImportSeries()}
+                      className="shrink-0 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] px-2.5 py-1.5 text-[10.5px] font-extrabold text-white shadow-xs hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    >
+                      {importingSeries ? '...' : 'Import'}
+                    </button>
+                  </div>
+                )}
                 <div className="mt-2.5 max-h-40 space-y-1.5 overflow-y-auto pr-1">
                   {activeSession.questions.map((q, idx) => {
                     const isCurrent = idx === currentIdx;

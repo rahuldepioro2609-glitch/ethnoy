@@ -959,6 +959,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('GET', '/api/mcq-studio/live-lms/sessions', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('PATCH', '/api/mcq-studio/live-lms/sessions/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/mcq-studio/live-lms/sessions/:id/import-folder', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions/:id/duplicate', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('DELETE', '/api/mcq-studio/live-lms/sessions/:id', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/mcq-studio/live-lms/sessions/:id/broadcast-token', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
@@ -1577,6 +1578,24 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   exam('GET', '/api/balatalent/mentor/sessions/:sessionId'),
   exam('POST', '/api/balatalent/mentor/sessions/:sessionId/messages'),
   exam('POST', '/api/balatalent/mentor/sessions/:sessionId/archive'),
+  // BalaTalent.ai Phase 014 adult-only (18+) job & placement board (ADR-002 & ADR-004).
+  exam('GET', '/api/balatalent/jobs'),
+  exam('GET', '/api/balatalent/jobs/:postingId'),
+  exam('POST', '/api/balatalent/jobs/:postingId/apply'),
+  exam('GET', '/api/balatalent/me/job-applications'),
+  exam('POST', '/api/balatalent/me/job-applications/:applicationId/withdraw'),
+  institution('GET', '/api/center/balatalent/jobs'),
+  institution('POST', '/api/center/balatalent/jobs'),
+  institution('PATCH', '/api/center/balatalent/jobs/:postingId'),
+  institution('POST', '/api/center/balatalent/jobs/:postingId/status'),
+  institution('GET', '/api/center/balatalent/jobs/:postingId/applications'),
+  institution('POST', '/api/center/balatalent/jobs/:postingId/applications/:applicationId/review'),
+  superAdmin('GET', '/api/admin/balatalent/jobs'),
+  superAdmin('POST', '/api/admin/balatalent/jobs'),
+  superAdmin('PATCH', '/api/admin/balatalent/jobs/:postingId'),
+  superAdmin('POST', '/api/admin/balatalent/jobs/:postingId/status'),
+  superAdmin('GET', '/api/admin/balatalent/jobs/:postingId/applications'),
+  superAdmin('POST', '/api/admin/balatalent/jobs/:postingId/applications/:applicationId/review'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

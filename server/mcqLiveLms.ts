@@ -1294,6 +1294,84 @@ export function registerMcqLiveLmsRoutes(deps: McqLiveLmsDeps): void {
     response.json({ session: mapStudioSessionRow(rows[0]) });
   }));
 
+  router.post('/mcq-studio/live-lms/sessions/:id/import-folder', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!ID_RE.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    const user = userOf(request);
+    const body = request.body as { folderId?: string; replaceExisting?: boolean } | undefined;
+    const folderId = typeof body?.folderId === 'string' ? body.folderId.trim() : '';
+    const replaceExisting = Boolean(body?.replaceExisting);
+    if (!ID_RE.test(folderId)) {
+      throw new HttpError(400, 'Select a valid MCQ Series / Question Bank folder.', 'INVALID_FOLDER');
+    }
+
+    const { rows: sessRows } = await database.query(
+      'SELECT id, teacher_id FROM mcq_studio_sessions WHERE id = $1 LIMIT 1',
+      [id],
+    );
+    const sess = sessRows[0];
+    if (!sess) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    if (String(sess.teacher_id) !== user.id && !user.isSuperAdmin) {
+      throw new HttpError(403, 'Not authorized to import MCQs into this session.', 'FORBIDDEN');
+    }
+
+    const { rows: bankRows } = await database.query(
+      `SELECT question_text, options_json, correct_index, explanation
+         FROM mcq_studio_bank_questions
+        WHERE folder_id = $1 AND teacher_id = $2
+        ORDER BY created_at ASC
+        LIMIT 200`,
+      [folderId, user.id],
+    );
+    if (bankRows.length === 0) {
+      throw new HttpError(400, 'Selected MCQ Series has no questions yet.', 'EMPTY_FOLDER');
+    }
+
+    let orderIdx = 0;
+    if (replaceExisting) {
+      await database.query('DELETE FROM mcq_studio_questions WHERE session_id = $1', [id]);
+    } else {
+      const { rows: maxRows } = await database.query(
+        'SELECT COALESCE(MAX(order_index), -1)::int AS max_idx FROM mcq_studio_questions WHERE session_id = $1',
+        [id],
+      );
+      orderIdx = Number(maxRows[0]?.max_idx ?? -1) + 1;
+    }
+
+    let importedCount = 0;
+    for (const bq of bankRows) {
+      const opts = Array.isArray(bq.options_json) ? bq.options_json.map(String) : [];
+      if (opts.length < 2) continue;
+      const correctIdx = Math.max(0, Math.min(opts.length - 1, Number(bq.correct_index ?? 0)));
+      await database.query(
+        `INSERT INTO mcq_studio_questions (id, session_id, order_index, question_text, options_json, correct_index, explanation)
+         VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
+        [
+          `mcqq-${randomUUID().slice(0, 12)}`,
+          id,
+          orderIdx,
+          String(bq.question_text),
+          JSON.stringify(opts),
+          correctIdx,
+          String(bq.explanation ?? ''),
+        ],
+      );
+      orderIdx += 1;
+      importedCount += 1;
+    }
+
+    await database.query(
+      `UPDATE mcq_studio_sessions
+          SET current_question_index = CASE WHEN $2 THEN 0 ELSE current_question_index END,
+              updated_at = NOW()
+        WHERE id = $1`,
+      [id, replaceExisting],
+    );
+
+    broadcastSessionEvent(id, { type: 'questions_imported', sessionId: id, importedCount });
+    response.json({ ok: true, sessionId: id, importedCount, totalQuestions: orderIdx });
+  }));
+
   router.post('/mcq-studio/live-lms/sessions/:id/duplicate', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!ID_RE.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');

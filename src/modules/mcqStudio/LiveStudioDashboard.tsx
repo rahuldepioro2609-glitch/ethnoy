@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import type {
   LiveStudioSessionItem,
+  McqQuestionBankFolder,
   McqQuestionView,
   McqRecordingItem,
 } from './types';
@@ -45,6 +46,8 @@ interface LiveStudioDashboardProps {
   loadingSessions: boolean;
   batches: LiveStudioBatchOption[];
   recordings: McqRecordingItem[];
+  questionBankFolders?: McqQuestionBankFolder[];
+  onStartClassWithFolder?: (folder: McqQuestionBankFolder) => Promise<void> | void;
   onRefreshSessions: () => void;
   onScheduleNew: () => void;
   onStartInstantClass: () => void;
@@ -134,6 +137,8 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
   loadingSessions,
   batches,
   recordings,
+  questionBankFolders = [],
+  onStartClassWithFolder,
   onRefreshSessions,
   onScheduleNew,
   onStartInstantClass,
@@ -160,6 +165,10 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
   const [previewSession, setPreviewSession] = useState<LiveStudioSessionItem | null>(null);
   const [previewQuestions, setPreviewQuestions] = useState<McqQuestionView[]>([]);
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [selectedFolderId, setSelectedFolderId] = useState('');
+  const [targetSessionId, setTargetSessionId] = useState('');
+  const [importingSeries, setImportingSeries] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -318,6 +327,55 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
   };
 
   const recentRecordings = useMemo(() => recordings.slice(0, 3), [recordings]);
+  const importableSessions = useMemo(
+    () => sessions.filter((s) => s.status === 'live' || s.status === 'draft'),
+    [sessions],
+  );
+
+  const openImportSeriesModal = () => {
+    const defaultFolder = questionBankFolders.find((f) => f.questionCount > 0) || questionBankFolders[0];
+    setSelectedFolderId(defaultFolder?.id || '');
+    setTargetSessionId(heroSession?.id || importableSessions[0]?.id || '');
+    setImportModalOpen(true);
+  };
+
+  const handleImportIntoSelectedSession = async () => {
+    if (!selectedFolderId || !targetSessionId) return;
+    const target = importableSessions.find((s) => s.id === targetSessionId);
+    if (!target) return;
+    setImportingSeries(true);
+    try {
+      const res = await fetch(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(target.id)}/import-folder`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: selectedFolderId, replaceExisting: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Unable to import MCQ Series.');
+        return;
+      }
+      showToast(`Imported ${data.importedCount ?? 0} MCQs into "${target.title}".`);
+      setImportModalOpen(false);
+      onRefreshSessions();
+      onOpenStudio(target);
+    } finally {
+      setImportingSeries(false);
+    }
+  };
+
+  const handleStartNewClassWithSelectedSeries = async () => {
+    const folder = questionBankFolders.find((f) => f.id === selectedFolderId);
+    if (!folder || !onStartClassWithFolder) return;
+    setImportingSeries(true);
+    try {
+      await onStartClassWithFolder(folder);
+      setImportModalOpen(false);
+    } finally {
+      setImportingSeries(false);
+    }
+  };
 
   return (
     <div className="space-y-6 pb-20 lg:pb-6">
@@ -840,10 +898,10 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
           </div>
 
           <div className="mt-4 space-y-3">
-            {/* Primary 3 tools matching Live Studio Teaching Dashboard.png */}
+            {/* Primary 3 tools: Import MCQ Series, Import PDF, Test camera & mic */}
             <button
               type="button"
-              onClick={() => onNavigateTool('create_mcq')}
+              onClick={openImportSeriesModal}
               className="flex w-full items-center justify-between rounded-xl border border-[#E2E8F0] bg-white p-3.5 text-left transition-all duration-200 hover:border-[#6D28D9]/40 hover:bg-[#F6F8FC]"
             >
               <div className="flex items-center gap-3">
@@ -851,8 +909,8 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
                   <Layers className="h-5 w-5" />
                 </span>
                 <div>
-                  <div className="text-sm font-semibold text-[#111B3C]">Create MCQ deck</div>
-                  <div className="text-xs text-[#64748B]">Build & save reusable questions</div>
+                  <div className="text-sm font-semibold text-[#111B3C]">Import MCQ Series</div>
+                  <div className="text-xs text-[#64748B]">Load saved MCQ series directly into live class</div>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 text-[#94A3B8]" />
@@ -897,7 +955,8 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
               <div className="space-y-2 border-t border-[#E2E8F0] pt-3">
                 {(
                   [
-                    { id: 'select_mcq', label: 'Select saved MCQ', icon: FolderOpen, color: 'text-[#6D28D9]' },
+                    { id: 'create_mcq', label: 'Create new MCQ deck', icon: Layers, color: 'text-[#6D28D9]' },
+                    { id: 'select_mcq', label: 'Browse MCQ Bank', icon: FolderOpen, color: 'text-[#6D28D9]' },
                     { id: 'import_word', label: 'Import Word / Excel / TXT', icon: FileSpreadsheet, color: 'text-blue-600' },
                     { id: 'ai_mcq', label: 'Generate MCQ using AI', icon: Sparkles, color: 'text-amber-600' },
                     { id: 'whiteboard', label: 'Open Whiteboard in Studio', icon: Presentation, color: 'text-emerald-600' },
@@ -1142,6 +1201,136 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
                 Delete permanently
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import MCQ Series Modal */}
+      {importModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EDE9FE] text-[#6D28D9]">
+                  <Layers className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-[#111B3C]">Import MCQ Series</h3>
+                  <p className="text-xs text-[#64748B]">Select a saved MCQ series to load directly into Live Studio</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#F6F8FC]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {questionBankFolders.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F6F8FC] p-6 text-center">
+                  <p className="text-sm font-semibold text-[#111B3C]">No saved MCQ Series found yet</p>
+                  <p className="mt-1 text-xs text-[#64748B]">
+                    Create or import an MCQ Series in MCQ Mart / Question Bank first, then load it here in 1 click.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportModalOpen(false);
+                      onNavigateTool('create_mcq');
+                    }}
+                    className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 text-xs font-semibold text-white hover:bg-[#5B21B6]"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Go to Question Bank
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-[#111B3C]">1. Choose Saved MCQ Series</label>
+                    <div className="mt-2 max-h-52 space-y-2 overflow-y-auto pr-1">
+                      {questionBankFolders.map((folder) => {
+                        const selected = selectedFolderId === folder.id;
+                        return (
+                          <button
+                            key={folder.id}
+                            type="button"
+                            onClick={() => setSelectedFolderId(folder.id)}
+                            className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition cursor-pointer ${
+                              selected
+                                ? 'border-[#6D28D9] bg-[#F5F3FF] ring-1 ring-[#6D28D9]/30'
+                                : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-bold text-[#111B3C]">{folder.name}</div>
+                              <div className="mt-0.5 text-xs text-[#64748B]">
+                                {folder.subject || 'General'} {folder.examLevel ? `• ${folder.examLevel}` : ''}
+                              </div>
+                            </div>
+                            <span className="ml-3 shrink-0 rounded-full bg-[#EDE9FE] px-2.5 py-1 text-xs font-bold text-[#6D28D9]">
+                              {folder.questionCount} Qs
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {importableSessions.length > 0 && (
+                    <div>
+                      <label className="block text-xs font-bold text-[#111B3C]">
+                        2. Target Live / Upcoming Class (optional)
+                      </label>
+                      <select
+                        value={targetSessionId}
+                        onChange={(e) => setTargetSessionId(e.target.value)}
+                        className="mt-1.5 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F6F8FC] px-3 text-xs font-semibold text-[#111B3C] outline-none focus:border-[#6D28D9] focus:bg-white"
+                      >
+                        {importableSessions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.title} ({s.status.toUpperCase()} · {s.questionCount} Qs)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {questionBankFolders.length > 0 && (
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E2E8F0] px-5 py-3.5">
+                {importableSessions.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={importingSeries || !selectedFolderId || !targetSessionId}
+                    onClick={() => void handleImportIntoSelectedSession()}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#6D28D9] bg-white px-4 text-xs font-semibold text-[#6D28D9] hover:bg-[#F5F3FF] disabled:opacity-50"
+                  >
+                    {importingSeries && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Import into Class &amp; Open Studio
+                  </button>
+                )}
+                {onStartClassWithFolder && (
+                  <button
+                    type="button"
+                    disabled={importingSeries || !selectedFolderId}
+                    onClick={() => void handleStartNewClassWithSelectedSeries()}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 text-xs font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-50"
+                  >
+                    {importingSeries ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+                    Start Live Class with Series
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
