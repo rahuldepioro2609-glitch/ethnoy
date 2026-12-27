@@ -402,11 +402,12 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
     }
     const pickedPdf = pdfMartItems.find((p) => p.id === selectedPdfId);
     const title = customPdfTitle.trim() || pickedPdf?.title || '';
-    const fileUrl = customPdfUrl.trim() || pickedPdf?.fileUrl || '';
-    if (!title || !fileUrl) {
+    const rawFileUrl = customPdfUrl.trim() || pickedPdf?.fileUrl || '';
+    if (!title || !rawFileUrl) {
       showToast('Choose a saved PDF or enter a PDF title and URL.');
       return;
     }
+    const fileUrl = rawFileUrl.startsWith('/') ? `${window.location.origin}${rawFileUrl}` : rawFileUrl;
     setAttachingPdf(true);
     try {
       const res = await fetch(`/api/mcq-studio/sessions/${encodeURIComponent(target.id)}/notes`, {

@@ -1329,10 +1329,10 @@ export function registerMcqLiveLmsRoutes(deps: McqLiveLmsDeps): void {
 
     let orderIdx = 0;
     if (replaceExisting) {
-      await database.query('DELETE FROM mcq_studio_questions WHERE session_id = $1', [id]);
+      await database.query('UPDATE mcq_studio_questions SET is_active = false WHERE session_id = $1', [id]);
     } else {
       const { rows: maxRows } = await database.query(
-        'SELECT COALESCE(MAX(order_index), -1)::int AS max_idx FROM mcq_studio_questions WHERE session_id = $1',
+        'SELECT COALESCE(MAX(order_index), -1)::int AS max_idx FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true',
         [id],
       );
       orderIdx = Number(maxRows[0]?.max_idx ?? -1) + 1;
