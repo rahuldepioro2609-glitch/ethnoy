@@ -5748,6 +5748,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 batches={liveStudioBatches}
                 recordings={myRecordings}
                 questionBankFolders={qbFolders}
+                pdfMartItems={pdfMartItems}
                 onStartClassWithFolder={async (folder) => {
                   try {
                     const res = await apiRequest<{ session: LiveStudioSessionItem }>('/api/mcq-studio/live-lms/sessions', {

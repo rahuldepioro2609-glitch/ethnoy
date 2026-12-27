@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import type {
   LiveStudioSessionItem,
+  McqPdfMartItem,
   McqQuestionBankFolder,
   McqQuestionView,
   McqRecordingItem,
@@ -47,6 +48,7 @@ interface LiveStudioDashboardProps {
   batches: LiveStudioBatchOption[];
   recordings: McqRecordingItem[];
   questionBankFolders?: McqQuestionBankFolder[];
+  pdfMartItems?: McqPdfMartItem[];
   onStartClassWithFolder?: (folder: McqQuestionBankFolder) => Promise<void> | void;
   onRefreshSessions: () => void;
   onScheduleNew: () => void;
@@ -138,6 +140,7 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
   batches,
   recordings,
   questionBankFolders = [],
+  pdfMartItems = [],
   onStartClassWithFolder,
   onRefreshSessions,
   onScheduleNew,
@@ -169,6 +172,12 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
   const [selectedFolderId, setSelectedFolderId] = useState('');
   const [targetSessionId, setTargetSessionId] = useState('');
   const [importingSeries, setImportingSeries] = useState(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [selectedPdfId, setSelectedPdfId] = useState('');
+  const [customPdfTitle, setCustomPdfTitle] = useState('');
+  const [customPdfUrl, setCustomPdfUrl] = useState('');
+  const [pdfTargetSessionId, setPdfTargetSessionId] = useState('');
+  const [attachingPdf, setAttachingPdf] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -374,6 +383,49 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
       setImportModalOpen(false);
     } finally {
       setImportingSeries(false);
+    }
+  };
+
+  const openImportPdfModal = () => {
+    setSelectedPdfId(pdfMartItems[0]?.id || '');
+    setCustomPdfTitle('');
+    setCustomPdfUrl('');
+    setPdfTargetSessionId(heroSession?.id || importableSessions[0]?.id || '');
+    setPdfModalOpen(true);
+  };
+
+  const handleAttachPdfToSession = async () => {
+    const target = importableSessions.find((s) => s.id === pdfTargetSessionId);
+    if (!target) {
+      showToast('Select or create a Live / Upcoming class first.');
+      return;
+    }
+    const pickedPdf = pdfMartItems.find((p) => p.id === selectedPdfId);
+    const title = customPdfTitle.trim() || pickedPdf?.title || '';
+    const fileUrl = customPdfUrl.trim() || pickedPdf?.fileUrl || '';
+    if (!title || !fileUrl) {
+      showToast('Choose a saved PDF or enter a PDF title and URL.');
+      return;
+    }
+    setAttachingPdf(true);
+    try {
+      const res = await fetch(`/api/mcq-studio/sessions/${encodeURIComponent(target.id)}/notes`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, fileUrl, priceInr: 0 }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Unable to attach PDF to live class.');
+        return;
+      }
+      showToast(`Attached \"${title}\" to \"${target.title}\".`);
+      setPdfModalOpen(false);
+      onRefreshSessions();
+      onOpenStudio(target);
+    } finally {
+      setAttachingPdf(false);
     }
   };
 
@@ -898,7 +950,7 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
           </div>
 
           <div className="mt-4 space-y-3">
-            {/* Primary 3 tools: Import MCQ Series, Import PDF, Test camera & mic */}
+            {/* Primary 3 tools: Import Test / MCQ Series, Import PDF, Test camera & mic */}
             <button
               type="button"
               onClick={openImportSeriesModal}
@@ -909,8 +961,8 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
                   <Layers className="h-5 w-5" />
                 </span>
                 <div>
-                  <div className="text-sm font-semibold text-[#111B3C]">Import MCQ Series</div>
-                  <div className="text-xs text-[#64748B]">Load saved MCQ series directly into live class</div>
+                  <div className="text-sm font-semibold text-[#111B3C]">Import Test / MCQ Series</div>
+                  <div className="text-xs text-[#64748B]">Load saved MCQ test directly into live class</div>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 text-[#94A3B8]" />
@@ -918,7 +970,7 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => onNavigateTool('import_pdf')}
+              onClick={openImportPdfModal}
               className="flex w-full items-center justify-between rounded-xl border border-[#E2E8F0] bg-white p-3.5 text-left transition-all duration-200 hover:border-[#6D28D9]/40 hover:bg-[#F6F8FC]"
             >
               <div className="flex items-center gap-3">
@@ -927,7 +979,7 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
                 </span>
                 <div>
                   <div className="text-sm font-semibold text-[#111B3C]">Import PDF</div>
-                  <div className="text-xs text-[#64748B]">Add notes & study material</div>
+                  <div className="text-xs text-[#64748B]">Attach PDF notes directly into live class</div>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 text-[#94A3B8]" />
@@ -1331,6 +1383,141 @@ export const LiveStudioDashboard: React.FC<LiveStudioDashboardProps> = ({
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Import PDF Modal */}
+      {pdfModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEE2E2] text-rose-600">
+                  <FileText className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-[#111B3C]">Import PDF into Live Class</h3>
+                  <p className="text-xs text-[#64748B]">Attach saved PDF notes or a direct PDF URL to your live class</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPdfModalOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#F6F8FC]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {pdfMartItems.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-[#111B3C]">1. Choose Saved PDF from PDF Mart</label>
+                  <div className="mt-2 max-h-44 space-y-2 overflow-y-auto pr-1">
+                    {pdfMartItems.map((pdf) => {
+                      const selected = selectedPdfId === pdf.id && !customPdfUrl.trim();
+                      return (
+                        <button
+                          key={pdf.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPdfId(pdf.id);
+                            setCustomPdfTitle('');
+                            setCustomPdfUrl('');
+                          }}
+                          className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition cursor-pointer ${
+                            selected
+                              ? 'border-rose-500 bg-rose-50/70 ring-1 ring-rose-500/25'
+                              : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-bold text-[#111B3C]">{pdf.title}</div>
+                            <div className="mt-0.5 text-xs text-[#64748B]">
+                              {pdf.subject || 'Study Material'}{pdf.pageCount ? ` • ${pdf.pageCount} pages` : ''}
+                            </div>
+                          </div>
+                          <span className="ml-3 shrink-0 rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-700">
+                            PDF
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F6F8FC] p-3.5">
+                <div className="text-xs font-bold text-[#111B3C]">
+                  {pdfMartItems.length > 0 ? 'Or paste a direct PDF link' : 'Paste a direct PDF link'}
+                </div>
+                <div className="mt-2 space-y-2">
+                  <input
+                    type="text"
+                    value={customPdfTitle}
+                    onChange={(e) => setCustomPdfTitle(e.target.value)}
+                    placeholder="PDF Title (e.g. Chapter 4 Revision Notes)"
+                    className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs text-[#111B3C] outline-none focus:border-rose-500"
+                  />
+                  <input
+                    type="url"
+                    value={customPdfUrl}
+                    onChange={(e) => setCustomPdfUrl(e.target.value)}
+                    placeholder="https://...pdf"
+                    className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs text-[#111B3C] outline-none focus:border-rose-500"
+                  />
+                </div>
+              </div>
+
+              {importableSessions.length > 0 ? (
+                <div>
+                  <label className="block text-xs font-bold text-[#111B3C]">Target Live / Upcoming Class</label>
+                  <select
+                    value={pdfTargetSessionId}
+                    onChange={(e) => setPdfTargetSessionId(e.target.value)}
+                    className="mt-1.5 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F6F8FC] px-3 text-xs font-semibold text-[#111B3C] outline-none focus:border-rose-500 focus:bg-white"
+                  >
+                    {importableSessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title} ({s.status.toUpperCase()} · {s.questionCount} Qs)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F6F8FC] p-4 text-center text-xs text-[#64748B]">
+                  No live or upcoming class yet. Click <strong>Start instant class</strong> or <strong>Schedule class</strong> first.
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfModalOpen(false);
+                  onNavigateTool('import_pdf');
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-xs font-semibold text-[#111B3C] hover:bg-[#F6F8FC]"
+              >
+                <Upload className="h-3.5 w-3.5 text-rose-600" />
+                Upload New PDF in PDF Mart
+              </button>
+              <button
+                type="button"
+                disabled={attachingPdf || !pdfTargetSessionId || (!selectedPdfId && (!customPdfTitle.trim() || !customPdfUrl.trim()))}
+                onClick={() => void handleAttachPdfToSession()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {attachingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                Attach PDF &amp; Open Studio
+              </button>
+            </div>
           </div>
         </div>
       )}

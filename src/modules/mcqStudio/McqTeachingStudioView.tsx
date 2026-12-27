@@ -920,7 +920,122 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
         </div>
       ) : (
         <div className="space-y-3 p-3.5 sm:p-4">
-          {/* ==================== 3. STUDIO LAYOUT + ASPECT RATIO + TIMER PRESET RIBBON ==================== */}
+          {/* ==================== 3. LIVE CLASS QUICK IMPORT BAR (TEST + PDF + GO LIVE) ==================== */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-fuchsia-500/30 bg-gradient-to-r from-[#1A0E3D]/95 via-[#140B2E]/95 to-[#1B0E3B]/95 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-fuchsia-200">
+                <Sparkles className="h-3.5 w-3.5 text-fuchsia-400" /> Live Class Tools
+              </span>
+
+              {/* 1-Click Import Test / MCQ Series */}
+              <div className="flex items-center gap-1.5 rounded-xl border border-purple-400/35 bg-[#0D0722] px-2 py-1">
+                <Layers className="h-3.5 w-3.5 shrink-0 text-purple-300" />
+                {questionBankFolders.length > 0 ? (
+                  <>
+                    <select
+                      value={
+                        importFolderId ||
+                        questionBankFolders.find((f) => f.questionCount > 0)?.id ||
+                        questionBankFolders[0]?.id ||
+                        ''
+                      }
+                      onChange={(e) => setImportFolderId(e.target.value)}
+                      aria-label="Select MCQ Test Series to import"
+                      className="max-w-[180px] truncate bg-transparent text-[11px] font-bold text-purple-100 outline-none cursor-pointer"
+                    >
+                      {questionBankFolders.map((f) => (
+                        <option key={f.id} value={f.id} className="bg-[#140B2E] text-white">
+                          {f.name} ({f.questionCount} Qs)
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={importingSeries}
+                      onClick={() => void handleQuickImportSeries()}
+                      className="rounded-lg bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] px-2.5 py-1 text-[10.5px] font-black text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    >
+                      {importingSeries ? 'Importing…' : 'Import Test'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('question-bank')}
+                    className="text-[11px] font-bold text-purple-200 hover:text-white cursor-pointer"
+                  >
+                    + Import Test
+                  </button>
+                )}
+              </div>
+
+              {/* 1-Click Import PDF */}
+              <div className="flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-[#0D0722] px-2 py-1">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                {pdfMartItems.length > 0 ? (
+                  <>
+                    <select
+                      value={selectedMartIdForSession}
+                      onChange={(e) => onSelectMartForSession(e.target.value)}
+                      aria-label="Select PDF from PDF Mart"
+                      className="max-w-[170px] truncate bg-transparent text-[11px] font-bold text-purple-100 outline-none cursor-pointer"
+                    >
+                      <option value="" className="bg-[#140B2E] text-white">
+                        Select PDF ({pdfMartItems.length})…
+                      </option>
+                      {pdfMartItems.map((item) => (
+                        <option key={item.id} value={item.id} className="bg-[#140B2E] text-white">
+                          {item.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!noteTitle.trim() || !noteUrl.trim()) {
+                          onNotify('err', 'Select a PDF from the dropdown first.');
+                          return;
+                        }
+                        onAttachNote();
+                      }}
+                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-rose-500 cursor-pointer"
+                    >
+                      Import PDF
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('pdf-mart')}
+                    className="text-[11px] font-bold text-rose-200 hover:text-white cursor-pointer"
+                  >
+                    + Import PDF
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Prominent Go Live CTA right in the live class toolbar */}
+            {serverStreamStatus !== 'live' && activeSession.status !== 'live' && (
+              <button
+                type="button"
+                disabled={serverStreamStatus === 'connecting'}
+                onClick={() => {
+                  if (broadcastMode === 'eltnoy_server') {
+                    void startDirectServerBroadcast();
+                  } else {
+                    onGoLive(activeSession.id);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 via-fuchsia-600 to-purple-600 px-3.5 py-1.5 text-[11px] font-black text-white shadow-[0_0_16px_rgba(225,29,72,0.55)] hover:brightness-110 disabled:opacity-60 cursor-pointer"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                {serverStreamStatus === 'connecting' ? 'Connecting…' : 'Go Live Now'}
+              </button>
+            )}
+          </div>
+
+          {/* ==================== 3B. STUDIO LAYOUT + ASPECT RATIO + TIMER PRESET RIBBON ==================== */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-purple-500/20 bg-[#140B2E]/90 px-3.5 py-2">
             {/* Studio Layout Pills */}
             <div className="flex flex-wrap items-center gap-1.5">
