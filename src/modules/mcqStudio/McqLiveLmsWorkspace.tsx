@@ -23,6 +23,14 @@ import {
   Wifi,
   WifiOff,
   GraduationCap,
+  BookOpen,
+  Calendar,
+  Megaphone,
+  FileText,
+  Film,
+  Tv,
+  Search,
+  ClipboardCheck,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 
@@ -112,21 +120,26 @@ interface AttendanceRow {
 export interface McqLiveLmsWorkspaceProps {
   existingSessions?: Array<{ id: string; title: string; subject: string; status: string }>;
   onSessionCreated?: () => void;
+  onNavigateTab?: (tabId: string) => void;
 }
 
 type QualityPreset = 'saver_480p' | 'hd_720p' | 'audio_only';
 
 const QUALITY_CONFIG: Record<QualityPreset, { label: string; width: number; height: number; fps: number; maxBitrate: number; desc: string }> = {
-  saver_480p: { label: '480p Data Saver (Recommended)', width: 854, height: 480, fps: 24, maxBitrate: 700_000, desc: '~700 kbps · Best for 50–100 students on VPS' },
+  saver_480p: { label: '480p Data Saver (Recommended)', width: 854, height: 480, fps: 24, maxBitrate: 700_000, desc: '~700 kbps · Best for 50–100 students' },
   hd_720p: { label: '720p Crisp Board', width: 1280, height: 720, fps: 24, maxBitrate: 1_200_000, desc: '~1.2 Mbps · Best for 20–40 students' },
-  audio_only: { label: 'Audio + MCQ Board Only', width: 0, height: 0, fps: 0, maxBitrate: 64_000, desc: '~64 kbps · Lowest server cost (100+ students)' },
+  audio_only: { label: 'Audio + MCQ Board Only', width: 0, height: 0, fps: 0, maxBitrate: 64_000, desc: '~64 kbps · Lowest bandwidth (100+ students)' },
 };
 
 export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
   existingSessions = [],
   onSessionCreated,
+  onNavigateTab,
 }) => {
-  const [subTab, setSubTab] = useState<'batches' | 'golive' | 'classroom'>('batches');
+  const [subTab, setSubTab] = useState<'overview' | 'live' | 'students' | 'attendance' | 'engagement' | 'content'>('overview');
+  const [showCreateBatch, setShowCreateBatch] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [announcementText, setAnnouncementText] = useState('');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   // Batches state
@@ -317,10 +330,11 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
       });
       setBTitle('');
       setBDesc('');
+      setShowCreateBatch(false);
       setSelectedBatchId(res.batch.id);
       setClassBatchId(res.batch.id);
       await loadBatches();
-      showNotice('ok', `LMS Batch "${res.batch.title}" created.`);
+      showNotice('ok', `Coaching Batch "${res.batch.title}" created.`);
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Failed to create batch.');
     }
@@ -565,46 +579,189 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleSendAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeSessionId || !announcementText.trim()) {
+      showNotice('err', 'Select an active live class first to post a pinned announcement.');
+      return;
+    }
+    try {
+      const res = await apiRequest<{ message?: { id: string } }>(
+        `/api/mcq-studio/live-lms/sessions/${encodeURIComponent(activeSessionId)}/chat`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ message: `📣 Announcement: ${announcementText.trim()}`, isDoubt: false }),
+        },
+      );
+      if (res?.message?.id) {
+        await apiRequest(`/api/mcq-studio/live-lms/chat/${encodeURIComponent(res.message.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isPinned: true }),
+        }).catch(() => undefined);
+      }
+      setAnnouncementText('');
+      showNotice('ok', 'Announcement posted & pinned for all students in the live classroom.');
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Could not post announcement.');
+    }
+  };
+
   const visibleChat = doubtsOnly ? chatMessages.filter((m) => m.isDoubt) : chatMessages;
+  const totalEnrolled = batches.reduce((acc, b) => acc + (b.enrolledCount || 0), 0);
+  const totalPending = batches.reduce((acc, b) => acc + (b.pendingCount || 0), 0);
+  const liveSessionsCount = existingSessions.filter((s) => s.status === 'live').length + (broadcastStatus === 'live' ? 1 : 0);
+  const selectedBatch = batches.find((b) => b.id === selectedBatchId) || null;
+  const searchLower = studentSearch.trim().toLowerCase();
+  const filteredEnrollments = searchLower
+    ? enrollments.filter(
+        (enr) =>
+          enr.studentName.toLowerCase().includes(searchLower) ||
+          enr.studentEmail.toLowerCase().includes(searchLower) ||
+          (enr.utrNumber || '').toLowerCase().includes(searchLower) ||
+          enr.status.toLowerCase().includes(searchLower),
+      )
+    : enrollments;
+  const pendingEnrollments = filteredEnrollments.filter((enr) => enr.status === 'pending');
+  const approvedEnrollments = filteredEnrollments.filter((enr) => enr.status === 'approved');
+  const otherEnrollments = filteredEnrollments.filter((enr) => enr.status !== 'pending' && enr.status !== 'approved');
+  const avgWatchMins =
+    attendance.length > 0
+      ? Math.max(1, Math.round(attendance.reduce((sum, r) => sum + (r.watchSeconds || 0), 0) / attendance.length / 60))
+      : 0;
 
   return (
     <div className="space-y-5">
-      {/* Top Header */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 text-white shadow-lg">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* ================= CLASSPLUS-STYLE COACHING LMS HEADER ================= */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300">
+            <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Self-Hosted ELTNOY LMS Live · Batch-Gated (Zero Open Bandwidth Cost)
+              ELTNOY Academy LMS · Coaching Batch &amp; Live Classroom Portal
             </div>
-            <h2 className="mt-2 text-xl font-bold tracking-tight">Live LMS Studio &amp; Batch Classroom</h2>
-            <p className="mt-1 text-xs text-slate-300">
-              Broadcast directly from your browser or OBS to your own VPS (MediaMTX WHIP/LL-HLS), strictly gated to enrolled batch students.
+            <h2 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900">
+              Batches, Live Classes &amp; Student Management
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Run private coaching batches with direct Eltnoy Server live classes, student approvals, attendance tracking, live polls, and study material.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {([
-              { id: 'batches', label: '1. LMS Batches & Students', icon: GraduationCap },
-              { id: 'golive', label: '2. Self-Hosted Broadcast', icon: Radio },
-              { id: 'classroom', label: '3. Polls, Doubts & Attendance', icon: BarChart3 },
-            ] as const).map((t) => {
-              const Icon = t.icon;
-              const active = subTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSubTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                    active ? 'bg-white text-slate-900 shadow' : 'bg-white/10 text-slate-200 hover:bg-white/20'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab('overview');
+                setShowCreateBatch(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
+            >
+              <Plus className="h-3.5 w-3.5" /> Create New Batch
+            </button>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('studio')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800"
+              >
+                <Tv className="h-3.5 w-3.5 text-emerald-400" /> Open Live Studio
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* 4 Classplus KPI Summary Cards */}
+        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setSubTab('overview')}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50/40"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Active Batches</span>
+              <GraduationCap className="h-4 w-4 text-indigo-600" />
+            </div>
+            <p className="mt-1.5 text-2xl font-extrabold text-slate-900">{batches.length}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Private coaching cohorts</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('students')}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/40"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Enrolled Students</span>
+              <Users className="h-4 w-4 text-emerald-600" />
+            </div>
+            <p className="mt-1.5 text-2xl font-extrabold text-slate-900">{totalEnrolled}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">Verified batch members</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('students')}
+            className={`rounded-xl border p-3.5 text-left transition ${
+              totalPending > 0
+                ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-50'
+                : 'border-slate-200 bg-slate-50/70 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+              <span>Pending Approvals</span>
+              <ClipboardCheck className={`h-4 w-4 ${totalPending > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+            </div>
+            <p className={`mt-1.5 text-2xl font-extrabold ${totalPending > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+              {totalPending}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {totalPending > 0 ? 'UPI requests awaiting review' : 'All admission requests cleared'}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('live')}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/40"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Live Classes Now</span>
+              <Radio className={`h-4 w-4 ${liveSessionsCount > 0 ? 'animate-pulse text-rose-600' : 'text-slate-400'}`} />
+            </div>
+            <p className="mt-1.5 text-2xl font-extrabold text-slate-900">{liveSessionsCount}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {activeViewerCount > 0 ? `${activeViewerCount} students watching` : 'Ready to go live anytime'}
+            </p>
+          </button>
+        </div>
+
+        {/* 6-Tab Classplus Navigation Bar */}
+        <div className="mt-5 flex flex-wrap gap-1.5 border-t border-slate-100 pt-4">
+          {([
+            { id: 'overview', label: 'Overview', icon: BookOpen },
+            { id: 'live', label: 'Live Classes', icon: Radio },
+            { id: 'students', label: `Students${totalPending > 0 ? ` (${totalPending})` : ''}`, icon: Users },
+            { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
+            { id: 'engagement', label: 'Polls & Doubts', icon: BarChart3 },
+            { id: 'content', label: 'Study Material & Notices', icon: Megaphone },
+          ] as const).map((t) => {
+            const Icon = t.icon;
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  active
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -620,173 +777,213 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
         </div>
       )}
 
-      {/* TAB 1: LMS BATCHES & ENROLLMENTS */}
-      {subTab === 'batches' && (
-        <div className="grid gap-5 lg:grid-cols-12">
-          {/* Create Batch Form */}
-          <form onSubmit={handleCreateBatch} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <Plus className="h-4 w-4 text-indigo-600" />
-              Create LMS Live Batch
-            </h3>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Batch Name *</label>
-              <input
-                required
-                value={bTitle}
-                onChange={(e) => setBTitle(e.target.value)}
-                placeholder="e.g., UPSC Polity Live Target Batch 2027"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">Subject</label>
-                <input value={bSubject} onChange={(e) => setBSubject(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">Exam Category</label>
-                <input value={bExam} onChange={(e) => setBExam(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">Fee (₹, 0=Free)</label>
-                <input type="number" min="0" value={bPriceInr} onChange={(e) => setBPriceInr(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">Validity (Days)</label>
-                <input type="number" min="1" value={bValidityDays} onChange={(e) => setBValidityDays(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">Max Seats</label>
-                <input type="number" min="1" max="5000" value={bMaxStudents} onChange={(e) => setBMaxStudents(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Description</label>
-              <textarea rows={2} value={bDesc} onChange={(e) => setBDesc(e.target.value)} placeholder="Daily live classes, polls, doubts & notes..." className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
-            </div>
-            <button type="submit" className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700">
-              Create Gated LMS Batch
-            </button>
-          </form>
-
-          {/* Batch List & Student Enrollments */}
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Your LMS Batches ({batches.length})</h3>
-              <button type="button" onClick={() => void loadBatches()} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50">
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingBatches ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {batches.map((b) => (
+      {/* ================= TAB 1: OVERVIEW (BATCHES DIRECTORY + CREATE DRAWER) ================= */}
+      {subTab === 'overview' && (
+        <div className="space-y-5">
+          {showCreateBatch && (
+            <form onSubmit={handleCreateBatch} className="space-y-4 rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <Plus className="h-4 w-4 text-indigo-600" />
+                  Create New Coaching Batch
+                </h3>
                 <button
-                  key={b.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedBatchId(b.id);
-                    setClassBatchId(b.id);
-                  }}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    selectedBatchId === b.id ? 'border-indigo-500 bg-indigo-50/70' : 'border-slate-200 hover:border-slate-300'
-                  }`}
+                  onClick={() => setShowCreateBatch(false)}
+                  className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-bold text-slate-900">{b.title}</span>
-                    <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">
-                      {b.pricePaise > 0 ? `₹${(b.pricePaise / 100).toFixed(0)}` : 'FREE'}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-600">
-                    <span>{b.enrolledCount}/{b.maxStudents} enrolled</span>
-                    {b.pendingCount > 0 && <span className="font-bold text-amber-600">{b.pendingCount} pending</span>}
-                  </div>
+                  Close
                 </button>
-              ))}
-              {batches.length === 0 && (
-                <p className="col-span-2 rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
-                  No LMS batches yet. Create your first batch on the left to gate live classes.
-                </p>
-              )}
+              </div>
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700">Batch Name *</label>
+                  <input
+                    required
+                    value={bTitle}
+                    onChange={(e) => setBTitle(e.target.value)}
+                    placeholder="e.g., SSC CGL 2027 Foundation Live Batch"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Subject</label>
+                  <input value={bSubject} onChange={(e) => setBSubject(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Target Exam / Course</label>
+                  <input value={bExam} onChange={(e) => setBExam(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Course Fee (₹ · 0 for Free)</label>
+                  <input type="number" min="0" value={bPriceInr} onChange={(e) => setBPriceInr(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Validity (Days)</label>
+                    <input type="number" min="1" value={bValidityDays} onChange={(e) => setBValidityDays(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Seat Limit</label>
+                    <input type="number" min="1" max="5000" value={bMaxStudents} onChange={(e) => setBMaxStudents(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Batch Syllabus &amp; Highlights</label>
+                <textarea rows={2} value={bDesc} onChange={(e) => setBDesc(e.target.value)} placeholder="Daily live classes, live MCQ polls, doubt solving, and PDF notes..." className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowCreateBatch(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button type="submit" className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white hover:bg-indigo-700">
+                  Publish Coaching Batch
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Batches Grid */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Your Coaching Batches ({batches.length})</h3>
+                <p className="text-[11px] text-slate-500">Select any batch to manage students, schedule live classes, or track attendance.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadBatches()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingBatches ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+                {!showCreateBatch && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateBatch(true)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> New Batch
+                  </button>
+                )}
+              </div>
             </div>
 
-            {selectedBatchId && (
-              <div className="space-y-3 border-t border-slate-100 pt-4">
-                <form onSubmit={handleTeacherAddStudent} className="flex flex-wrap gap-2">
-                  <input
-                    type="email"
-                    required
-                    value={addStudentEmail}
-                    onChange={(e) => setAddStudentEmail(e.target.value)}
-                    placeholder="Direct add student email..."
-                    className="min-w-[180px] flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                  <input
-                    value={addStudentName}
-                    onChange={(e) => setAddStudentName(e.target.value)}
-                    placeholder="Name (optional)"
-                    className="w-36 rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                  <button type="submit" className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">
-                    + Enroll Student
-                  </button>
-                </form>
-
-                <div className="max-h-60 space-y-2 overflow-y-auto">
-                  {enrollments.map((enr) => (
-                    <div key={enr.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs">
+            {batches.length === 0 ? (
+              <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
+                <GraduationCap className="mx-auto h-9 w-9 text-indigo-400" />
+                <p className="mt-2 text-sm font-bold text-slate-800">No Coaching Batches Created Yet</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Create your first batch to enroll students, run private live classes, and share notes.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateBatch(true)}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Create Your First Batch
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {batches.map((b) => {
+                  const isSelected = selectedBatchId === b.id;
+                  return (
+                    <div
+                      key={b.id}
+                      className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                        isSelected
+                          ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500/30'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
                       <div>
-                        <p className="font-semibold text-slate-900">{enr.studentName} <span className="font-normal text-slate-500">({enr.studentEmail})</span></p>
-                        <p className="text-[11px] text-slate-500">
-                          Status: <strong className={enr.status === 'approved' ? 'text-emerald-600' : enr.status === 'pending' ? 'text-amber-600' : 'text-rose-600'}>{enr.status}</strong>
-                          {enr.utrNumber ? ` · UTR: ${enr.utrNumber}` : ` · ${enr.paymentMode}`}
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                            {b.examCategory || b.subject}
+                          </span>
+                          <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                            {b.pricePaise > 0 ? `₹${(b.pricePaise / 100).toFixed(0)}` : 'FREE'}
+                          </span>
+                        </div>
+                        <h4 className="mt-2.5 text-sm font-extrabold text-slate-900">{b.title}</h4>
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                          {b.subject} · {b.validityDays} days validity
                         </p>
+                        {b.description && (
+                          <p className="mt-2 line-clamp-2 text-xs text-slate-600">{b.description}</p>
+                        )}
                       </div>
-                      <div className="flex gap-1.5">
-                        {enr.status !== 'approved' && (
-                          <button type="button" onClick={() => void handleEnrollmentDecision(enr.id, 'approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                            <CheckCircle2 className="h-3 w-3" /> Approve
+
+                      <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                          <span>{b.enrolledCount} / {b.maxStudents} Students</span>
+                          {b.pendingCount > 0 ? (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              {b.pendingCount} pending
+                            </span>
+                          ) : (
+                            <span className="text-emerald-600">All approved</span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedBatchId(b.id);
+                              setClassBatchId(b.id);
+                              setSubTab('students');
+                            }}
+                            className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                          >
+                            Manage Students
                           </button>
-                        )}
-                        {enr.status === 'pending' && (
-                          <button type="button" onClick={() => void handleEnrollmentDecision(enr.id, 'rejected')} className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                            <XCircle className="h-3 w-3" /> Reject
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedBatchId(b.id);
+                              setClassBatchId(b.id);
+                              setSubTab('live');
+                            }}
+                            className="rounded-xl bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+                          >
+                            Schedule Live
                           </button>
-                        )}
-                        {enr.status === 'approved' && (
-                          <button type="button" onClick={() => void handleEnrollmentDecision(enr.id, 'revoked')} className="rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-600">
-                            Revoke
-                          </button>
-                        )}
+                        </div>
                       </div>
                     </div>
-                  ))}
-                  {enrollments.length === 0 && (
-                    <p className="text-center text-xs text-slate-400">No students enrolled in this batch yet.</p>
-                  )}
-                </div>
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* TAB 2: SCHEDULE & SELF-HOSTED BROADCAST */}
-      {subTab === 'golive' && (
+      {/* ================= TAB 2: LIVE CLASSES (SCHEDULE + DIRECT BROADCASTER) ================= */}
+      {subTab === 'live' && (
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Schedule Class Card */}
+          {/* Schedule Live Class Card */}
           <form onSubmit={handleCreateLiveClass} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-            <h3 className="text-sm font-bold text-slate-900">Create LMS Live Class</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <Calendar className="h-4 w-4 text-indigo-600" />
+                Schedule Live Class
+              </h3>
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                Direct Server
+              </span>
+            </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Class Title *</label>
+              <label className="block text-xs font-semibold text-slate-700">Class Topic / Title *</label>
               <input required value={classTitle} onChange={(e) => setClassTitle(e.target.value)} placeholder="e.g., Fundamental Rights Live MCQ Class #1" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">LMS Batch *</label>
+                <label className="block text-xs font-semibold text-slate-700">Coaching Batch *</label>
                 <select value={classBatchId} onChange={(e) => setClassBatchId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                   <option value="">-- Select Batch --</option>
                   {batches.map((b) => (
@@ -801,7 +998,7 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Stream Engine</label>
+                <label className="block text-xs font-semibold text-slate-700">Broadcast Mode</label>
                 <select
                   value={streamMode}
                   onChange={(e) => {
@@ -811,13 +1008,13 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
                   }}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 >
-                  <option value="eltnoy_live">ELTNOY Server Live (Video+Audio)</option>
-                  <option value="audio_board">ELTNOY Audio + MCQ Board (Ultra-Low Cost)</option>
-                  <option value="youtube">YouTube Live Embed (Fallback)</option>
+                  <option value="eltnoy_live">Eltnoy Direct Live (Video + Audio)</option>
+                  <option value="audio_board">Eltnoy Audio + MCQ Board</option>
+                  <option value="youtube">YouTube Live (Optional)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Access Gating</label>
+                <label className="block text-xs font-semibold text-slate-700">Classroom Access</label>
                 <select value={accessMode} onChange={(e) => setAccessMode(e.target.value as 'batch_only' | 'invite_code' | 'public_youtube')} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                   <option value="batch_only">Enrolled Batch Students Only</option>
                   <option value="invite_code">Private Invite Code</option>
@@ -832,17 +1029,17 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Max Concurrent Viewers (VPS Bandwidth Cap)</label>
+                <label className="block text-xs font-semibold text-slate-700">Classroom Seat Limit (Concurrent Students)</label>
                 <input type="number" min="1" max="250" value={maxViewers} onChange={(e) => setMaxViewers(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
               </div>
             )}
-            <button type="submit" className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
+            <button type="submit" className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700">
               Create &amp; Select Live Class
             </button>
 
             {existingSessions.length > 0 && (
               <div className="border-t border-slate-100 pt-3">
-                <label className="block text-xs font-semibold text-slate-700">Or Select Existing Session to Broadcast</label>
+                <label className="block text-xs font-semibold text-slate-700">Or Select an Existing Class Session</label>
                 <select value={activeSessionId} onChange={(e) => setActiveSessionId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
                   <option value="">-- Choose Session --</option>
                   {createdSessionId && !existingSessions.some((s) => s.id === createdSessionId) && (
@@ -856,13 +1053,16 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
             )}
           </form>
 
-          {/* Browser WebRTC WHIP Broadcaster + OBS Fallback */}
+          {/* Direct Eltnoy Server Broadcaster + OBS Digital Board Key */}
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Radio className={`h-4 w-4 ${broadcastStatus === 'live' ? 'animate-pulse text-rose-600' : 'text-indigo-600'}`} />
-                ELTNOY Self-Hosted Broadcaster (WebRTC WHIP)
-              </h3>
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <Radio className={`h-4 w-4 ${broadcastStatus === 'live' ? 'animate-pulse text-rose-600' : 'text-indigo-600'}`} />
+                  Direct Live Broadcast Console
+                </h3>
+                <p className="text-[11px] text-slate-500">Stream directly to your batch students with low-latency video or open the MCQ Circle-Cam Studio.</p>
+              </div>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                   broadcastStatus === 'live'
@@ -873,16 +1073,25 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
                 }`}
               >
                 {broadcastStatus === 'live' ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-                {broadcastStatus.toUpperCase()}
+                {broadcastStatus === 'live' ? 'LIVE ON AIR' : broadcastStatus.toUpperCase()}
               </span>
             </div>
 
             <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950">
               <video ref={previewVideoRef} autoPlay muted playsInline className="h-full w-full object-contain" />
               {broadcastStatus === 'idle' && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400">
+                <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center text-slate-400">
                   <Video className="h-8 w-8 opacity-60" />
-                  <p className="mt-2 text-xs font-medium">Select a session &amp; quality preset, then click Go Live.</p>
+                  <p className="mt-2 text-xs font-medium text-slate-300">Select a scheduled class and quality preset, then click Go Live.</p>
+                  {onNavigateTab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('studio')}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-white/20"
+                    >
+                      <Tv className="h-3.5 w-3.5" /> Want MCQ Board + Circle Teacher Cam? Open Live Studio
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -936,24 +1145,24 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
                   </button>
                   <button type="button" onClick={stopBroadcast} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white">
                     {sharingScreen ? <MonitorOff className="h-3.5 w-3.5" /> : <Radio className="h-3.5 w-3.5" />}
-                    Stop Broadcast
+                    End Broadcast
                   </button>
                 </>
               )}
             </div>
 
             {broadcastInfo && (
-              <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-700">
-                <p className="font-bold text-slate-900">OBS Studio RTMP Fallback (Token-Authenticated):</p>
-                <div className="mt-1 flex items-center justify-between gap-2">
-                  <code className="truncate rounded bg-white px-2 py-1">{broadcastInfo.rtmpServerUrl}</code>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-700">
+                <p className="font-bold text-slate-900">OBS Studio / Digital Board Stream Details:</p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <code className="truncate rounded bg-white px-2 py-1 text-slate-800">{broadcastInfo.rtmpServerUrl}</code>
                   <button
                     type="button"
                     onClick={() => {
                       void navigator.clipboard.writeText(broadcastInfo.rtmpStreamKey);
-                      showNotice('ok', 'Signed OBS Stream Key copied!');
+                      showNotice('ok', 'OBS Stream Key copied to clipboard!');
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold hover:bg-slate-100"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold hover:bg-slate-100"
                   >
                     <Copy className="h-3 w-3" /> Copy Stream Key
                   </button>
@@ -964,168 +1173,521 @@ export const McqLiveLmsWorkspace: React.FC<McqLiveLmsWorkspaceProps> = ({
         </div>
       )}
 
-      {/* TAB 3: LIVE POLLS, DOUBTS & ATTENDANCE */}
-      {subTab === 'classroom' && (
-        <div className="grid gap-5 lg:grid-cols-12">
-          {/* Live Polls */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <BarChart3 className="h-4 w-4 text-indigo-600" />
-              Live MCQ Polls
-            </h3>
-            <form onSubmit={handleLaunchPoll} className="space-y-2">
-              <input
-                required
-                value={pollQuestion}
-                onChange={(e) => setPollQuestion(e.target.value)}
-                placeholder="Quick poll question..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                {pollOpts.map((opt, idx) => (
-                  <div key={idx} className="flex items-center gap-1">
-                    <input
-                      type="radio"
-                      name="correctPollOpt"
-                      checked={pollCorrectIdx === idx}
-                      onChange={() => setPollCorrectIdx(idx)}
-                      title="Mark correct option"
-                    />
-                    <input
-                      value={opt}
-                      onChange={(e) => setPollOpts((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
-                      className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                    />
-                  </div>
+      {/* ================= TAB 3: STUDENTS & ADMISSIONS ================= */}
+      {subTab === 'students' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Student Roster &amp; Admission Approvals
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {selectedBatch ? `Managing batch: ${selectedBatch.title}` : 'Choose a batch below to view and approve enrolled students.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedBatchId}
+                onChange={(e) => {
+                  setSelectedBatchId(e.target.value);
+                  setClassBatchId(e.target.value);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="">-- Select Batch --</option>
+                {batches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title} ({b.enrolledCount}/{b.maxStudents})
+                  </option>
                 ))}
+              </select>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="Search name, email or UTR..."
+                  className="rounded-xl border border-slate-300 py-1.5 pl-8 pr-3 text-xs"
+                />
               </div>
-              <button type="submit" disabled={!activeSessionId} className="w-full rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-                Launch Live Poll
-              </button>
-            </form>
-
-            <div className="max-h-72 space-y-2 overflow-y-auto pt-2">
-              {polls.map((p) => (
-                <div key={p.id} className="rounded-xl border border-slate-200 p-3 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-bold text-slate-900">{p.questionText}</p>
-                    {p.status === 'open' && (
-                      <button type="button" onClick={() => void handleClosePoll(p.id)} className="shrink-0 rounded-lg bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">
-                        Close &amp; Reveal
-                      </button>
-                    )}
-                  </div>
-                  <div className="mt-2 space-y-1">
-                    {p.options.map((opt, idx) => {
-                      const pct = p.totalVotes > 0 ? Math.round(((p.counts[idx] || 0) / p.totalVotes) * 100) : 0;
-                      const isCorrect = p.correctIndex === idx;
-                      return (
-                        <div key={idx} className="space-y-0.5">
-                          <div className="flex justify-between text-[11px]">
-                            <span className={isCorrect ? 'font-bold text-emerald-700' : 'text-slate-700'}>{opt}</span>
-                            <span className="font-semibold text-slate-600">{pct}% ({p.counts[idx] || 0})</span>
-                          </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                            <div className={`h-full ${isCorrect ? 'bg-emerald-500' : 'bg-indigo-500'}`} style={{ width: `${pct}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
 
-          {/* Live Chat & Doubt Queue */}
-          <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4">
-            <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <MessageSquare className="h-4 w-4 text-emerald-600" />
-                Live Chat &amp; Doubts
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDoubtsOnly((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-                  doubtsOnly ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                <HelpCircle className="h-3 w-3" /> Doubts Only
-              </button>
-            </div>
+          {selectedBatchId ? (
+            <>
+              {/* Direct Add Student Bar */}
+              <form onSubmit={handleTeacherAddStudent} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <span className="text-xs font-bold text-slate-700">Add Student Directly:</span>
+                <input
+                  type="email"
+                  required
+                  value={addStudentEmail}
+                  onChange={(e) => setAddStudentEmail(e.target.value)}
+                  placeholder="Student email address..."
+                  className="min-w-[200px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                />
+                <input
+                  value={addStudentName}
+                  onChange={(e) => setAddStudentName(e.target.value)}
+                  placeholder="Student name (optional)"
+                  className="w-44 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                />
+                <button type="submit" className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">
+                  + Add to Batch
+                </button>
+              </form>
 
-            <div className="my-3 max-h-80 flex-1 space-y-2 overflow-y-auto">
-              {visibleChat.map((m) => (
-                <div key={m.id} className={`rounded-xl border p-2.5 text-xs ${m.isPinned ? 'border-indigo-300 bg-indigo-50/60' : m.isDoubt ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200'}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900">
-                      {m.senderName}
-                      {m.senderRole === 'teacher' && <span className="ml-1 rounded bg-indigo-600 px-1.5 py-0.5 text-[9px] text-white">HOST</span>}
-                      {m.isDoubt && <span className="ml-1 rounded bg-amber-500 px-1.5 py-0.5 text-[9px] text-white">{m.isResolved ? 'RESOLVED' : 'DOUBT'}</span>}
-                    </span>
-                    <div className="flex gap-1">
-                      <button type="button" onClick={() => void handleModerateChat(m.id, { isPinned: !m.isPinned })} title="Pin" className="text-slate-400 hover:text-indigo-600">
-                        <Pin className="h-3 w-3" />
-                      </button>
-                      {m.isDoubt && !m.isResolved && (
-                        <button type="button" onClick={() => void handleModerateChat(m.id, { isResolved: true })} title="Mark Resolved" className="text-slate-400 hover:text-emerald-600">
-                          <CheckCircle2 className="h-3 w-3" />
+              {/* Pending UPI Approvals */}
+              {pendingEnrollments.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
+                  <p className="text-xs font-extrabold text-amber-900">
+                    Pending Admission Requests ({pendingEnrollments.length})
+                  </p>
+                  {pendingEnrollments.map((enr) => (
+                    <div key={enr.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs">
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          {enr.studentName} <span className="font-normal text-slate-500">({enr.studentEmail})</span>
+                        </p>
+                        <p className="text-[11px] text-amber-700">
+                          {enr.utrNumber ? `UPI UTR: ${enr.utrNumber}` : `Mode: ${enr.paymentMode}`}
+                          {enr.amountPaise > 0 ? ` · ₹${(enr.amountPaise / 100).toFixed(0)}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => void handleEnrollmentDecision(enr.id, 'approved')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" /> Approve
                         </button>
-                      )}
-                      <button type="button" onClick={() => void handleModerateChat(m.id, { isDeleted: true })} title="Delete" className="text-slate-400 hover:text-rose-600">
-                        <Trash2 className="h-3 w-3" />
+                        <button type="button" onClick={() => void handleEnrollmentDecision(enr.id, 'rejected')} className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700">
+                          <XCircle className="h-3 w-3" /> Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Approved Students Table */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-slate-700">
+                  Enrolled Students ({approvedEnrollments.length})
+                </p>
+                <div className="max-h-96 space-y-1.5 overflow-y-auto">
+                  {approvedEnrollments.map((enr) => (
+                    <div key={enr.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {enr.studentName} <span className="font-normal text-slate-500">({enr.studentEmail})</span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          <span className="font-semibold text-emerald-600">Active</span>
+                          {enr.utrNumber ? ` · UTR: ${enr.utrNumber}` : ` · ${enr.paymentMode}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleEnrollmentDecision(enr.id, 'revoked')}
+                        className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        Remove Access
                       </button>
                     </div>
-                  </div>
-                  <p className="mt-1 text-slate-700">{m.message}</p>
+                  ))}
+                  {otherEnrollments.map((enr) => (
+                    <div key={enr.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2 text-xs">
+                      <div>
+                        <p className="font-semibold text-slate-700">
+                          {enr.studentName} <span className="font-normal text-slate-500">({enr.studentEmail})</span>
+                        </p>
+                        <p className="text-[11px] text-rose-600">Status: {enr.status}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleEnrollmentDecision(enr.id, 'approved')}
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                      >
+                        Re-Approve
+                      </button>
+                    </div>
+                  ))}
+                  {approvedEnrollments.length === 0 && otherEnrollments.length === 0 && pendingEnrollments.length === 0 && (
+                    <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+                      No students found in this batch yet. Add a student above or share your batch link.
+                    </p>
+                  )}
                 </div>
-              ))}
-              {visibleChat.length === 0 && <p className="py-8 text-center text-xs text-slate-400">No messages yet.</p>}
-            </div>
+              </div>
+            </>
+          ) : (
+            <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-500">
+              Create or select a coaching batch first to manage student enrollments.
+            </p>
+          )}
+        </div>
+      )}
 
-            <form onSubmit={handleSendTeacherChat} className="flex gap-2">
-              <input
-                value={teacherReply}
-                onChange={(e) => setTeacherReply(e.target.value)}
-                placeholder="Reply to students..."
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-              <button type="submit" disabled={!activeSessionId} className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-                Send
-              </button>
-            </form>
-          </div>
-
-          {/* Live Attendance Sheet */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4">
-            <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Users className="h-4 w-4 text-emerald-600" />
-                Live Attendance ({activeViewerCount} online)
+      {/* ================= TAB 4: ATTENDANCE REPORT & CSV EXPORT ================= */}
+      {subTab === 'attendance' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <ClipboardCheck className="h-4 w-4 text-emerald-600" />
+                Live Class Attendance Register
               </h3>
+              <p className="text-[11px] text-slate-500">Automatic join-time and watch-duration tracking for every live class.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={activeSessionId}
+                onChange={(e) => setActiveSessionId(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="">-- Select Class Session --</option>
+                {createdSessionId && !existingSessions.some((s) => s.id === createdSessionId) && (
+                  <option value={createdSessionId}>New Session ({createdSessionId})</option>
+                )}
+                {existingSessions.map((s) => (
+                  <option key={s.id} value={s.id}>[{s.status.toUpperCase()}] {s.title}</option>
+                ))}
+              </select>
               <button
                 type="button"
                 disabled={attendance.length === 0}
                 onClick={exportAttendanceCsv}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
               >
-                <Download className="h-3 w-3" /> CSV
+                <Download className="h-3.5 w-3.5" /> Export Attendance CSV
               </button>
             </div>
-            <div className="max-h-96 space-y-1.5 overflow-y-auto">
-              {attendance.map((row) => (
-                <div key={row.studentId} className="flex items-center justify-between rounded-xl border border-slate-100 px-3 py-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className={`h-2 w-2 rounded-full ${row.isOnline ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                    <span className="font-semibold text-slate-900">{row.studentName}</span>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-600">{Math.max(1, Math.round(row.watchSeconds / 60))} min</span>
-                </div>
-              ))}
-              {attendance.length === 0 && (
-                <p className="py-8 text-center text-xs text-slate-400">Attendance updates automatically as enrolled students join.</p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+              <p className="text-[11px] font-semibold text-emerald-700">Online Right Now</p>
+              <p className="mt-1 text-xl font-extrabold text-emerald-900">{activeViewerCount}</p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <p className="text-[11px] font-semibold text-slate-600">Total Present</p>
+              <p className="mt-1 text-xl font-extrabold text-slate-900">{attendance.length}</p>
+            </div>
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
+              <p className="text-[11px] font-semibold text-indigo-700">Avg. Watch Time</p>
+              <p className="mt-1 text-xl font-extrabold text-indigo-900">{avgWatchMins} min</p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-bold text-slate-600">
+                <tr>
+                  <th className="px-3.5 py-2.5">Student</th>
+                  <th className="px-3.5 py-2.5">Status</th>
+                  <th className="px-3.5 py-2.5">Joined At</th>
+                  <th className="px-3.5 py-2.5 text-right">Watch Duration</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {attendance.map((row) => (
+                  <tr key={row.studentId} className="hover:bg-slate-50/60">
+                    <td className="px-3.5 py-2.5 font-semibold text-slate-900">{row.studentName}</td>
+                    <td className="px-3.5 py-2.5">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          row.isOnline ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${row.isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        {row.isOnline ? 'Online' : 'Left'}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-slate-500">
+                      {row.joinedAt ? new Date(row.joinedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right font-semibold text-slate-700">
+                      {Math.max(1, Math.round(row.watchSeconds / 60))} min
+                    </td>
+                  </tr>
+                ))}
+                {attendance.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-10 text-center text-xs text-slate-400">
+                      {activeSessionId
+                        ? 'Attendance records appear automatically as batch students join this live class.'
+                        : 'Select a live class session above to view its attendance register.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 5: POLLS & DOUBTS ================= */}
+      {subTab === 'engagement' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <span className="text-xs font-bold text-slate-700">Active Live Classroom Session:</span>
+            <select
+              value={activeSessionId}
+              onChange={(e) => setActiveSessionId(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+            >
+              <option value="">-- Select Class Session --</option>
+              {createdSessionId && !existingSessions.some((s) => s.id === createdSessionId) && (
+                <option value={createdSessionId}>New Session ({createdSessionId})</option>
               )}
+              {existingSessions.map((s) => (
+                <option key={s.id} value={s.id}>[{s.status.toUpperCase()}] {s.title}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-12">
+            {/* Live MCQ Polls */}
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <BarChart3 className="h-4 w-4 text-indigo-600" />
+                Live MCQ Polls
+              </h3>
+              <form onSubmit={handleLaunchPoll} className="space-y-2">
+                <input
+                  required
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  placeholder="Type a quick MCQ poll question..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  {pollOpts.map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="correctPollOpt"
+                        checked={pollCorrectIdx === idx}
+                        onChange={() => setPollCorrectIdx(idx)}
+                        title="Mark correct option"
+                      />
+                      <input
+                        value={opt}
+                        onChange={(e) => setPollOpts((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                        className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <button type="submit" disabled={!activeSessionId} className="w-full rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                  Launch Live Poll to Students
+                </button>
+              </form>
+
+              <div className="max-h-80 space-y-2 overflow-y-auto pt-2">
+                {polls.map((p) => (
+                  <div key={p.id} className="rounded-xl border border-slate-200 p-3 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-bold text-slate-900">{p.questionText}</p>
+                      {p.status === 'open' && (
+                        <button type="button" onClick={() => void handleClosePoll(p.id)} className="shrink-0 rounded-lg bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">
+                          Close &amp; Reveal
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      {p.options.map((opt, idx) => {
+                        const pct = p.totalVotes > 0 ? Math.round(((p.counts[idx] || 0) / p.totalVotes) * 100) : 0;
+                        const isCorrect = p.correctIndex === idx;
+                        return (
+                          <div key={idx} className="space-y-0.5">
+                            <div className="flex justify-between text-[11px]">
+                              <span className={isCorrect ? 'font-bold text-emerald-700' : 'text-slate-700'}>{opt}</span>
+                              <span className="font-semibold text-slate-600">{pct}% ({p.counts[idx] || 0})</span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div className={`h-full ${isCorrect ? 'bg-emerald-500' : 'bg-indigo-500'}`} style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {polls.length === 0 && (
+                  <p className="py-6 text-center text-xs text-slate-400">No polls launched in this session yet.</p>
+                )}
+              </div>
+            </div>
+
+            {/* Live Chat & Doubt Queue */}
+            <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <MessageSquare className="h-4 w-4 text-emerald-600" />
+                  Classroom Chat &amp; Doubt Queue
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDoubtsOnly((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                    doubtsOnly ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  <HelpCircle className="h-3 w-3" /> Doubts Only
+                </button>
+              </div>
+
+              <div className="my-3 max-h-80 flex-1 space-y-2 overflow-y-auto">
+                {visibleChat.map((m) => (
+                  <div key={m.id} className={`rounded-xl border p-2.5 text-xs ${m.isPinned ? 'border-indigo-300 bg-indigo-50/60' : m.isDoubt ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">
+                        {m.senderName}
+                        {m.senderRole === 'teacher' && <span className="ml-1 rounded bg-indigo-600 px-1.5 py-0.5 text-[9px] text-white">FACULTY</span>}
+                        {m.isDoubt && <span className="ml-1 rounded bg-amber-500 px-1.5 py-0.5 text-[9px] text-white">{m.isResolved ? 'RESOLVED' : 'DOUBT'}</span>}
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => void handleModerateChat(m.id, { isPinned: !m.isPinned })} title="Pin" className="text-slate-400 hover:text-indigo-600">
+                          <Pin className="h-3 w-3" />
+                        </button>
+                        {m.isDoubt && !m.isResolved && (
+                          <button type="button" onClick={() => void handleModerateChat(m.id, { isResolved: true })} title="Mark Resolved" className="text-slate-400 hover:text-emerald-600">
+                            <CheckCircle2 className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button type="button" onClick={() => void handleModerateChat(m.id, { isDeleted: true })} title="Delete" className="text-slate-400 hover:text-rose-600">
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-1 text-slate-700">{m.message}</p>
+                  </div>
+                ))}
+                {visibleChat.length === 0 && <p className="py-8 text-center text-xs text-slate-400">No student messages or doubts yet.</p>}
+              </div>
+
+              <form onSubmit={handleSendTeacherChat} className="flex gap-2">
+                <input
+                  value={teacherReply}
+                  onChange={(e) => setTeacherReply(e.target.value)}
+                  placeholder="Reply to students..."
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+                <button type="submit" disabled={!activeSessionId} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  Send
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 6: STUDY MATERIAL & NOTICES (CLASSPLUS CONTENT HUB) ================= */}
+      {subTab === 'content' && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          {/* Pinned Class Announcement Composer */}
+          <form onSubmit={handleSendAnnouncement} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+              <Megaphone className="h-4 w-4 text-indigo-600" />
+              Send Class Announcement
+            </h3>
+            <p className="text-xs text-slate-500">
+              Post a pinned notice directly into your active live classroom so every student sees schedule updates, homework, or exam alerts.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Target Live Class</label>
+              <select
+                value={activeSessionId}
+                onChange={(e) => setActiveSessionId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="">-- Select Class Session --</option>
+                {existingSessions.map((s) => (
+                  <option key={s.id} value={s.id}>[{s.status.toUpperCase()}] {s.title}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Notice Message *</label>
+              <textarea
+                required
+                rows={4}
+                value={announcementText}
+                onChange={(e) => setAnnouncementText(e.target.value)}
+                placeholder="e.g., Today's Polity PDF notes are uploaded in PDF Mart. Mock test starts tomorrow at 8:00 PM."
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={!activeSessionId || !announcementText.trim()}
+              className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              Pin &amp; Broadcast Announcement
+            </button>
+          </form>
+
+          {/* Classplus-Style Quick Access Content Modules */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
+            <h3 className="text-sm font-extrabold text-slate-900">Batch Content &amp; Teaching Tools</h3>
+            <p className="text-xs text-slate-500">
+              Jump directly to your connected study material, MCQ tests, class recordings, or the live MCQ teaching studio.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('pdf-mart')}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200 p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/40"
+              >
+                <div className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-extrabold text-slate-900">PDF Notes &amp; Study Material</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Upload chapter PDFs, DPP sheets, and paid or free notes.</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('mcq-question-bank')}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200 p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50/40"
+              >
+                <div className="rounded-xl bg-emerald-100 p-2.5 text-emerald-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-extrabold text-slate-900">MCQ Question Bank &amp; Tests</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Create chapter-wise MCQ tests, PYQs, and timed mock exams.</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('recordings')}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200 p-4 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
+              >
+                <div className="rounded-xl bg-amber-100 p-2.5 text-amber-700">
+                  <Film className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-extrabold text-slate-900">Recorded Lectures Vault</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Manage auto-compressed class replays for student revision.</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('studio')}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200 p-4 text-left transition hover:border-rose-300 hover:bg-rose-50/40"
+              >
+                <div className="rounded-xl bg-rose-100 p-2.5 text-rose-700">
+                  <Tv className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-extrabold text-slate-900">Live MCQ Studio (Circle Cam)</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Teach live MCQs on screen with floating circular teacher video.</p>
+                </div>
+              </button>
             </div>
           </div>
         </div>

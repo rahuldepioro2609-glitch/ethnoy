@@ -5359,6 +5359,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   void loadAuthenticatedData();
                   void loadCatalog();
                 }}
+                onNavigateTab={(target) => setTab(target as StudioTab)}
               />
             )}
 
