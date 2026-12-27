@@ -2866,11 +2866,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     let nextTimer = Number(sess.timer_seconds ?? 30);
 
     if (data.action === 'goto' && data.questionIndex !== undefined) {
-      nextIdx = data.questionIndex;
+      const qCountRes = await database.query(
+        'SELECT count(*)::int AS n FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true',
+        [id],
+      );
+      const maxIdx = Math.max(0, Number(qCountRes.rows[0]?.n ?? 1) - 1);
+      nextIdx = Math.max(0, Math.min(maxIdx, Math.floor(data.questionIndex)));
       nextRevealed = null;
       nextExplain = false;
     } else if (data.action === 'select_option' && data.optionIndex !== undefined) {
-      nextRevealed = data.optionIndex;
+      nextRevealed = Math.max(0, Math.floor(data.optionIndex));
     } else if (data.action === 'clear_selection') {
       nextRevealed = null;
     } else if (data.action === 'toggle_explanation') {
@@ -2912,6 +2917,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     if (!sess) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     if (String(sess.teacher_id) !== user.id && !user.isSuperAdmin) {
       throw new HttpError(403, 'Only the session teacher can end this live class.', 'FORBIDDEN');
+    }
+
+    // Idempotency guard: prevent double wallet deduction & duplicate test series on repeat end calls
+    if (String(sess.status) === 'ended') {
+      response.json({
+        session: await loadSessionDetail(id, true),
+        message: 'Session was already ended.',
+      });
+      return;
     }
 
     const qCountRes = await database.query('SELECT count(*)::int AS n FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true', [id]);

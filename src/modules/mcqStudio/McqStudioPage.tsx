@@ -688,6 +688,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const [webcamStream, setWebcamStream] = useState<MediaStream | null>(null);
+  const [micMuted, setMicMuted] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [isRecording, setIsRecording] = useState(false);
@@ -1490,14 +1491,41 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     if (webcamStream) {
       for (const track of webcamStream.getTracks()) track.stop();
       setWebcamStream(null);
+      setMicMuted(false);
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        setMicMuted(false);
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        setMicMuted(true);
+        notify('ok', 'Camera started (microphone unavailable or permission denied).');
+      }
       setWebcamStream(stream);
     } catch {
       notify('err', 'Camera permission denied or unavailable.');
     }
+  };
+
+  const toggleMic = () => {
+    if (!webcamStream) {
+      notify('err', 'Turn on Camera first to use the studio microphone.');
+      return;
+    }
+    const audioTracks = webcamStream.getAudioTracks();
+    if (audioTracks.length === 0) {
+      notify('err', 'No microphone audio track active on this camera stream.');
+      return;
+    }
+    const nextMuted = !micMuted;
+    for (const track of audioTracks) {
+      track.enabled = !nextMuted;
+    }
+    setMicMuted(nextMuted);
+    notify('ok', nextMuted ? 'Studio microphone muted.' : 'Studio microphone unmuted.');
   };
 
   const toggleLocalRecording = async () => {
@@ -1798,7 +1826,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const sendControl = async (payload: Record<string, unknown>) => {
+  const sendControl = async (
+    payload: Record<string, unknown>,
+    opts?: { keepTimerRunning?: boolean },
+  ) => {
     if (!activeSession) return;
     try {
       const res = await apiRequest<{ session: McqSessionDetail }>(
@@ -1808,7 +1839,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setActiveSession(res.session);
       if (payload.action === 'goto') {
         setTimeLeft(timerDuration);
-        setTimerRunning(false);
+        setTimerRunning(Boolean(opts?.keepTimerRunning));
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Live control failed.');
@@ -5294,6 +5325,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 stageRef={stageRef}
                 webcamVideoRef={webcamVideoRef}
                 webcamStream={webcamStream}
+                micMuted={micMuted}
                 isFullscreen={isFullscreen}
                 isRecording={isRecording}
                 lastRecordedBlob={lastRecordedBlob}
@@ -5313,8 +5345,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 onSetLiveTickerEdit={setLiveTickerEdit}
                 onOpenTeacherSession={(sessionId) => void openTeacherSession(sessionId)}
                 onGoLive={(sessionId) => void handleGoLive(sessionId)}
-                onSendControl={(payload) => void sendControl(payload)}
+                onEndSession={() => void handleEndSession()}
+                onSendControl={(payload, opts) => void sendControl(payload, opts)}
                 onToggleWebcam={() => void toggleWebcam()}
+                onToggleMic={toggleMic}
                 onToggleFullscreen={() => void toggleFullscreen()}
                 onToggleLocalRecording={() => void toggleLocalRecording()}
                 onUploadRecordingToCloud={() => void handleUploadRecordingToCloud()}

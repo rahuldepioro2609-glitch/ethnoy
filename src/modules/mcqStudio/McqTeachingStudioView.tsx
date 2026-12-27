@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -91,6 +91,7 @@ export interface McqTeachingStudioViewProps {
   stageRef: React.RefObject<HTMLDivElement | null>;
   webcamVideoRef: React.RefObject<HTMLVideoElement | null>;
   webcamStream: MediaStream | null;
+  micMuted: boolean;
   isFullscreen: boolean;
   isRecording: boolean;
   lastRecordedBlob: { blob: Blob; filename?: string } | null;
@@ -110,15 +111,20 @@ export interface McqTeachingStudioViewProps {
   onSetLiveTickerEdit: (text: string) => void;
   onOpenTeacherSession: (sessionId: string) => void;
   onGoLive: (sessionId: string) => void;
-  onSendControl: (payload: {
-    action: 'goto' | 'select_option' | 'clear_selection' | 'toggle_explanation' | 'set_theme' | 'set_ticker' | 'set_timer';
-    questionIndex?: number;
-    optionIndex?: number;
-    themeKey?: McqThemeKey;
-    tickerText?: string;
-    timerSeconds?: number;
-  }) => void;
+  onEndSession: () => void;
+  onSendControl: (
+    payload: {
+      action: 'goto' | 'select_option' | 'clear_selection' | 'toggle_explanation' | 'set_theme' | 'set_ticker' | 'set_timer';
+      questionIndex?: number;
+      optionIndex?: number;
+      themeKey?: McqThemeKey;
+      tickerText?: string;
+      timerSeconds?: number;
+    },
+    opts?: { keepTimerRunning?: boolean },
+  ) => void;
   onToggleWebcam: () => void;
+  onToggleMic: () => void;
   onToggleFullscreen: () => void;
   onToggleLocalRecording: () => void;
   onUploadRecordingToCloud: () => void;
@@ -142,6 +148,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   stageRef,
   webcamVideoRef,
   webcamStream,
+  micMuted,
   isFullscreen,
   isRecording,
   lastRecordedBlob,
@@ -161,8 +168,10 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   onSetLiveTickerEdit,
   onOpenTeacherSession,
   onGoLive,
+  onEndSession,
   onSendControl,
   onToggleWebcam,
+  onToggleMic,
   onToggleFullscreen,
   onToggleLocalRecording,
   onUploadRecordingToCloud,
@@ -179,26 +188,82 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('16:9');
   const [autoNext, setAutoNext] = useState(true);
   const [shuffleMode, setShuffleMode] = useState(false);
-  const [micMuted, setMicMuted] = useState(false);
-  const [chromaActive, setChromaActive] = useState(true);
+  const [chromaActive, setChromaActive] = useState(false);
   const [tickerPaused, setTickerPaused] = useState(false);
   const [showTickerEditor, setShowTickerEditor] = useState(false);
+  const [showStatusPopover, setShowStatusPopover] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showTopicSummaryModal, setShowTopicSummaryModal] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
   const [qPageOffset, setQPageOffset] = useState(0);
+  const autoAdvanceLockRef = useRef(false);
+  const chromaCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Reset auto-advance lock whenever timeLeft rises above 0
+  useEffect(() => {
+    if (timeLeft > 0) {
+      autoAdvanceLockRef.current = false;
+    }
+  }, [timeLeft]);
 
   // Auto-advance to next question when timer hits 0 and Auto Next Question is enabled
   useEffect(() => {
     if (!autoNext || !timerRunning || timeLeft > 0 || !activeSession) return;
-    if (activeSession.currentQuestionIndex < activeSession.questions.length - 1) {
-      const nextIdx = shuffleMode
-        ? Math.floor(Math.random() * activeSession.questions.length)
-        : activeSession.currentQuestionIndex + 1;
-      onSendControl({ action: 'goto', questionIndex: nextIdx });
+    if (autoAdvanceLockRef.current) return;
+    const len = activeSession.questions.length;
+    if (len <= 1) {
+      onSetTimerRunning(false);
+      return;
+    }
+    const cur = activeSession.currentQuestionIndex;
+    if (shuffleMode) {
+      autoAdvanceLockRef.current = true;
+      let nextIdx = cur;
+      while (nextIdx === cur) {
+        nextIdx = Math.floor(Math.random() * len);
+      }
       onSetTimeLeft(timerDuration);
+      onSendControl({ action: 'goto', questionIndex: nextIdx }, { keepTimerRunning: true });
+    } else if (cur < len - 1) {
+      autoAdvanceLockRef.current = true;
+      onSetTimeLeft(timerDuration);
+      onSendControl({ action: 'goto', questionIndex: cur + 1 }, { keepTimerRunning: true });
     } else {
       onSetTimerRunning(false);
     }
   }, [timeLeft, autoNext, timerRunning, activeSession, shuffleMode, timerDuration, onSendControl, onSetTimeLeft, onSetTimerRunning]);
+
+  // Live green-screen chroma key processing on active webcamStream when chromaActive is ON
+  useEffect(() => {
+    if (!webcamStream || !chromaActive) return;
+    let rafId = 0;
+    const renderChroma = () => {
+      const video = webcamVideoRef.current;
+      const canvas = chromaCanvasRef.current;
+      if (video && canvas && video.readyState >= 2) {
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          const w = canvas.width;
+          const h = canvas.height;
+          ctx.drawImage(video, 0, 0, w, h);
+          const frame = ctx.getImageData(0, 0, w, h);
+          const data = frame.data;
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            if (g > 75 && g - r > 38 && g - b > 30) {
+              data[i + 3] = 0;
+            }
+          }
+          ctx.putImageData(frame, 0, 0);
+        }
+      }
+      rafId = requestAnimationFrame(renderChroma);
+    };
+    rafId = requestAnimationFrame(renderChroma);
+    return () => cancelAnimationFrame(rafId);
+  }, [webcamStream, chromaActive, webcamVideoRef]);
 
   const academyName = myChannel?.channelName || activeSession?.teacherName || 'ELTNOY Academy';
   const academyInitial = (academyName.trim()[0] || 'E').toUpperCase();
@@ -208,6 +273,14 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
   const visibleQCount = 20;
   const maxQOffset = Math.max(0, totalQs - visibleQCount);
   const safeQOffset = Math.min(qPageOffset, maxQOffset);
+
+  // Keep bottom pagination strip synced with currentIdx when navigating past Q.20
+  useEffect(() => {
+    if (currentIdx < qPageOffset || currentIdx >= qPageOffset + visibleQCount) {
+      const targetOffset = Math.min(maxQOffset, Math.floor(currentIdx / visibleQCount) * visibleQCount);
+      setQPageOffset(Math.max(0, targetOffset));
+    }
+  }, [currentIdx, qPageOffset, maxQOffset]);
 
   // Dynamic background class respecting user's selected MCQ theme inside the neon frame
   const innerMcqThemeBg =
@@ -262,10 +335,13 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
                   activeSession?.status === 'live'
                     ? 'bg-rose-600 text-white shadow-[0_0_12px_rgba(225,29,72,0.75)]'
-                    : 'bg-rose-600/90 text-white'
+                    : activeSession?.status === 'ended'
+                      ? 'bg-slate-600 text-slate-100'
+                      : 'bg-amber-500/90 text-slate-950'
                 }`}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE
+                {activeSession?.status === 'live' && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
+                {activeSession?.status === 'live' ? 'LIVE' : activeSession?.status === 'ended' ? 'ENDED' : 'PREVIEW'}
               </span>
             </div>
             <p className="truncate text-[10.5px] font-medium text-purple-200/70">
@@ -315,6 +391,20 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
             </button>
           )}
 
+          {activeSession && activeSession.status === 'live' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('End this live class and auto-publish its Test Series?')) {
+                  onEndSession();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/60 bg-rose-600/90 px-3 py-1.5 text-[11px] font-black text-white shadow-[0_0_14px_rgba(225,29,72,0.5)] hover:bg-rose-500 cursor-pointer"
+            >
+              <Square className="h-3 w-3 fill-current" /> End Live
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onNavigateTab('converter')}
@@ -323,15 +413,52 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
             <Plus className="h-3.5 w-3.5" /> New Session
           </button>
 
-          <button
-            type="button"
-            onClick={onShareClass}
-            title="Share Live Class"
-            className="relative flex h-8 w-8 items-center justify-center rounded-full border border-purple-400/25 bg-white/5 text-purple-200 hover:bg-purple-500/20 cursor-pointer"
-          >
-            <Bell className="h-3.5 w-3.5" />
-            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-500" />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowStatusPopover((v) => !v)}
+              title="Studio Status & Alerts"
+              className="relative flex h-8 w-8 items-center justify-center rounded-full border border-purple-400/25 bg-white/5 text-purple-200 hover:bg-purple-500/20 cursor-pointer"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {activeSession?.status === 'live' && (
+                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-500" />
+              )}
+            </button>
+            {showStatusPopover && (
+              <div className="absolute right-0 top-10 z-50 w-64 rounded-2xl border border-purple-400/35 bg-[#150B32] p-3.5 text-left shadow-2xl">
+                <div className="flex items-center justify-between border-b border-purple-400/20 pb-2">
+                  <span className="text-xs font-black text-white">Studio Status</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowStatusPopover(false)}
+                    className="text-[10px] font-bold text-purple-300 hover:text-white cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="mt-2.5 space-y-1.5 text-[11px] text-purple-100">
+                  <p>Session: <strong className="text-white">{activeSession ? activeSession.title : 'None selected'}</strong></p>
+                  <p>Broadcast: <strong className="uppercase text-amber-300">{activeSession?.status ?? 'idle'}</strong></p>
+                  <p>Progress: <strong className="text-emerald-300">Q.{currentIdx + 1} / {Math.max(1, totalQs)}</strong></p>
+                  <p>Attached PDFs: <strong className="text-white">{activeSession?.notes?.length ?? 0}</strong></p>
+                  <p>Recording: <strong className="text-white">{isRecording ? 'Recording active' : 'Idle'}</strong></p>
+                </div>
+                {activeSession && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowStatusPopover(false);
+                      onShareClass();
+                    }}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-purple-600 py-1.5 text-[11px] font-extrabold text-white hover:bg-purple-500 cursor-pointer"
+                  >
+                    <Share2 className="h-3 w-3" /> Copy / Share Live Link
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="hidden items-center gap-2 rounded-full border border-purple-400/30 bg-[#1B113A] py-1 pl-1 pr-3 sm:flex">
             {myChannel?.logoUrl ? (
@@ -502,11 +629,11 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-400/25 bg-white/5 px-2.5 py-1 text-[10.5px] font-bold text-purple-100">
                       <Users className="h-3 w-3 text-purple-300" />
-                      {(myChannel?.followerCount ?? 0).toLocaleString('en-IN')} Live
+                      {(myChannel?.followerCount ?? 0).toLocaleString('en-IN')} Followers
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full border border-purple-400/25 bg-white/5 px-2.5 py-1 text-[10.5px] font-bold text-purple-100">
                       <MessageSquare className="h-3 w-3 text-purple-300" />
-                      {activeSession.notes?.length ?? 0}
+                      {activeSession.notes?.length ?? 0} Notes
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/85 px-2.5 py-1 text-[10.5px] font-black text-white shadow-xs">
                       Q {currentIdx + 1}/{Math.max(1, totalQs)}
@@ -525,12 +652,27 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-black uppercase tracking-wider ${
                         activeSession.status === 'live'
                           ? 'bg-rose-600 text-white shadow-[0_0_16px_rgba(225,29,72,0.75)]'
-                          : 'bg-rose-600/85 text-white'
+                          : activeSession.status === 'ended'
+                            ? 'bg-slate-600 text-slate-100'
+                            : 'bg-amber-500 text-slate-950'
                       }`}
                     >
-                      <Radio className="h-3 w-3 animate-pulse" />
-                      {activeSession.status === 'live' ? 'LIVE ON AIR' : 'LIVE ON AIR'}
+                      {activeSession.status === 'live' && <Radio className="h-3 w-3 animate-pulse" />}
+                      {activeSession.status === 'live'
+                        ? 'LIVE ON AIR'
+                        : activeSession.status === 'ended'
+                          ? 'CLASS ENDED'
+                          : 'PREVIEW MODE'}
                     </span>
+                    {layoutMode === 'presentation' && (
+                      <button
+                        type="button"
+                        onClick={() => setLayoutMode('mcq-focus')}
+                        className="inline-flex items-center gap-1 rounded-full border border-purple-300/60 bg-purple-600/85 px-2.5 py-1 text-[10.5px] font-black text-white hover:bg-purple-500 cursor-pointer"
+                      >
+                        <Minimize2 className="h-3 w-3" /> Exit MCQ Full
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -544,7 +686,9 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           ? 'lg:col-span-12'
                           : layoutMode === 'split'
                             ? 'lg:col-span-6'
-                            : 'lg:col-span-7'
+                            : layoutMode === 'custom'
+                              ? 'lg:col-span-8'
+                              : 'lg:col-span-7'
                       } relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-2xl border border-purple-400/50 p-4 sm:p-5 shadow-[0_0_24px_rgba(139,92,246,0.22),inset_0_0_24px_rgba(139,92,246,0.12)] ${innerMcqThemeBg}`}
                     >
                       {/* Subtle Neon Wave Accent at Bottom of Question Card */}
@@ -599,7 +743,13 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                                 <button
                                   key={idx}
                                   type="button"
-                                  onClick={() => onSendControl({ action: 'select_option', optionIndex: idx })}
+                                  onClick={() =>
+                                    onSendControl(
+                                      isSelected
+                                        ? { action: 'clear_selection' }
+                                        : { action: 'select_option', optionIndex: idx },
+                                    )
+                                  }
                                   className={`group flex w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-left text-sm font-extrabold transition-all duration-200 cursor-pointer sm:text-base ${
                                     isSelected
                                       ? 'border-emerald-400 bg-gradient-to-r from-emerald-600/45 via-emerald-500/35 to-emerald-600/25 text-white shadow-[0_0_24px_rgba(16,185,129,0.48)]'
@@ -653,15 +803,31 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           ? 'lg:col-span-12'
                           : layoutMode === 'split'
                             ? 'lg:col-span-6'
-                            : 'lg:col-span-5'
+                            : layoutMode === 'custom'
+                              ? 'lg:col-span-4'
+                              : 'lg:col-span-5'
                       } flex flex-col justify-between gap-2.5`}
                     >
                       {/* Teacher Camera Preview Box */}
                       <div className="relative overflow-hidden rounded-2xl border border-purple-400/40 bg-[#140B2E] shadow-lg">
                         <div className="relative">
                           {webcamStream ? (
-                            <div className="relative aspect-video w-full bg-black">
-                              <video ref={webcamVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+                            <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-[#1A0E3D] via-[#0F172A] to-[#0B061E]">
+                              <video
+                                ref={webcamVideoRef}
+                                autoPlay
+                                muted
+                                playsInline
+                                className={`h-full w-full object-cover ${chromaActive ? 'opacity-0' : ''}`}
+                              />
+                              {chromaActive && (
+                                <canvas
+                                  ref={chromaCanvasRef}
+                                  width={480}
+                                  height={270}
+                                  className="absolute inset-0 h-full w-full object-cover"
+                                />
+                              )}
                             </div>
                           ) : (
                             <TeacherCamChromaBox
@@ -670,9 +836,20 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                             />
                           )}
 
-                          {/* LIVE Pill Top-Left + Fullscreen Top-Right */}
-                          <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[9.5px] font-black uppercase text-white shadow-sm">
-                            <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE
+                          {/* Status Pill Top-Left + Fullscreen Top-Right */}
+                          <span
+                            className={`pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase shadow-sm ${
+                              activeSession.status === 'live'
+                                ? 'bg-rose-600 text-white'
+                                : activeSession.status === 'ended'
+                                  ? 'bg-slate-600 text-white'
+                                  : 'bg-amber-500 text-slate-950'
+                            }`}
+                          >
+                            {activeSession.status === 'live' && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                            )}
+                            {activeSession.status === 'live' ? 'LIVE' : activeSession.status === 'ended' ? 'ENDED' : 'PREVIEW'}
                           </span>
                           <button
                             type="button"
@@ -694,11 +871,7 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setLayoutMode('presentation')}
-                            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-extrabold transition cursor-pointer ${
-                              layoutMode === 'mcq-focus'
-                                ? 'bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] text-white shadow-[0_0_16px_rgba(139,92,246,0.55)] ring-1 ring-purple-300/60'
-                                : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
-                            }`}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2.5 py-2 text-[11px] font-extrabold text-purple-100 transition hover:bg-purple-500/15 cursor-pointer"
                           >
                             <Monitor className="h-3.5 w-3.5" /> MCQ Full Screen
                           </button>
@@ -711,30 +884,27 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                                 : 'border border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
                           >
-                            <Camera className="h-3.5 w-3.5" /> Camera Full Screen
+                            <Camera className="h-3.5 w-3.5" /> {layoutMode === 'camera-focus' ? 'Exit Camera Full' : 'Camera Full Screen'}
                           </button>
                         </div>
                       </div>
 
                       {/* Quick Controls Row (Mic, Camera, Screen, Board, Green, More) */}
-                      <div>
+                      <div className="relative">
                         <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-purple-200/75">
                           Quick Controls
                         </p>
                         <div className="grid grid-cols-6 gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              setMicMuted((m) => !m);
-                              onNotify('ok', micMuted ? 'Studio microphone unmuted.' : 'Studio microphone muted.');
-                            }}
+                            onClick={onToggleMic}
                             className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
-                              micMuted
+                              micMuted || !webcamStream
                                 ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
                                 : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
                           >
-                            {micMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-emerald-400" />}
+                            {micMuted || !webcamStream ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-emerald-400" />}
                             <span>Mic</span>
                           </button>
                           <button
@@ -776,11 +946,16 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              setChromaActive((c) => !c);
-                              onNotify('ok', chromaActive ? 'Green screen chroma indicator off.' : 'Green screen chroma mode active.');
+                              if (!webcamStream) {
+                                onNotify('err', 'Turn on Camera first to activate Green Screen chroma key.');
+                                return;
+                              }
+                              const next = !chromaActive;
+                              setChromaActive(next);
+                              onNotify('ok', next ? 'Green screen chroma key active on camera.' : 'Green screen chroma key off.');
                             }}
                             className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
-                              chromaActive
+                              chromaActive && webcamStream
                                 ? 'border-emerald-400 bg-emerald-600/35 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
                                 : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
                             }`}
@@ -790,14 +965,62 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={onShareClass}
-                            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-purple-400/25 bg-white/5 py-2 text-[9.5px] font-bold text-purple-100 transition hover:bg-purple-500/15 cursor-pointer"
-                            title="Share Live Class Link"
+                            onClick={() => setShowMoreMenu((v) => !v)}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[9.5px] font-bold transition cursor-pointer ${
+                              showMoreMenu
+                                ? 'border-purple-400 bg-purple-500/25 text-white'
+                                : 'border-purple-400/25 bg-white/5 text-purple-100 hover:bg-purple-500/15'
+                            }`}
+                            title="More Studio Actions"
                           >
                             <MoreHorizontal className="h-3.5 w-3.5" />
                             <span>More</span>
                           </button>
                         </div>
+                        {showMoreMenu && (
+                          <div className="absolute bottom-14 right-0 z-40 w-52 rounded-2xl border border-purple-400/35 bg-[#150B32] p-2 text-left shadow-2xl space-y-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMoreMenu(false);
+                                onShareClass();
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-purple-100 hover:bg-purple-500/20 cursor-pointer"
+                            >
+                              <Share2 className="h-3.5 w-3.5 text-purple-300" /> Share Live Class Link
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMoreMenu(false);
+                                onSendControl({ action: 'goto', questionIndex: 0 });
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-purple-100 hover:bg-purple-500/20 cursor-pointer"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5 text-amber-300" /> Restart from Q.1
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMoreMenu(false);
+                                setShowTickerEditor(true);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-purple-100 hover:bg-purple-500/20 cursor-pointer"
+                            >
+                              <PenTool className="h-3.5 w-3.5 text-emerald-300" /> Edit Ticker Text
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMoreMenu(false);
+                                onNavigateTab('converter');
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-purple-100 hover:bg-purple-500/20 cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5 text-purple-300" /> Open Session Builder
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -892,7 +1115,12 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                     </select>
                     <button
                       type="button"
-                      onClick={() => onSetTimerRunning(true)}
+                      onClick={() => {
+                        if (timeLeft <= 0) {
+                          onSetTimeLeft(timerDuration);
+                        }
+                        onSetTimerRunning(true);
+                      }}
                       className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/60 bg-emerald-600/25 px-3 py-1 text-xs font-extrabold text-emerald-200 hover:bg-emerald-600/40 cursor-pointer"
                     >
                       <Play className="h-3 w-3" /> Start
@@ -974,13 +1202,31 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (currentQ && typeof currentQ.correctIndex === 'number') {
+                      if (!currentQ || typeof currentQ.correctIndex !== 'number') {
+                        onNotify('err', 'No correct answer is set for this question.');
+                        return;
+                      }
+                      if (activeSession.revealedOptionIndex === currentQ.correctIndex) {
+                        onSendControl({ action: 'clear_selection' });
+                      } else {
                         onSendControl({ action: 'select_option', optionIndex: currentQ.correctIndex });
                       }
                     }}
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-purple-300/60 bg-gradient-to-r from-[#7C3AED] via-[#8B5CF6] to-[#7C3AED] py-3 text-sm font-black text-white shadow-[0_0_24px_rgba(139,92,246,0.65)] transition hover:brightness-110 cursor-pointer sm:col-span-6"
+                    className={`inline-flex items-center justify-center gap-2 rounded-2xl border py-3 text-sm font-black text-white transition hover:brightness-110 cursor-pointer sm:col-span-6 ${
+                      currentQ && activeSession.revealedOptionIndex === currentQ.correctIndex
+                        ? 'border-emerald-300/70 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 shadow-[0_0_24px_rgba(16,185,129,0.55)]'
+                        : 'border-purple-300/60 bg-gradient-to-r from-[#7C3AED] via-[#8B5CF6] to-[#7C3AED] shadow-[0_0_24px_rgba(139,92,246,0.65)]'
+                    }`}
                   >
-                    <Eye className="h-4 w-4" /> Reveal Answer
+                    {currentQ && activeSession.revealedOptionIndex === currentQ.correctIndex ? (
+                      <>
+                        <EyeOff className="h-4 w-4" /> Hide Answer
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4" /> Reveal Answer
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -1265,19 +1511,42 @@ export const McqTeachingStudioView: React.FC<McqTeachingStudioViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      onNotify(
-                        'ok',
-                        currentQ
-                          ? `Topic Summary: ${activeSession.subject} — Q.${currentIdx + 1}/${totalQs} (${activeSession.title})`
-                          : 'Select a question to summarize.',
-                      )
-                    }
+                    onClick={() => setShowTopicSummaryModal((v) => !v)}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/25 bg-white/5 px-2 py-2 text-[10.5px] font-bold text-purple-100 hover:border-purple-400/60 hover:bg-purple-500/20 cursor-pointer"
                   >
                     <Sparkles className="h-3.5 w-3.5 text-purple-300" /> Summarize Topic
                   </button>
                 </div>
+                {showTopicSummaryModal && (
+                  <div className="mt-2.5 rounded-xl border border-purple-400/35 bg-[#0B061E] p-3 text-[11px] text-purple-100 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-amber-300">Quick Topic Brief</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowTopicSummaryModal(false)}
+                        className="text-[10px] font-bold text-purple-300 hover:text-white cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <p><strong>Subject:</strong> {activeSession.subject || 'General'}</p>
+                    <p><strong>Session:</strong> {activeSession.title} ({currentIdx + 1}/{totalQs} Qs · {bookmarkedIds.size} bookmarked)</p>
+                    {currentQ && (
+                      <>
+                        <p className="text-emerald-300">
+                          <strong>Key Answer:</strong>{' '}
+                          {typeof currentQ.correctIndex === 'number'
+                            ? `${OPTION_LETTERS[currentQ.correctIndex]} — ${currentQ.options[currentQ.correctIndex] ?? ''}`
+                            : 'Not set'}
+                        </p>
+                        <p className="text-purple-200/85">
+                          <strong>Concept Note:</strong>{' '}
+                          {currentQ.explanation?.trim() || 'Add an explanation in Question Bank to show detailed teaching notes here.'}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
