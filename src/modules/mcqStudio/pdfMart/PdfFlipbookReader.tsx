@@ -141,7 +141,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   fileUrl,
   priceInr,
   sizeBytes,
-  academyName,
+  academyName: _academyName,
   isPrintable = false,
   allowDownload = false,
   isTeacherPreview = false,
@@ -154,12 +154,14 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const touchStartXRef = useRef<number | null>(null);
   const progressTimerRef = useRef<number | null>(null);
   const flipTimerRef = useRef<number | null>(null);
+  const wheelLockRef = useRef<number>(0);
+  const lastScrollSoundRef = useRef<number>(0);
+  const lastScrollTopRef = useRef<number>(0);
 
   const [loadingMeta, setLoadingMeta] = useState(Boolean(pdfId));
   const [loadError, setLoadError] = useState('');
   const [hasStoredPdf, setHasStoredPdf] = useState(false);
   const [pageCount, setPageCount] = useState(0);
-  const [resolvedAcademy, setResolvedAcademy] = useState(academyName || 'ELTNOY Academy');
   const [resolvedPrintable, setResolvedPrintable] = useState(Boolean(isPrintable));
   const [resolvedDownloadable, setResolvedDownloadable] = useState(Boolean(allowDownload));
   const [hasFullAccess, setHasFullAccess] = useState(isTeacherPreview || priceInr <= 0);
@@ -173,7 +175,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const [spreadMode, setSpreadMode] = useState<'double' | 'single'>('double');
   const [readerMode, setReaderMode] = useState<ReaderMode>('flipbook');
   const [readerTheme, setReaderTheme] = useState<ReaderTheme>('mahogany');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [flipDir, setFlipDir] = useState<'next' | 'prev' | null>(null);
   const [autoFlip, setAutoFlip] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -197,7 +199,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
   const stepSize = effectiveSpread === 'double' ? 2 : 1;
   const rightPageNum = effectiveSpread === 'double' && currentPage + 1 <= pageCount ? currentPage + 1 : null;
   const furthestVisiblePage = rightPageNum ?? currentPage;
-  const watermarkText = `ELTNOY · ${resolvedAcademy || 'Digital Library'}`;
   const themeObj = READER_THEMES[readerTheme];
 
   const showTempNotice = useCallback((msg: string) => {
@@ -256,7 +257,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         const total = Math.max(0, Number(data.pageCount ?? 0));
         setHasStoredPdf(Boolean(data.hasStoredPdf && total > 0));
         setPageCount(total);
-        if (data.academyName) setResolvedAcademy(data.academyName);
         if (typeof data.allowPrint === 'boolean') setResolvedPrintable(data.allowPrint);
         else if (typeof data.isPrintable === 'boolean') setResolvedPrintable(data.isPrintable);
         if (typeof data.allowDownload === 'boolean') setResolvedDownloadable(data.allowDownload);
@@ -347,13 +347,13 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
           flipTimerRef.current = null;
         }, 580);
       }
-      if (dir && soundEnabled) {
+      if (clamped !== currentPage && soundEnabled) {
         playPageTurnSound();
       }
       setCurrentPage(clamped);
       setPageInput(String(clamped));
     },
-    [effectiveSpread, pageCount, reducedMotion, readerMode, soundEnabled],
+    [currentPage, effectiveSpread, pageCount, reducedMotion, readerMode, soundEnabled],
   );
 
   const handlePrev = useCallback(() => {
@@ -390,7 +390,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     const imgs: HTMLImageElement[] = [];
     preload.forEach((p) => {
       const img = new Image();
-      img.src = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}`;
+      img.src = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}?v=240`;
       imgs.push(img);
     });
     return () => {
@@ -455,6 +455,29 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     setAutoFlip(false);
     if (delta < 0) handleNext();
     else handlePrev();
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLElement>) => {
+    if (readerMode !== 'flipbook' || !hasStoredPdf || pageCount <= 1 || zoom > 105) return;
+    if (Math.abs(e.deltaY) < 24) return;
+    const now = Date.now();
+    if (now - wheelLockRef.current < 380) return;
+    wheelLockRef.current = now;
+    setAutoFlip(false);
+    if (e.deltaY > 0) handleNext();
+    else handlePrev();
+  };
+
+  const handleMainScroll = (e: React.UIEvent<HTMLElement>) => {
+    if (readerMode !== 'scroll' || !soundEnabled) return;
+    const el = e.currentTarget;
+    const threshold = Math.max(220, el.clientHeight * 0.55);
+    const now = Date.now();
+    if (Math.abs(el.scrollTop - lastScrollTopRef.current) >= threshold && now - lastScrollSoundRef.current >= 600) {
+      lastScrollTopRef.current = el.scrollTop;
+      lastScrollSoundRef.current = now;
+      playPageTurnSound();
+    }
   };
 
   const toggleFullscreen = async () => {
@@ -549,8 +572,8 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
     const esc = (s: string) => s.replace(/[<>&"]/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch] || ch));
     const pagesHtml = Array.from({ length: maxPrint }, (_, i) => {
       const p = i + 1;
-      const src = `${window.location.origin}/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}`;
-      return `<div class="sheet"><img src="${src}" alt="Page ${p}" /><div class="wm">${esc(watermarkText)} · Page ${p}/${maxPrint}</div></div>`;
+      const src = `${window.location.origin}/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}?v=240`;
+      return `<div class="sheet"><img src="${src}" alt="Page ${p}" /><div class="wm">Page ${p}/${maxPrint}</div></div>`;
     }).join('');
     printWin.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>
       *{box-sizing:border-box;margin:0;padding:0;}
@@ -1009,7 +1032,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                         </div>
                       ) : (
                         <img
-                          src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}`}
+                          src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${p}?v=240`}
                           alt={`Thumbnail page ${p}`}
                           loading="lazy"
                           className="h-24 w-full rounded-lg bg-white object-cover"
@@ -1136,7 +1159,9 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
         <main
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="relative flex flex-1 flex-col items-center justify-center overflow-auto px-3 py-4 sm:px-8"
+          onWheel={handleWheel}
+          onScroll={handleMainScroll}
+          className="relative flex flex-1 flex-col items-center justify-center overflow-auto px-2 py-2 sm:px-4"
         >
           {/* Subtle Wooden Desk Tabletop Horizon Strip at Bottom */}
           <div
@@ -1173,7 +1198,6 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                   <div key={pNum} className="w-full overflow-hidden rounded-2xl border border-[#D4AF37]/35 bg-[#FDFBF5] shadow-2xl">
                     <div className="flex items-center justify-between border-b border-[#E5D5B7] bg-[#FAF2E1] px-3.5 py-1.5 text-[11px] font-bold text-[#59321D]">
                       <span>Page {pNum} of {pageCount}</span>
-                      <span>{watermarkText}</span>
                     </div>
                     {isPageLocked(pNum) ? (
                       <div className="flex flex-col items-center justify-center gap-3 p-10 text-center text-[#32190F]">
@@ -1192,7 +1216,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                       </div>
                     ) : (
                       <img
-                        src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}`}
+                        src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}?v=240`}
                         alt={`${title} — Page ${pNum}`}
                         loading="lazy"
                         style={{ width: `${zoom}%`, margin: '0 auto', filter: themeObj.pageFilter }}
@@ -1213,14 +1237,14 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
               </div>
             ) : (
               /* Realistic Open Hardcover Book on Mahogany Desk */
-              <div className="relative z-10 flex w-full max-w-6xl items-center justify-center gap-3 sm:gap-6">
+              <div className="relative z-10 flex w-full max-w-[98vw] items-center justify-center gap-2 sm:gap-3">
                 {/* Left Golden Circular Arrow */}
                 <button
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => { setAutoFlip(false); handlePrev(); }}
                   aria-label="Previous page"
-                  className="z-20 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#4E2A14] to-[#261108] text-[#FFF4D8] shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition hover:scale-105 hover:border-[#FFF4D8] disabled:opacity-25 cursor-pointer"
+                  className={`fixed top-1/2 -translate-y-1/2 z-40 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#4E2A14] to-[#261108] text-[#FFF4D8] shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition hover:scale-105 hover:border-[#FFF4D8] disabled:opacity-25 cursor-pointer ${sidebarTab !== 'none' ? 'left-[17rem]' : 'left-3'}`}
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
@@ -1232,7 +1256,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                 >
                   <div
                     key={`${currentPage}-${effectiveSpread}`}
-                    className={`relative rounded-[18px] border-[3px] border-[#6A3B1E] bg-gradient-to-b from-[#4E2814] via-[#34190C] to-[#1D0D06] p-2.5 sm:p-3.5 shadow-[0_32px_70px_rgba(0,0,0,0.75)] ${
+                    className={`relative rounded-[18px] border-[3px] border-[#6A3B1E] bg-gradient-to-b from-[#4E2814] via-[#34190C] to-[#1D0D06] p-1.5 sm:p-2 shadow-[0_32px_70px_rgba(0,0,0,0.75)] ${
                       flipDir === 'next' ? 'eltnoy-turn-next' : flipDir === 'prev' ? 'eltnoy-turn-prev' : ''
                     }`}
                   >
@@ -1283,7 +1307,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                         <div
                           key={pNum}
                           style={{ backgroundColor: themeObj.pageBg }}
-                          className={`relative flex min-h-[54vh] min-w-[260px] items-center justify-center ${
+                          className={`relative flex min-h-[68vh] min-w-[300px] items-center justify-center ${
                             effectiveSpread === 'double' && idx === 0 && rightPageNum
                               ? 'border-r border-[#D6C7AF] shadow-[inset_-16px_0_26px_-14px_rgba(50,25,15,0.3)]'
                               : effectiveSpread === 'double' && idx === 1
@@ -1317,23 +1341,15 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                             </div>
                           ) : (
                             <img
-                              src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}`}
+                              src={`/api/public/mcq-studio/pdf-mart/${encodeURIComponent(pdfId)}/page/${pNum}?v=240`}
                               alt={`${title} — Page ${pNum}`}
                               draggable={false}
                               style={{ filter: themeObj.pageFilter }}
                               onError={() => setPageImgError((prev) => ({ ...prev, [pNum]: true }))}
-                              className="block max-h-[66vh] w-auto max-w-[82vw] sm:max-w-[42vw] object-contain"
+                              className={`block w-auto object-contain ${effectiveSpread === 'double' && rightPageNum ? 'max-h-[80vh] max-w-[46vw]' : 'max-h-[82vh] max-w-[92vw]'}`}
                             />
                           )}
 
-                          {/* Subtle Page Footer Watermark Pill */}
-                          <div
-                            className={`pointer-events-none absolute bottom-2 z-20 rounded-md bg-[#32190F]/75 px-2 py-0.5 text-[9.5px] font-bold text-[#FFF4D8] ${
-                              idx === 0 ? 'left-2.5' : 'right-2.5'
-                            }`}
-                          >
-                            {pNum} · {watermarkText}
-                          </div>
                         </div>
                       ))}
 
@@ -1370,7 +1386,7 @@ export const PdfFlipbookReader: React.FC<PdfFlipbookReaderProps> = ({
                   disabled={currentPage + stepSize > pageCount}
                   onClick={() => { setAutoFlip(false); handleNext(); }}
                   aria-label="Next page"
-                  className="z-20 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#4E2A14] to-[#261108] text-[#FFF4D8] shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition hover:scale-105 hover:border-[#FFF4D8] disabled:opacity-25 cursor-pointer"
+                  className="fixed right-3 top-1/2 -translate-y-1/2 z-40 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#E6C068] bg-gradient-to-b from-[#4E2A14] to-[#261108] text-[#FFF4D8] shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition hover:scale-105 hover:border-[#FFF4D8] disabled:opacity-25 cursor-pointer"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>

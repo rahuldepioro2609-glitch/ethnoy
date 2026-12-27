@@ -636,7 +636,7 @@ async function getPdfPageCount(pdfPath: string): Promise<number> {
 
 async function renderPdfPageJpeg(pdfPath: string, pdfId: string, pageNum: number): Promise<string> {
   const pageDir = path.join(pdfMartDir(), 'pages', path.basename(pdfId));
-  const outPath = path.join(pageDir, `p-${pageNum}.jpg`);
+  const outPath = path.join(pageDir, `p-${pageNum}-r240.jpg`);
   try {
     const st = await fs.stat(outPath);
     if (st.size > 0) return outPath;
@@ -654,8 +654,10 @@ async function renderPdfPageJpeg(pdfPath: string, pdfId: string, pageNum: number
         '-dNOPAUSE',
         '-dQUIET',
         '-sDEVICE=jpeg',
-        '-dJPEGQ=85',
-        '-r135',
+        '-dJPEGQ=92',
+        '-r240',
+        '-dTextAlphaBits=4',
+        '-dGraphicsAlphaBits=4',
         `-dFirstPage=${pageNum}`,
         `-dLastPage=${pageNum}`,
         `-sOutputFile=${tmpPath}`,
@@ -1666,7 +1668,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     let imgPath: string;
     try {
       const pageDir = path.join(pdfMartDir(), 'pages', path.basename(id));
-      const cachedPath = path.join(pageDir, `p-${pageNum}.jpg`);
+      const cachedPath = path.join(pageDir, `p-${pageNum}-r240.jpg`);
       const hasCached = await fs.stat(cachedPath).then((st) => st.size > 0).catch(() => false);
       if (!hasCached) {
         const totalPages = await getPdfPageCount(pdfPath);

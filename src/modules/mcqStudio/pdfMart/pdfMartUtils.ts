@@ -169,20 +169,25 @@ export function playPageTurnSound(): void {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const duration = 0.085;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const duration = 0.16;
     const sampleRate = ctx.sampleRate;
     const buffer = ctx.createBuffer(1, Math.floor(sampleRate * duration), sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i += 1) {
-      const env = Math.sin((i / data.length) * Math.PI);
-      data[i] = (Math.random() * 2 - 1) * env * 0.14;
+      const t = i / data.length;
+      const env = Math.sin(t * Math.PI) * Math.pow(1 - t, 0.35);
+      data[i] = (Math.random() * 2 - 1) * env * 0.28;
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 1800;
-    filter.Q.value = 0.9;
+    filter.frequency.setValueAtTime(900, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(2400, ctx.currentTime + duration * 0.85);
+    filter.Q.value = 0.85;
     noise.connect(filter);
     filter.connect(ctx.destination);
     noise.start();
