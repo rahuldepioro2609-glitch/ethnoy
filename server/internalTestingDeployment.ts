@@ -457,13 +457,13 @@ export function runInternalTestingOperation(options: InternalTestingRunnerOption
 
   const dockerArgs = internalTestingComposeArguments(options.operation, resolve(options.envFilePath), options.repositoryRoot);
   if (!dockerArgs) return { code: 2, errors: ['Unsupported internal-testing operation.'] };
-  const safeEnvironment: NodeJS.ProcessEnv = {};
+  const safeEnvironment: Record<string, string | undefined> = {};
   for (const name of ['PATH', 'HOME', 'TMPDIR', 'SYSTEMROOT']) {
     const setting = options.environment[name];
     if (setting !== undefined) safeEnvironment[name] = setting;
   }
   if (!options.docker) return { code: 2, errors: ['Docker execution is unavailable in this invocation.'] };
-  return { code: options.docker(dockerArgs, safeEnvironment), errors: [] };
+  return { code: options.docker(dockerArgs, safeEnvironment as NodeJS.ProcessEnv), errors: [] };
 }
 
 export function loadInternalTestingEnvFile(path: string, repositoryRoot: string): { text?: string; errors: string[] } {

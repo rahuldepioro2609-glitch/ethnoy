@@ -36,6 +36,7 @@ interface CaptchaEnv {
   RECAPTCHA_SITE_KEY?: string;
   RECAPTCHA_SECRET_KEY?: string;
   RESEND_EGRESS_ADDRESS?: string;
+  [key: string]: string | undefined;
 }
 
 const TOKEN_REPLAY_TTL_MS = 10 * 60 * 1000; // 10 minutes
