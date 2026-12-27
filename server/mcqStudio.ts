@@ -8,7 +8,7 @@
 // - Auto Test Series generation on session end + PDF Notes marketplace (10% commission, ₹1,000 min payout)
 
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -98,6 +98,13 @@ function escapeHtml(value: string): string {
 
 function hashTeacherToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+function safeHashEquals(a: string, b: string): boolean {
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqual(ba, bb);
 }
 
 function newTeacherToken(): string {
@@ -1812,10 +1819,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     fullStream.pipe(response);
   }));
 
-  // Real-time Server-Sent Events stream for student live view
+  // Real-time Server-Sent Events stream for student live view (capped to prevent FD/memory DoS)
+  const MAX_SSE_PER_SESSION = 500;
+  const MAX_SSE_GLOBAL = 3000;
   router.get('/public/mcq-studio/sessions/:id/stream', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    const existingClients = sseSubscribers.get(id);
+    let totalSse = 0;
+    for (const set of sseSubscribers.values()) totalSse += set.size;
+    if ((existingClients && existingClients.size >= MAX_SSE_PER_SESSION) || totalSse >= MAX_SSE_GLOBAL) {
+      throw new HttpError(503, 'Live stream is at full capacity. Please retry in a few seconds.', 'SSE_CAPACITY_EXCEEDED');
+    }
     const detail = await loadSessionDetail(id, false);
 
     response.writeHead(200, {
@@ -1950,6 +1965,50 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
   };
 
+  // Strict Educator/Academy RBAC guard (OWASP API5 / BFLA): blocks student accounts from teacher-only routes
+  const requireMcqTeacher: RequestHandler = (request, response, next) => {
+    requireMcqAuth(request, response, (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      const req = request as McqAuthRequest;
+      if (req.mcqStudent && !req.mcqTeacher) {
+        next(new HttpError(403, 'This action requires an Educator / Academy account.', 'TEACHER_ONLY'));
+        return;
+      }
+      if (req.mcqTeacher && req.mcqTeacher.status === 'rejected') {
+        next(new HttpError(403, 'Your Educator account request was not approved. Please resubmit for verification.', 'TEACHER_NOT_APPROVED'));
+        return;
+      }
+      next();
+    });
+  };
+
+  // Cross-table UTR replay guard (prevents reusing one UPI UTR across pass/recharge/storage/PDF orders)
+  async function assertUtrUniqueInTx(tx: McqTxClient, utrNumber: string): Promise<void> {
+    const normalized = utrNumber.trim();
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`utr:${normalized.toLowerCase()}`]);
+    const dup = await tx.query(
+      `SELECT 1 FROM mcq_studio_student_pass_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       UNION ALL
+       SELECT 1 FROM mcq_studio_recharge_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       UNION ALL
+       SELECT 1 FROM mcq_studio_storage_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       UNION ALL
+       SELECT 1 FROM mcq_studio_pdf_purchases WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       LIMIT 1`,
+      [normalized],
+    );
+    if (dup.rows[0]) {
+      throw new HttpError(
+        409,
+        'This UPI UTR / transaction reference has already been submitted. Please enter a unique payment reference.',
+        'DUPLICATE_UTR',
+      );
+    }
+  }
+
   async function notifyAdminOfTeacherRequest(teacher: McqTeacherAccount, isResubmit = false): Promise<boolean> {
     const adminEmails = await resolveAdminEmails();
     const maskedAadhaar = teacher.aadhaarLast4 ? `XXXX XXXX ${teacher.aadhaarLast4}` : 'Not provided';
@@ -2078,7 +2137,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
     }
     const expectedHash = hashTeacherToken(`${data.email}:${data.otp}`);
-    if (expectedHash !== String(row.otp_hash)) {
+    if (!safeHashEquals(expectedHash, String(row.otp_hash))) {
       await database.query('UPDATE mcq_studio_teacher_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(row.id)]);
       throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
     }
@@ -2313,7 +2372,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
     }
     const expectedHash = hashTeacherToken(`${data.email}:${data.otp}`);
-    if (expectedHash !== String(otpRow.otp_hash)) {
+    if (!safeHashEquals(expectedHash, String(otpRow.otp_hash))) {
       await database.query('UPDATE mcq_studio_student_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(otpRow.id)]);
       throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
     }
@@ -2468,12 +2527,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
     const data = parseBody(studentPassOrderSchema, request);
     const orderId = `mcqsp-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_student_pass_orders (id, student_id, amount_paise, days, utr_number, status)
-       VALUES ($1,$2,$3,$4,$5,'pending_verification')
-       RETURNING *`,
-      [orderId, mcqStudent.id, MCQ_STUDENT_MONTHLY_PASS_PAISE, MCQ_STUDENT_PASS_DAYS, data.utrNumber],
-    );
+    const inserted = await withMcqTx(database, async (tx) => {
+      await assertUtrUniqueInTx(tx, data.utrNumber);
+      return tx.query(
+        `INSERT INTO mcq_studio_student_pass_orders (id, student_id, amount_paise, days, utr_number, status)
+         VALUES ($1,$2,$3,$4,$5,'pending_verification')
+         RETURNING *`,
+        [orderId, mcqStudent.id, MCQ_STUDENT_MONTHLY_PASS_PAISE, MCQ_STUDENT_PASS_DAYS, data.utrNumber],
+      );
+    });
     response.status(201).json({
       order: mapStudentPassOrderRow(inserted.rows[0]),
       message: `₹${MCQ_STUDENT_MONTHLY_PASS_INR}/month Student Test Pass request submitted! Unlimited tests activate once Super Admin verifies your UTR.`,
@@ -2484,7 +2546,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // AUTHENTICATED ROUTES (Standalone MCQCast Teacher OR Registered Portal User)
   // -------------------------------------------------------------------------
 
-  router.get('/mcq-studio/wallet', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/wallet', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
     const [ordersRes, storageOrdersRes] = await Promise.all([
@@ -2513,7 +2575,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/channel', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/channel', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.user_id = $1 LIMIT 1`, [user.id]);
     response.set('Cache-Control', 'no-store').json({
@@ -2521,7 +2583,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.put('/mcq-studio/channel', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/channel', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(channelUpsertSchema, request);
 
@@ -2628,7 +2690,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/payouts', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/payouts', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
     const { rows } = await database.query(
@@ -2655,7 +2717,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/payouts', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/payouts', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(payoutRequestSchema, request);
     if (data.payoutMethod === 'upi' && !(data.upiId ?? '').includes('@')) {
@@ -2718,7 +2780,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/my-sessions', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/my-sessions', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY s.updated_at DESC LIMIT 50`,
@@ -2729,7 +2791,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/sessions/:id/teacher', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/sessions/:id/teacher', requireMcqTeacher, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2740,7 +2802,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.set('Cache-Control', 'no-store').json({ session: detail });
   }));
 
-  router.post('/mcq-studio/sessions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(createSessionSchema, request);
     const sessionId = `mcq-${randomUUID().slice(0, 12)}`;
@@ -2788,7 +2850,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ session: detail });
   }));
 
-  router.put('/mcq-studio/sessions/:id/questions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/sessions/:id/questions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2817,7 +2879,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: detail });
   }));
 
-  router.post('/mcq-studio/sessions/:id/start', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/start', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2904,7 +2966,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: await loadSessionDetail(id, true), wallet: await ensureWallet(user.id) });
   }));
 
-  router.post('/mcq-studio/sessions/:id/control', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/control', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2965,7 +3027,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: await loadSessionDetail(id, true) });
   }));
 
-  router.post('/mcq-studio/sessions/:id/end', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/end', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -3071,7 +3133,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: endedPublic, message: 'Session ended and Test Series auto-generated!' });
   }));
 
-  router.post('/mcq-studio/sessions/:id/notes', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/notes', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -3095,7 +3157,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ note: mapNoteRow(inserted.rows[0]) });
   }));
 
-  router.post('/mcq-studio/recharge', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/recharge', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(rechargeSchema, request);
     const pack = MCQ_RECHARGE_PACKS.find((p) => p.code === data.packCode);
@@ -3103,12 +3165,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     await ensureWallet(user.id);
     const orderId = `mcqr-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_recharge_orders (id, teacher_id, pack_code, hours, minutes, amount_paise, utr_number, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
-       RETURNING *`,
-      [orderId, user.id, pack.code, pack.hours, pack.minutes, pack.amountPaise, data.utrNumber],
-    );
+    const inserted = await withMcqTx(database, async (tx) => {
+      await assertUtrUniqueInTx(tx, data.utrNumber);
+      return tx.query(
+        `INSERT INTO mcq_studio_recharge_orders (id, teacher_id, pack_code, hours, minutes, amount_paise, utr_number, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
+         RETURNING *`,
+        [orderId, user.id, pack.code, pack.hours, pack.minutes, pack.amountPaise, data.utrNumber],
+      );
+    });
 
     response.status(201).json({
       order: {
@@ -3262,7 +3327,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
   router.post(
     '/mcq-studio/import-spreadsheet',
-    requireMcqAuth,
+    requireMcqTeacher,
     writeLimiter,
     express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '5mb' }),
     asyncRoute(async (request, response) => {
@@ -3328,7 +3393,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }),
   );
 
-  router.patch('/mcq-studio/test-series/:id/settings', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/test-series/:id/settings', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -3435,7 +3500,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       requiresPass
         ? Promise.resolve({ rows: [] as Row[] })
         : database.query(
-            'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200',
+            'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 500',
             [String(folder.id)],
           ),
       database
@@ -3739,7 +3804,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // CLOUD VIDEO STORAGE & COMPRESSED RECORDINGS
   // -------------------------------------------------------------------------
 
-  router.post('/mcq-studio/storage/order', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/storage/order', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(storageOrderSchema, request);
     const pack = MCQ_STORAGE_PACKS.find((p) => p.code === data.packCode);
@@ -3747,12 +3812,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     await ensureWallet(user.id);
     const orderId = `mcqs-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_storage_orders (id, teacher_id, pack_code, gb, bytes, amount_paise, utr_number, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
-       RETURNING *`,
-      [orderId, user.id, pack.code, pack.gb, pack.bytes, pack.amountPaise, data.utrNumber],
-    );
+    const inserted = await withMcqTx(database, async (tx) => {
+      await assertUtrUniqueInTx(tx, data.utrNumber);
+      return tx.query(
+        `INSERT INTO mcq_studio_storage_orders (id, teacher_id, pack_code, gb, bytes, amount_paise, utr_number, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
+         RETURNING *`,
+        [orderId, user.id, pack.code, pack.gb, pack.bytes, pack.amountPaise, data.utrNumber],
+      );
+    });
 
     response.status(201).json({
       order: mapStorageOrderRow(inserted.rows[0]),
@@ -3760,7 +3828,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/recordings', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/recordings', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 60`,
@@ -3773,7 +3841,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
   router.post(
     '/mcq-studio/recordings',
-    requireMcqAuth,
+    requireMcqTeacher,
     writeLimiter,
     express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '180mb' }),
     asyncRoute(async (request, response) => {
@@ -3881,7 +3949,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }),
   );
 
-  router.patch('/mcq-studio/recordings/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/recordings/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -4404,7 +4472,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     studentAccess: z.enum(['all', 'enrolled', 'purchasers']).optional(),
   }).strict();
 
-  router.get('/mcq-studio/question-bank', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/question-bank', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const folderId = typeof request.query.folderId === 'string' ? request.query.folderId.trim() : '';
 
@@ -4453,7 +4521,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return d.toISOString();
   };
 
-  router.post('/mcq-studio/question-bank/folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/folders', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(questionFolderSchema, request);
     const id = `mcqf-${randomUUID().slice(0, 12)}`;
@@ -4499,7 +4567,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.patch('/mcq-studio/question-bank/folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/question-bank/folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
@@ -4583,7 +4651,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.delete('/mcq-studio/question-bank/folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/question-bank/folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
@@ -4595,7 +4663,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id });
   }));
 
-  router.post('/mcq-studio/question-bank/folders/:id/questions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/folders/:id/questions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const folderId = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(folderId)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
@@ -4642,7 +4710,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.delete('/mcq-studio/question-bank/questions/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/question-bank/questions/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
@@ -4654,7 +4722,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id });
   }));
 
-  router.patch('/mcq-studio/question-bank/questions/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/question-bank/questions/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
@@ -4777,7 +4845,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ report: mapQuestionReport(rows[0]) });
   }));
 
-  router.get('/mcq-studio/question-reports', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/question-reports', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT *
@@ -4790,7 +4858,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ reports: rows.map((r) => mapQuestionReport(r)) });
   }));
 
-  router.patch('/mcq-studio/question-reports/:id/resolve', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/question-reports/:id/resolve', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Report not found.', 'NOT_FOUND');
@@ -4863,6 +4931,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     publicLimiter,
     writeLimiter,
     requireMcqAuth,
+    requireMcqTeacher,
     asyncRoute,
     userOf,
     resolveActorFromCookies: resolvePdfActor,
@@ -4875,7 +4944,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     renderPdfPageJpeg,
   });
 
-  router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/pdf-mart', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const [pdfRes, metaMap] = await Promise.all([
       database.query(
@@ -4899,7 +4968,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/pdf-mart', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(pdfMartCreateSchema, request);
     const id = `mcqp-${randomUUID().slice(0, 12)}`;
@@ -4930,7 +4999,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // Direct PDF Upload with Streaming to Disk + Automatic Ghostscript Compression (supports 5MB, 10MB, 50MB, 60MB, 100MB+ up to 150MB)
-  router.post('/mcq-studio/pdf-mart/upload', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart/upload', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const safeDecodePdfHeader = (val: unknown, fallback: string): string => {
       const raw = String(val ?? fallback);
@@ -5089,7 +5158,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
   }));
 
-  router.patch('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/pdf-mart/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
@@ -5173,7 +5242,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.delete('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/pdf-mart/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
@@ -5264,7 +5333,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/question-bank/import-pyq/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/import-pyq/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const sourceId = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(sourceId)) throw new HttpError(404, 'PYQ bank not found.', 'NOT_FOUND');
@@ -5344,7 +5413,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= EXAM ANALYTICS (PRIVATE & PUBLIC STUDENT REPORTS) =================
-  router.get('/mcq-studio/exam-analytics', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/exam-analytics', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT l.id,
@@ -5457,13 +5526,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     };
   };
 
-  router.get('/mcq-studio/taxonomy', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/taxonomy', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = await loadTeacherTaxonomy(user.id);
     response.set('Cache-Control', 'no-store').json(data);
   }));
 
-  router.post('/mcq-studio/taxonomy', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/taxonomy', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(taxonomyInputSchema, request);
     const id = `mcqt-${randomUUID().slice(0, 12)}`;
@@ -5477,7 +5546,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json(updated);
   }));
 
-  router.delete('/mcq-studio/taxonomy', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/taxonomy', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(taxonomyInputSchema, request);
     await database.query(
@@ -5741,13 +5810,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return { bannerUrl, logoUrl };
   };
 
-  router.get('/mcq-studio/academy-branding', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/academy-branding', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const branding = await loadAcademyBranding(user.id);
     response.set('Cache-Control', 'no-store').json(branding);
   }));
 
-  router.put('/mcq-studio/academy-branding', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/academy-branding', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(academyBrandingSchema, request);
 
@@ -5799,13 +5868,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, ...branding });
   }));
 
-  router.get('/mcq-studio/mart-folders', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/mart-folders', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const folders = await loadTeacherMartFolders(user.id);
     response.set('Cache-Control', 'no-store').json({ folders });
   }));
 
-  router.post('/mcq-studio/mart-folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/mart-folders', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(martFolderCreateSchema, request);
     let parentId: string | null = data.parentFolderId || null;
@@ -5855,7 +5924,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ folder, folders });
   }));
 
-  router.patch('/mcq-studio/mart-folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/mart-folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
@@ -5933,7 +6002,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ folder, folders });
   }));
 
-  router.delete('/mcq-studio/mart-folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/mart-folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
@@ -5946,7 +6015,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id, folders });
   }));
 
-  router.post('/mcq-studio/mart-folders/:id/tests', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/mart-folders/:id/tests', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
@@ -6014,7 +6083,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ folders, erasedTestIds: ownedIds, syncedFolderCount: targetFolderIds.length });
   }));
 
-  router.post('/mcq-studio/mart-folders/:id/import-folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/mart-folders/:id/import-folders', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const targetId = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(targetId)) throw new HttpError(404, 'Target folder not found.', 'NOT_FOUND');
@@ -6138,7 +6207,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ folders, importedFolderCount, importedTestCount });
   }));
 
-  router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     const testId = String(request.params.testId ?? '');
@@ -6188,7 +6257,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= CREATE MCQ BY AI (CHATGPT / OPENAI + GEMINI) =================
-  router.post('/mcq-studio/ai/generate-mcqs', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/ai/generate-mcqs', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     const rawSourceMode = String(body.sourceMode ?? 'topic').trim().toLowerCase();
     const sourceMode: 'topic' | 'image' | 'pdf' =
@@ -6797,7 +6866,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= MCQ UNIVERSE MELA (B2B CREATOR MARKETPLACE) =================
-  router.get('/mcq-studio/universe-mela', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/universe-mela', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
 
     // 1) Published B2B Course/Batch Folders
@@ -7023,7 +7092,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // View Test Series details (folder structure, test counts, and creator-marked B2B Demo Test preview)
-  router.get('/mcq-studio/universe-mela/:sourceType/:sourceId/preview', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/universe-mela/:sourceType/:sourceId/preview', requireMcqTeacher, asyncRoute(async (request, response) => {
     const sourceType = request.params.sourceType === 'folder' ? 'folder' : request.params.sourceType === 'test' ? 'test' : null;
     const sourceId = String(request.params.sourceId ?? '').trim();
     const requestedDemoTestId = typeof request.query.demoTestId === 'string' ? request.query.demoTestId.trim() : '';
@@ -7262,7 +7331,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/universe-mela/purchase-import', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/universe-mela/purchase-import', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const body = (request.body ?? {}) as Record<string, unknown>;
     const sourceType = body.sourceType === 'folder' ? 'folder' : body.sourceType === 'test' ? 'test' : null;
@@ -7637,7 +7706,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     expiresAt: z.string().trim().max(80).nullable().optional(),
   });
 
-  router.post('/mcq-studio/question-bank/folders/:id/private-link', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/folders/:id/private-link', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
@@ -7901,7 +7970,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
     }
     const expectedHash = hashTeacherToken(`${normalizedEmail}:${data.otp}`);
-    if (expectedHash !== String(otpRow.otp_hash)) {
+    if (!safeHashEquals(expectedHash, String(otpRow.otp_hash))) {
       await database.query('UPDATE mcq_studio_student_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(otpRow.id)]);
       throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
     }
@@ -8115,7 +8184,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // Teacher Private Test History, Free vs Paid Breakdown, Day/Month Revenue & Student Report Cards
-  router.get('/mcq-studio/private-test-history', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/private-test-history', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows: folderRows } = await database.query(
       `SELECT f.id, f.name, f.subject, f.exam_level, f.share_slug, f.is_free, f.price_paise,

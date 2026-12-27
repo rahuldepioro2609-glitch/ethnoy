@@ -64,6 +64,7 @@ export interface PdfMartRouteDeps {
   publicLimiter: RequestHandler;
   writeLimiter: RequestHandler;
   requireMcqAuth: RequestHandler;
+  requireMcqTeacher?: RequestHandler;
   asyncRoute: (handler: (req: Request, res: Response) => Promise<void>) => RequestHandler;
   userOf: (req: Request) => { id: string; loginId?: string; name?: string; email?: string; displayName?: string };
   resolveActorFromCookies: (req: Request) => Promise<PdfMartActor | null>;
@@ -311,6 +312,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     publicLimiter,
     writeLimiter,
     requireMcqAuth,
+    requireMcqTeacher = requireMcqAuth,
     asyncRoute,
     userOf,
     resolveActorFromCookies,
@@ -338,7 +340,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
   /* --------------------------------------------------------------------------
    * 1. CREATOR COLLECTIONS CRUD
    * ------------------------------------------------------------------------*/
-  router.get('/mcq-studio/pdf-mart/collections', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/pdf-mart/collections', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     try {
       const { rows } = await database.query(
@@ -359,7 +361,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     }
   }));
 
-  router.post('/mcq-studio/pdf-mart/collections', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart/collections', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(collectionCreateSchema, request);
     const id = `pdfcol-${randomUUID().slice(0, 12)}`;
@@ -373,7 +375,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     response.status(201).json({ collection: mapCollectionRow({ ...rows[0], book_count: 0 }) });
   }));
 
-  router.patch('/mcq-studio/pdf-mart/collections/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/pdf-mart/collections/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Collection not found.', 'NOT_FOUND');
@@ -411,7 +413,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     response.json({ collection: mapCollectionRow(rows[0]) });
   }));
 
-  router.delete('/mcq-studio/pdf-mart/collections/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/pdf-mart/collections/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Collection not found.', 'NOT_FOUND');
@@ -432,7 +434,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
   /* --------------------------------------------------------------------------
    * 2. CREATOR ANALYTICS & EARNINGS (100% REAL DATABASE AGGREGATES)
    * ------------------------------------------------------------------------*/
-  router.get('/mcq-studio/pdf-mart/analytics', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/pdf-mart/analytics', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const [pubRes, readerRes, purchaseRes, recentRes] = await Promise.all([
       database.query(
@@ -582,7 +584,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
   /* --------------------------------------------------------------------------
    * 3. STOREFRONT SETTINGS (GET / PUT)
    * ------------------------------------------------------------------------*/
-  router.get('/mcq-studio/pdf-mart/storefront-settings', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/pdf-mart/storefront-settings', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     try {
       const { rows } = await database.query(
@@ -626,7 +628,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     }
   }));
 
-  router.put('/mcq-studio/pdf-mart/storefront-settings', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/pdf-mart/storefront-settings', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(storefrontSettingsSchema, request);
     await database.query(
@@ -660,7 +662,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
   /* --------------------------------------------------------------------------
    * 4. REPLACE PDF BINARY (Preserves Publication ID, Purchases & Metadata)
    * ------------------------------------------------------------------------*/
-  router.post('/mcq-studio/pdf-mart/:id/replace-file', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart/:id/replace-file', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Publication not found.', 'NOT_FOUND');
@@ -1067,21 +1069,60 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
       return;
     }
 
-    // UPI / UTR manual verification flow
+    // UPI / UTR manual verification flow (with cross-table UTR replay protection)
     if (body.gateway === 'upi_utr') {
       const utr = (body.utrNumber || '').trim();
       if (utr.length < 6) {
         throw new HttpError(400, 'Please enter a valid UPI UTR / Transaction reference (min 6 characters).', 'INVALID_UTR');
       }
-      const existingPending = await database.query(
-        `SELECT id, utr_number FROM mcq_studio_pdf_purchases
-          WHERE student_id = $1 AND pdf_id = $2 AND status = 'pending_verification'
-          ORDER BY created_at DESC LIMIT 1`,
-        [user.id, id],
-      ).catch(() => ({ rows: [] }));
-      if (existingPending.rows[0]) {
+      const utrResult = await withPdfTx(database, async (tx) => {
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`utr:${utr.toLowerCase()}`]);
+        const existingPending = await tx.query(
+          `SELECT id, utr_number FROM mcq_studio_pdf_purchases
+            WHERE student_id = $1 AND pdf_id = $2 AND status = 'pending_verification'
+            ORDER BY created_at DESC LIMIT 1`,
+          [user.id, id],
+        );
+        if (existingPending.rows[0]) {
+          return { alreadyPending: true, orderId: String(existingPending.rows[0].id) };
+        }
+        const dupUtr = await tx.query(
+          `SELECT 1 FROM mcq_studio_pdf_purchases WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+           UNION ALL
+           SELECT 1 FROM mcq_studio_student_pass_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+           UNION ALL
+           SELECT 1 FROM mcq_studio_recharge_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+           UNION ALL
+           SELECT 1 FROM mcq_studio_storage_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+           LIMIT 1`,
+          [utr],
+        );
+        if (dupUtr.rows[0]) {
+          throw new HttpError(409, 'This UPI UTR / transaction reference has already been submitted. Please enter a unique payment reference.', 'DUPLICATE_UTR');
+        }
+        await tx.query(
+          `INSERT INTO mcq_studio_pdf_purchases (
+             id, pdf_id, teacher_id, student_id, student_email, student_name,
+             amount_paise, platform_fee_paise, creator_share_paise, gateway, utr_number, status
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'upi_utr',$10,'pending_verification')`,
+          [
+            orderId,
+            id,
+            String(pdf.teacher_id),
+            user.id,
+            studentEmail,
+            studentName,
+            payout.amountPaise,
+            payout.platformFeePaise,
+            payout.creatorSharePaise,
+            utr,
+          ],
+        );
+        return { alreadyPending: false, orderId };
+      });
+      if (utrResult.alreadyPending) {
         response.status(200).json({
-          orderId: String(existingPending.rows[0].id),
+          orderId: utrResult.orderId,
           status: 'pending_verification',
           alreadyPending: true,
           gateway: 'upi_utr',
@@ -1090,26 +1131,8 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
         });
         return;
       }
-      await database.query(
-        `INSERT INTO mcq_studio_pdf_purchases (
-           id, pdf_id, teacher_id, student_id, student_email, student_name,
-           amount_paise, platform_fee_paise, creator_share_paise, gateway, utr_number, status
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'upi_utr',$10,'pending_verification')`,
-        [
-          orderId,
-          id,
-          String(pdf.teacher_id),
-          user.id,
-          studentEmail,
-          studentName,
-          payout.amountPaise,
-          payout.platformFeePaise,
-          payout.creatorSharePaise,
-          utr,
-        ],
-      );
       response.status(201).json({
-        orderId,
+        orderId: utrResult.orderId,
         status: 'pending_verification',
         gateway: 'upi_utr',
         amountPaise: payout.amountPaise,
@@ -1260,7 +1283,7 @@ export function registerPdfMartV2Routes(deps: PdfMartRouteDeps): void {
     response.json({ verified: true, status: 'paid', pdfId: id });
   }));
 
-  router.post('/mcq-studio/pdf-mart/purchases/:purchaseId/decision', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart/purchases/:purchaseId/decision', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const purchaseId = String(request.params.purchaseId ?? '').trim();
     if (!UUID_OR_ID.test(purchaseId)) throw new HttpError(404, 'Purchase not found.', 'NOT_FOUND');
