@@ -1272,6 +1272,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // AUTH-1 Google sign-in (Exam only). Linking needs a verified Student session.
   entry('GET', '/api/auth/google/start', 'auth', only('exam', allow('anonymous'))),
   entry('GET', '/api/auth/google/balatalent/start', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/auth/balatalent/email/start', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/auth/balatalent/email/verify', 'auth', only('exam', allow('anonymous'))),
   entry('GET', '/api/auth/google/callback', 'auth', only('exam', allow('anonymous'))),
   exam('GET', '/api/auth/google/link'),
   // AUTH-1 follow-up: a signed-in Student reads or starts verification of their own email address.

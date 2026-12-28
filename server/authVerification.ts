@@ -956,5 +956,201 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     response.redirect(302, '/login/candidate?verification=pending');
   }));
 
+  // --- BalaTalent.ai direct Gmail Email OTP Sign-In & Sign-Up ---
+  // Uses the existing Resend email adapter and email abuse-protection reservations.
+  // Main Exam portal OTP rules remain strictly unchanged.
+  const BT_EMAIL_OTP_COOKIE = 'elt_bt_email_otp';
+  const BT_EMAIL_OTP_COOKIE_PATH = '/api/auth/balatalent/email';
+  const BT_EMAIL_OTP_TTL_MS = 10 * 60 * 1000;
+
+  function signBtOtpCookie(otpKey: Buffer, payload: { email: string; nonce: string; codeHash: string; exp: number }): string {
+    const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = createHmac('sha256', otpKey).update(`bt-email-otp:${body}`).digest('base64url');
+    return `${body}.${sig}`;
+  }
+
+  function readBtOtpCookie(otpKey: Buffer, raw: string | undefined): { email: string; nonce: string; codeHash: string; exp: number } | null {
+    if (!raw) return null;
+    const dot = raw.indexOf('.');
+    if (dot <= 0) return null;
+    const body = raw.slice(0, dot);
+    const sig = raw.slice(dot + 1);
+    const expected = createHmac('sha256', otpKey).update(`bt-email-otp:${body}`).digest('base64url');
+    if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as { email?: unknown; nonce?: unknown; codeHash?: unknown; exp?: unknown };
+      if (typeof parsed.email !== 'string' || typeof parsed.nonce !== 'string' || typeof parsed.codeHash !== 'string' || typeof parsed.exp !== 'number') return null;
+      return { email: parsed.email, nonce: parsed.nonce, codeHash: parsed.codeHash, exp: parsed.exp };
+    } catch {
+      return null;
+    }
+  }
+
+  router.post('/auth/balatalent/email/start', verificationLimiter, flowRoute(async (request, response) => {
+    const services = verificationServices();
+    if (!channelAvailable(services, 'email')) throw providerUnavailable('email');
+    const parsed = z.object({ email: z.string().trim().max(254) }).strict().safeParse(request.body);
+    const destination = parsed.success ? normaliseEmail(parsed.data.email) : null;
+    if (!destination) throw new VerificationFlowError(400, 'INVALID_EMAIL', 'Enter a valid Gmail / email address.');
+    const gate = await emailProtectionGate('unverified', destination);
+    if (gate) throw gate;
+
+    const limits = abuseProtection().email;
+    if (!limits) throw emailProtectionNotConfigured();
+    const correlationId = randomUUID();
+    const reservation = await emailGuardStore.reserveEmailSend({
+      reservationId: correlationId,
+      destinationKey: emailDestinationKey(services.otpKey!, destination),
+      bucket: 'unverified',
+      purpose: 'student_login',
+      destinationWindowMs: limits.unverified.windowMs,
+      destinationMaxSends: limits.unverified.maxSends,
+      dailyMaxSends: limits.dailyMaxSends,
+      dailyMaxUnverifiedSends: limits.dailyMaxUnverifiedSends,
+    });
+    if (reservation === 'destination_limited') throw emailDestinationLimited();
+    if (reservation !== 'reserved') throw emailDailyLimitReached();
+
+    const code = generateOtp();
+    const nonce = randomUUID();
+    const codeHash = hashOtp(services.otpKey!, nonce, code);
+    const exp = now().getTime() + BT_EMAIL_OTP_TTL_MS;
+
+    const controller = new AbortController();
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<never>((_resolve, reject) => {
+        deadlineTimer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('provider delivery deadline exceeded'));
+        }, boundedDeliveryTimeout(deliveryDeadlineMs));
+      });
+      const delivery = services.email!.sendVerificationCode(
+        Object.freeze({ destination, code, purpose: 'student_login', correlationId, signal: controller.signal }),
+      );
+      void Promise.resolve(delivery).catch(() => undefined);
+      await Promise.race([delivery, deadline]);
+    } catch {
+      throw new VerificationFlowError(503, 'PROVIDER_DELIVERY_FAILED', 'Could not send OTP to this Gmail right now. Please try again.');
+    } finally {
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+    }
+
+    const cookieVal = signBtOtpCookie(services.otpKey!, { email: destination, nonce, codeHash, exp });
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    response.append('Set-Cookie', `${BT_EMAIL_OTP_COOKIE}=${cookieVal}; Path=${BT_EMAIL_OTP_COOKIE_PATH}; Max-Age=600; HttpOnly; SameSite=Strict${secure}`);
+    response.set('Cache-Control', 'no-store');
+    await store.recordEvent({ action: 'verification.code_sent', userId: null, details: { channel: 'email', purpose: 'balatalent_email_otp', correlationId } });
+    response.status(202).json({
+      status: 'otp_sent',
+      destination: maskEmail(destination),
+      expiresAt: new Date(exp).toISOString(),
+    });
+  }));
+
+  router.post('/auth/balatalent/email/verify', verificationLimiter, flowRoute(async (request, response) => {
+    const services = verificationServices();
+    if (!services.otpKey) throw providerUnavailable('email');
+    const parsed = z.object({ code: z.string().regex(/^[0-9]{6}$/) }).strict().safeParse(request.body);
+    if (!parsed.success) throw new VerificationFlowError(400, 'INVALID_CODE', 'Enter the 6-digit OTP sent to your Gmail.');
+
+    const payload = readBtOtpCookie(services.otpKey, readCookie(request, BT_EMAIL_OTP_COOKIE));
+    if (!payload) throw new VerificationFlowError(401, 'NO_VERIFICATION_IN_PROGRESS', 'OTP session expired. Request a new OTP.');
+    const issuedAt = now();
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    if (payload.exp <= issuedAt.getTime()) {
+      response.append('Set-Cookie', `${BT_EMAIL_OTP_COOKIE}=; Path=${BT_EMAIL_OTP_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Strict${secure}`);
+      throw new VerificationFlowError(410, 'CODE_EXPIRED', 'This OTP has expired. Request a new code.');
+    }
+    if (!otpMatches(services.otpKey, payload.nonce, parsed.data.code, payload.codeHash)) {
+      throw new VerificationFlowError(400, 'INVALID_CODE', 'The OTP code is incorrect. Please check and try again.');
+    }
+
+    response.append('Set-Cookie', `${BT_EMAIL_OTP_COOKIE}=; Path=${BT_EMAIL_OTP_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Strict${secure}`);
+
+    const email = payload.email;
+    let candidateUserId: string | null = null;
+    let isNewAccount = false;
+
+    const existing = await pool.query<{ id: string; role: string; account_status: string }>(
+      `SELECT u.id, u.role, u.account_status
+         FROM users u
+         LEFT JOIN account_contacts ac ON ac.user_id = u.id AND ac.channel = 'email' AND ac.verified_at IS NOT NULL
+        WHERE LOWER(u.contact_email) = $1 OR LOWER(ac.destination) = $1
+        ORDER BY (u.role = 'candidate') DESC, u.created_at ASC
+        LIMIT 1`,
+      [email],
+    );
+    if (existing.rows[0]) {
+      const row = existing.rows[0];
+      if (row.role !== 'candidate' || row.account_status !== 'approved') {
+        throw new VerificationFlowError(403, 'ACCOUNT_NOT_ELIGIBLE', 'This email is linked to a non-student or unapproved account.');
+      }
+      candidateUserId = row.id;
+    } else {
+      isNewAccount = true;
+      const newUserId = randomUUID();
+      const loginId = `BTE-${createHash('sha256').update(`balatalent-email:${email}`).digest('hex').slice(0, 20).toUpperCase()}`;
+      const randomPasswordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
+      const displayName = (email.split('@')[0]?.replace(/[._-]+/g, ' ').trim() || 'Learner').slice(0, 120);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+           VALUES ($1, $2, $3, 'candidate', $4, $5, 'approved')`,
+          [newUserId, loginId, displayName, randomPasswordHash, email],
+        );
+        await client.query(
+          `INSERT INTO account_contacts (id, user_id, channel, destination, verified_at)
+           VALUES ($1, $2, 'email', $3, $4)
+           ON CONFLICT (user_id, channel) DO NOTHING`,
+          [randomUUID(), newUserId, email, issuedAt],
+        );
+        await client.query(
+          `INSERT INTO balatalent_profiles (id, user_id)
+           VALUES ($1, $2)
+           ON CONFLICT (user_id) DO NOTHING`,
+          [randomUUID(), newUserId],
+        );
+        await client.query('COMMIT');
+        candidateUserId = newUserId;
+        await store.recordEvent({ action: 'balatalent.email_otp_signup', userId: newUserId, details: { method: 'email_otp' } });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+
+    const token = newSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(issuedAt.getTime() + SESSION_TTL_MS);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+         VALUES ($1, $2, $3)`,
+        [tokenHash, candidateUserId, expiresAt],
+      );
+      await client.query(
+        `INSERT INTO auth_session_verifications (token_hash, method, verified_at)
+         VALUES ($1, 'email_otp', $2)`,
+        [tokenHash, issuedAt],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    await store.recordEvent({ action: 'balatalent.email_otp_signin', userId: candidateUserId, details: { method: 'email_otp' } });
+    setSessionCookie(response, token);
+    response.json({ status: 'signed_in', isNewAccount });
+  }));
+
   return router;
 }

@@ -40,6 +40,7 @@ import {
   type ConsentType,
   type ProfileVisibility,
 } from './api';
+import { BalaTalentAuthGate } from './BalaTalentAuthGate';
 import { CareerMentorPanel } from './CareerMentorPanel';
 import { CareerOnboardingModal } from './CareerOnboardingModal';
 import { CodingPracticePanel } from './CodingPracticePanel';
@@ -267,78 +268,13 @@ export function BalaTalentWorkspace({
 
   if (!isCandidate) {
     return (
-      <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-6">
-        <section className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-          <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-700 text-white">
-              <ShieldCheck className="h-6 w-6" />
-            </span>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-brand-700">BalaTalent.ai</p>
-              <h1 className="text-xl font-black text-eltnoy-navy-800">
-                {loggedInUser ? 'Student Sign-In Required' : 'Sign In / Sign Up with Gmail'}
-              </h1>
-            </div>
-          </div>
-
-          {googleErrorParam === 'failed' && (
-            <div
-              role="alert"
-              className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-900"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <span>Google sign-in could not be completed. Please try again or sign in with your Student account.</span>
-            </div>
-          )}
-
-          <p className="mt-4 text-sm leading-6 text-slate-600">
-            {loggedInUser
-              ? `You are currently signed in as ${loggedInUser.name} (${loggedInUser.role}). The BalaTalent Learner Workspace is restricted to registered Student (candidate) accounts on the Exam surface.`
-              : 'Continue with your Gmail account to start instantly — new learners are automatically set up with a quick 6-step career onboarding.'}
-          </p>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            {!loggedInUser ? (
-              <>
-                <a
-                  href="/api/auth/google/balatalent/start"
-                  className="inline-flex items-center gap-2.5 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-800 shadow-xs transition hover:bg-slate-50"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4">
-                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.56-1.14 2.75-2.4 3.6v3h3.86c2.26-2.09 3.58-5.17 3.58-8.04z"/>
-                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.25 1.15-4.07 1.15-3.11 0-4.63-1.49-4.63-3.71-2.55 0-4.5-1.1-4.6-2.91H2.18v3.07C4.1 21.6 8.6 24 12 24z"/>
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.6-.67-1.1-1.12-1.72-.48 0-.89-1.05-1.12-1.72V7.58H2.18C1.43 8.55 1 9.75 1 12s.43 3.45 1.18 4.42l3.66-2.33z"/>
-                    <path fill="#EA4335" d="M12 5.38c1.62 1.7 0 4.6 0 6.53 0 1.88 1.1-3.1 0 3.1-4.07 0-7.2 0-7.2 0 1.88 0 2.9 0 1.8 0 5.47 0 7.2-1.58 0-3.5-1.7-3.5-3.5-3.5 0-1.62 1.7-3.5 3.5-3.5 0 1.8 0 3.5 0 3.5 0 1.8 1.1 3.1 3.1 3.1 1.6 0 3.1-1.1 3.1-3.1z"/>
-                  </svg>
-                  Continue with Gmail
-                </a>
-                <button
-                  type="button"
-                  onClick={onCandidateLogin}
-                  className="inline-flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-600"
-                >
-                  <UserCheck className="h-4 w-4" /> Sign in as Student
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenDashboard}
-                className="inline-flex items-center gap-2 rounded-lg bg-eltnoy-navy-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-eltnoy-navy-900"
-              >
-                <LayoutDashboard className="h-4 w-4" /> Open My Dashboard
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onHome}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Home className="h-4 w-4" /> Back to Home
-            </button>
-          </div>
-        </section>
-      </main>
+      <BalaTalentAuthGate
+        loggedInUser={loggedInUser}
+        onHome={onHome}
+        onCandidateLogin={onCandidateLogin}
+        onOpenDashboard={onOpenDashboard}
+        googleErrorParam={googleErrorParam}
+      />
     );
   }
 
