@@ -77,6 +77,26 @@ export const MIGRATION_FILES = [
   'platformStaffIdCardsMigration.sql',
   'mcqStudioMigration.sql',
   'mcqRecordingsMigration.sql',
+  // BalaTalent.ai Phase 003 foundation (profiles, consent ledger, Postgres-backed async jobs).
+  'balatalentFoundationMigration.sql',
+  // BalaTalent.ai Phase 006 learning paths & skill graph foundation (5 tables).
+  'balatalentLearningMigration.sql',
+  // BalaTalent.ai Phase 009 coding challenge bank & practice submissions (3 tables).
+  'balatalentCodingMigration.sql',
+  // BalaTalent.ai Phase 012 AI career mentor & study coach foundation (2 tables).
+  'balatalentMentorMigration.sql',
+  // BalaTalent.ai Phase 014 adult-only (18+) job & placement board foundation (2 tables).
+  'balatalentJobsBoardMigration.sql',
+  // BalaTalent.ai Phase 016 CBT / MCQ skill assessment bridge foundation (2 tables).
+  'balatalentAssessmentBridgeMigration.sql',
+  // BalaTalent.ai Phase 018 verified skill portfolio & public credential verification (2 tables).
+  'balatalentPortfolioMigration.sql',
+  // BalaTalent.ai Phase 028 learner & institution notifications foundation (1 table).
+  'balatalentNotificationsMigration.sql',
+  // BalaTalent.ai Phase 031 notification preferences (1 table).
+  'balatalentNotificationPrefsMigration.sql',
+  // BalaTalent.ai Phase 036 admin notification broadcast drafts (1 table).
+  'balatalentNotificationBroadcastsMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 
@@ -124,7 +144,8 @@ export async function runMigrations(
     } catch {
       // The original failure is reported below; the caller discards the client.
     }
-    throw new Error(`Database migration failed at ${current}; all changes were rolled back.`, { cause: error });
+    const causeMessage = error instanceof Error && error.message ? ` Cause: ${error.message}` : '';
+    throw new Error(`Database migration failed at ${current}; all changes were rolled back.${causeMessage}`, { cause: error });
   }
 }
 

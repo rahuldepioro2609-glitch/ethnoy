@@ -396,6 +396,38 @@ BEGIN
     ('mcq_studio_mart_folders',              'SELECT, INSERT, DELETE', ARRAY['parent_folder_id', 'name', 'description', 'icon_key', 'logo_url', 'sell_b2c', 'b2c_price_paise', 'sell_b2b', 'b2b_price_paise', 'is_published', 'sort_order', 'updated_at']),
     ('mcq_studio_mart_folder_tests',         'SELECT, INSERT, DELETE', NULL),
     ('mcq_studio_question_reports',          'SELECT, INSERT',         ARRAY['status', 'resolved_at', 'resolved_by']),
+    -- BalaTalent.ai Phase 003 foundation (balatalentFoundationMigration.sql, 3 tables).
+    ('balatalent_profiles',                  'SELECT, INSERT',         ARRAY['institution_id', 'age_band', 'date_of_birth', 'guardian_consent_status', 'profile_visibility', 'recruitment_enabled', 'headline', 'bio', 'removed_at', 'updated_at']),
+    ('balatalent_consent_records',           'SELECT, INSERT',         NULL),
+    ('balatalent_jobs',                      'SELECT, INSERT',         ARRAY['status', 'result_json', 'attempts', 'run_after', 'locked_until', 'locked_by', 'last_error', 'completed_at', 'removed_at', 'updated_at']),
+    -- BalaTalent.ai Phase 006 learning paths & skill graph (balatalentLearningMigration.sql, 5 tables).
+    ('balatalent_skills',                    'SELECT, INSERT',         ARRAY['name', 'category', 'level', 'description', 'is_active', 'removed_at', 'updated_at']),
+    ('balatalent_learning_paths',            'SELECT, INSERT',         ARRAY['title', 'summary', 'track', 'difficulty', 'estimated_hours', 'skill_ids', 'status', 'youth_safe', 'published_at', 'removed_at', 'updated_at']),
+    ('balatalent_path_modules',              'SELECT, INSERT',         ARRAY['position', 'title', 'module_type', 'summary', 'estimated_minutes', 'skill_id', 'content_ref', 'is_required', 'removed_at', 'updated_at']),
+    ('balatalent_learner_enrollments',       'SELECT, INSERT',         ARRAY['status', 'progress_pct', 'completed_at', 'last_activity_at', 'removed_at', 'updated_at']),
+    ('balatalent_module_progress',           'SELECT, INSERT',         ARRAY['status', 'score_pct', 'time_spent_seconds', 'completed_at', 'updated_at']),
+    -- BalaTalent.ai Phase 009 coding challenge bank & practice submissions (balatalentCodingMigration.sql, 3 tables).
+    ('balatalent_coding_challenges',         'SELECT, INSERT',         ARRAY['title', 'statement', 'difficulty', 'allowed_languages', 'starter_code_json', 'time_limit_ms', 'memory_limit_mb', 'skill_id', 'status', 'youth_safe', 'published_at', 'removed_at', 'updated_at']),
+    ('balatalent_challenge_test_cases',      'SELECT, INSERT',         ARRAY['position', 'input_text', 'expected_output', 'is_sample', 'weight', 'removed_at', 'updated_at']),
+    ('balatalent_code_submissions',          'SELECT, INSERT',         ARRAY['status', 'execution_backend', 'passed_cases', 'total_cases', 'runtime_ms', 'result_summary_json', 'job_id', 'completed_at', 'updated_at']),
+    -- BalaTalent.ai Phase 012 AI career mentor & study coach (balatalentMentorMigration.sql, 2 tables).
+    ('balatalent_mentor_sessions',           'SELECT, INSERT',         ARRAY['title', 'status', 'message_count', 'last_message_at', 'removed_at', 'updated_at']),
+    ('balatalent_mentor_messages',           'SELECT, INSERT',         NULL),
+    -- BalaTalent.ai Phase 014 adult-only (18+) job & placement board (balatalentJobsBoardMigration.sql, 2 tables).
+    ('balatalent_job_postings',              'SELECT, INSERT',         ARRAY['title', 'organization_name', 'job_type', 'work_mode', 'location', 'description', 'required_skills', 'stipend_or_salary_label', 'application_deadline', 'status', 'published_at', 'closed_at', 'removed_at', 'updated_at']),
+    ('balatalent_job_applications',          'SELECT, INSERT',         ARRAY['status', 'reviewer_note', 'reviewed_by_user_id', 'reviewed_at', 'updated_at']),
+    -- BalaTalent.ai Phase 016 CBT / MCQ skill assessment bridge (balatalentAssessmentBridgeMigration.sql, 2 tables).
+    ('balatalent_skill_assessments',         'SELECT, INSERT',         ARRAY['skill_id', 'path_id', 'exam_code', 'title', 'description', 'passing_percentage', 'status', 'youth_safe', 'published_at', 'removed_at', 'updated_at']),
+    ('balatalent_skill_verifications',       'SELECT, INSERT',         ARRAY['status', 'revoked_at', 'revoked_by_user_id', 'revoke_reason', 'updated_at']),
+    -- BalaTalent.ai Phase 018 verified skill portfolio & public credential verification (balatalentPortfolioMigration.sql, 2 tables).
+    ('balatalent_portfolio_projects',        'SELECT, INSERT',         ARRAY['title', 'summary', 'tech_stack', 'repo_url', 'demo_url', 'skill_ids', 'is_featured', 'status', 'removed_at', 'updated_at']),
+    ('balatalent_credential_tokens',         'SELECT, INSERT',         ARRAY['label', 'include_projects', 'include_verifications', 'status', 'expires_at', 'revoked_at', 'updated_at']),
+    -- BalaTalent.ai Phase 028 learner & institution notifications (balatalentNotificationsMigration.sql, 1 table).
+    ('balatalent_notifications',             'SELECT, INSERT',         ARRAY['read_at']),
+    -- BalaTalent.ai Phase 031 notification preferences (balatalentNotificationPrefsMigration.sql, 1 table).
+    ('balatalent_notification_preferences',  'SELECT, INSERT',         ARRAY['enabled', 'updated_at']),
+    -- BalaTalent.ai Phase 036 admin notification broadcast drafts (balatalentNotificationBroadcastsMigration.sql, 1 table).
+    ('balatalent_notification_broadcasts',   'SELECT, INSERT',         ARRAY['scope', 'institution_id', 'audience_role', 'category', 'title', 'body', 'target_tab', 'status', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
