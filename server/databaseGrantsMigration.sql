@@ -431,6 +431,9 @@ BEGIN
     -- BalaTalent.ai Phase 051 structured resume builder & mock interview prep (balatalentResumeInterviewMigration.sql, 2 tables).
     ('balatalent_resumes',                   'SELECT, INSERT',         ARRAY['full_name_display', 'target_role', 'location_label', 'summary', 'education_json', 'experience_json', 'links_json', 'updated_at']),
     ('balatalent_interview_sessions',        'SELECT, INSERT',         ARRAY['status', 'rubric_scores_json', 'overall_score_pct', 'self_reflection', 'completed_at', 'removed_at', 'updated_at']),
+    -- BalaTalent.ai Phase 054 placement-cell drives & interview slot scheduling (balatalentPlacementDrivesMigration.sql, 2 tables).
+    ('balatalent_placement_drives',          'SELECT, INSERT',         ARRAY['status', 'published_at', 'updated_at']),
+    ('balatalent_interview_slots',           'SELECT, INSERT',         ARRAY['status', 'booked_by_user_id', 'booked_age_band_snapshot', 'booked_at', 'cancelled_at', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

@@ -192,6 +192,22 @@ export function formatBalaTalentError(error: unknown): string {
         return 'This mock interview session could not be found for your account.';
       case 'interview_session_archived':
         return 'Archived mock interview sessions cannot be completed. Start a new session to practice again.';
+      case 'invalid_meeting_url':
+        return 'Please enter a valid https:// meeting URL without embedded credentials.';
+      case 'invalid_time_window':
+        return 'End time must be strictly after start time.';
+      case 'invalid_drive_status_transition':
+        return 'This placement drive status transition is not allowed.';
+      case 'drive_not_open':
+        return 'This placement drive is not currently accepting bookings or new slots.';
+      case 'slot_already_booked':
+        return 'This interview slot has already been booked by another learner.';
+      case 'slot_cancelled':
+        return 'Cancelled interview slots cannot be booked.';
+      case 'placement_drive_not_found':
+        return 'This placement drive could not be found in your scope.';
+      case 'interview_slot_not_found':
+        return 'This interview slot could not be found.';
       default:
         if (error.status === 401) {
           return 'Your Student session has expired. Please sign in again to continue.';
@@ -1346,6 +1362,85 @@ export function archiveInterviewSession(
 ): Promise<{ session: BalaTalentInterviewSession }> {
   return apiRequest<{ session: BalaTalentInterviewSession }>(
     `/api/balatalent/me/interviews/${encodeURIComponent(sessionId)}/archive`,
+    { method: 'POST' },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Phase 055: Placement-Cell Drives & Interview Slot Scheduling Client
+// ---------------------------------------------------------------------------
+
+export const DRIVE_MODES = ['online', 'onsite', 'hybrid'] as const;
+export type DriveMode = (typeof DRIVE_MODES)[number];
+
+export const DRIVE_STATUSES = ['draft', 'published', 'closed', 'archived'] as const;
+export type DriveStatus = (typeof DRIVE_STATUSES)[number];
+
+export const SLOT_STATUSES = ['open', 'booked', 'cancelled'] as const;
+export type SlotStatus = (typeof SLOT_STATUSES)[number];
+
+export interface BalaTalentPlacementDrive {
+  id: string;
+  institutionId: string | null;
+  postingId: string | null;
+  title: string;
+  organizationName: string;
+  description: string;
+  mode: DriveMode;
+  venueOrLinkLabel: string;
+  meetingUrl: string | null;
+  status: DriveStatus;
+  adultOnly: true;
+  startsAt: string;
+  endsAt: string;
+  createdByUserId: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BalaTalentInterviewSlot {
+  id: string;
+  driveId: string;
+  institutionId: string | null;
+  startsAt: string;
+  endsAt: string;
+  status: SlotStatus;
+  bookedByUserId: string | null;
+  bookedAgeBandSnapshot: 'adult_18_plus' | null;
+  bookedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function fetchPublishedPlacementDrives(): Promise<{ drives: BalaTalentPlacementDrive[] }> {
+  return apiRequest<{ drives: BalaTalentPlacementDrive[] }>('/api/balatalent/drives');
+}
+
+export function fetchPlacementDriveSlots(
+  driveId: string,
+): Promise<{ slots: BalaTalentInterviewSlot[] }> {
+  return apiRequest<{ slots: BalaTalentInterviewSlot[] }>(
+    `/api/balatalent/drives/${encodeURIComponent(driveId)}/slots`,
+  );
+}
+
+export function bookPlacementInterviewSlot(
+  driveId: string,
+  slotId: string,
+): Promise<{ slot: BalaTalentInterviewSlot }> {
+  return apiRequest<{ slot: BalaTalentInterviewSlot }>(
+    `/api/balatalent/drives/${encodeURIComponent(driveId)}/slots/${encodeURIComponent(slotId)}/book`,
+    { method: 'POST' },
+  );
+}
+
+export function cancelBookedInterviewSlot(
+  slotId: string,
+): Promise<{ slot: BalaTalentInterviewSlot }> {
+  return apiRequest<{ slot: BalaTalentInterviewSlot }>(
+    `/api/balatalent/me/interview-slots/${encodeURIComponent(slotId)}/cancel`,
     { method: 'POST' },
   );
 }

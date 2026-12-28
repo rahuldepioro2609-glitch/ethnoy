@@ -54,6 +54,7 @@ import {
   type BalaTalentSkill,
 } from './authoringApi';
 import { BroadcastDraftsAdminPanel } from './BroadcastDraftsAdminPanel';
+import { InstitutionDrivesPanel } from './InstitutionDrivesPanel';
 import { JobPostingsAdminPanel } from './JobPostingsAdminPanel';
 import { NotificationsBell } from './NotificationsBell';
 import { ReadinessAnalyticsAdminPanel } from './ReadinessAnalyticsAdminPanel';
@@ -68,7 +69,7 @@ export interface BalaTalentAuthoringConsoleProps {
   onOpenDashboard: () => void;
 }
 
-type AuthoringTab = 'paths' | 'challenges' | 'assessments' | 'jobs' | 'skills' | 'analytics' | 'broadcasts';
+type AuthoringTab = 'paths' | 'challenges' | 'assessments' | 'jobs' | 'drives' | 'skills' | 'analytics' | 'broadcasts';
 
 const STATUS_BADGE: Record<PathStatus, string> = {
   draft: 'bg-amber-100 text-amber-900 border-amber-200',
@@ -670,6 +671,25 @@ export function BalaTalentAuthoringConsole({
             <Briefcase className="h-4 w-4" />
             Jobs &amp; Placements (18+){jobPostingsCount !== null ? ` (${jobPostingsCount})` : ''}
           </button>
+
+          {isInstitution && (
+            <button
+              id="bt-author-tab-drives"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'drives'}
+              aria-controls="bt-author-panel-drives"
+              onClick={() => setActiveTab('drives')}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition ${
+                activeTab === 'drives'
+                  ? 'bg-indigo-700 text-white'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Briefcase className="h-4 w-4" />
+              Drives &amp; Slots
+            </button>
+          )}
 
           <button
             id="bt-author-tab-skills"
@@ -1701,6 +1721,17 @@ export function BalaTalentAuthoringConsole({
             aria-labelledby="bt-author-tab-broadcasts"
           >
             <BroadcastDraftsAdminPanel onCountChange={setBroadcastsCount} />
+          </section>
+        )}
+
+        {/* TAB 8: INSTITUTION PLACEMENT-CELL DRIVES & SLOTS */}
+        {isInstitution && activeTab === 'drives' && (
+          <section
+            id="bt-author-panel-drives"
+            role="tabpanel"
+            aria-labelledby="bt-author-tab-drives"
+          >
+            <InstitutionDrivesPanel />
           </section>
         )}
       </main>

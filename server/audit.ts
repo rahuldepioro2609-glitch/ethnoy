@@ -307,6 +307,12 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'balatalent.interview_session_created': { category: 'operations', resourceType: 'balatalent_interview_session', retention: 'operational', metadata: { track: 'string', difficulty: 'string' }, required: ['track', 'difficulty'] },
   'balatalent.interview_session_completed': { category: 'operations', resourceType: 'balatalent_interview_session', retention: 'operational', metadata: { track: 'string', difficulty: 'string', overall_score_pct: 'integer' }, required: ['track', 'difficulty', 'overall_score_pct'] },
   'balatalent.interview_session_archived': { category: 'operations', resourceType: 'balatalent_interview_session', retention: 'operational', metadata: { track: 'string' }, required: ['track'] },
+  // BalaTalent.ai Phase 054 placement-cell drives & interview slot scheduling (never records meeting URLs or PII).
+  'balatalent.placement_drive_created': { category: 'publishing', resourceType: 'balatalent_placement_drive', retention: 'governance', metadata: { mode: 'string', status: 'string' }, required: ['mode', 'status'] },
+  'balatalent.placement_drive_status_changed': { category: 'publishing', resourceType: 'balatalent_placement_drive', retention: 'governance', metadata: { previous_status: 'string', new_status: 'string' }, required: ['new_status'] },
+  'balatalent.interview_slot_created': { category: 'operations', resourceType: 'balatalent_interview_slot', retention: 'operational', metadata: { drive_id: 'string' }, required: ['drive_id'] },
+  'balatalent.interview_slot_booked': { category: 'operations', resourceType: 'balatalent_interview_slot', retention: 'operational', metadata: { drive_id: 'string' }, required: ['drive_id'] },
+  'balatalent.interview_slot_cancelled': { category: 'operations', resourceType: 'balatalent_interview_slot', retention: 'operational', metadata: { drive_id: 'string', released_to_open: 'boolean' }, required: ['drive_id', 'released_to_open'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

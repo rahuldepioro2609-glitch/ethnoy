@@ -112,6 +112,20 @@ import {
   upsertResumeSchema,
 } from './resumeInterviewService.js';
 import {
+  PlacementDriveError,
+  bookInterviewSlot,
+  cancelLearnerInterviewSlot,
+  createInterviewSlot,
+  createInterviewSlotSchema,
+  createPlacementDrive,
+  createPlacementDriveSchema,
+  listDriveSlotsForLearner,
+  listPlacementDrivesForStaff,
+  listPublishedDrivesForLearner,
+  updateDriveStatusSchema,
+  updatePlacementDriveStatus,
+} from './placementDrivesService.js';
+import {
   getOrCreateBalaTalentProfile,
   listBalaTalentConsents,
   recordBalaTalentConsent,
@@ -2318,6 +2332,164 @@ export function createBalaTalentRouter(): express.Router {
         response.json({ session });
       } catch (error) {
         if (!handleResumeInterviewError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 054: Placement-Cell Drives & Interview Slot Scheduling (ADR-002 18+)
+  // ---------------------------------------------------------------------------
+  const handlePlacementDriveError = (response: Response, error: unknown): boolean => {
+    if (error instanceof PlacementDriveError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/balatalent/drives',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const drives = await listPublishedDrivesForLearner(request.user!.id);
+        response.json({ drives });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/drives/:driveId/slots',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const slots = await listDriveSlotsForLearner(request.user!.id, String(request.params.driveId));
+        response.json({ slots });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/drives/:driveId/slots/:slotId/book',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const slot = await bookInterviewSlot(
+          request.user!.id,
+          String(request.params.driveId),
+          String(request.params.slotId),
+          auditActor(request),
+        );
+        response.json({ slot });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/interview-slots/:slotId/cancel',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const slot = await cancelLearnerInterviewSlot(
+          request.user!.id,
+          String(request.params.slotId),
+          auditActor(request),
+        );
+        response.json({ slot });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/drives',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const drives = await listPlacementDrivesForStaff(request.user!.id);
+      response.json({ drives });
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/drives',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createPlacementDriveSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const drive = await createPlacementDrive(
+          parsed.data,
+          request.user!.id,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ drive });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/drives/:driveId/status',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateDriveStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const drive = await updatePlacementDriveStatus(
+          String(request.params.driveId),
+          parsed.data.status,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.json({ drive });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/drives/:driveId/slots',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createInterviewSlotSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const slot = await createInterviewSlot(
+          String(request.params.driveId),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ slot });
+      } catch (error) {
+        if (!handlePlacementDriveError(response, error)) throw error;
       }
     }),
   );

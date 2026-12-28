@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { PlacementDrivesPanel } from './PlacementDrivesPanel';
 import {
   AlertCircle,
   Briefcase,
@@ -628,6 +629,8 @@ export function JobBoardPanel({ capabilities, onOpenProfileSettings }: JobBoardP
           </ul>
         )}
       </section>
+
+      <PlacementDrivesPanel />
     </div>
   );
 }

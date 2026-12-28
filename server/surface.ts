@@ -1669,6 +1669,15 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   exam('POST', '/api/balatalent/me/interviews'),
   exam('POST', '/api/balatalent/me/interviews/:sessionId/complete'),
   exam('POST', '/api/balatalent/me/interviews/:sessionId/archive'),
+  // BalaTalent.ai Phase 054 placement-cell drives & interview slot scheduling (ADR-002 18+ adult-only).
+  exam('GET', '/api/balatalent/drives'),
+  exam('GET', '/api/balatalent/drives/:driveId/slots'),
+  exam('POST', '/api/balatalent/drives/:driveId/slots/:slotId/book'),
+  exam('POST', '/api/balatalent/me/interview-slots/:slotId/cancel'),
+  institution('GET', '/api/center/balatalent/drives'),
+  institution('POST', '/api/center/balatalent/drives'),
+  institution('POST', '/api/center/balatalent/drives/:driveId/status'),
+  institution('POST', '/api/center/balatalent/drives/:driveId/slots'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

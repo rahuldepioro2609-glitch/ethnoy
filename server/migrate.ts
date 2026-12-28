@@ -100,6 +100,8 @@ export const MIGRATION_FILES = [
   'balatalentNotificationBroadcastsMigration.sql',
   // BalaTalent.ai Phase 051 structured resume builder & mock interview prep (2 tables).
   'balatalentResumeInterviewMigration.sql',
+  // BalaTalent.ai Phase 054 placement-cell drives & interview slot scheduling (2 tables).
+  'balatalentPlacementDrivesMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

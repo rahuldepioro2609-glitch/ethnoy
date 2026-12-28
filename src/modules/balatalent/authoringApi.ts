@@ -778,3 +778,70 @@ export function transitionAdminBroadcastDraftStatus(
     },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 055: Institution Placement-Cell Drives & Interview Slot Authoring
+// ---------------------------------------------------------------------------
+
+import type {
+  BalaTalentInterviewSlot,
+  BalaTalentPlacementDrive,
+  DriveMode,
+  DriveStatus,
+} from './api';
+
+export interface CreateInstitutionDrivePayload {
+  title: string;
+  organizationName: string;
+  description?: string;
+  postingId?: string | null;
+  mode: DriveMode;
+  venueOrLinkLabel?: string;
+  meetingUrl?: string | null;
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface CreateInstitutionSlotPayload {
+  startsAt: string;
+  endsAt: string;
+}
+
+export function fetchInstitutionPlacementDrives(): Promise<{ drives: BalaTalentPlacementDrive[] }> {
+  return apiRequest<{ drives: BalaTalentPlacementDrive[] }>('/api/center/balatalent/drives');
+}
+
+export function createInstitutionPlacementDrive(
+  payload: CreateInstitutionDrivePayload,
+): Promise<{ drive: BalaTalentPlacementDrive }> {
+  return apiRequest<{ drive: BalaTalentPlacementDrive }>('/api/center/balatalent/drives', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateInstitutionPlacementDriveStatus(
+  driveId: string,
+  status: DriveStatus,
+): Promise<{ drive: BalaTalentPlacementDrive }> {
+  return apiRequest<{ drive: BalaTalentPlacementDrive }>(
+    `/api/center/balatalent/drives/${encodeURIComponent(driveId)}/status`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+export function createInstitutionInterviewSlot(
+  driveId: string,
+  payload: CreateInstitutionSlotPayload,
+): Promise<{ slot: BalaTalentInterviewSlot }> {
+  return apiRequest<{ slot: BalaTalentInterviewSlot }>(
+    `/api/center/balatalent/drives/${encodeURIComponent(driveId)}/slots`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
