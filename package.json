@@ -19,6 +19,8 @@
     "test:verifier": "node --import tsx --test server/verifier/*.test.ts",
     "test:official-auth-foundation": "node --import tsx --test server/officialAuthFoundation.test.ts",
     "test:official-auth-foundation:postgres": "node --import tsx --test server/officialAuthFoundation.postgres.integration.test.ts",
+    "test:balatalent": "DATABASE_URL=\"${DATABASE_URL:-postgresql://unit:unit@127.0.0.1:5432/balatalent_unit}\" node --import tsx --test server/balatalent/*.test.ts",
+    "verify:balatalent": "python3 scripts/verify-balatalent-integration.py",
     "start:verifier": "tsx server/verifier/main.ts",
     "test": "node --import tsx --test src/data/*.test.ts src/utils/*.test.ts src/components/ui/*.test.tsx src/components/ngo/*.test.tsx src/components/workspace/examWizard/*.test.tsx src/components/workspace/applicants/*.test.tsx src/components/workspace/finance/*.test.tsx src/components/workspace/admitCards/*.test.tsx src/components/workspace/tenders/*.test.tsx src/components/workspace/questionBank/*.test.tsx src/components/workspace/records/*.test.tsx src/components/staff/roles/*.test.tsx src/components/workspace/attendance/*.test.tsx src/components/workspace/settings/*.test.tsx src/components/workspace/profile/*.test.tsx server/*.test.ts",
     "build": "vite build",
