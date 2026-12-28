@@ -186,6 +186,12 @@ export function formatBalaTalentError(error: unknown): string {
         return 'Youth-safety policy (ADR-002): safety notifications cannot be disabled.';
       case 'invalid_notification_preferences':
         return 'Please choose at least one valid notification category preference.';
+      case 'invalid_resume_url':
+        return 'Please enter a valid https:// URL without embedded credentials for resume links.';
+      case 'interview_session_not_found':
+        return 'This mock interview session could not be found for your account.';
+      case 'interview_session_archived':
+        return 'Archived mock interview sessions cannot be completed. Start a new session to practice again.';
       default:
         if (error.status === 401) {
           return 'Your Student session has expired. Please sign in again to continue.';
@@ -1168,5 +1174,178 @@ export function updateLearnerNotificationPreferences(
       method: 'PUT',
       body: JSON.stringify({ preferences }),
     },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Phase 052: Resume Builder & Mock Interview Prep Client (Phase 051 API)
+// ---------------------------------------------------------------------------
+
+export const INTERVIEW_TRACKS = ['frontend', 'backend', 'fullstack', 'data_ai', 'general_cs'] as const;
+export type InterviewTrack = (typeof INTERVIEW_TRACKS)[number];
+
+export const INTERVIEW_DIFFICULTIES = ['beginner', 'intermediate', 'advanced'] as const;
+export type InterviewDifficulty = (typeof INTERVIEW_DIFFICULTIES)[number];
+
+export const INTERVIEW_STATUSES = ['active', 'completed', 'archived'] as const;
+export type InterviewStatus = (typeof INTERVIEW_STATUSES)[number];
+
+export interface ResumeEducationEntry {
+  institution: string;
+  degree: string;
+  field: string;
+  startYear: number | null;
+  endYear: number | null;
+  scoreLabel: string;
+}
+
+export interface ResumeExperienceEntry {
+  organization: string;
+  role: string;
+  period: string;
+  highlights: string[];
+}
+
+export interface ResumeLinkEntry {
+  label: string;
+  url: string;
+}
+
+export interface UpsertResumePayload {
+  fullNameDisplay?: string;
+  targetRole?: string;
+  locationLabel?: string;
+  summary?: string;
+  education?: ResumeEducationEntry[];
+  experience?: ResumeExperienceEntry[];
+  links?: ResumeLinkEntry[];
+}
+
+export interface InterviewQuestionPrompt {
+  id: string;
+  category: 'fundamentals' | 'problem_solving' | 'architecture' | 'communication';
+  prompt: string;
+  focusArea: string;
+}
+
+export interface InterviewRubricScore {
+  questionId: string;
+  score: number;
+  note: string;
+}
+
+export interface BalaTalentResume {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  fullNameDisplay: string;
+  targetRole: string;
+  locationLabel: string;
+  summary: string;
+  education: ResumeEducationEntry[];
+  experience: ResumeExperienceEntry[];
+  links: ResumeLinkEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BalaTalentInterviewSession {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  targetRole: string;
+  track: InterviewTrack;
+  difficulty: InterviewDifficulty;
+  status: InterviewStatus;
+  questions: InterviewQuestionPrompt[];
+  rubricScores: InterviewRubricScore[];
+  overallScorePct: number | null;
+  selfReflection: string;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateInterviewSessionPayload {
+  targetRole: string;
+  track: InterviewTrack;
+  difficulty: InterviewDifficulty;
+}
+
+export interface CompleteInterviewSessionPayload {
+  rubricScores: InterviewRubricScore[];
+  selfReflection: string;
+}
+
+export function fetchLearnerResume(): Promise<{ resume: BalaTalentResume }> {
+  return apiRequest<{ resume: BalaTalentResume }>('/api/balatalent/me/resume');
+}
+
+export function saveLearnerResume(
+  payload: UpsertResumePayload,
+): Promise<{ resume: BalaTalentResume }> {
+  return apiRequest<{ resume: BalaTalentResume }>('/api/balatalent/me/resume', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function exportLearnerResumeJson(): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch('/api/balatalent/me/resume/export', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+  if (!response.ok) {
+    let message = `Export failed (${response.status}).`;
+    try {
+      const data = (await response.json()) as { error?: string };
+      if (data?.error) message = data.error;
+    } catch {
+      // Ignore JSON parse errors on non-JSON failure responses.
+    }
+    throw new Error(message);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const filename = match?.[1] || 'balatalent-resume.json';
+  const blob = await response.blob();
+  return { blob, filename };
+}
+
+export function fetchInterviewSessions(): Promise<{ sessions: BalaTalentInterviewSession[] }> {
+  return apiRequest<{ sessions: BalaTalentInterviewSession[] }>('/api/balatalent/me/interviews');
+}
+
+export function createInterviewSession(
+  payload: CreateInterviewSessionPayload,
+): Promise<{ session: BalaTalentInterviewSession }> {
+  return apiRequest<{ session: BalaTalentInterviewSession }>('/api/balatalent/me/interviews', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function completeInterviewSession(
+  sessionId: string,
+  payload: CompleteInterviewSessionPayload,
+): Promise<{ session: BalaTalentInterviewSession }> {
+  return apiRequest<{ session: BalaTalentInterviewSession }>(
+    `/api/balatalent/me/interviews/${encodeURIComponent(sessionId)}/complete`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function archiveInterviewSession(
+  sessionId: string,
+): Promise<{ session: BalaTalentInterviewSession }> {
+  return apiRequest<{ session: BalaTalentInterviewSession }>(
+    `/api/balatalent/me/interviews/${encodeURIComponent(sessionId)}/archive`,
+    { method: 'POST' },
   );
 }

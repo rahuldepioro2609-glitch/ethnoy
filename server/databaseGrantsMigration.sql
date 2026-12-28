@@ -428,6 +428,9 @@ BEGIN
     ('balatalent_notification_preferences',  'SELECT, INSERT',         ARRAY['enabled', 'updated_at']),
     -- BalaTalent.ai Phase 036 admin notification broadcast drafts (balatalentNotificationBroadcastsMigration.sql, 1 table).
     ('balatalent_notification_broadcasts',   'SELECT, INSERT',         ARRAY['scope', 'institution_id', 'audience_role', 'category', 'title', 'body', 'target_tab', 'status', 'updated_at']),
+    -- BalaTalent.ai Phase 051 structured resume builder & mock interview prep (balatalentResumeInterviewMigration.sql, 2 tables).
+    ('balatalent_resumes',                   'SELECT, INSERT',         ARRAY['full_name_display', 'target_role', 'location_label', 'summary', 'education_json', 'experience_json', 'links_json', 'updated_at']),
+    ('balatalent_interview_sessions',        'SELECT, INSERT',         ARRAY['status', 'rubric_scores_json', 'overall_score_pct', 'self_reflection', 'completed_at', 'removed_at', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

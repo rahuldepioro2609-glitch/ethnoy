@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Code2,
   FileCheck2,
+  FileText,
   FolderKanban,
   Home,
   LayoutDashboard,
@@ -47,6 +48,7 @@ import { LearnerOnboardingChecklist } from './LearnerOnboardingChecklist';
 import { LearningPathsPanel } from './LearningPathsPanel';
 import { NotificationsBell } from './NotificationsBell';
 import { PortfolioPanel } from './PortfolioPanel';
+import { ResumeInterviewPanel } from './ResumeInterviewPanel';
 import { SkillAssessmentsPanel } from './SkillAssessmentsPanel';
 
 export interface BalaTalentWorkspaceProps {
@@ -103,7 +105,7 @@ export function BalaTalentWorkspace({
   onOpenDashboard,
 }: BalaTalentWorkspaceProps) {
   const isCandidate = loggedInUser?.role === 'candidate';
-  const [activeTab, setActiveTab] = useState<'learning' | 'coding' | 'assessments' | 'portfolio' | 'mentor' | 'jobs' | 'analytics' | 'profile'>('learning');
+  const [activeTab, setActiveTab] = useState<'learning' | 'coding' | 'assessments' | 'portfolio' | 'mentor' | 'jobs' | 'resume' | 'analytics' | 'profile'>('learning');
 
   const [profile, setProfile] = useState<BalaTalentProfile | null>(null);
   const [capabilities, setCapabilities] = useState<BalaTalentCapabilities | null>(null);
@@ -334,6 +336,7 @@ export function BalaTalentWorkspace({
                   || tab === 'portfolio'
                   || tab === 'mentor'
                   || tab === 'jobs'
+                  || tab === 'resume'
                   || tab === 'analytics'
                   || tab === 'profile'
                 ) {
@@ -607,6 +610,21 @@ export function BalaTalentWorkspace({
             <Briefcase className="h-4 w-4" /> Jobs &amp; Placements (18+)
           </button>
           <button
+            id="bt-tab-resume"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'resume'}
+            aria-controls="bt-panel-resume"
+            onClick={() => setActiveTab('resume')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+              activeTab === 'resume'
+                ? 'bg-brand-700 text-white shadow-xs'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <FileText className="h-4 w-4" /> Resume &amp; Interviews
+          </button>
+          <button
             id="bt-tab-analytics"
             type="button"
             role="tab"
@@ -668,6 +686,10 @@ export function BalaTalentWorkspace({
               capabilities={capabilities}
               onOpenProfileSettings={() => setActiveTab('profile')}
             />
+          </div>
+        ) : activeTab === 'resume' ? (
+          <div id="bt-panel-resume" role="tabpanel" aria-labelledby="bt-tab-resume">
+            <ResumeInterviewPanel />
           </div>
         ) : activeTab === 'analytics' ? (
           <div id="bt-panel-analytics" role="tabpanel" aria-labelledby="bt-tab-analytics">

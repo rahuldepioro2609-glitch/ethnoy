@@ -302,6 +302,11 @@ export const AUDIT_CONTRACTS = Object.freeze({
   // BalaTalent.ai Phase 036 admin notification broadcast drafts (never records message text or PII).
   'balatalent.notification_broadcast_created': { category: 'publishing', resourceType: 'balatalent_notification_broadcast', retention: 'governance', metadata: { scope: 'string', audience_role: 'string', notification_category: 'string', status: 'string' }, required: ['scope', 'audience_role', 'notification_category', 'status'] },
   'balatalent.notification_broadcast_status_changed': { category: 'publishing', resourceType: 'balatalent_notification_broadcast', retention: 'governance', metadata: { previous_status: 'string', new_status: 'string' }, required: ['new_status'] },
+  // BalaTalent.ai Phase 051 structured resume builder & mock interview prep (never records raw text, names, or URLs).
+  'balatalent.resume_updated': { category: 'account', resourceType: 'balatalent_resume', retention: 'operational', metadata: { target_role: 'string', changed_fields: 'string[]' }, required: ['changed_fields'] },
+  'balatalent.interview_session_created': { category: 'operations', resourceType: 'balatalent_interview_session', retention: 'operational', metadata: { track: 'string', difficulty: 'string' }, required: ['track', 'difficulty'] },
+  'balatalent.interview_session_completed': { category: 'operations', resourceType: 'balatalent_interview_session', retention: 'operational', metadata: { track: 'string', difficulty: 'string', overall_score_pct: 'integer' }, required: ['track', 'difficulty', 'overall_score_pct'] },
+  'balatalent.interview_session_archived': { category: 'operations', resourceType: 'balatalent_interview_session', retention: 'operational', metadata: { track: 'string' }, required: ['track'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

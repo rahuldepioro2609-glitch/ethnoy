@@ -99,6 +99,19 @@ import {
   updateUserNotificationPreferences,
 } from './notificationsService.js';
 import {
+  archiveInterviewSession,
+  completeInterviewSession,
+  completeInterviewSessionSchema,
+  createInterviewSession,
+  createInterviewSessionSchema,
+  getLearnerResumeExportJson,
+  getOrCreateLearnerResume,
+  listInterviewSessions,
+  ResumeInterviewError,
+  upsertLearnerResume,
+  upsertResumeSchema,
+} from './resumeInterviewService.js';
+import {
   getOrCreateBalaTalentProfile,
   listBalaTalentConsents,
   recordBalaTalentConsent,
@@ -2181,6 +2194,130 @@ export function createBalaTalentRouter(): express.Router {
         response.json({ broadcast });
       } catch (error) {
         if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 051: Structured Resume Builder & Mock Interview Prep Foundation
+  // ---------------------------------------------------------------------------
+  const handleResumeInterviewError = (response: Response, error: unknown): boolean => {
+    if (error instanceof ResumeInterviewError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/balatalent/me/resume',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const resume = await getOrCreateLearnerResume(request.user!.id);
+      response.json({ resume });
+    }),
+  );
+
+  router.put(
+    '/balatalent/me/resume',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = upsertResumeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const resume = await upsertLearnerResume(request.user!.id, parsed.data, auditActor(request));
+        response.json({ resume });
+      } catch (error) {
+        if (!handleResumeInterviewError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/resume/export',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const json = await getLearnerResumeExportJson(request.user!.id);
+      response.setHeader('Content-Type', 'application/json; charset=utf-8');
+      response.setHeader('Content-Disposition', 'attachment; filename="balatalent-resume.json"');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.send(json);
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/interviews',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const sessions = await listInterviewSessions(request.user!.id);
+      response.json({ sessions });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/interviews',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createInterviewSessionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const session = await createInterviewSession(request.user!.id, parsed.data, auditActor(request));
+        response.status(201).json({ session });
+      } catch (error) {
+        if (!handleResumeInterviewError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/interviews/:sessionId/complete',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = completeInterviewSessionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const session = await completeInterviewSession(
+          request.user!.id,
+          String(request.params.sessionId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ session });
+      } catch (error) {
+        if (!handleResumeInterviewError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/interviews/:sessionId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const session = await archiveInterviewSession(
+          request.user!.id,
+          String(request.params.sessionId),
+          auditActor(request),
+        );
+        response.json({ session });
+      } catch (error) {
+        if (!handleResumeInterviewError(response, error)) throw error;
       }
     }),
   );
