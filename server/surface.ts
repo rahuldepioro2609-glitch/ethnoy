@@ -1615,6 +1615,51 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/balatalent/jobs/:postingId/status'),
   superAdmin('GET', '/api/admin/balatalent/jobs/:postingId/applications'),
   superAdmin('POST', '/api/admin/balatalent/jobs/:postingId/applications/:applicationId/review'),
+  // BalaTalent.ai Phase 016 CBT / MCQ skill assessment bridge (Exam, Institution & Admin).
+  exam('GET', '/api/balatalent/assessments'),
+  exam('POST', '/api/balatalent/assessments/:assessmentId/claim-verification'),
+  exam('GET', '/api/balatalent/me/skill-verifications'),
+  institution('GET', '/api/center/balatalent/assessments'),
+  institution('POST', '/api/center/balatalent/assessments'),
+  institution('PATCH', '/api/center/balatalent/assessments/:assessmentId'),
+  institution('POST', '/api/center/balatalent/assessments/:assessmentId/status'),
+  superAdmin('GET', '/api/admin/balatalent/assessments'),
+  superAdmin('POST', '/api/admin/balatalent/assessments'),
+  superAdmin('PATCH', '/api/admin/balatalent/assessments/:assessmentId'),
+  superAdmin('POST', '/api/admin/balatalent/assessments/:assessmentId/status'),
+  // BalaTalent.ai Phase 018 verified skill portfolio & public credential verification (Exam + public anonymous lookup).
+  exam('GET', '/api/balatalent/me/portfolio/projects'),
+  exam('POST', '/api/balatalent/me/portfolio/projects'),
+  exam('PATCH', '/api/balatalent/me/portfolio/projects/:projectId'),
+  exam('POST', '/api/balatalent/me/portfolio/projects/:projectId/archive'),
+  exam('GET', '/api/balatalent/me/credential-tokens'),
+  exam('POST', '/api/balatalent/me/credential-tokens'),
+  exam('POST', '/api/balatalent/me/credential-tokens/:tokenId/revoke'),
+  entry('GET', '/api/balatalent/public/credentials/:credentialCode', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  // BalaTalent.ai Phase 020 learner progress & institutional readiness analytics (zero-PII aggregates).
+  exam('GET', '/api/balatalent/me/analytics/summary'),
+  exam('GET', '/api/balatalent/me/analytics/summary/export'),
+  institution('GET', '/api/center/balatalent/analytics/overview'),
+  institution('GET', '/api/center/balatalent/analytics/overview/export'),
+  superAdmin('GET', '/api/admin/balatalent/analytics/overview'),
+  superAdmin('GET', '/api/admin/balatalent/analytics/overview/export'),
+  // BalaTalent.ai Phase 028 learner & institution notifications foundation.
+  exam('GET', '/api/balatalent/me/notifications'),
+  exam('GET', '/api/balatalent/me/notifications/unread-summary'),
+  exam('GET', '/api/balatalent/me/notifications/preferences'),
+  exam('PUT', '/api/balatalent/me/notifications/preferences'),
+  exam('POST', '/api/balatalent/me/notifications/read-all'),
+  exam('POST', '/api/balatalent/me/notifications/:notificationId/read'),
+  institution('GET', '/api/center/balatalent/notifications'),
+  institution('GET', '/api/center/balatalent/notifications/unread-summary'),
+  institution('GET', '/api/center/balatalent/notifications/preferences'),
+  institution('PUT', '/api/center/balatalent/notifications/preferences'),
+  institution('POST', '/api/center/balatalent/notifications/read-all'),
+  institution('POST', '/api/center/balatalent/notifications/:notificationId/read'),
+  // BalaTalent.ai Phase 036 admin notification broadcast drafts (Admin surface, Super Admin only).
+  superAdmin('GET', '/api/admin/balatalent/notifications/broadcasts'),
+  superAdmin('POST', '/api/admin/balatalent/notifications/broadcasts'),
+  superAdmin('POST', '/api/admin/balatalent/notifications/broadcasts/:broadcastId/status'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */
@@ -1622,8 +1667,8 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio', '/balatalent/app']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam', '/balatalent/verify']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio', '/balatalent/app', '/balatalent/verify']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio', '/balatalent/center-authoring']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff', '/balatalent/admin-authoring']),

@@ -1,0 +1,2189 @@
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import type { z } from 'zod';
+import { auditActor } from '../audit.js';
+import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from '../auth.js';
+import {
+  addModuleToAuthoredPath,
+  AuthoringError,
+  type AuthoringScope,
+  createAuthoredLearningPath,
+  createSkill,
+  listActiveSkills,
+  listAuthoredLearningPaths,
+  transitionAuthoredLearningPathStatus,
+  updateAuthoredLearningPath,
+  updateAuthoredModule,
+} from './authoringService.js';
+import {
+  addTestCaseToAuthoredChallenge,
+  CodingResourceError,
+  createAuthoredCodingChallenge,
+  getPublishedCodingChallengeDetail,
+  listAuthoredCodingChallenges,
+  listLearnerCodeSubmissions,
+  listPublishedCodingChallenges,
+  submitPracticeCode,
+  transitionAuthoredCodingChallengeStatus,
+  updateAuthoredCodingChallenge,
+} from './codingService.js';
+import {
+  enrollInLearningPath,
+  getLearningPathDetail,
+  LearningResourceError,
+  listLearnerEnrollments,
+  listPublishedLearningPaths,
+  recordModuleProgress,
+} from './learningService.js';
+import { AiUnavailableError } from './aiClient.js';
+import {
+  archiveMentorSession,
+  createMentorSession,
+  getMentorSessionDetail,
+  getMentorStatus,
+  listMentorSessions,
+  MentorResourceError,
+  sendMentorMessage,
+} from './mentorService.js';
+import {
+  createManagedJobPosting,
+  getPublishedJobPostingDetail,
+  JobsBoardError,
+  listLearnerJobApplications,
+  listManagedJobPostings,
+  listPostingApplications,
+  listPublishedJobPostings,
+  reviewPostingApplication,
+  submitJobApplication,
+  transitionManagedJobPostingStatus,
+  updateManagedJobPosting,
+  withdrawJobApplication,
+} from './jobsBoardService.js';
+import {
+  AssessmentBridgeError,
+  claimSkillVerificationFromAttempt,
+  createManagedSkillAssessment,
+  listLearnerSkillVerifications,
+  listManagedSkillAssessments,
+  listPublishedSkillAssessments,
+  transitionManagedSkillAssessmentStatus,
+  updateManagedSkillAssessment,
+} from './assessmentBridgeService.js';
+import {
+  archivePortfolioProject,
+  createCredentialToken,
+  createPortfolioProject,
+  listLearnerCredentialTokens,
+  listLearnerPortfolioProjects,
+  PortfolioError,
+  revokeCredentialToken,
+  updatePortfolioProject,
+  verifyPublicCredentialByCode,
+} from './portfolioService.js';
+import {
+  formatLearnerAnalyticsExportJson,
+  formatReadinessOverviewCsv,
+  getLearnerAnalyticsSummary,
+  getReadinessAnalyticsOverview,
+} from './analyticsService.js';
+import {
+  createBroadcastDraft,
+  getUnreadNotificationSummary,
+  getUserNotificationPreferences,
+  listBroadcastDrafts,
+  listUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  NotificationError,
+  transitionBroadcastDraftStatus,
+  tryCreateNotification,
+  updateUserNotificationPreferences,
+} from './notificationsService.js';
+import {
+  getOrCreateBalaTalentProfile,
+  listBalaTalentConsents,
+  recordBalaTalentConsent,
+  updateBalaTalentProfile,
+} from './profileService.js';
+import {
+  createChallengeTestCaseSchema,
+  createCodeSubmissionSchema,
+  createCodingChallengeSchema,
+  createCredentialTokenSchema,
+  createJobPostingSchema,
+  createLearningPathSchema,
+  createMentorSessionSchema,
+  createPathModuleSchema,
+  createPortfolioProjectSchema,
+  createSkillAssessmentSchema,
+  createSkillSchema,
+  listCodingChallengesQuerySchema,
+  listJobPostingsQuerySchema,
+  listLearningPathsQuerySchema,
+  recordConsentSchema,
+  reviewJobApplicationSchema,
+  sendMentorMessageSchema,
+  submitJobApplicationSchema,
+  transitionChallengeStatusSchema,
+  transitionJobPostingStatusSchema,
+  transitionPathStatusSchema,
+  transitionSkillAssessmentStatusSchema,
+  updateCodingChallengeSchema,
+  updateJobPostingSchema,
+  updateLearningPathSchema,
+  updateModuleProgressSchema,
+  updatePathModuleSchema,
+  updatePortfolioProjectSchema,
+  updateProfileSchema,
+  updateSkillAssessmentSchema,
+} from './types.js';
+import {
+  evaluateCapabilities,
+  requireAdultRecruitmentEligible,
+  YouthSafetyViolationError,
+} from './youthSafety.js';
+
+function asyncRoute(handler: (request: AuthenticatedRequest, response: Response) => Promise<void>): RequestHandler {
+  return (request: Request, response: Response, next: NextFunction) => {
+    handler(request as AuthenticatedRequest, response).catch(next);
+  };
+}
+
+function sendValidationError(response: Response, error: z.ZodError): void {
+  response.status(400).json({
+    error: 'Invalid request.',
+    details: error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
+  });
+}
+
+export function createBalaTalentRouter(): express.Router {
+  const router = express.Router();
+
+  router.get(
+    '/balatalent/me/profile',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const user = request.user!;
+      const profile = await getOrCreateBalaTalentProfile(user.id);
+      response.json({
+        profile,
+        capabilities: evaluateCapabilities(profile),
+      });
+    }),
+  );
+
+  router.patch(
+    '/balatalent/me/profile',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateProfileSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const user = request.user!;
+      try {
+        const profile = await updateBalaTalentProfile(user.id, parsed.data, auditActor(request));
+        response.json({
+          profile,
+          capabilities: evaluateCapabilities(profile),
+        });
+      } catch (error) {
+        if (error instanceof YouthSafetyViolationError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/capabilities',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const user = request.user!;
+      const profile = await getOrCreateBalaTalentProfile(user.id);
+      response.json({ capabilities: evaluateCapabilities(profile) });
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/consents',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const user = request.user!;
+      const consents = await listBalaTalentConsents(user.id);
+      response.json({ consents });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/consents',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = recordConsentSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const user = request.user!;
+      const consent = await recordBalaTalentConsent(user.id, parsed.data, auditActor(request), user.id);
+      response.status(201).json({ consent });
+    }),
+  );
+
+  // Phase 006: Learning Paths & Skill Graph (always unlocked for all verified Student accounts).
+  router.get(
+    '/balatalent/learning/paths',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = listLearningPathsQuerySchema.safeParse({
+        track: typeof request.query.track === 'string' && request.query.track ? request.query.track : undefined,
+        difficulty: typeof request.query.difficulty === 'string' && request.query.difficulty ? request.query.difficulty : undefined,
+      });
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const paths = await listPublishedLearningPaths(request.user!.id, parsed.data);
+      response.json({ paths });
+    }),
+  );
+
+  router.get(
+    '/balatalent/learning/paths/:pathId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const detail = await getLearningPathDetail(request.user!.id, String(request.params.pathId));
+        response.json(detail);
+      } catch (error) {
+        if (error instanceof LearningResourceError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/enrollments',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const enrollments = await listLearnerEnrollments(request.user!.id);
+      response.json({ enrollments });
+    }),
+  );
+
+  router.post(
+    '/balatalent/learning/paths/:pathId/enroll',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await enrollInLearningPath(
+          request.user!.id,
+          String(request.params.pathId),
+          auditActor(request),
+        );
+        if (!result.alreadyEnrolled) {
+          await tryCreateNotification({
+            userId: request.user!.id,
+            institutionId: result.enrollment.institutionId,
+            category: 'learning',
+            title: 'Enrolled in learning path',
+            body: 'Your enrollment is active. Track module progress from the Learning Paths tab.',
+            targetTab: 'learning',
+          });
+        }
+        response.status(result.alreadyEnrolled ? 200 : 201).json(result);
+      } catch (error) {
+        if (error instanceof LearningResourceError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.put(
+    '/balatalent/learning/paths/:pathId/modules/:moduleId/progress',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateModuleProgressSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await recordModuleProgress(
+          request.user!.id,
+          String(request.params.pathId),
+          String(request.params.moduleId),
+          parsed.data,
+          auditActor(request),
+        );
+        if (result.enrollment.status === 'completed') {
+          await tryCreateNotification({
+            userId: request.user!.id,
+            institutionId: result.enrollment.institutionId,
+            category: 'learning',
+            title: 'Learning path completed',
+            body: 'Congratulations! You completed all required modules in this learning path.',
+            targetTab: 'learning',
+          });
+        }
+        response.json(result);
+      } catch (error) {
+        if (error instanceof LearningResourceError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 008: Institution & Super Admin Learning Path Authoring / Publishing
+  // ---------------------------------------------------------------------------
+  const handleAuthoringError = (response: Response, error: unknown): boolean => {
+    if (error instanceof AuthoringError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  const centerScope = (request: AuthenticatedRequest): AuthoringScope => ({
+    kind: 'institution',
+    institutionId: request.user!.id,
+  });
+  const platformScope = (): AuthoringScope => ({ kind: 'platform' });
+
+  // Institution (center role, institution surface — tenant-scoped to institution_id)
+  router.get(
+    '/center/balatalent/skills',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (_request, response) => {
+      const skills = await listActiveSkills();
+      response.json({ skills });
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/learning/paths',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const paths = await listAuthoredLearningPaths(centerScope(request));
+      response.json({ paths });
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/learning/paths',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createLearningPathSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const path = await createAuthoredLearningPath(centerScope(request), parsed.data, auditActor(request));
+        response.status(201).json({ path });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/center/balatalent/learning/paths/:pathId',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateLearningPathSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const path = await updateAuthoredLearningPath(
+          centerScope(request),
+          String(request.params.pathId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ path });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/learning/paths/:pathId/status',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = transitionPathStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const path = await transitionAuthoredLearningPathStatus(
+          centerScope(request),
+          String(request.params.pathId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ path });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/learning/paths/:pathId/modules',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createPathModuleSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const module = await addModuleToAuthoredPath(
+          centerScope(request),
+          String(request.params.pathId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json({ module });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/center/balatalent/learning/paths/:pathId/modules/:moduleId',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = updatePathModuleSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await updateAuthoredModule(
+          centerScope(request),
+          String(request.params.pathId),
+          String(request.params.moduleId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json(result);
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Super Admin (admin surface — global skills & platform-wide learning paths)
+  router.get(
+    '/admin/balatalent/skills',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const skills = await listActiveSkills();
+      response.json({ skills });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/skills',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createSkillSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const skill = await createSkill(parsed.data, auditActor(request));
+        response.status(201).json({ skill });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/learning/paths',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const paths = await listAuthoredLearningPaths(platformScope());
+      response.json({ paths });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/learning/paths',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createLearningPathSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const path = await createAuthoredLearningPath(platformScope(), parsed.data, auditActor(request));
+        response.status(201).json({ path });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/admin/balatalent/learning/paths/:pathId',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = updateLearningPathSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const path = await updateAuthoredLearningPath(
+          platformScope(),
+          String(request.params.pathId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ path });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/learning/paths/:pathId/status',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = transitionPathStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const path = await transitionAuthoredLearningPathStatus(
+          platformScope(),
+          String(request.params.pathId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ path });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/learning/paths/:pathId/modules',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createPathModuleSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const module = await addModuleToAuthoredPath(
+          platformScope(),
+          String(request.params.pathId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json({ module });
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/admin/balatalent/learning/paths/:pathId/modules/:moduleId',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = updatePathModuleSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await updateAuthoredModule(
+          platformScope(),
+          String(request.params.pathId),
+          String(request.params.moduleId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json(result);
+      } catch (error) {
+        if (!handleAuthoringError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 009: Coding Challenge Bank & Practice Submissions Foundation
+  // ---------------------------------------------------------------------------
+  const handleCodingError = (response: Response, error: unknown): boolean => {
+    if (error instanceof CodingResourceError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  // Learner (Exam surface — always unlocked regardless of age_band)
+  router.get(
+    '/balatalent/coding/challenges',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = listCodingChallengesQuerySchema.safeParse({
+        difficulty: typeof request.query.difficulty === 'string' && request.query.difficulty ? request.query.difficulty : undefined,
+        language: typeof request.query.language === 'string' && request.query.language ? request.query.language : undefined,
+      });
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const challenges = await listPublishedCodingChallenges(request.user!.id, parsed.data);
+      response.json({ challenges });
+    }),
+  );
+
+  router.get(
+    '/balatalent/coding/challenges/:challengeId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const detail = await getPublishedCodingChallengeDetail(
+          request.user!.id,
+          String(request.params.challengeId),
+        );
+        response.json(detail);
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/coding/challenges/:challengeId/submissions',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createCodeSubmissionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const submission = await submitPracticeCode(
+          request.user!.id,
+          String(request.params.challengeId),
+          parsed.data,
+          auditActor(request),
+        );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: submission.institutionId,
+          category: 'coding',
+          title: 'Code submission queued',
+          body: `Your ${submission.language} practice submission is queued for evaluation.`,
+          targetTab: 'coding',
+        });
+        response.status(201).json({ submission });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/code-submissions',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const challengeId = typeof request.query.challengeId === 'string' && request.query.challengeId
+        ? request.query.challengeId
+        : undefined;
+      const submissions = await listLearnerCodeSubmissions(request.user!.id, challengeId);
+      response.json({ submissions });
+    }),
+  );
+
+  // Institution (center role, institution surface — tenant-scoped)
+  router.get(
+    '/center/balatalent/coding/challenges',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const challenges = await listAuthoredCodingChallenges(centerScope(request));
+      response.json({ challenges });
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/coding/challenges',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createCodingChallengeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const challenge = await createAuthoredCodingChallenge(
+          centerScope(request),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json({ challenge });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/center/balatalent/coding/challenges/:challengeId',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateCodingChallengeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const challenge = await updateAuthoredCodingChallenge(
+          centerScope(request),
+          String(request.params.challengeId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ challenge });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/coding/challenges/:challengeId/status',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = transitionChallengeStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const challenge = await transitionAuthoredCodingChallengeStatus(
+          centerScope(request),
+          String(request.params.challengeId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ challenge });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/coding/challenges/:challengeId/test-cases',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createChallengeTestCaseSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const testCase = await addTestCaseToAuthoredChallenge(
+          centerScope(request),
+          String(request.params.challengeId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json({ testCase });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Super Admin (admin surface — platform-wide coding challenge bank)
+  router.get(
+    '/admin/balatalent/coding/challenges',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const challenges = await listAuthoredCodingChallenges(platformScope());
+      response.json({ challenges });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/coding/challenges',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createCodingChallengeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const challenge = await createAuthoredCodingChallenge(
+          platformScope(),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json({ challenge });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/admin/balatalent/coding/challenges/:challengeId',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = updateCodingChallengeSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const challenge = await updateAuthoredCodingChallenge(
+          platformScope(),
+          String(request.params.challengeId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ challenge });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/coding/challenges/:challengeId/status',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = transitionChallengeStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const challenge = await transitionAuthoredCodingChallengeStatus(
+          platformScope(),
+          String(request.params.challengeId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ challenge });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/coding/challenges/:challengeId/test-cases',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createChallengeTestCaseSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const testCase = await addTestCaseToAuthoredChallenge(
+          platformScope(),
+          String(request.params.challengeId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json({ testCase });
+      } catch (error) {
+        if (!handleCodingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 012: AI Career Mentor & Study Coach Foundation (Exam surface, ADR-004)
+  // ---------------------------------------------------------------------------
+  const handleMentorError = (response: Response, error: unknown): boolean => {
+    if (error instanceof MentorResourceError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    if (error instanceof AiUnavailableError) {
+      response.status(error.status).json({
+        error: error.message,
+        code: error.code,
+        reason: error.reason,
+        retryable: error.retryable,
+      });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/balatalent/mentor/status',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (_request, response) => {
+      response.json({ providerStatus: getMentorStatus() });
+    }),
+  );
+
+  router.get(
+    '/balatalent/mentor/sessions',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const sessions = await listMentorSessions(request.user!.id);
+      response.json({ sessions, providerStatus: getMentorStatus() });
+    }),
+  );
+
+  router.post(
+    '/balatalent/mentor/sessions',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createMentorSessionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const session = await createMentorSession(request.user!.id, parsed.data, auditActor(request));
+      response.status(201).json({ session });
+    }),
+  );
+
+  router.get(
+    '/balatalent/mentor/sessions/:sessionId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const detail = await getMentorSessionDetail(
+          request.user!.id,
+          String(request.params.sessionId),
+        );
+        response.json(detail);
+      } catch (error) {
+        if (!handleMentorError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/mentor/sessions/:sessionId/messages',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = sendMentorMessageSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await sendMentorMessage(
+          request.user!.id,
+          String(request.params.sessionId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.status(201).json(result);
+      } catch (error) {
+        if (!handleMentorError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/mentor/sessions/:sessionId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const session = await archiveMentorSession(
+          request.user!.id,
+          String(request.params.sessionId),
+          auditActor(request),
+        );
+        response.json({ session });
+      } catch (error) {
+        if (!handleMentorError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 014: Adult-Only (18+) Job & Placement Board (ADR-002 & ADR-004)
+  // ---------------------------------------------------------------------------
+  const handleJobsBoardError = (response: Response, error: unknown): boolean => {
+    if (error instanceof JobsBoardError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  const requireAdultJobsAccess = (capability: string) =>
+    requireAdultRecruitmentEligible(getOrCreateBalaTalentProfile, capability);
+
+  // Adult Learner (Exam surface — strictly 18+ AND recruitment_enabled = true)
+  router.get(
+    '/balatalent/jobs',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('job_board_browse'),
+    asyncRoute(async (request, response) => {
+      const parsed = listJobPostingsQuerySchema.safeParse({
+        jobType: typeof request.query.jobType === 'string' && request.query.jobType ? request.query.jobType : undefined,
+        workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
+      });
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const result = await listPublishedJobPostings(request.user!.id, parsed.data);
+      response.json(result);
+    }),
+  );
+
+  router.get(
+    '/balatalent/jobs/:postingId',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('job_board_detail'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await getPublishedJobPostingDetail(
+          request.user!.id,
+          String(request.params.postingId),
+        );
+        response.json(result);
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/jobs/:postingId/apply',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('job_board_apply'),
+    asyncRoute(async (request, response) => {
+      const parsed = submitJobApplicationSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const application = await submitJobApplication(
+          request.user!.id,
+          String(request.params.postingId),
+          parsed.data,
+          auditActor(request),
+        );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: application.institutionId,
+          category: 'jobs',
+          title: 'Job application submitted',
+          body: 'Your application has been recorded and is awaiting review.',
+          targetTab: 'jobs',
+        });
+        if (application.institutionId) {
+          await tryCreateNotification({
+            userId: application.institutionId,
+            institutionId: application.institutionId,
+            category: 'jobs',
+            title: 'New job application received',
+            body: 'An eligible learner submitted an application to one of your job postings.',
+            targetTab: 'jobs',
+          });
+        }
+        response.status(201).json({ application });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/job-applications',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('job_applications_list'),
+    asyncRoute(async (request, response) => {
+      const applications = await listLearnerJobApplications(request.user!.id);
+      response.json({ applications });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/job-applications/:applicationId/withdraw',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('job_application_withdraw'),
+    asyncRoute(async (request, response) => {
+      try {
+        const application = await withdrawJobApplication(
+          request.user!.id,
+          String(request.params.applicationId),
+          auditActor(request),
+        );
+        response.json({ application });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Institution Placement Cell (Institution surface, center role, tenant-scoped)
+  router.get(
+    '/center/balatalent/jobs',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const postings = await listManagedJobPostings(centerScope(request));
+      response.json({ postings });
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/jobs',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createJobPostingSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const posting = await createManagedJobPosting(
+          centerScope(request),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ posting });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/center/balatalent/jobs/:postingId',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateJobPostingSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const posting = await updateManagedJobPosting(
+          centerScope(request),
+          String(request.params.postingId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ posting });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/jobs/:postingId/status',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = transitionJobPostingStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const posting = await transitionManagedJobPostingStatus(
+          centerScope(request),
+          String(request.params.postingId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ posting });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/jobs/:postingId/applications',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      try {
+        const applications = await listPostingApplications(
+          centerScope(request),
+          String(request.params.postingId),
+        );
+        response.json({ applications });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/jobs/:postingId/applications/:applicationId/review',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = reviewJobApplicationSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const application = await reviewPostingApplication(
+          centerScope(request),
+          String(request.params.postingId),
+          String(request.params.applicationId),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        await tryCreateNotification({
+          userId: application.userId,
+          institutionId: application.institutionId,
+          category: 'jobs',
+          title: 'Application status updated',
+          body: `Your job application is now marked as ${application.status.replace(/_/g, ' ')}.`,
+          targetTab: 'jobs',
+        });
+        response.json({ application });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Super Admin Platform Placement Board (Admin surface, requireSuperAdmin)
+  router.get(
+    '/admin/balatalent/jobs',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const postings = await listManagedJobPostings(platformScope());
+      response.json({ postings });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/jobs',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createJobPostingSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const posting = await createManagedJobPosting(
+          platformScope(),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ posting });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/admin/balatalent/jobs/:postingId',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = updateJobPostingSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const posting = await updateManagedJobPosting(
+          platformScope(),
+          String(request.params.postingId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ posting });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/jobs/:postingId/status',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = transitionJobPostingStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const posting = await transitionManagedJobPostingStatus(
+          platformScope(),
+          String(request.params.postingId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ posting });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/jobs/:postingId/applications',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      try {
+        const applications = await listPostingApplications(
+          platformScope(),
+          String(request.params.postingId),
+        );
+        response.json({ applications });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/jobs/:postingId/applications/:applicationId/review',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = reviewJobApplicationSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const application = await reviewPostingApplication(
+          platformScope(),
+          String(request.params.postingId),
+          String(request.params.applicationId),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        await tryCreateNotification({
+          userId: application.userId,
+          institutionId: application.institutionId,
+          category: 'jobs',
+          title: 'Application status updated',
+          body: `Your job application is now marked as ${application.status.replace(/_/g, ' ')}.`,
+          targetTab: 'jobs',
+        });
+        response.json({ application });
+      } catch (error) {
+        if (!handleJobsBoardError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 016: CBT / MCQ Skill Assessment Bridge (Exam, Institution & Admin)
+  // ---------------------------------------------------------------------------
+  const handleAssessmentBridgeError = (response: Response, error: unknown): boolean => {
+    if (error instanceof AssessmentBridgeError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  // Learner (Exam surface — always unlocked regardless of age_band, ADR-002)
+  router.get(
+    '/balatalent/assessments',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const assessments = await listPublishedSkillAssessments(request.user!.id);
+      response.json({ assessments });
+    }),
+  );
+
+  router.post(
+    '/balatalent/assessments/:assessmentId/claim-verification',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await claimSkillVerificationFromAttempt(
+          request.user!.id,
+          String(request.params.assessmentId),
+          auditActor(request),
+        );
+        if (!result.alreadyVerified) {
+          const badgeTitle = result.verification.skillName || result.verification.assessmentTitle || result.verification.examCode;
+          await tryCreateNotification({
+            userId: request.user!.id,
+            institutionId: result.verification.institutionId,
+            category: 'assessment',
+            title: 'Skill verification earned',
+            body: `You verified "${badgeTitle}" with a score of ${result.verification.scorePct}%.`,
+            targetTab: 'assessments',
+          });
+        }
+        response.status(result.alreadyVerified ? 200 : 201).json(result);
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/skill-verifications',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const verifications = await listLearnerSkillVerifications(request.user!.id);
+      response.json({ verifications });
+    }),
+  );
+
+  // Institution (Institution surface, center role, tenant-scoped)
+  router.get(
+    '/center/balatalent/assessments',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const assessments = await listManagedSkillAssessments(centerScope(request));
+      response.json({ assessments });
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/assessments',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = createSkillAssessmentSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const assessment = await createManagedSkillAssessment(
+          centerScope(request),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ assessment });
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/center/balatalent/assessments/:assessmentId',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateSkillAssessmentSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const assessment = await updateManagedSkillAssessment(
+          centerScope(request),
+          String(request.params.assessmentId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ assessment });
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/assessments/:assessmentId/status',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = transitionSkillAssessmentStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const assessment = await transitionManagedSkillAssessmentStatus(
+          centerScope(request),
+          String(request.params.assessmentId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ assessment });
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Super Admin (Admin surface, requireSuperAdmin)
+  router.get(
+    '/admin/balatalent/assessments',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const assessments = await listManagedSkillAssessments(platformScope());
+      response.json({ assessments });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/assessments',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createSkillAssessmentSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const assessment = await createManagedSkillAssessment(
+          platformScope(),
+          parsed.data,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ assessment });
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/admin/balatalent/assessments/:assessmentId',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = updateSkillAssessmentSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const assessment = await updateManagedSkillAssessment(
+          platformScope(),
+          String(request.params.assessmentId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ assessment });
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/assessments/:assessmentId/status',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = transitionSkillAssessmentStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const assessment = await transitionManagedSkillAssessmentStatus(
+          platformScope(),
+          String(request.params.assessmentId),
+          parsed.data.status,
+          auditActor(request),
+        );
+        response.json({ assessment });
+      } catch (error) {
+        if (!handleAssessmentBridgeError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 018: Verified Skill Portfolio & Public Credential Verification (ADR-002)
+  // ---------------------------------------------------------------------------
+  const handlePortfolioError = (response: Response, error: unknown): boolean => {
+    if (error instanceof PortfolioError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  // Personal portfolio project tracking (Exam surface — always unlocked regardless of age_band)
+  router.get(
+    '/balatalent/me/portfolio/projects',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const projects = await listLearnerPortfolioProjects(request.user!.id);
+      response.json({ projects });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/portfolio/projects',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createPortfolioProjectSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const project = await createPortfolioProject(request.user!.id, parsed.data, auditActor(request));
+        response.status(201).json({ project });
+      } catch (error) {
+        if (!handlePortfolioError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/balatalent/me/portfolio/projects/:projectId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = updatePortfolioProjectSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const project = await updatePortfolioProject(
+          request.user!.id,
+          String(request.params.projectId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ project });
+      } catch (error) {
+        if (!handlePortfolioError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/portfolio/projects/:projectId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const project = await archivePortfolioProject(
+          request.user!.id,
+          String(request.params.projectId),
+          auditActor(request),
+        );
+        response.json({ project });
+      } catch (error) {
+        if (!handlePortfolioError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Public credential verification tokens (Exam surface — creation strictly 18+ adult & public visibility)
+  router.get(
+    '/balatalent/me/credential-tokens',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const tokens = await listLearnerCredentialTokens(request.user!.id);
+      response.json({ tokens });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/credential-tokens',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createCredentialTokenSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const token = await createCredentialToken(request.user!.id, parsed.data, auditActor(request));
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: token.institutionId,
+          category: 'portfolio',
+          title: 'Credential share link created',
+          body: `Your verification link "${token.label}" is now active.`,
+          targetTab: 'portfolio',
+        });
+        response.status(201).json({ token });
+      } catch (error) {
+        if (!handlePortfolioError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/credential-tokens/:tokenId/revoke',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const token = await revokeCredentialToken(
+          request.user!.id,
+          String(request.params.tokenId),
+          auditActor(request),
+        );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: token.institutionId,
+          category: 'portfolio',
+          title: 'Credential share link revoked',
+          body: `Your verification link "${token.label}" has been revoked and can no longer be verified publicly.`,
+          targetTab: 'portfolio',
+        });
+        response.json({ token });
+      } catch (error) {
+        if (!handlePortfolioError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Anonymous public credential verification (marketing & exam surfaces, zero PII, live ADR-002 re-check)
+  router.get(
+    '/balatalent/public/credentials/:credentialCode',
+    asyncRoute(async (request, response) => {
+      try {
+        const credential = await verifyPublicCredentialByCode(String(request.params.credentialCode));
+        response.json({ credential });
+      } catch (error) {
+        if (!handlePortfolioError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 020: Learner Progress & Institutional Readiness Analytics (Zero-PII)
+  // ---------------------------------------------------------------------------
+  router.get(
+    '/balatalent/me/analytics/summary',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const summary = await getLearnerAnalyticsSummary(request.user!.id);
+      response.json({ summary });
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/analytics/summary/export',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const summary = await getLearnerAnalyticsSummary(request.user!.id);
+      const json = formatLearnerAnalyticsExportJson(summary);
+      response.setHeader('Content-Type', 'application/json; charset=utf-8');
+      response.setHeader('Content-Disposition', 'attachment; filename="balatalent-readiness-summary.json"');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.send(json);
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/analytics/overview',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const overview = await getReadinessAnalyticsOverview({
+        kind: 'institution',
+        institutionId: request.user!.id,
+      });
+      response.json({ overview });
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/analytics/overview/export',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const overview = await getReadinessAnalyticsOverview({
+        kind: 'institution',
+        institutionId: request.user!.id,
+      });
+      const csv = formatReadinessOverviewCsv(overview);
+      response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      response.setHeader('Content-Disposition', 'attachment; filename="balatalent-readiness-institution.csv"');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.send(csv);
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/analytics/overview',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const overview = await getReadinessAnalyticsOverview({ kind: 'platform' });
+      response.json({ overview });
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/analytics/overview/export',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const overview = await getReadinessAnalyticsOverview({ kind: 'platform' });
+      const csv = formatReadinessOverviewCsv(overview);
+      response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      response.setHeader('Content-Disposition', 'attachment; filename="balatalent-readiness-platform.csv"');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.send(csv);
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 028: Learner & Institution Notifications Foundation
+  // ---------------------------------------------------------------------------
+  const handleNotificationError = (response: Response, error: unknown): boolean => {
+    if (error instanceof NotificationError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  // Learner notifications (Exam surface — own account only)
+  router.get(
+    '/balatalent/me/notifications',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const result = await listUserNotifications(request.user!.id, request.query.limit);
+      response.json(result);
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/notifications/unread-summary',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const summary = await getUnreadNotificationSummary(request.user!.id);
+      response.json({ summary });
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/notifications/preferences',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const preferences = await getUserNotificationPreferences(request.user!.id);
+      response.json({ preferences });
+    }),
+  );
+
+  router.put(
+    '/balatalent/me/notifications/preferences',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const preferences = await updateUserNotificationPreferences(
+          request.user!.id,
+          request.body,
+          auditActor(request),
+        );
+        response.json({ preferences });
+      } catch (error) {
+        if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/notifications/read-all',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const result = await markAllNotificationsRead(request.user!.id, auditActor(request));
+      response.json(result);
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/notifications/:notificationId/read',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await markNotificationRead(
+          request.user!.id,
+          String(request.params.notificationId),
+          auditActor(request),
+        );
+        response.json(result);
+      } catch (error) {
+        if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // Institution notifications (Institution surface — own account only)
+  router.get(
+    '/center/balatalent/notifications',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const result = await listUserNotifications(request.user!.id, request.query.limit);
+      response.json(result);
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/notifications/unread-summary',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const summary = await getUnreadNotificationSummary(request.user!.id);
+      response.json({ summary });
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/notifications/preferences',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const preferences = await getUserNotificationPreferences(request.user!.id);
+      response.json({ preferences });
+    }),
+  );
+
+  router.put(
+    '/center/balatalent/notifications/preferences',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      try {
+        const preferences = await updateUserNotificationPreferences(
+          request.user!.id,
+          request.body,
+          auditActor(request),
+        );
+        response.json({ preferences });
+      } catch (error) {
+        if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/notifications/read-all',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const result = await markAllNotificationsRead(request.user!.id, auditActor(request));
+      response.json(result);
+    }),
+  );
+
+  router.post(
+    '/center/balatalent/notifications/:notificationId/read',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await markNotificationRead(
+          request.user!.id,
+          String(request.params.notificationId),
+          auditActor(request),
+        );
+        response.json(result);
+      } catch (error) {
+        if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 036: Platform Admin Notification Broadcast Drafts (Super Admin only)
+  // ---------------------------------------------------------------------------
+  router.get(
+    '/admin/balatalent/notifications/broadcasts',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const broadcasts = await listBroadcastDrafts(request.query.limit);
+      response.json({ broadcasts });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/notifications/broadcasts',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      try {
+        const broadcast = await createBroadcastDraft(
+          request.body,
+          request.user!.id,
+          auditActor(request),
+        );
+        response.status(201).json({ broadcast });
+      } catch (error) {
+        if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/notifications/broadcasts/:broadcastId/status',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      try {
+        const broadcast = await transitionBroadcastDraftStatus(
+          String(request.params.broadcastId),
+          request.body?.status,
+          auditActor(request),
+        );
+        response.json({ broadcast });
+      } catch (error) {
+        if (!handleNotificationError(response, error)) throw error;
+      }
+    }),
+  );
+
+  return router;
+}

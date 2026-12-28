@@ -108,6 +108,7 @@ import { createNgoSocialManagerRouter } from './ngoSocialManager.js';
 import { createNgoETestRouter } from './ngoETest.js';
 import { createNgoAiMentorRouter } from './ngoAiMentor.js';
 import { createNgoRevenueAdsRouter } from './ngoRevenueAds.js';
+import { createBalaTalentRouter } from './balatalent/router.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -4446,6 +4447,7 @@ app.use('/api', createNgoSocialManagerRouter());
 app.use('/api', createNgoETestRouter());
 app.use('/api', createNgoAiMentorRouter());
 app.use('/api', createNgoRevenueAdsRouter());
+app.use('/api', createBalaTalentRouter());
 const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
 
 function escapeHtmlMeta(value: string): string {
