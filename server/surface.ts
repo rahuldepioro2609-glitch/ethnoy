@@ -1678,6 +1678,20 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/balatalent/drives'),
   institution('POST', '/api/center/balatalent/drives/:driveId/status'),
   institution('POST', '/api/center/balatalent/drives/:driveId/slots'),
+  // Enterprise White-Label LMS Student Portal (server/whiteLabelLms/router.ts).
+  entry('GET', '/api/public/portal/:slug/bootstrap', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/student/portal/bootstrap', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/student/portal/dashboard', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/student/portal/banners/:bannerId/track', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/student/portal/live-classes/:sessionId/reminder', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/student/portal/search', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/student/portal/notifications/mark-all-read', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/student/portal/rewards', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/student/portal/rewards/redeem-coupon', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  institution('GET', '/api/institution/portal/branding'),
+  institution('PATCH', '/api/institution/portal/branding'),
+  institution('GET', '/api/institution/portal/banners'),
+  institution('POST', '/api/institution/portal/banners'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */
@@ -1685,10 +1699,10 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam', '/balatalent/verify']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio', '/balatalent/app', '/balatalent/verify']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/portal', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam', '/balatalent/verify']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio', '/portal', '/balatalent/app', '/balatalent/verify']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
-  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio', '/balatalent/center-authoring']),
+  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio', '/portal', '/balatalent/center-authoring']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff', '/balatalent/admin-authoring']),
 });
 
@@ -1810,6 +1824,7 @@ export function decideRequest(surface: unknown, method: unknown, target: unknown
     || (surface !== 'admin' && /^\/mcq-studio\/channel\/[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/i.test(shellPath))
     || (surface !== 'admin' && /^\/mcq-studio\/[a-z0-9-]+\/(?:t-[a-z0-9-]+|[a-z0-9-]+-[a-f0-9]{6})$/i.test(shellPath))
     || (surface !== 'admin' && /^\/(?!(?:i|ngo|products|login|dashboard|sign-out|api)\/)[a-z0-9-]+\/t-[a-z0-9-]+$/i.test(shellPath))
+    || (surface !== 'admin' && /^\/portal(?:\/[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])?)?\/?$/i.test(shellPath))
   ) {
     return { outcome: 'allow', status: 200, category: 'spa_shell', auth: 'anonymous' };
   }

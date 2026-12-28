@@ -28,6 +28,7 @@ const StaffVerifyPage = lazy(() => import('./components/StaffVerifyPage').then((
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const McqStudioPage = lazy(() => import('./modules/mcqStudio/McqStudioPage').then((m) => ({ default: m.McqStudioPage })));
+const WhiteLabelStudentPortal = lazy(() => import('./modules/whiteLabelLms/WhiteLabelStudentPortal').then((m) => ({ default: m.WhiteLabelStudentPortal })));
 const BalaTalentWorkspace = lazy(() => import('./modules/balatalent/BalaTalentWorkspace').then((m) => ({ default: m.BalaTalentWorkspace })));
 const BalaTalentAuthoringConsole = lazy(() => import('./modules/balatalent/BalaTalentAuthoringConsole').then((m) => ({ default: m.BalaTalentAuthoringConsole })));
 const PublicCredentialVerifyView = lazy(() => import('./modules/balatalent/PublicCredentialVerifyView').then((m) => ({ default: m.PublicCredentialVerifyView })));
@@ -841,6 +842,18 @@ export default function App() {
           onLogin={() => navigate('/login/candidate')}
           onNavigate={navigate}
           loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
+        />
+      </Suspense>
+    );
+  }
+
+  const portalMatch = pathname.match(/^\/portal(?:\/([a-z0-9-]+))?\/?$/i);
+  if (portalMatch) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <WhiteLabelStudentPortal
+          instituteSlug={portalMatch[1] ? decodeURIComponent(portalMatch[1]).toLowerCase() : undefined}
+          onLogout={() => void handleLogout(false)}
         />
       </Suspense>
     );
