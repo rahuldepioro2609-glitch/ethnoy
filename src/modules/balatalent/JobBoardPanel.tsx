@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Globe,
-  Info,
   Lock,
   MapPin,
   RefreshCw,
@@ -110,7 +109,6 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
 
   const [postings, setPostings] = useState<BalaTalentJobPostingWithMyApplication[]>([]);
   const [externalJobs, setExternalJobs] = useState<BalaTalentExternalJobListing[]>([]);
-  const [externalCached, setExternalCached] = useState(false);
   const [externalError, setExternalError] = useState<string | null>(null);
   const [externalLocation, setExternalLocation] = useState('');
   const [searchingExternal, setSearchingExternal] = useState(false);
@@ -207,7 +205,6 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
         ]);
         setPostings(postingsRes.postings);
         setExternalJobs(postingsRes.externalJobs ?? []);
-        setExternalCached(Boolean(postingsRes.externalCached));
         setExternalError(postingsRes.externalError ?? null);
         setExternalConnectors(postingsRes.externalConnectors);
         setApplications(appsRes.applications);
@@ -365,35 +362,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
         </div>
       </div>
 
-      {/* ADR-004 External Connectors Policy Notice */}
-      <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-neutral-300 dark:border-white/25 bg-neutral-100 dark:bg-white/10 px-4 py-3 text-xs text-black dark:text-neutral-200">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-black dark:text-white" />
-        {externalConnectors?.enabled && (externalConnectors.activeConnectors?.length ?? 0) > 0 ? (
-          <p className="leading-5">
-            <strong>
-              Internal Verified Placement Board + Live{' '}
-              {(externalConnectors.activeConnectors ?? [])
-                .map((c) => (c === 'jooble' ? 'Jooble' : 'Adzuna'))
-                .join(' & ')}{' '}
-              Jobs (18+ Only):
-            </strong>{' '}
-            Showing published institution/platform postings alongside live{' '}
-            <code className="rounded bg-black/5 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
-              {(externalConnectors.activeConnectors ?? []).join(', ')} ({(externalConnectors.country ?? 'in').toUpperCase()})
-            </code>{' '}
-            listings (cached 30 min to conserve API quota). Other external connectors remain disabled by policy.
-          </p>
-        ) : (
-          <p className="leading-5">
-            <strong>Internal Verified Placement Board (18+ Only):</strong> Showing published institution and platform
-            placement postings. External job-board connectors (
-            <code className="rounded bg-black/5 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
-              {(externalConnectors?.connectors ?? ['jooble', 'adzuna', 'greenhouse', 'lever', 'ashby']).join(', ')}
-            </code>
-            ) are currently disabled by policy — no synthetic or scraped external listings are displayed.
-          </p>
-        )}
-      </div>
+
 
       {error && (
         <div
@@ -794,23 +763,11 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
               <div className="flex flex-wrap items-center gap-2">
                 <Globe className="h-4 w-4 text-black dark:text-white" />
                 <h2 id="bt-external-jobs-heading" className="text-sm font-black text-black dark:text-white">
-                  Live Jobs via{' '}
-                  {(externalConnectors.activeConnectors ?? ['adzuna'])
-                    .map((c) => (c === 'jooble' ? 'Jooble' : 'Adzuna'))
-                    .join(' & ')}{' '}
-                  ({externalJobs.length})
+                  Live Job Openings ({externalJobs.length})
                 </h2>
-                <span className="rounded-full border border-black/25 bg-black/5 px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:border-white/30 dark:bg-white/10 dark:text-white">
-                  {(externalConnectors.country ?? 'in').toUpperCase()} Live
-                </span>
-                {externalCached && (
-                  <span className="rounded-full border border-neutral-200 bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-600 dark:border-neutral-800 dark:bg-[#141414] dark:text-neutral-400">
-                    Cached 30m
-                  </span>
-                )}
               </div>
               <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                Click Search Live Jobs to query active job boards for a specific role or city (results are cached for 30 minutes).
+                Search live openings by role or city across India.
               </p>
             </div>
 
