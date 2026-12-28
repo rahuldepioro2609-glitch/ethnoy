@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PlacementDrivesPanel } from './PlacementDrivesPanel';
 import {
   AlertCircle,
@@ -11,6 +11,7 @@ import {
   Lock,
   MapPin,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Undo2,
@@ -37,6 +38,7 @@ import {
 
 export interface JobBoardPanelProps {
   capabilities: BalaTalentCapabilities | null;
+  searchQuery?: string;
   onOpenProfileSettings: () => void;
 }
 
@@ -81,12 +83,13 @@ function canWithdrawApplication(status: JobApplicationStatus): boolean {
   return status === 'submitted' || status === 'under_review' || status === 'shortlisted';
 }
 
-export function JobBoardPanel({ capabilities, onOpenProfileSettings }: JobBoardPanelProps) {
+export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSettings }: JobBoardPanelProps) {
   const recruitmentActive = Boolean(capabilities?.recruitmentActive);
   const recruitmentEligible = Boolean(capabilities?.recruitmentEligible);
 
   const [jobTypeFilter, setJobTypeFilter] = useState<JobType | ''>('');
   const [workModeFilter, setWorkModeFilter] = useState<WorkMode | ''>('');
+  const [localSearch, setLocalSearch] = useState('');
 
   const [postings, setPostings] = useState<BalaTalentJobPostingWithMyApplication[]>([]);
   const [externalConnectors, setExternalConnectors] = useState<BalaTalentExternalConnectorStatus | null>(null);
@@ -104,6 +107,24 @@ export function JobBoardPanel({ capabilities, onOpenProfileSettings }: JobBoardP
   const [portfolioRef, setPortfolioRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+
+  const effectiveQuery = (localSearch.trim() || searchQuery.trim()).toLowerCase();
+  const filteredPostings = useMemo(() => {
+    if (!effectiveQuery) return postings;
+    return postings.filter((p) => {
+      const haystack = [
+        p.title,
+        p.organizationName,
+        p.location ?? '',
+        JOB_TYPE_LABELS[p.jobType],
+        WORK_MODE_LABELS[p.workMode],
+        ...p.requiredSkills,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(effectiveQuery);
+    });
+  }, [postings, effectiveQuery]);
 
   const loadBoard = useCallback(async () => {
     if (!recruitmentActive) return;
@@ -289,7 +310,24 @@ export function JobBoardPanel({ capabilities, onOpenProfileSettings }: JobBoardP
         aria-label="Job board filters"
         className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
       >
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-1 flex-wrap items-end gap-3">
+          <div className="min-w-[200px] flex-1">
+            <label htmlFor="bt-job-search-filter" className="block text-[11px] font-bold text-slate-600">
+              Search Jobs
+            </label>
+            <div className="relative mt-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                id="bt-job-search-filter"
+                type="search"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Role, organization, location, or skill…"
+                className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800"
+              />
+            </div>
+          </div>
+
           <div>
             <label htmlFor="bt-job-type-filter" className="block text-[11px] font-bold text-slate-600">
               Opportunity Type
@@ -344,20 +382,20 @@ export function JobBoardPanel({ capabilities, onOpenProfileSettings }: JobBoardP
       <div className="grid gap-6 lg:grid-cols-12">
         <section aria-labelledby="bt-open-postings-heading" className="space-y-3 lg:col-span-5">
           <h2 id="bt-open-postings-heading" className="text-sm font-black text-eltnoy-navy-800">
-            Published Opportunities ({postings.length})
+            Published Opportunities ({filteredPostings.length})
           </h2>
 
           {loading && postings.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
               Loading placement opportunities…
             </div>
-          ) : postings.length === 0 ? (
+          ) : filteredPostings.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
               No published postings match your current filters yet.
             </div>
           ) : (
             <ul className="space-y-3">
-              {postings.map((posting) => {
+              {filteredPostings.map((posting) => {
                 const isSelected = selectedPostingId === posting.id;
                 return (
                   <li key={posting.id}>
