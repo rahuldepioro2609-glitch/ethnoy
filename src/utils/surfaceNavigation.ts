@@ -99,6 +99,13 @@ export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   // NGO Volunteer & Staff Portals: separate login & dashboard on the exam surface.
   if (/^\/ngo\/volunteer\/?$/.test(pathname)) return 'exam';
   if (/^\/ngo\/staff\/?$/.test(pathname)) return 'exam';
+  // BalaTalent.ai Learner Workspace lives on the Exam (Student) surface.
+  if (/^\/balatalent\/app\/?$/i.test(pathname)) return 'exam';
+  // BalaTalent.ai Public Credential Verification works on marketing & exam surfaces (zero-PII).
+  if (/^\/balatalent\/verify\/?$/i.test(pathname)) return null;
+  // BalaTalent.ai Institution & Super Admin Authoring Consoles live on their respective surfaces.
+  if (/^\/balatalent\/center-authoring\/?$/i.test(pathname)) return 'institution';
+  if (/^\/balatalent\/admin-authoring\/?$/i.test(pathname)) return 'admin';
   // SM-1 Platform Staff sign-in and dashboard (src/utils/staffAccess.ts) belong to the Admin surface.
   if (/^\/(?:login|dashboard)\/platform-staff\/*$/.test(pathname)) return 'admin';
   const role = pathname.match(/^\/(?:login|dashboard)\/(candidate|center|official)(?:\/|$)/)?.[1] as PortalRole | undefined;

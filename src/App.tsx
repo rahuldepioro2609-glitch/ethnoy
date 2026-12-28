@@ -28,6 +28,9 @@ const StaffVerifyPage = lazy(() => import('./components/StaffVerifyPage').then((
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const McqStudioPage = lazy(() => import('./modules/mcqStudio/McqStudioPage').then((m) => ({ default: m.McqStudioPage })));
+const BalaTalentWorkspace = lazy(() => import('./modules/balatalent/BalaTalentWorkspace').then((m) => ({ default: m.BalaTalentWorkspace })));
+const BalaTalentAuthoringConsole = lazy(() => import('./modules/balatalent/BalaTalentAuthoringConsole').then((m) => ({ default: m.BalaTalentAuthoringConsole })));
+const PublicCredentialVerifyView = lazy(() => import('./modules/balatalent/PublicCredentialVerifyView').then((m) => ({ default: m.PublicCredentialVerifyView })));
 const PrivateTestPortalPage = lazy(() => import('./modules/mcqStudio/PrivateTestPortalPage').then((m) => ({ default: m.PrivateTestPortalPage })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
 const RoleDashboard = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleDashboard })));
@@ -762,6 +765,67 @@ export default function App() {
           onHome={() => navigate('/', { replace: true })}
           onEnquiry={() => navigate('/visitor-enquiry')}
           onInstituteLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/balatalent\/app\/?$/i.test(pathname)) {
+    if (navigationPlan?.action === 'redirect' || (!surfaceHostnames && !surfaceRoutingFailed)) {
+      return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
+    }
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <BalaTalentWorkspace
+          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
+          authLoading={authLoading}
+          onHome={() => navigate('/', { replace: true })}
+          onCandidateLogin={() => navigate('/login/candidate')}
+          onOpenDashboard={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/balatalent\/center-authoring\/?$/i.test(pathname)) {
+    if (navigationPlan?.action === 'redirect' || (!surfaceHostnames && !surfaceRoutingFailed)) {
+      return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
+    }
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <BalaTalentAuthoringConsole
+          mode="institution"
+          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id, isSuperAdmin: loggedInUser.isSuperAdmin } : null}
+          authLoading={authLoading}
+          onHome={() => navigate('/', { replace: true })}
+          onLogin={() => navigate('/login/center')}
+          onOpenDashboard={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/center')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/balatalent\/admin-authoring\/?$/i.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <BalaTalentAuthoringConsole
+          mode="admin"
+          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id, isSuperAdmin: loggedInUser.isSuperAdmin } : null}
+          authLoading={authLoading}
+          onHome={() => navigate('/', { replace: true })}
+          onLogin={() => navigate('/login/official')}
+          onOpenDashboard={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/official')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/balatalent\/verify\/?$/i.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <PublicCredentialVerifyView
+          initialCode={new URLSearchParams(window.location.search).get('code') ?? ''}
+          onHome={() => navigate('/', { replace: true })}
         />
       </Suspense>
     );
