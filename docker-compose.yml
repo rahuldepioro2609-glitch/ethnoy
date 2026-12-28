@@ -118,6 +118,9 @@ services:
       # Verification emails leave only through the TLS passthrough proxy (service resend_egress).
       RESEND_EGRESS_ADDRESS: resend-egress:8443
       AUTH_OTP_HMAC_KEY_FILE: /run/secrets/auth_otp_hmac_key
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-}
+      GOOGLE_OAUTH_CLIENT_SECRET_FILE: /run/secrets/google_oauth_client_secret
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:-}
@@ -145,6 +148,7 @@ services:
       - ${TWILIO_VERIFY_API_KEY_SECRET_FILE:-/dev/null}:/run/secrets/twilio_verify_api_key_secret:ro
       - ${RESEND_API_KEY_FILE:-/dev/null}:/run/secrets/resend_api_key:ro
       - ${AUTH_OTP_HMAC_KEY_FILE:-/dev/null}:/run/secrets/auth_otp_hmac_key:ro
+      - ${GOOGLE_OAUTH_CLIENT_SECRET_FILE:-/dev/null}:/run/secrets/google_oauth_client_secret:ro
       - institution_documents:/var/lib/eltnoy/documents
     networks:
       public_app:
