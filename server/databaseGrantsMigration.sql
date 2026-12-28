@@ -484,7 +484,7 @@ BEGIN
     IF privs[i] !~ '^(SELECT|INSERT|UPDATE|DELETE)(, (SELECT|INSERT|UPDATE|DELETE))*$' THEN
       RAISE EXCEPTION 'manifest privileges for % must be drawn from SELECT, INSERT, UPDATE (DELETE only on student_registration_claims): %', tbls[i], privs[i];
     END IF;
-    IF privs[i] ~ 'DELETE' AND tbls[i] NOT IN ('student_registration_claims', 'mcq_studio_question_folders', 'mcq_studio_bank_questions', 'mcq_studio_pdf_mart', 'mcq_studio_mart_folders', 'mcq_studio_mart_folder_tests') THEN
+    IF privs[i] ~ 'DELETE' AND tbls[i] NOT IN ('student_registration_claims', 'mcq_studio_question_folders', 'mcq_studio_bank_questions', 'mcq_studio_pdf_mart', 'mcq_studio_mart_folders', 'mcq_studio_mart_folder_tests', 'mcq_recording_batches') THEN
       RAISE EXCEPTION 'DELETE may be granted only on approved tables, not on %', tbls[i];
     END IF;
     EXECUTE format('GRANT %s ON TABLE public.%I TO eltnoy_app', privs[i], tbls[i]);
