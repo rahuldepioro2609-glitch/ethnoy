@@ -242,7 +242,9 @@ export const SchoolSiteTemplate: React.FC<{
 
   const admitCardHref = candidateUrl(candidatePortal, { service: 'admit-card', site: siteSlug });
   const checkResultHref = candidateUrl(candidatePortal, { service: 'results', site: siteSlug });
-  const studentPortalHref = candidateUrl(candidatePortal, { site: siteSlug });
+  const studentPortalHref = siteSlug
+    ? `/portal/${encodeURIComponent(siteSlug)}?template=school`
+    : '/portal?template=school';
 
   const heroImageSrc = data.media.banner ? mediaUrl(data.media.banner) : '/assets/eltnoy-hero-campus.jpg';
 

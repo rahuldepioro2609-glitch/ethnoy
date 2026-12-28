@@ -851,10 +851,13 @@ export default function App() {
   const portalMatch = pathname.match(/^\/portal(?:\/([a-z0-9-]+))?\/?$/i);
   if (portalMatch) {
     const portalSlug = portalMatch[1] ? decodeURIComponent(portalMatch[1]).toLowerCase() : undefined;
+    const rawTemplate = new URLSearchParams(window.location.search).get('template')?.trim().toLowerCase();
+    const portalTemplateMode = rawTemplate === 'school' || rawTemplate === 'academy' ? rawTemplate : undefined;
     return (
       <Suspense fallback={RouteLoadingFallback}>
         <WhiteLabelStudentPortal
           instituteSlug={portalSlug}
+          templateMode={portalTemplateMode}
           onLogout={() => void handleLogout(false)}
           onOpenExternalModule={(moduleKey) => {
             const channelQuery = portalSlug ? `&channel=${encodeURIComponent(portalSlug)}` : '';

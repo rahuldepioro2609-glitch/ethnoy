@@ -52,6 +52,8 @@ import { RewardsWalletView } from './RewardsWalletView';
 export interface WhiteLabelStudentPortalProps {
   /** Initial slug when resolving a specific institute portal before auth. */
   instituteSlug?: string;
+  /** Portal template presentation tailored for School or Academy institutions. */
+  templateMode?: 'school' | 'academy';
   /** Optional logout handler from parent auth shell. */
   onLogout?: () => void;
   /** Optional navigation hook for integrating existing Live MCQ / PDF / Test modules. */
@@ -117,6 +119,7 @@ function formatRelativeTime(iso: string): string {
 
 export const WhiteLabelStudentPortal: React.FC<WhiteLabelStudentPortalProps> = ({
   instituteSlug,
+  templateMode,
   onLogout,
   onOpenExternalModule,
 }) => {
@@ -354,7 +357,18 @@ export const WhiteLabelStudentPortal: React.FC<WhiteLabelStudentPortalProps> = (
     );
   }
 
-  const instituteName = branding?.instituteName || 'Student Academy';
+  const urlTemplateParam = typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('template')?.trim().toLowerCase()
+    : null;
+  const resolvedInstituteLabel = `${branding?.instituteName ?? ''} ${branding?.slug ?? ''} ${instituteSlug ?? ''}`.toLowerCase();
+  const activeTemplateMode: 'school' | 'academy' = templateMode
+    ?? (urlTemplateParam === 'school' || urlTemplateParam === 'academy'
+      ? urlTemplateParam
+      : resolvedInstituteLabel.includes('school')
+        ? 'school'
+        : 'academy');
+  const isSchoolTemplate = activeTemplateMode === 'school';
+  const instituteName = branding?.instituteName || (isSchoolTemplate ? 'Student School Portal' : 'Student Academy');
   const progress = dashboard?.learningProgress ?? {
     completed: 0,
     inProgress: 0,
@@ -407,7 +421,7 @@ export const WhiteLabelStudentPortal: React.FC<WhiteLabelStudentPortalProps> = (
                   {instituteName}
                 </div>
                 <div className="truncate text-[11px] text-blue-200">
-                  {branding?.tagline || 'Learn · Practice · Achieve'}
+                  {branding?.tagline || (isSchoolTemplate ? 'Academic Portal · Classes & LMS' : 'Learn · Practice · Achieve')}
                 </div>
               </div>
             )}
@@ -689,20 +703,30 @@ export const WhiteLabelStudentPortal: React.FC<WhiteLabelStudentPortalProps> = (
                     }
                     touchStartXRef.current = null;
                   }}
-                  className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#071B50] via-[#0B3B8C] to-[#1D4ED8] p-6 text-white shadow-sm xl:col-span-8 lg:p-8"
+                  className={`relative overflow-hidden rounded-2xl p-6 text-white shadow-sm xl:col-span-8 lg:p-8 ${
+                    isSchoolTemplate
+                      ? 'bg-gradient-to-r from-[#0F1F44] via-[#1E3A6E] to-[#8B1E3F]'
+                      : 'bg-gradient-to-r from-[#071B50] via-[#0B3B8C] to-[#1D4ED8]'
+                  }`}
                 >
                   <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                     <div className="max-w-lg space-y-3">
-                      <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
-                        <GraduationCap className="h-4 w-4 text-[var(--wl-accent)]" />
-                        {instituteName}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
+                          <GraduationCap className="h-4 w-4 text-[var(--wl-accent)]" />
+                          {instituteName}
+                        </div>
+                        <span className="inline-flex items-center rounded-full border border-white/25 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                          {isSchoolTemplate ? 'School Portal' : 'Academy Portal'}
+                        </span>
                       </div>
                       <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">
                         {currentBanner?.title || `Welcome to ${instituteName}`}
                       </h1>
                       <p className="text-sm text-blue-100">
-                        {currentBanner?.subtitle ||
-                          'Access live classes, mock test series, study materials, PDF library, and verified certificates.'}
+                        {currentBanner?.subtitle || (isSchoolTemplate
+                          ? 'Access school classes, timetable, syllabus, report cards, digital library, and verified certificates.'
+                          : 'Access live classes, mock test series, study materials, PDF library, and verified certificates.')}
                       </p>
                       {(currentBanner?.highlights?.length ?? 0) > 0 && (
                         <div className="flex flex-wrap gap-2">
