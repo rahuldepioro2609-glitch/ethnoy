@@ -106,6 +106,10 @@ export const MIGRATION_FILES = [
   'balatalentGoogleAuthMigration.sql',
   // BalaTalent.ai Phase 5 DB-backed learner tasks checklist (1 table).
   'balatalentLearnerTasksMigration.sql',
+  // BalaTalent.ai Career Intelligence Phase 03 (onboarding, private resume vault, skills, AI roles, opportunities, recruiter).
+  'balatalentCareerIntelligenceMigration.sql',
+  'balatalentOpportunitiesMigration.sql',
+  'balatalentRecruiterMigration.sql',
   // Enterprise White-Label LMS Student Portal (16 additive soft-delete tables).
   'whiteLabelLmsMigration.sql',
   'databaseGrantsMigration.sql',

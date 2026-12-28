@@ -2,39 +2,57 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PlacementDrivesPanel } from './PlacementDrivesPanel';
 import {
   AlertCircle,
+  Archive,
   Bookmark,
   Briefcase,
   Building2,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Globe,
+  Layers,
   Lock,
   MapPin,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Undo2,
 } from 'lucide-react';
 import {
+  BOOKMARK_STAGES,
   JOB_TYPES,
+  NORMALIZED_OPPORTUNITY_TYPES,
+  OPPORTUNITY_PROVIDERS,
   WORK_MODES,
+  archiveOpportunityBookmark,
+  fetchCandidateBookmarks,
   fetchJobPostingDetail,
   fetchJobPostings,
   fetchLearnerJobApplications,
+  fetchPersonalizedOpportunitiesFeed,
   formatBalaTalentError,
   submitJobApplication,
+  upsertOpportunityBookmark,
   withdrawJobApplication,
   type BalaTalentCapabilities,
-  type BalaTalentExternalConnectorStatus,
-  type BalaTalentExternalJobListing,
   type BalaTalentJobApplication,
   type BalaTalentJobPosting,
   type BalaTalentJobPostingWithMyApplication,
   type BalaTalentLearnerJobApplication,
+  type BookmarkStage,
   type JobApplicationStatus,
   type JobType,
+  type MatchScoreBreakdown,
+  type MatchedOpportunityItem,
+  type NormalizedOpportunityType,
+  type OpportunityBookmarkRecord,
+  type OpportunityProvider,
+  type OpportunityProviderStatus,
   type WorkMode,
 } from './api';
 
@@ -44,9 +62,9 @@ export interface JobBoardPanelProps {
   onOpenProfileSettings: () => void;
 }
 
-type JobStatusFilter = 'all' | 'saved' | 'applied' | 'not_applied';
-
-const SAVED_JOBS_KEY = 'balatalent:saved_jobs_v1';
+type BoardView = 'feed' | 'tracker' | 'internal' | 'applications';
+type FeedSourceFilter = 'all' | 'internal' | 'external';
+type InternalStatusFilter = 'all' | 'applied' | 'not_applied';
 
 const JOB_TYPE_LABELS: Record<JobType, string> = {
   full_time: 'Full-Time',
@@ -55,10 +73,37 @@ const JOB_TYPE_LABELS: Record<JobType, string> = {
   contract: 'Contract',
 };
 
+const OPPORTUNITY_TYPE_LABELS: Record<NormalizedOpportunityType, string> = {
+  full_time: 'Full-Time',
+  part_time: 'Part-Time',
+  internship: 'Internship',
+  apprenticeship: 'Apprenticeship',
+  contract: 'Contract',
+  freelance: 'Freelance',
+};
+
 const WORK_MODE_LABELS: Record<WorkMode, string> = {
   onsite: 'On-Site',
   remote: 'Remote',
   hybrid: 'Hybrid',
+};
+
+const PROVIDER_LABELS: Record<'internal' | OpportunityProvider, string> = {
+  internal: 'Internal Placement',
+  adzuna: 'Adzuna',
+  jooble: 'Jooble',
+  greenhouse: 'Greenhouse',
+  lever: 'Lever',
+  remotive: 'Remotive',
+};
+
+const BOOKMARK_STAGE_LABELS: Record<BookmarkStage, string> = {
+  saved: 'Saved',
+  applied: 'Applied',
+  interviewing: 'Interviewing',
+  offer: 'Offer',
+  rejected: 'Rejected',
+  dismissed: 'Dismissed',
 };
 
 const APP_STATUS_BADGE: Record<JobApplicationStatus, string> = {
@@ -66,9 +111,32 @@ const APP_STATUS_BADGE: Record<JobApplicationStatus, string> = {
   under_review: 'bg-neutral-100 text-black border-neutral-300 dark:bg-neutral-900 dark:text-white dark:border-neutral-700',
   shortlisted: 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white',
   offered: 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white',
-  rejected: 'bg-rose-500/15 text-rose-700 border-rose-500/30 dark:text-rose-300',
-  withdrawn: 'bg-slate-500/15 text-slate-700 border-slate-500/30 dark:text-slate-300',
+  rejected: 'bg-neutral-200 text-neutral-700 border-neutral-400 dark:bg-neutral-800 dark:text-neutral-300 dark:border-neutral-600',
+  withdrawn: 'bg-neutral-100 text-neutral-600 border-neutral-300 dark:bg-neutral-900 dark:text-neutral-400 dark:border-neutral-700',
 };
+
+const BREAKDOWN_FACTORS: ReadonlyArray<{
+  key: keyof Pick<
+    MatchScoreBreakdown,
+    | 'skillOverlapScore'
+    | 'roleAlignmentScore'
+    | 'opportunityTypeScore'
+    | 'workModeLocationScore'
+    | 'experienceFitScore'
+    | 'compensationScore'
+    | 'freshnessQualityScore'
+  >;
+  label: string;
+  max: number;
+}> = [
+  { key: 'skillOverlapScore', label: 'Skill Overlap', max: 35 },
+  { key: 'roleAlignmentScore', label: 'Role & Domain Alignment', max: 20 },
+  { key: 'opportunityTypeScore', label: 'Opportunity Type Fit', max: 15 },
+  { key: 'workModeLocationScore', label: 'Work Mode & Location', max: 10 },
+  { key: 'experienceFitScore', label: 'Experience Level Fit', max: 8 },
+  { key: 'compensationScore', label: 'Compensation Alignment', max: 7 },
+  { key: 'freshnessQualityScore', label: 'Freshness & Source Quality', max: 5 },
+];
 
 function formatLabel(value: string): string {
   return value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -93,30 +161,41 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
   const recruitmentActive = Boolean(capabilities?.recruitmentActive);
   const recruitmentEligible = Boolean(capabilities?.recruitmentEligible);
 
+  const [activeView, setActiveView] = useState<BoardView>('feed');
+
+  // Shared error / notice banners
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Phase 08: Personalized Matched Feed state
+  const [feedSearch, setFeedSearch] = useState('');
+  const [feedSourceFilter, setFeedSourceFilter] = useState<FeedSourceFilter>('all');
+  const [feedProviderFilter, setFeedProviderFilter] = useState<OpportunityProvider | ''>('');
+  const [feedTypeFilter, setFeedTypeFilter] = useState<NormalizedOpportunityType | ''>('');
+  const [feedWorkModeFilter, setFeedWorkModeFilter] = useState<WorkMode | ''>('');
+  const [feedMinScore, setFeedMinScore] = useState<number>(0);
+  const [feedItems, setFeedItems] = useState<MatchedOpportunityItem[]>([]);
+  const [feedTotalCount, setFeedTotalCount] = useState(0);
+  const [providers, setProviders] = useState<OpportunityProviderStatus[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState(false);
+  const [expandedBreakdownIds, setExpandedBreakdownIds] = useState<Record<string, boolean>>({});
+  const [savingBookmarkKey, setSavingBookmarkKey] = useState<string | null>(null);
+
+  // Phase 08: DB-Backed Saved & Tracked Bookmarks state
+  const [bookmarks, setBookmarks] = useState<OpportunityBookmarkRecord[]>([]);
+  const [trackerStageFilter, setTrackerStageFilter] = useState<BookmarkStage | 'all'>('all');
+  const [editingNotes, setEditingNotes] = useState<Record<string, string>>({});
+  const [savingTrackerId, setSavingTrackerId] = useState<string | null>(null);
+  const [archivingBookmarkId, setArchivingBookmarkId] = useState<string | null>(null);
+
+  // Internal Placement Board & Applications state
   const [jobTypeFilter, setJobTypeFilter] = useState<JobType | ''>('');
   const [workModeFilter, setWorkModeFilter] = useState<WorkMode | ''>('');
   const [localSearch, setLocalSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<JobStatusFilter>('all');
-  const [savedJobIds, setSavedJobIds] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(SAVED_JOBS_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-    } catch {
-      return [];
-    }
-  });
-
+  const [internalStatusFilter, setInternalStatusFilter] = useState<InternalStatusFilter>('all');
   const [postings, setPostings] = useState<BalaTalentJobPostingWithMyApplication[]>([]);
-  const [externalJobs, setExternalJobs] = useState<BalaTalentExternalJobListing[]>([]);
-  const [externalError, setExternalError] = useState<string | null>(null);
-  const [externalLocation, setExternalLocation] = useState('');
-  const [searchingExternal, setSearchingExternal] = useState(false);
-  const [externalConnectors, setExternalConnectors] = useState<BalaTalentExternalConnectorStatus | null>(null);
   const [applications, setApplications] = useState<BalaTalentLearnerJobApplication[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadingInternal, setLoadingInternal] = useState(false);
 
   const [selectedPostingId, setSelectedPostingId] = useState<string | null>(null);
   const [detailPosting, setDetailPosting] = useState<BalaTalentJobPosting | null>(null);
@@ -128,101 +207,81 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
   const [submitting, setSubmitting] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
 
-  const toggleSaveJob = useCallback((postingId: string) => {
-    setSavedJobIds((prev) => {
-      const next = prev.includes(postingId) ? prev.filter((id) => id !== postingId) : [postingId, ...prev];
-      try {
-        window.localStorage.setItem(SAVED_JOBS_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+  const toggleBreakdown = useCallback((itemKey: string) => {
+    setExpandedBreakdownIds((prev) => ({ ...prev, [itemKey]: !prev[itemKey] }));
   }, []);
 
-  const kpis = useMemo(() => {
-    const activeApps = applications.filter((a) => a.status !== 'withdrawn').length;
-    const shortlistedOrOffered = applications.filter(
-      (a) => a.status === 'shortlisted' || a.status === 'offered',
-    ).length;
-    const savedCount = postings.filter((p) => savedJobIds.includes(p.id)).length;
-    return {
-      openRoles: postings.length + externalJobs.length,
-      applied: activeApps,
-      shortlistedOrOffered,
-      savedCount,
-    };
-  }, [postings, externalJobs, applications, savedJobIds]);
+  const loadMatchedFeed = useCallback(async () => {
+    if (!recruitmentActive) return;
+    setLoadingFeed(true);
+    setError(null);
+    try {
+      const effectiveQ = (feedSearch.trim() || searchQuery.trim()) || undefined;
+      const [feedRes, bmRes] = await Promise.all([
+        fetchPersonalizedOpportunitiesFeed({
+          sourceType: feedSourceFilter,
+          ...(feedProviderFilter ? { provider: feedProviderFilter } : {}),
+          ...(feedTypeFilter ? { opportunityType: feedTypeFilter } : {}),
+          ...(feedWorkModeFilter ? { workMode: feedWorkModeFilter } : {}),
+          ...(effectiveQ ? { q: effectiveQ } : {}),
+          minScore: feedMinScore,
+          limit: 60,
+        }),
+        fetchCandidateBookmarks(),
+      ]);
+      setFeedItems(feedRes.items);
+      setFeedTotalCount(feedRes.totalCount);
+      setProviders(feedRes.providers);
+      setBookmarks(bmRes.bookmarks);
+    } catch (err) {
+      setError(formatBalaTalentError(err));
+    } finally {
+      setLoadingFeed(false);
+    }
+  }, [
+    recruitmentActive,
+    feedSearch,
+    searchQuery,
+    feedSourceFilter,
+    feedProviderFilter,
+    feedTypeFilter,
+    feedWorkModeFilter,
+    feedMinScore,
+  ]);
 
-  const statusCounts = useMemo(() => {
-    const saved = postings.filter((p) => savedJobIds.includes(p.id)).length;
-    const applied = postings.filter((p) => Boolean(p.myApplicationStatus && p.myApplicationStatus !== 'withdrawn')).length;
-    const notApplied = postings.length - applied;
-    return { all: postings.length, saved, applied, not_applied: notApplied };
-  }, [postings, savedJobIds]);
-
-  const effectiveQuery = (localSearch.trim() || searchQuery.trim()).toLowerCase();
-  const filteredPostings = useMemo(() => {
-    return postings.filter((p) => {
-      if (statusFilter === 'saved' && !savedJobIds.includes(p.id)) return false;
-      const isApplied = Boolean(p.myApplicationStatus && p.myApplicationStatus !== 'withdrawn');
-      if (statusFilter === 'applied' && !isApplied) return false;
-      if (statusFilter === 'not_applied' && isApplied) return false;
-      if (!effectiveQuery) return true;
-      const haystack = [
-        p.title,
-        p.organizationName,
-        p.location ?? '',
-        JOB_TYPE_LABELS[p.jobType],
-        WORK_MODE_LABELS[p.workMode],
-        ...p.requiredSkills,
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(effectiveQuery);
-    });
-  }, [postings, statusFilter, savedJobIds, effectiveQuery]);
-
-  const loadBoard = useCallback(
-    async (liveOpts?: { q?: string; location?: string }) => {
-      if (!recruitmentActive) return;
-      const isLiveSearch = Boolean(liveOpts);
-      if (isLiveSearch) {
-        setSearchingExternal(true);
-      } else {
-        setLoading(true);
-      }
-      setError(null);
-      try {
-        const [postingsRes, appsRes] = await Promise.all([
-          fetchJobPostings({
-            ...(jobTypeFilter ? { jobType: jobTypeFilter } : {}),
-            ...(workModeFilter ? { workMode: workModeFilter } : {}),
-            ...(liveOpts?.q ? { q: liveOpts.q } : {}),
-            ...(liveOpts?.location ? { location: liveOpts.location } : {}),
-          }),
-          fetchLearnerJobApplications(),
-        ]);
-        setPostings(postingsRes.postings);
-        setExternalJobs(postingsRes.externalJobs ?? []);
-        setExternalError(postingsRes.externalError ?? null);
-        setExternalConnectors(postingsRes.externalConnectors);
-        setApplications(appsRes.applications);
-      } catch (err) {
-        setError(formatBalaTalentError(err));
-      } finally {
-        setLoading(false);
-        setSearchingExternal(false);
-      }
-    },
-    [recruitmentActive, jobTypeFilter, workModeFilter],
-  );
+  const loadInternalBoard = useCallback(async () => {
+    if (!recruitmentActive) return;
+    setLoadingInternal(true);
+    setError(null);
+    try {
+      const [postingsRes, appsRes] = await Promise.all([
+        fetchJobPostings({
+          ...(jobTypeFilter ? { jobType: jobTypeFilter } : {}),
+          ...(workModeFilter ? { workMode: workModeFilter } : {}),
+          includeExternal: false,
+        }),
+        fetchLearnerJobApplications(),
+      ]);
+      setPostings(postingsRes.postings);
+      setApplications(appsRes.applications);
+    } catch (err) {
+      setError(formatBalaTalentError(err));
+    } finally {
+      setLoadingInternal(false);
+    }
+  }, [recruitmentActive, jobTypeFilter, workModeFilter]);
 
   useEffect(() => {
     if (recruitmentActive) {
-      void loadBoard();
+      void loadMatchedFeed();
     }
-  }, [recruitmentActive, loadBoard]);
+  }, [recruitmentActive, loadMatchedFeed]);
+
+  useEffect(() => {
+    if (recruitmentActive) {
+      void loadInternalBoard();
+    }
+  }, [recruitmentActive, loadInternalBoard]);
 
   const openPostingDetail = useCallback(async (postingId: string) => {
     setSelectedPostingId(postingId);
@@ -233,13 +292,97 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
       const res = await fetchJobPostingDetail(postingId);
       setDetailPosting(res.posting);
       setDetailApplication(res.myApplication);
-      setExternalConnectors(res.externalConnectors);
       setCoverNote('');
       setPortfolioRef('');
     } catch (err) {
       setError(formatBalaTalentError(err));
     } finally {
       setLoadingDetail(false);
+    }
+  }, []);
+
+  const handleFeedStageChange = useCallback(
+    async (item: MatchedOpportunityItem, stage: BookmarkStage) => {
+      const key = `${item.sourceType}:${item.id}`;
+      setSavingBookmarkKey(key);
+      setError(null);
+      setNotice(null);
+      try {
+        const { bookmark } = await upsertOpportunityBookmark({
+          sourceType: item.sourceType,
+          ...(item.sourceType === 'internal'
+            ? { internalPostingId: item.id }
+            : { externalOpportunityId: item.id }),
+          stage,
+        });
+        setNotice(
+          stage === 'dismissed'
+            ? `Dismissed "${item.title}" from your matched feed.`
+            : `Updated "${item.title}" tracker stage to ${BOOKMARK_STAGE_LABELS[stage]}.`,
+        );
+        setFeedItems((prev) =>
+          stage === 'dismissed'
+            ? prev.filter((x) => !(x.sourceType === item.sourceType && x.id === item.id))
+            : prev.map((x) =>
+                x.sourceType === item.sourceType && x.id === item.id
+                  ? { ...x, bookmarkId: bookmark.id, bookmarkStage: bookmark.stage }
+                  : x,
+              ),
+        );
+        const bmRes = await fetchCandidateBookmarks();
+        setBookmarks(bmRes.bookmarks);
+      } catch (err) {
+        setError(formatBalaTalentError(err));
+      } finally {
+        setSavingBookmarkKey(null);
+      }
+    },
+    [],
+  );
+
+  const handleTrackerUpdate = useCallback(
+    async (bm: OpportunityBookmarkRecord, nextStage: BookmarkStage, nextNotes?: string) => {
+      setSavingTrackerId(bm.id);
+      setError(null);
+      setNotice(null);
+      try {
+        await upsertOpportunityBookmark({
+          sourceType: bm.sourceType,
+          ...(bm.sourceType === 'internal'
+            ? { internalPostingId: bm.internalPostingId ?? undefined }
+            : { externalOpportunityId: bm.externalOpportunityId ?? undefined }),
+          stage: nextStage,
+          notes: nextNotes !== undefined ? nextNotes : bm.notes,
+        });
+        const bmRes = await fetchCandidateBookmarks();
+        setBookmarks(bmRes.bookmarks);
+        setNotice(`Saved tracker update for "${bm.opportunityTitle || 'opportunity'}".`);
+      } catch (err) {
+        setError(formatBalaTalentError(err));
+      } finally {
+        setSavingTrackerId(null);
+      }
+    },
+    [],
+  );
+
+  const handleArchiveBookmark = useCallback(async (bm: OpportunityBookmarkRecord) => {
+    setArchivingBookmarkId(bm.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await archiveOpportunityBookmark(bm.id);
+      setBookmarks((prev) => prev.filter((item) => item.id !== bm.id));
+      setFeedItems((prev) =>
+        prev.map((item) =>
+          item.bookmarkId === bm.id ? { ...item, bookmarkId: null, bookmarkStage: null } : item,
+        ),
+      );
+      setNotice(`Archived "${bm.opportunityTitle || 'opportunity'}" from your tracker.`);
+    } catch (err) {
+      setError(formatBalaTalentError(err));
+    } finally {
+      setArchivingBookmarkId(null);
     }
   }, []);
 
@@ -258,7 +401,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
       setCoverNote('');
       setPortfolioRef('');
       setNotice(`Application submitted for "${detailPosting.title}" at ${detailPosting.organizationName}.`);
-      await loadBoard();
+      await loadInternalBoard();
     } catch (err) {
       setError(formatBalaTalentError(err));
     } finally {
@@ -289,22 +432,88 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
     }
   };
 
+  const kpis = useMemo(() => {
+    const topMatches = feedItems.filter((item) => item.match.totalScore >= 70).length;
+    const activeTracked = bookmarks.filter((b) => b.stage !== 'dismissed').length;
+    const activeApps = applications.filter((a) => a.status !== 'withdrawn').length;
+    return {
+      matchedTotal: feedTotalCount,
+      topMatches,
+      activeTracked,
+      activeApps,
+    };
+  }, [feedItems, feedTotalCount, bookmarks, applications]);
+
+  const trackerCounts = useMemo(() => {
+    const counts: Record<BookmarkStage | 'all', number> = {
+      all: bookmarks.length,
+      saved: 0,
+      applied: 0,
+      interviewing: 0,
+      offer: 0,
+      rejected: 0,
+      dismissed: 0,
+    };
+    for (const bm of bookmarks) {
+      counts[bm.stage] += 1;
+    }
+    return counts;
+  }, [bookmarks]);
+
+  const filteredBookmarks = useMemo(() => {
+    if (trackerStageFilter === 'all') return bookmarks;
+    return bookmarks.filter((b) => b.stage === trackerStageFilter);
+  }, [bookmarks, trackerStageFilter]);
+
+  const internalCounts = useMemo(() => {
+    const applied = postings.filter(
+      (p) => Boolean(p.myApplicationStatus && p.myApplicationStatus !== 'withdrawn'),
+    ).length;
+    return { all: postings.length, applied, not_applied: postings.length - applied };
+  }, [postings]);
+
+  const effectiveInternalQuery = (localSearch.trim() || searchQuery.trim()).toLowerCase();
+  const filteredPostings = useMemo(() => {
+    return postings.filter((p) => {
+      const isApplied = Boolean(p.myApplicationStatus && p.myApplicationStatus !== 'withdrawn');
+      if (internalStatusFilter === 'applied' && !isApplied) return false;
+      if (internalStatusFilter === 'not_applied' && isApplied) return false;
+      if (!effectiveInternalQuery) return true;
+      const haystack = [
+        p.title,
+        p.organizationName,
+        p.location ?? '',
+        JOB_TYPE_LABELS[p.jobType],
+        WORK_MODE_LABELS[p.workMode],
+        ...p.requiredSkills,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(effectiveInternalQuery);
+    });
+  }, [postings, internalStatusFilter, effectiveInternalQuery]);
+
+  const configuredProvidersCount = useMemo(
+    () => providers.filter((p) => p.configured).length,
+    [providers],
+  );
+
   if (!recruitmentActive) {
     return (
       <section
         aria-labelledby="bt-jobs-locked-heading"
-        className="rounded-2xl border border-amber-500/40 bg-white p-6 shadow-xs dark:bg-[#0A0A0A]"
+        className="rounded-2xl border border-neutral-300 bg-white p-6 shadow-xs dark:border-neutral-700 dark:bg-[#0A0A0A]"
       >
         <div className="flex items-start gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-neutral-300 bg-neutral-100 text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white">
             <Lock className="h-5 w-5" />
           </span>
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="bt-jobs-locked-heading" className="text-base font-black text-black dark:text-white">
-                Adult-Only (18+) Job &amp; Placement Board Locked
+                Adult-Only (18+) Job &amp; Opportunity Board Locked
               </h2>
-              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+              <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-0.5 text-[11px] font-bold text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white">
                 ADR-002 Youth-Safety Gate
               </span>
             </div>
@@ -313,14 +522,14 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
               <p className="text-sm leading-6 text-neutral-600 dark:text-neutral-400">
                 Your account is verified as <strong className="text-black dark:text-white">18+ Adult Learner</strong>, but recruitment opt-in is currently{' '}
                 <strong className="text-black dark:text-white">turned off</strong>. Enable{' '}
-                <strong className="text-black dark:text-white">Opt in to Recruitment &amp; Employer Discovery (18+ only)</strong> in your Profile settings to browse
-                internal placement postings and submit applications.
+                <strong className="text-black dark:text-white">Opt in to Recruitment &amp; Employer Discovery (18+ only)</strong> in your Profile settings to access
+                AI-matched opportunities, internal placement postings, and application tracking.
               </p>
             ) : (
               <p className="text-sm leading-6 text-neutral-600 dark:text-neutral-400">
-                Under BalaTalent youth-safety policy, job browsing and employer applications are restricted to verified{' '}
+                Under BalaTalent youth-safety policy, job browsing, external opportunity feeds, and employer applications are restricted to verified{' '}
                 <strong className="text-black dark:text-white">18+ adult learners</strong> who explicitly opt in. Your profile remains{' '}
-                <strong className="text-black dark:text-white">Private</strong>, while your Resume Builder stays fully unlocked.
+                <strong className="text-black dark:text-white">Private</strong>, while your Learning Paths, Coding Practice, and Resume Builder stay fully unlocked.
               </p>
             )}
 
@@ -328,7 +537,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
               <button
                 type="button"
                 onClick={onOpenProfileSettings}
-                className="inline-flex items-center gap-2 rounded-lg bg-black dark:bg-white px-4 py-2 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200"
+                className="inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
               >
                 <ShieldCheck className="h-4 w-4" />
                 Open Profile &amp; Youth-Safety Settings
@@ -342,34 +551,68 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
 
   return (
     <div className="space-y-5">
-      {/* SkillMeet 4-Card Jobs KPI Strip (100% Real Data) */}
+      {/* 4-Card KPI Strip (100% Real DB Data, Pure Black & White) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Open Roles</p>
-          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.openRoles}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+            Matched Opportunities
+          </p>
+          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.matchedTotal}</p>
         </div>
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Applied</p>
-          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.applied}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+            Top Matches (70%+)
+          </p>
+          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.topMatches}</p>
         </div>
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Shortlisted / Offered</p>
-          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.shortlistedOrOffered}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+            Saved &amp; Tracked
+          </p>
+          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.activeTracked}</p>
         </div>
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Saved Jobs</p>
-          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.savedCount}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+            Internal Applications
+          </p>
+          <p className="mt-1 text-2xl font-black text-black dark:text-white">{kpis.activeApps}</p>
         </div>
       </div>
 
-
+      {/* View Switcher Bar */}
+      <nav
+        aria-label="Opportunities workspace views"
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-neutral-200 bg-white p-2 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+      >
+        {(
+          [
+            ['feed', `AI Matched Feed (${feedTotalCount})`],
+            ['tracker', `Saved & Tracked (${kpis.activeTracked})`],
+            ['internal', `Internal Placement Board (${postings.length})`],
+            ['applications', `My Applications (${applications.length})`],
+          ] as const
+        ).map(([viewId, label]) => (
+          <button
+            key={viewId}
+            type="button"
+            onClick={() => setActiveView(viewId)}
+            className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+              activeView === viewId
+                ? 'bg-black text-white dark:bg-white dark:text-black'
+                : 'text-neutral-600 hover:bg-neutral-100 hover:text-black dark:text-neutral-400 dark:hover:bg-[#141414] dark:hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-900 dark:text-red-200"
+          className="flex items-start gap-2 rounded-xl border border-black/40 bg-neutral-100 px-4 py-3 text-xs font-medium text-black dark:border-white/40 dark:bg-[#141414] dark:text-white"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
@@ -377,205 +620,603 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
       {notice && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-900 dark:text-emerald-200"
+          className="flex items-start gap-2 rounded-xl border border-neutral-300 bg-neutral-100 px-4 py-3 text-xs font-medium text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white"
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
-      {/* Filter Bar + Quick Status Pills */}
-      <section
-        aria-label="Job board filters"
-        className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
-      >
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-1 flex-wrap items-end gap-3">
-            <div className="min-w-[200px] flex-1">
-              <label htmlFor="bt-job-search-filter" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
-                Search Jobs
-              </label>
-              <div className="relative mt-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
-                <input
-                  id="bt-job-search-filter"
-                  type="search"
-                  value={localSearch}
-                  onChange={(e) => setLocalSearch(e.target.value)}
-                  placeholder="Role, organization, location, or skill…"
-                  className="w-full rounded-lg border border-neutral-200 bg-neutral-100 py-1.5 pl-8 pr-3 text-xs text-black placeholder:text-neutral-500 focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-                />
+      {/* VIEW 1: AI MATCHED OPPORTUNITY FEED */}
+      {activeView === 'feed' && (
+        <div className="space-y-4">
+          {/* Honest External Provider Status Strip (ADR-004) */}
+          <section
+            aria-label="Opportunity provider status"
+            className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Globe className="h-4 w-4 text-black dark:text-white" />
+                <h2 className="text-xs font-black uppercase tracking-wider text-black dark:text-white">
+                  Live Source Coverage (Internal + {configuredProvidersCount}/{providers.length || 5} External Providers Configured)
+                </h2>
+              </div>
+              <span className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                7-Factor deterministic match score · Zero synthetic listings
+              </span>
+            </div>
+            {providers.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-black bg-black px-2.5 py-1 text-[11px] font-bold text-white dark:border-white dark:bg-white dark:text-black">
+                  Internal Placement · Active
+                </span>
+                {providers.map((p) => (
+                  <span
+                    key={p.provider}
+                    title={p.detail}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                      p.configured
+                        ? 'border-neutral-900 bg-neutral-100 text-black dark:border-neutral-200 dark:bg-[#141414] dark:text-white'
+                        : 'border-neutral-200 bg-white text-neutral-500 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-500'
+                    }`}
+                  >
+                    {PROVIDER_LABELS[p.provider]} · {p.configured ? 'Configured' : 'Not Configured'}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Feed Filters */}
+          <section
+            aria-label="Matched opportunity filters"
+            className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                <div className="sm:col-span-2">
+                  <label htmlFor="bt-feed-search" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Search Matched Feed
+                  </label>
+                  <div className="relative mt-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
+                    <input
+                      id="bt-feed-search"
+                      type="search"
+                      value={feedSearch}
+                      onChange={(e) => setFeedSearch(e.target.value)}
+                      placeholder="Role, company, skill, city…"
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-100 py-1.5 pl-8 pr-3 text-xs text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="bt-feed-source" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Source
+                  </label>
+                  <select
+                    id="bt-feed-source"
+                    value={feedSourceFilter}
+                    onChange={(e) => setFeedSourceFilter(e.target.value as FeedSourceFilter)}
+                    className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="all">All Sources</option>
+                    <option value="internal">Internal Only</option>
+                    <option value="external">External Only</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="bt-feed-provider" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Provider
+                  </label>
+                  <select
+                    id="bt-feed-provider"
+                    value={feedProviderFilter}
+                    onChange={(e) => setFeedProviderFilter(e.target.value as OpportunityProvider | '')}
+                    className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="">All Providers</option>
+                    {OPPORTUNITY_PROVIDERS.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {PROVIDER_LABELS[prov]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="bt-feed-type" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Type
+                  </label>
+                  <select
+                    id="bt-feed-type"
+                    value={feedTypeFilter}
+                    onChange={(e) => setFeedTypeFilter(e.target.value as NormalizedOpportunityType | '')}
+                    className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="">All Types</option>
+                    {NORMALIZED_OPPORTUNITY_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {OPPORTUNITY_TYPE_LABELS[t]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="bt-feed-mode" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Work Mode
+                  </label>
+                  <select
+                    id="bt-feed-mode"
+                    value={feedWorkModeFilter}
+                    onChange={(e) => setFeedWorkModeFilter(e.target.value as WorkMode | '')}
+                    className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="">All Modes</option>
+                    {WORK_MODES.map((wm) => (
+                      <option key={wm} value={wm}>
+                        {WORK_MODE_LABELS[wm]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-2">
+                <div>
+                  <label htmlFor="bt-feed-min-score" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Min Match
+                  </label>
+                  <select
+                    id="bt-feed-min-score"
+                    value={String(feedMinScore)}
+                    onChange={(e) => setFeedMinScore(Number(e.target.value))}
+                    className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="0">Any (0%+)</option>
+                    <option value="40">40%+</option>
+                    <option value="60">60%+</option>
+                    <option value="80">80%+</option>
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void loadMatchedFeed()}
+                  disabled={loadingFeed}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-black hover:border-black disabled:opacity-50 dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:hover:border-white"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingFeed ? 'animate-spin' : ''}`} />
+                  Refresh Feed
+                </button>
               </div>
             </div>
+          </section>
 
-            <div>
-              <label htmlFor="bt-job-type-filter" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
-                Opportunity Type
-              </label>
-              <select
-                id="bt-job-type-filter"
-                value={jobTypeFilter}
-                onChange={(e) => setJobTypeFilter(e.target.value as JobType | '')}
-                className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs font-medium text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-              >
-                <option value="">All Types</option>
-                {JOB_TYPES.map((jt) => (
-                  <option key={jt} value={jt}>
-                    {JOB_TYPE_LABELS[jt]}
-                  </option>
-                ))}
-              </select>
+          {/* Ranked Matched Cards */}
+          {loadingFeed && feedItems.length === 0 ? (
+            <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-400">
+              Scoring and ranking opportunities against your Career Intelligence profile…
             </div>
+          ) : feedItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-8 text-center dark:border-neutral-700 dark:bg-[#0A0A0A]">
+              <Sparkles className="mx-auto h-7 w-7 text-neutral-500" />
+              <h3 className="mt-2 text-sm font-black text-black dark:text-white">
+                No Matched Opportunities Found
+              </h3>
+              <p className="mx-auto mt-1 max-w-md text-xs text-neutral-600 dark:text-neutral-400">
+                Try lowering the minimum match score or clearing filters. External listings appear once your
+                administrator configures and syncs live providers (Adzuna, Jooble, Greenhouse, Lever, or Remotive).
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {feedItems.map((item) => {
+                const itemKey = `${item.sourceType}:${item.id}`;
+                const breakdownOpen = Boolean(expandedBreakdownIds[itemKey]);
+                const isSaving = savingBookmarkKey === itemKey;
+                const highMatch = item.match.totalScore >= 70;
 
-            <div>
-              <label htmlFor="bt-work-mode-filter" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
-                Work Mode
-              </label>
-              <select
-                id="bt-work-mode-filter"
-                value={workModeFilter}
-                onChange={(e) => setWorkModeFilter(e.target.value as WorkMode | '')}
-                className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs font-medium text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-              >
-                <option value="">All Modes</option>
-                {WORK_MODES.map((wm) => (
-                  <option key={wm} value={wm}>
-                    {WORK_MODE_LABELS[wm]}
-                  </option>
-                ))}
-              </select>
+                return (
+                  <article
+                    key={itemKey}
+                    className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs transition hover:border-black/50 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:hover:border-white/50"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-black text-black dark:text-white">{item.title}</h3>
+                          <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white">
+                            {PROVIDER_LABELS[item.provider]}
+                          </span>
+                          {item.bookmarkStage && (
+                            <span className="rounded-full border border-black bg-black px-2.5 py-0.5 text-[10px] font-bold uppercase text-white dark:border-white dark:bg-white dark:text-black">
+                              {BOOKMARK_STAGE_LABELS[item.bookmarkStage]}
+                            </span>
+                          )}
+                        </div>
+                        <p className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                          <Building2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>{item.companyName}</span>
+                        </p>
+                      </div>
+
+                      {/* Match Score Badge */}
+                      <div
+                        className={`flex shrink-0 flex-col items-end rounded-xl border px-3 py-1.5 ${
+                          highMatch
+                            ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                            : 'border-neutral-300 bg-neutral-100 text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white'
+                        }`}
+                      >
+                        <span className="text-lg font-black leading-none">{item.match.totalScore}%</span>
+                        <span className="mt-0.5 text-[10px] font-bold uppercase tracking-wider opacity-80">
+                          Match Score
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Metadata chips */}
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
+                      <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
+                        {OPPORTUNITY_TYPE_LABELS[item.opportunityType]}
+                      </span>
+                      <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
+                        {WORK_MODE_LABELS[item.workMode]}
+                      </span>
+                      {item.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3 w-3" />
+                          {item.location}
+                        </span>
+                      )}
+                      {item.salaryLabel && (
+                        <span className="font-bold text-black dark:text-white">{item.salaryLabel}</span>
+                      )}
+                      {item.postedAt && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3 w-3" />
+                          Posted {formatDate(item.postedAt)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Description excerpt */}
+                    {item.descriptionExcerpt && (
+                      <p className="mt-3 line-clamp-3 text-xs leading-5 text-neutral-600 dark:text-neutral-400">
+                        {item.descriptionExcerpt}
+                      </p>
+                    )}
+
+                    {/* Match Reasons */}
+                    {item.match.reasons.length > 0 && (
+                      <ul className="mt-3 flex flex-wrap gap-1.5">
+                        {item.match.reasons.map((reason, idx) => (
+                          <li
+                            key={idx}
+                            className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium text-black dark:border-neutral-800 dark:bg-[#141414] dark:text-neutral-200"
+                          >
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            <span>{reason}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Matched & Missing Skills */}
+                    {(item.match.matchedSkills.length > 0 || item.match.missingSkills.length > 0) && (
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                        {item.match.matchedSkills.map((skill) => (
+                          <span
+                            key={`m-${skill}`}
+                            className="rounded-full border border-black bg-black px-2.5 py-0.5 text-[11px] font-semibold text-white dark:border-white dark:bg-white dark:text-black"
+                          >
+                            ✓ {skill}
+                          </span>
+                        ))}
+                        {item.match.missingSkills.map((skill) => (
+                          <span
+                            key={`g-${skill}`}
+                            className="rounded-full border border-dashed border-neutral-400 bg-white px-2.5 py-0.5 text-[11px] font-medium text-neutral-600 dark:border-neutral-600 dark:bg-[#0A0A0A] dark:text-neutral-400"
+                          >
+                            Gap: {skill}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Expandable 7-Factor Breakdown */}
+                    {breakdownOpen && (
+                      <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-[#141414]">
+                        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-2 dark:border-neutral-800">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-black dark:text-white">
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            7-Factor Hybrid Match Breakdown
+                          </span>
+                          <span className="text-xs font-black text-black dark:text-white">
+                            {item.match.totalScore} / 100 pts
+                          </span>
+                        </div>
+                        <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                          {BREAKDOWN_FACTORS.map((factor) => {
+                            const val = item.match[factor.key];
+                            const pct = Math.min(100, Math.round((val / factor.max) * 100));
+                            return (
+                              <div key={factor.key} className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="font-semibold text-black dark:text-neutral-200">
+                                    {factor.label}
+                                  </span>
+                                  <span className="font-bold text-black dark:text-white">
+                                    {val} / {factor.max}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                                  <div
+                                    className="h-full rounded-full bg-black dark:bg-white"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Bar */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleBreakdown(itemKey)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-black hover:border-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white dark:hover:border-white"
+                        >
+                          {breakdownOpen ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                          {breakdownOpen ? 'Hide Score Breakdown' : '7-Factor Breakdown'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleFeedStageChange(item, 'saved')}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 ${
+                            item.bookmarkStage === 'saved'
+                              ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                              : 'border-neutral-300 text-black hover:border-black dark:border-neutral-700 dark:text-white dark:hover:border-white'
+                          }`}
+                        >
+                          <Bookmark className="h-3 w-3" />
+                          Save
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleFeedStageChange(item, 'applied')}
+                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 ${
+                            item.bookmarkStage === 'applied'
+                              ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                              : 'border-neutral-300 text-black hover:border-black dark:border-neutral-700 dark:text-white dark:hover:border-white'
+                          }`}
+                        >
+                          Mark Applied
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleFeedStageChange(item, 'dismissed')}
+                          className="rounded-lg border border-neutral-200 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-600 hover:border-black hover:text-black disabled:opacity-50 dark:border-neutral-800 dark:text-neutral-400 dark:hover:border-white dark:hover:text-white"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {item.sourceType === 'internal' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveView('internal');
+                              void openPostingDetail(item.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            View &amp; Apply Internally
+                          </button>
+                        ) : item.canonicalUrl ? (
+                          <a
+                            href={item.canonicalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                          >
+                            Apply on {PROVIDER_LABELS[item.provider]}
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        ) : null}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* VIEW 2: SAVED & TRACKED OPPORTUNITIES (DB-BACKED BOOKMARK PIPELINE) */}
+      {activeView === 'tracker' && (
+        <section
+          aria-labelledby="bt-tracker-heading"
+          className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-black dark:text-white" />
+              <h2 id="bt-tracker-heading" className="text-sm font-black text-black dark:text-white">
+                Saved &amp; Tracked Opportunities ({filteredBookmarks.length})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadMatchedFeed()}
+              disabled={loadingFeed}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-black hover:border-black disabled:opacity-50 dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:hover:border-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingFeed ? 'animate-spin' : ''}`} />
+              Refresh Tracker
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadBoard()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-black hover:border-black dark:hover:border-white disabled:opacity-50 dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Board
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-          {(
-            [
-              ['all', 'All'],
-              ['not_applied', 'Not Applied'],
-              ['applied', 'Applied'],
-              ['saved', 'Saved'],
-            ] as const
-          ).map(([id, label]) => (
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={id}
               type="button"
-              onClick={() => setStatusFilter(id)}
+              onClick={() => setTrackerStageFilter('all')}
               className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
-                statusFilter === id
+                trackerStageFilter === 'all'
                   ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
                   : 'border-neutral-200 text-neutral-600 hover:text-black dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white'
               }`}
             >
-              {label} ({statusCounts[id]})
+              All ({trackerCounts.all})
             </button>
-          ))}
-        </div>
-      </section>
+            {BOOKMARK_STAGES.map((stage) => (
+              <button
+                key={stage}
+                type="button"
+                onClick={() => setTrackerStageFilter(stage)}
+                className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                  trackerStageFilter === stage
+                    ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                    : 'border-neutral-200 text-neutral-600 hover:text-black dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white'
+                }`}
+              >
+                {BOOKMARK_STAGE_LABELS[stage]} ({trackerCounts[stage]})
+              </button>
+            ))}
+          </div>
 
-      {/* Postings Catalog + Detail / Apply */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section aria-labelledby="bt-open-postings-heading" className="space-y-3 lg:col-span-5">
-          <h2 id="bt-open-postings-heading" className="text-sm font-black text-black dark:text-white">
-            Published Opportunities ({filteredPostings.length})
-          </h2>
-
-          {loading && postings.length === 0 ? (
-            <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-400">
-              Loading placement opportunities…
-            </div>
-          ) : filteredPostings.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-neutral-200 bg-white p-6 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-400">
-              No published postings match your current filters yet.
-            </div>
+          {filteredBookmarks.length === 0 ? (
+            <p className="py-6 text-center text-xs text-neutral-600 dark:text-neutral-400">
+              No tracked opportunities in this stage yet. Save or mark opportunities from the AI Matched Feed.
+            </p>
           ) : (
-            <ul className="space-y-3">
-              {filteredPostings.map((posting) => {
-                const isSelected = selectedPostingId === posting.id;
-                const isSaved = savedJobIds.includes(posting.id);
+            <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+              {filteredBookmarks.map((bm) => {
+                const draftNote = editingNotes[bm.id] !== undefined ? editingNotes[bm.id] : bm.notes;
+                const isSaving = savingTrackerId === bm.id;
+                const isArchiving = archivingBookmarkId === bm.id;
                 return (
-                  <li key={posting.id}>
-                    <div
-                      className={`rounded-2xl border p-4 transition ${
-                        isSelected
-                          ? 'border-black bg-neutral-100 ring-1 ring-black/20 dark:border-white dark:bg-[#141414] dark:ring-white/30'
-                          : 'border-neutral-200 bg-white hover:border-black/60 dark:hover:border-white/60 dark:border-neutral-800 dark:bg-[#0A0A0A]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void openPostingDetail(posting.id)}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <h3 className="text-sm font-black text-black dark:text-white">{posting.title}</h3>
-                          <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                            <Building2 className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">{posting.organizationName}</span>
-                          </p>
-                        </button>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {posting.myApplicationStatus && (
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                APP_STATUS_BADGE[posting.myApplicationStatus]
-                              }`}
-                            >
-                              {formatLabel(posting.myApplicationStatus)}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => toggleSaveJob(posting.id)}
-                            aria-label={isSaved ? `Unsave ${posting.title}` : `Save ${posting.title}`}
-                            title={isSaved ? 'Saved' : 'Save job'}
-                            className={`grid h-7 w-7 place-items-center rounded-lg border transition ${
-                              isSaved
-                                ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
-                                : 'border-neutral-200 text-neutral-600 hover:text-black dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white'
-                            }`}
-                          >
-                            <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
-                          </button>
+                  <li key={bm.id} className="space-y-3 py-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-black text-black dark:text-white">
+                            {bm.opportunityTitle || 'Tracked Opportunity'}
+                          </span>
+                          <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white">
+                            {bm.provider ? formatLabel(bm.provider) : bm.sourceType}
+                          </span>
                         </div>
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                          {bm.companyName || 'Organization'}
+                          {bm.location ? ` · ${bm.location}` : ''}
+                          {bm.appliedAt ? ` · Applied ${formatDate(bm.appliedAt)}` : ` · Updated ${formatDate(bm.updatedAt)}`}
+                        </p>
                       </div>
 
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Tracker stage for ${bm.opportunityTitle || bm.id}`}
+                          value={bm.stage}
+                          disabled={isSaving}
+                          onChange={(e) =>
+                            void handleTrackerUpdate(bm, e.target.value as BookmarkStage, draftNote)
+                          }
+                          className="rounded-lg border border-neutral-300 bg-neutral-100 px-2.5 py-1.5 text-xs font-bold text-black focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                        >
+                          {BOOKMARK_STAGES.map((st) => (
+                            <option key={st} value={st}>
+                              {BOOKMARK_STAGE_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+
+                        {bm.sourceType === 'internal' && bm.internalPostingId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveView('internal');
+                              void openPostingDetail(bm.internalPostingId!);
+                            }}
+                            className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-bold text-black hover:border-black dark:border-neutral-700 dark:text-white dark:hover:border-white"
+                          >
+                            Open Posting
+                          </button>
+                        )}
+
+                        {bm.sourceType === 'external' && bm.canonicalUrl && (
+                          <a
+                            href={bm.canonicalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-bold text-black hover:border-black dark:border-neutral-700 dark:text-white dark:hover:border-white"
+                          >
+                            Open Link
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isArchiving}
+                          onClick={() => void handleArchiveBookmark(bm)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-semibold text-neutral-600 hover:border-black hover:text-black disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-white dark:hover:text-white"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                          {isArchiving ? 'Archiving…' : 'Archive'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="min-w-[240px] flex-1">
+                        <label
+                          htmlFor={`bt-bm-note-${bm.id}`}
+                          className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400"
+                        >
+                          Personal Notes (interview dates, contacts, follow-ups)
+                        </label>
+                        <input
+                          id={`bt-bm-note-${bm.id}`}
+                          type="text"
+                          maxLength={1500}
+                          value={draftNote}
+                          onChange={(e) =>
+                            setEditingNotes((prev) => ({ ...prev, [bm.id]: e.target.value }))
+                          }
+                          placeholder="Add private notes for this opportunity…"
+                          className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                        />
+                      </div>
                       <button
                         type="button"
-                        onClick={() => void openPostingDetail(posting.id)}
-                        className="mt-2.5 block w-full text-left"
+                        disabled={isSaving || draftNote === bm.notes}
+                        onClick={() => void handleTrackerUpdate(bm, bm.stage, draftNote)}
+                        className="rounded-lg bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                       >
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
-                          <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
-                            {JOB_TYPE_LABELS[posting.jobType]}
-                          </span>
-                          <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
-                            {WORK_MODE_LABELS[posting.workMode]}
-                          </span>
-                          {posting.location && (
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin className="h-3 w-3" />
-                              {posting.location}
-                            </span>
-                          )}
-                        </div>
-
-                        {posting.stipendOrSalaryLabel && (
-                          <p className="mt-2 text-xs font-bold text-black dark:text-white">
-                            {posting.stipendOrSalaryLabel}
-                          </p>
-                        )}
+                        {isSaving ? 'Saving…' : 'Save Note'}
                       </button>
                     </div>
                   </li>
@@ -584,372 +1225,417 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
             </ul>
           )}
         </section>
+      )}
 
-        <section
-          aria-labelledby="bt-posting-detail-heading"
-          className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A] lg:col-span-7"
-        >
-          {loadingDetail ? (
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">Loading posting details…</p>
-          ) : !detailPosting ? (
-            <div className="grid min-h-[260px] place-items-center text-center">
-              <div className="space-y-2">
-                <Briefcase className="mx-auto h-8 w-8 text-neutral-500" />
-                <h2 id="bt-posting-detail-heading" className="text-sm font-black text-black dark:text-white">
-                  Select a Posting to View Details &amp; Apply
-                </h2>
-                <p className="max-w-sm text-xs text-neutral-600 dark:text-neutral-400">
-                  Choose any published placement opportunity on the left to inspect required skills, compensation,
-                  deadline, and submit your application.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-5">
-              <div className="border-b border-neutral-200 pb-4 dark:border-neutral-800">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 id="bt-posting-detail-heading" className="text-lg font-black text-black dark:text-white">
-                    {detailPosting.title}
-                  </h2>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-black dark:bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-black dark:text-white">
-                      18+ Verified Only
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleSaveJob(detailPosting.id)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                        savedJobIds.includes(detailPosting.id)
-                          ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
-                          : 'border-neutral-200 text-neutral-600 hover:text-black dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white'
-                      }`}
-                    >
-                      <Bookmark className={`h-3 w-3 ${savedJobIds.includes(detailPosting.id) ? 'fill-current' : ''}`} />
-                      {savedJobIds.includes(detailPosting.id) ? 'Saved' : 'Save'}
-                    </button>
+      {/* VIEW 3: INTERNAL PLACEMENT BOARD */}
+      {activeView === 'internal' && (
+        <div className="space-y-4">
+          <section
+            aria-label="Internal job board filters"
+            className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-1 flex-wrap items-end gap-3">
+                <div className="min-w-[200px] flex-1">
+                  <label htmlFor="bt-job-search-filter" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Search Internal Placement Postings
+                  </label>
+                  <div className="relative mt-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
+                    <input
+                      id="bt-job-search-filter"
+                      type="search"
+                      value={localSearch}
+                      onChange={(e) => setLocalSearch(e.target.value)}
+                      placeholder="Role, organization, location, or skill…"
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-100 py-1.5 pl-8 pr-3 text-xs text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                    />
                   </div>
                 </div>
-                <p className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                  {detailPosting.organizationName} · {JOB_TYPE_LABELS[detailPosting.jobType]} ·{' '}
-                  {WORK_MODE_LABELS[detailPosting.workMode]}
-                  {detailPosting.location ? ` · ${detailPosting.location}` : ''}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-neutral-600 dark:text-neutral-400">
-                  {detailPosting.stipendOrSalaryLabel && (
-                    <span className="font-bold text-black dark:text-white">
-                      {detailPosting.stipendOrSalaryLabel}
-                    </span>
-                  )}
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5" />
-                    Deadline: {formatDate(detailPosting.applicationDeadline)}
-                  </span>
+
+                <div>
+                  <label htmlFor="bt-job-type-filter" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Opportunity Type
+                  </label>
+                  <select
+                    id="bt-job-type-filter"
+                    value={jobTypeFilter}
+                    onChange={(e) => setJobTypeFilter(e.target.value as JobType | '')}
+                    className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="">All Types</option>
+                    {JOB_TYPES.map((jt) => (
+                      <option key={jt} value={jt}>
+                        {JOB_TYPE_LABELS[jt]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="bt-work-mode-filter" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Work Mode
+                  </label>
+                  <select
+                    id="bt-work-mode-filter"
+                    value={workModeFilter}
+                    onChange={(e) => setWorkModeFilter(e.target.value as WorkMode | '')}
+                    className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="">All Modes</option>
+                    {WORK_MODES.map((wm) => (
+                      <option key={wm} value={wm}>
+                        {WORK_MODE_LABELS[wm]}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Role Description</h3>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-black dark:text-neutral-200">
-                  {detailPosting.description}
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => void loadInternalBoard()}
+                disabled={loadingInternal}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-black hover:border-black disabled:opacity-50 dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:hover:border-white"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingInternal ? 'animate-spin' : ''}`} />
+                Refresh Board
+              </button>
+            </div>
 
-              {detailPosting.requiredSkills.length > 0 && (
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Required Skills</h3>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {detailPosting.requiredSkills.map((skill) => (
-                      <span
-                        key={skill}
-                        className="rounded-full border border-neutral-200 bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-[#141414] dark:text-neutral-200"
-                      >
-                        {skill}
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+              {(
+                [
+                  ['all', 'All'],
+                  ['not_applied', 'Not Applied'],
+                  ['applied', 'Applied'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setInternalStatusFilter(id)}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                    internalStatusFilter === id
+                      ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-neutral-200 text-neutral-600 hover:text-black dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  {label} ({internalCounts[id]})
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="grid gap-6 lg:grid-cols-12">
+            <section aria-labelledby="bt-open-postings-heading" className="space-y-3 lg:col-span-5">
+              <h2 id="bt-open-postings-heading" className="text-sm font-black text-black dark:text-white">
+                Internal Placement Postings ({filteredPostings.length})
+              </h2>
+
+              {loadingInternal && postings.length === 0 ? (
+                <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-400">
+                  Loading internal placement opportunities…
+                </div>
+              ) : filteredPostings.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-neutral-200 bg-white p-6 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-400">
+                  No published internal postings match your current filters yet.
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {filteredPostings.map((posting) => {
+                    const isSelected = selectedPostingId === posting.id;
+                    return (
+                      <li key={posting.id}>
+                        <div
+                          className={`rounded-2xl border p-4 transition ${
+                            isSelected
+                              ? 'border-black bg-neutral-100 ring-1 ring-black/20 dark:border-white dark:bg-[#141414] dark:ring-white/30'
+                              : 'border-neutral-200 bg-white hover:border-black/60 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:hover:border-white/60'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void openPostingDetail(posting.id)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <h3 className="text-sm font-black text-black dark:text-white">{posting.title}</h3>
+                              <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{posting.organizationName}</span>
+                              </p>
+                            </button>
+
+                            {posting.myApplicationStatus && (
+                              <span
+                                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  APP_STATUS_BADGE[posting.myApplicationStatus]
+                                }`}
+                              >
+                                {formatLabel(posting.myApplicationStatus)}
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void openPostingDetail(posting.id)}
+                            className="mt-2.5 block w-full text-left"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
+                              <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
+                                {JOB_TYPE_LABELS[posting.jobType]}
+                              </span>
+                              <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
+                                {WORK_MODE_LABELS[posting.workMode]}
+                              </span>
+                              {posting.location && (
+                                <span className="inline-flex items-center gap-1">
+                                  <MapPin className="h-3 w-3" />
+                                  {posting.location}
+                                </span>
+                              )}
+                            </div>
+
+                            {posting.stipendOrSalaryLabel && (
+                              <p className="mt-2 text-xs font-bold text-black dark:text-white">
+                                {posting.stipendOrSalaryLabel}
+                              </p>
+                            )}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section
+              aria-labelledby="bt-posting-detail-heading"
+              className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A] lg:col-span-7"
+            >
+              {loadingDetail ? (
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">Loading posting details…</p>
+              ) : !detailPosting ? (
+                <div className="grid min-h-[260px] place-items-center text-center">
+                  <div className="space-y-2">
+                    <Briefcase className="mx-auto h-8 w-8 text-neutral-500" />
+                    <h2 id="bt-posting-detail-heading" className="text-sm font-black text-black dark:text-white">
+                      Select an Internal Posting to View Details &amp; Apply
+                    </h2>
+                    <p className="max-w-sm text-xs text-neutral-600 dark:text-neutral-400">
+                      Choose any published internal placement opportunity on the left to inspect required skills,
+                      compensation, deadline, and submit your application.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  <div className="border-b border-neutral-200 pb-4 dark:border-neutral-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 id="bt-posting-detail-heading" className="text-lg font-black text-black dark:text-white">
+                        {detailPosting.title}
+                      </h2>
+                      <span className="rounded-full border border-neutral-300 bg-neutral-100 px-2.5 py-0.5 text-[11px] font-bold text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white">
+                        18+ Verified Only
                       </span>
-                    ))}
+                    </div>
+                    <p className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                      {detailPosting.organizationName} · {JOB_TYPE_LABELS[detailPosting.jobType]} ·{' '}
+                      {WORK_MODE_LABELS[detailPosting.workMode]}
+                      {detailPosting.location ? ` · ${detailPosting.location}` : ''}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-neutral-600 dark:text-neutral-400">
+                      {detailPosting.stipendOrSalaryLabel && (
+                        <span className="font-bold text-black dark:text-white">
+                          {detailPosting.stipendOrSalaryLabel}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5" />
+                        Deadline: {formatDate(detailPosting.applicationDeadline)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+                      Role Description
+                    </h3>
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-black dark:text-neutral-200">
+                      {detailPosting.description}
+                    </p>
+                  </div>
+
+                  {detailPosting.requiredSkills.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+                        Required Skills
+                      </h3>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {detailPosting.requiredSkills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-full border border-neutral-200 bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-[#141414] dark:text-neutral-200"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
+                    {detailApplication ? (
+                      <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-100 p-4 dark:border-neutral-800 dark:bg-[#141414]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-black text-black dark:text-white">Your Application Status</span>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              APP_STATUS_BADGE[detailApplication.status]
+                            }`}
+                          >
+                            {formatLabel(detailApplication.status)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                          Submitted on {formatDate(detailApplication.submittedAt)}
+                        </p>
+                        {detailApplication.reviewerNote && (
+                          <p className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-black dark:border-neutral-700 dark:bg-[#0A0A0A] dark:text-neutral-200">
+                            <strong>Reviewer Note:</strong> {detailApplication.reviewerNote}
+                          </p>
+                        )}
+                        {canWithdrawApplication(detailApplication.status) && (
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              disabled={withdrawingId === detailApplication.id}
+                              onClick={() => void handleWithdraw(detailApplication.id, detailPosting.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-400 bg-white px-3 py-1.5 text-xs font-bold text-black hover:border-black disabled:opacity-50 dark:border-neutral-600 dark:bg-[#0A0A0A] dark:text-white dark:hover:border-white"
+                            >
+                              <Undo2 className="h-3.5 w-3.5" />
+                              {withdrawingId === detailApplication.id ? 'Withdrawing…' : 'Withdraw Application'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <form onSubmit={(e) => void handleApply(e)} className="space-y-3">
+                        <h3 className="text-sm font-black text-black dark:text-white">Submit Application</h3>
+                        <div>
+                          <label htmlFor="bt-apply-cover-note" className="block text-xs font-bold text-black dark:text-neutral-200">
+                            Cover Note (optional, max 3000 characters)
+                          </label>
+                          <textarea
+                            id="bt-apply-cover-note"
+                            rows={4}
+                            maxLength={3000}
+                            value={coverNote}
+                            onChange={(e) => setCoverNote(e.target.value)}
+                            placeholder="Highlight relevant projects, coursework, or coding experience for this role…"
+                            className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="bt-apply-portfolio" className="block text-xs font-bold text-black dark:text-neutral-200">
+                            Portfolio / GitHub / Resume Reference (optional)
+                          </label>
+                          <input
+                            id="bt-apply-portfolio"
+                            type="text"
+                            maxLength={240}
+                            value={portfolioRef}
+                            onChange={(e) => setPortfolioRef(e.target.value)}
+                            placeholder="Link or reference ID to your public project portfolio"
+                            className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={submitting}
+                          className="inline-flex items-center gap-2 rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          {submitting ? 'Submitting…' : 'Submit Application'}
+                        </button>
+                      </form>
+                    )}
                   </div>
                 </div>
               )}
+            </section>
+          </div>
+        </div>
+      )}
 
-              <div className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
-                {detailApplication ? (
-                  <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-100 p-4 dark:border-neutral-800 dark:bg-[#141414]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-black text-black dark:text-white">Your Application Status</span>
+      {/* VIEW 4: MY INTERNAL APPLICATIONS LEDGER */}
+      {activeView === 'applications' && (
+        <section
+          aria-labelledby="bt-my-apps-heading"
+          className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+            <h2 id="bt-my-apps-heading" className="text-sm font-black text-black dark:text-white">
+              My Placement Applications ({applications.length})
+            </h2>
+          </div>
+
+          {applications.length === 0 ? (
+            <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-400">
+              You have not submitted any internal placement applications yet.
+            </p>
+          ) : (
+            <ul className="mt-4 divide-y divide-neutral-200 dark:divide-neutral-800">
+              {applications.map((app) => (
+                <li key={app.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-black dark:text-white">{app.postingTitle}</span>
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                          APP_STATUS_BADGE[detailApplication.status]
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          APP_STATUS_BADGE[app.status]
                         }`}
                       >
-                        {formatLabel(detailApplication.status)}
+                        {formatLabel(app.status)}
                       </span>
                     </div>
                     <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                      Submitted on {formatDate(detailApplication.submittedAt)}
+                      {app.organizationName} · Posting: {formatLabel(app.postingStatus)} · Submitted{' '}
+                      {formatDate(app.submittedAt)}
                     </p>
-                    {detailApplication.reviewerNote && (
-                      <p className="rounded-lg border border-indigo-500/30 bg-white px-3 py-2 text-xs text-black dark:bg-[#0A0A0A] dark:text-neutral-200">
-                        <strong>Reviewer Note:</strong> {detailApplication.reviewerNote}
+                    {app.portfolioRef && (
+                      <p className="inline-flex items-center gap-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+                        <ExternalLink className="h-3 w-3" />
+                        Portfolio Ref: {app.portfolioRef}
                       </p>
                     )}
-                    {canWithdrawApplication(detailApplication.status) && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          disabled={withdrawingId === detailApplication.id}
-                          onClick={() => void handleWithdraw(detailApplication.id, detailPosting.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:bg-[#0A0A0A] dark:text-rose-400"
-                        >
-                          <Undo2 className="h-3.5 w-3.5" />
-                          {withdrawingId === detailApplication.id ? 'Withdrawing…' : 'Withdraw Application'}
-                        </button>
-                      </div>
+                    {app.reviewerNote && (
+                      <p className="text-xs text-black dark:text-neutral-200">
+                        <strong>Reviewer Note:</strong> {app.reviewerNote}
+                      </p>
                     )}
                   </div>
-                ) : (
-                  <form onSubmit={(e) => void handleApply(e)} className="space-y-3">
-                    <h3 className="text-sm font-black text-black dark:text-white">Submit Application</h3>
-                    <div>
-                      <label htmlFor="bt-apply-cover-note" className="block text-xs font-bold text-black dark:text-neutral-200">
-                        Cover Note (optional, max 3000 characters)
-                      </label>
-                      <textarea
-                        id="bt-apply-cover-note"
-                        rows={4}
-                        maxLength={3000}
-                        value={coverNote}
-                        onChange={(e) => setCoverNote(e.target.value)}
-                        placeholder="Highlight relevant projects, coursework, or coding experience for this role…"
-                        className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="bt-apply-portfolio" className="block text-xs font-bold text-black dark:text-neutral-200">
-                        Portfolio / GitHub / Resume Reference (optional)
-                      </label>
-                      <input
-                        id="bt-apply-portfolio"
-                        type="text"
-                        maxLength={240}
-                        value={portfolioRef}
-                        onChange={(e) => setPortfolioRef(e.target.value)}
-                        placeholder="Link or reference ID to your public project portfolio"
-                        className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-                      />
-                    </div>
+
+                  {canWithdrawApplication(app.status) && (
                     <button
-                      type="submit"
-                      disabled={submitting}
-                      className="inline-flex items-center gap-2 rounded-lg bg-black dark:bg-white px-4 py-2 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-50"
+                      type="button"
+                      disabled={withdrawingId === app.id}
+                      onClick={() => void handleWithdraw(app.id, app.postingId)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-neutral-400 bg-white px-3 py-1.5 text-xs font-bold text-black hover:border-black disabled:opacity-50 dark:border-neutral-600 dark:bg-[#141414] dark:text-white dark:hover:border-white"
                     >
-                      <Send className="h-3.5 w-3.5" />
-                      {submitting ? 'Submitting…' : 'Submit Application'}
+                      <Undo2 className="h-3.5 w-3.5" />
+                      {withdrawingId === app.id ? 'Withdrawing…' : 'Withdraw'}
                     </button>
-                  </form>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Live External Jobs (Jooble / Adzuna API, 18+ Gated & Cached 30m) */}
-      {externalConnectors?.enabled && (
-        <section
-          aria-labelledby="bt-external-jobs-heading"
-          className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Globe className="h-4 w-4 text-black dark:text-white" />
-                <h2 id="bt-external-jobs-heading" className="text-sm font-black text-black dark:text-white">
-                  Live Job Openings ({externalJobs.length})
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                Search live openings by role or city across India.
-              </p>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void loadBoard({
-                  q: (localSearch.trim() || searchQuery.trim()) || undefined,
-                  location: externalLocation.trim() || undefined,
-                });
-              }}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <input
-                type="text"
-                aria-label="City or location for live job search"
-                value={externalLocation}
-                onChange={(e) => setExternalLocation(e.target.value)}
-                placeholder="City (e.g. Indore, Bengaluru)"
-                className="w-48 rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs text-black placeholder:text-neutral-500 focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={searchingExternal}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-black dark:bg-white px-3.5 py-1.5 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-50"
-              >
-                <Search className="h-3.5 w-3.5" />
-                {searchingExternal ? 'Searching…' : 'Search Live Jobs'}
-              </button>
-            </form>
-          </div>
-
-          {externalError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-900 dark:text-amber-200"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-              <span>{externalError}</span>
-            </div>
-          )}
-
-          {externalJobs.length === 0 && !externalError ? (
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              No live external listings returned for this query yet. Try entering a role in Search Jobs above and clicking Search Live Jobs.
-            </p>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {externalJobs.map((job) => {
-                const sourceLabel = job.source === 'jooble' ? 'Jooble' : 'Adzuna';
-                return (
-                  <article
-                    key={job.id}
-                    className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50 p-4 transition hover:border-black/60 dark:hover:border-white/60 dark:border-neutral-800 dark:bg-[#141414]"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-black text-black dark:text-white">{job.title}</h3>
-                          <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                            <Building2 className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">{job.organizationName}</span>
-                          </p>
-                        </div>
-                        <span className="shrink-0 rounded-full border border-black/25 dark:border-white/30 bg-black/5 dark:bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:text-white">
-                          {sourceLabel}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
-                        <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-black dark:bg-[#0A0A0A] dark:text-neutral-200">
-                          {job.jobTypeLabel}
-                        </span>
-                        {job.categoryLabel && (
-                          <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-black dark:bg-[#0A0A0A] dark:text-neutral-200">
-                            {job.categoryLabel}
-                          </span>
-                        )}
-                        {job.location && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="h-3 w-3" />
-                            {job.location}
-                          </span>
-                        )}
-                      </div>
-
-                      {job.salaryLabel && (
-                        <p className="text-xs font-bold text-black dark:text-white">{job.salaryLabel}</p>
-                      )}
-
-                      {job.description && (
-                        <p className="line-clamp-3 text-xs leading-5 text-neutral-600 dark:text-neutral-400">
-                          {job.description}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                      <span className="text-[11px] text-neutral-600 dark:text-neutral-400">
-                        {job.createdAt ? `Posted ${formatDate(job.createdAt)}` : 'Live listing'}
-                      </span>
-                      <a
-                        href={job.redirectUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-black dark:bg-white px-3 py-1.5 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200"
-                      >
-                        Apply on {sourceLabel}
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       )}
-
-      {/* My Applications Ledger */}
-      <section
-        aria-labelledby="bt-my-apps-heading"
-        className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
-          <h2 id="bt-my-apps-heading" className="text-sm font-black text-black dark:text-white">
-            My Placement Applications ({applications.length})
-          </h2>
-        </div>
-
-        {applications.length === 0 ? (
-          <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-400">
-            You have not submitted any placement applications yet.
-          </p>
-        ) : (
-          <ul className="mt-4 divide-y divide-neutral-200 dark:divide-neutral-800">
-            {applications.map((app) => (
-              <li key={app.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-black dark:text-white">{app.postingTitle}</span>
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        APP_STATUS_BADGE[app.status]
-                      }`}
-                    >
-                      {formatLabel(app.status)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    {app.organizationName} · Posting: {formatLabel(app.postingStatus)} · Submitted{' '}
-                    {formatDate(app.submittedAt)}
-                  </p>
-                  {app.portfolioRef && (
-                    <p className="inline-flex items-center gap-1 text-[11px] text-neutral-600 dark:text-neutral-400">
-                      <ExternalLink className="h-3 w-3" />
-                      Portfolio Ref: {app.portfolioRef}
-                    </p>
-                  )}
-                  {app.reviewerNote && (
-                    <p className="text-xs text-indigo-700 dark:text-indigo-300">
-                      <strong>Reviewer Note:</strong> {app.reviewerNote}
-                    </p>
-                  )}
-                </div>
-
-                {canWithdrawApplication(app.status) && (
-                  <button
-                    type="button"
-                    disabled={withdrawingId === app.id}
-                    onClick={() => void handleWithdraw(app.id, app.postingId)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:bg-[#141414] dark:text-rose-400"
-                  >
-                    <Undo2 className="h-3.5 w-3.5" />
-                    {withdrawingId === app.id ? 'Withdrawing…' : 'Withdraw'}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <PlacementDrivesPanel />
     </div>

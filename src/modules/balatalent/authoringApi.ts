@@ -634,6 +634,10 @@ export function formatAuthoringError(error: unknown): string {
         return 'This notification broadcast draft could not be found.';
       case 'invalid_broadcast_transition':
         return 'This broadcast status transition is not allowed.';
+      case 'recruiter_profile_not_found':
+        return 'Recruiter profile could not be found.';
+      case 'RECRUITER_NOT_VERIFIED':
+        return 'Recruiter verification required: save your Recruiter Profile and wait for Super Admin verification before searching 18+ opted-in talent.';
       default:
         if (error.status === 401) {
           return 'Your session has expired. Please sign in again to continue authoring.';
@@ -839,6 +843,172 @@ export function createInstitutionInterviewSlot(
 ): Promise<{ slot: BalaTalentInterviewSlot }> {
   return apiRequest<{ slot: BalaTalentInterviewSlot }>(
     `/api/center/balatalent/drives/${encodeURIComponent(driveId)}/slots`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Career Intelligence Phase 09: Recruiter Portal, 18+ Talent & Opportunity Sync
+// ---------------------------------------------------------------------------
+
+import type {
+  ExperienceLevel,
+  OpportunityProvider,
+  OpportunityProviderStatus,
+  SkillSourceKind,
+} from './api';
+
+export const RECRUITER_VERIFICATION_STATUSES = ['pending', 'verified', 'suspended'] as const;
+export type RecruiterVerificationStatus = (typeof RECRUITER_VERIFICATION_STATUSES)[number];
+
+export interface RecruiterProfileRecord {
+  id: string;
+  userId: string;
+  companyName: string;
+  companyDomain: string;
+  companyWebsite: string;
+  industry: string;
+  headquartersCity: string;
+  verificationStatus: RecruiterVerificationStatus;
+  verifiedByUserId: string | null;
+  verifiedAt: string | null;
+  allowedPostingQuota: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertRecruiterProfilePayload {
+  companyName: string;
+  companyDomain?: string;
+  companyWebsite?: string;
+  industry?: string;
+  headquartersCity?: string;
+}
+
+export interface ReviewRecruiterProfilePayload {
+  verificationStatus: RecruiterVerificationStatus;
+  allowedPostingQuota?: number;
+}
+
+export interface DiscoverableTalentSkill {
+  skillName: string;
+  sourceKind: SkillSourceKind;
+  proficiency: string;
+}
+
+export interface DiscoverableTalentItem {
+  profileId: string;
+  userId: string;
+  displayName: string;
+  headline: string;
+  currentCity: string;
+  experienceLevel: ExperienceLevel;
+  preferredCareerDomain: string;
+  workModes: string[];
+  preferredJobRoles: string[];
+  profileVisibility: 'institution_only' | 'public';
+  verifiedSkillCount: number;
+  skills: DiscoverableTalentSkill[];
+  updatedAt: string;
+}
+
+export interface DiscoverableTalentQuery {
+  q?: string;
+  skill?: string;
+  workMode?: WorkMode;
+  experienceLevel?: ExperienceLevel;
+  limit?: number;
+}
+
+export interface OpportunitySyncRunRecord {
+  id: string;
+  provider: OpportunityProvider;
+  status: 'running' | 'succeeded' | 'failed' | 'skipped';
+  querySummary: string;
+  fetchedCount: number;
+  upsertedCount: number;
+  expiredCount: number;
+  durationMs: number | null;
+  errorMessage: string | null;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface TriggerOpportunitySyncPayload {
+  providers?: OpportunityProvider[];
+  query?: string;
+  location?: string;
+}
+
+export function fetchMyRecruiterProfile(): Promise<{ profile: RecruiterProfileRecord | null }> {
+  return apiRequest<{ profile: RecruiterProfileRecord | null }>(
+    '/api/center/balatalent/recruiter/profile',
+  );
+}
+
+export function saveMyRecruiterProfile(
+  payload: UpsertRecruiterProfilePayload,
+): Promise<{ profile: RecruiterProfileRecord }> {
+  return apiRequest<{ profile: RecruiterProfileRecord }>(
+    '/api/center/balatalent/recruiter/profile',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function fetchAdminRecruiterProfiles(): Promise<{ profiles: RecruiterProfileRecord[] }> {
+  return apiRequest<{ profiles: RecruiterProfileRecord[] }>('/api/admin/balatalent/recruiters');
+}
+
+export function reviewAdminRecruiterProfile(
+  profileId: string,
+  payload: ReviewRecruiterProfilePayload,
+): Promise<{ profile: RecruiterProfileRecord }> {
+  return apiRequest<{ profile: RecruiterProfileRecord }>(
+    `/api/admin/balatalent/recruiters/${encodeURIComponent(profileId)}/review`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function fetchDiscoverableTalent(
+  mode: AuthoringMode,
+  query: DiscoverableTalentQuery = {},
+): Promise<{ candidates: DiscoverableTalentItem[]; totalCount: number }> {
+  const params = new URLSearchParams();
+  if (query.q?.trim()) params.set('q', query.q.trim());
+  if (query.skill?.trim()) params.set('skill', query.skill.trim());
+  if (query.workMode) params.set('workMode', query.workMode);
+  if (query.experienceLevel) params.set('experienceLevel', query.experienceLevel);
+  if (typeof query.limit === 'number' && Number.isFinite(query.limit)) {
+    params.set('limit', String(Math.floor(query.limit)));
+  }
+  const qs = params.toString();
+  return apiRequest<{ candidates: DiscoverableTalentItem[]; totalCount: number }>(
+    `${authoringPrefix(mode)}/recruiter/talent${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export function fetchAdminOpportunitySyncRuns(
+  limit = 25,
+): Promise<{ runs: OpportunitySyncRunRecord[]; providers: OpportunityProviderStatus[] }> {
+  return apiRequest<{ runs: OpportunitySyncRunRecord[]; providers: OpportunityProviderStatus[] }>(
+    `/api/admin/balatalent/opportunities/sync-runs?limit=${encodeURIComponent(String(limit))}`,
+  );
+}
+
+export function triggerAdminOpportunitySync(
+  payload: TriggerOpportunitySyncPayload,
+): Promise<{ runs: OpportunitySyncRunRecord[] }> {
+  return apiRequest<{ runs: OpportunitySyncRunRecord[] }>(
+    '/api/admin/balatalent/opportunities/sync',
     {
       method: 'POST',
       body: JSON.stringify(payload),

@@ -2,33 +2,54 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Briefcase,
+  Building2,
   CheckCircle2,
+  Globe,
+  Play,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Users,
 } from 'lucide-react';
 import {
+  EXPERIENCE_LEVELS,
   JOB_TYPES,
+  OPPORTUNITY_PROVIDERS,
   REVIEWABLE_JOB_APPLICATION_STATUSES,
   WORK_MODES,
   type BalaTalentJobApplication,
   type BalaTalentJobPosting,
+  type ExperienceLevel,
   type JobApplicationStatus,
   type JobPostingStatus,
   type JobType,
+  type OpportunityProvider,
+  type OpportunityProviderStatus,
   type ReviewableJobApplicationStatus,
   type WorkMode,
 } from './api';
 import {
+  RECRUITER_VERIFICATION_STATUSES,
   createManagedJobPosting,
+  fetchAdminOpportunitySyncRuns,
+  fetchAdminRecruiterProfiles,
+  fetchDiscoverableTalent,
   fetchManagedJobPostings,
+  fetchMyRecruiterProfile,
   fetchPostingApplications,
   formatAuthoringError,
+  reviewAdminRecruiterProfile,
   reviewPostingApplication,
+  saveMyRecruiterProfile,
   transitionManagedJobPostingStatus,
+  triggerAdminOpportunitySync,
   updateManagedJobPosting,
   type AuthoringMode,
+  type DiscoverableTalentItem,
+  type OpportunitySyncRunRecord,
+  type RecruiterProfileRecord,
+  type RecruiterVerificationStatus,
 } from './authoringApi';
 
 export interface JobPostingsAdminPanelProps {
@@ -36,20 +57,28 @@ export interface JobPostingsAdminPanelProps {
   onCountChange?: (count: number) => void;
 }
 
+type PanelView = 'postings' | 'recruiter' | 'sync';
+
 const POSTING_STATUS_BADGE: Record<JobPostingStatus, string> = {
-  draft: 'bg-amber-100 text-amber-900 border-amber-200',
-  published: 'bg-emerald-100 text-emerald-900 border-emerald-200',
-  closed: 'bg-sky-100 text-sky-900 border-sky-200',
-  archived: 'bg-slate-200 text-slate-700 border-slate-300',
+  draft: 'bg-neutral-100 text-neutral-800 border-neutral-300',
+  published: 'bg-black text-white border-black',
+  closed: 'bg-neutral-200 text-neutral-900 border-neutral-400',
+  archived: 'bg-neutral-100 text-neutral-500 border-neutral-200',
 };
 
 const APP_STATUS_BADGE: Record<JobApplicationStatus, string> = {
-  submitted: 'bg-sky-100 text-sky-900 border-sky-200',
-  under_review: 'bg-indigo-100 text-indigo-900 border-indigo-200',
-  shortlisted: 'bg-emerald-100 text-emerald-900 border-emerald-200',
-  offered: 'bg-emerald-200 text-emerald-950 border-emerald-300',
-  rejected: 'bg-rose-100 text-rose-900 border-rose-200',
-  withdrawn: 'bg-slate-200 text-slate-700 border-slate-300',
+  submitted: 'bg-neutral-100 text-neutral-900 border-neutral-300',
+  under_review: 'bg-neutral-200 text-neutral-900 border-neutral-400',
+  shortlisted: 'bg-black text-white border-black',
+  offered: 'bg-black text-white border-black',
+  rejected: 'bg-white text-neutral-600 border-neutral-300',
+  withdrawn: 'bg-neutral-100 text-neutral-500 border-neutral-200',
+};
+
+const VERIFICATION_BADGE: Record<RecruiterVerificationStatus, string> = {
+  pending: 'bg-neutral-100 text-neutral-800 border-neutral-300',
+  verified: 'bg-black text-white border-black',
+  suspended: 'bg-white text-neutral-600 border-neutral-400',
 };
 
 function formatLabel(value: string): string {
@@ -57,12 +86,15 @@ function formatLabel(value: string): string {
 }
 
 export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminPanelProps) {
+  const isAdmin = mode === 'admin';
+  const [activeView, setActiveView] = useState<PanelView>('postings');
+
   const [postings, setPostings] = useState<BalaTalentJobPosting[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create form state
+  // Create posting form state
   const [slug, setSlug] = useState('');
   const [title, setTitle] = useState('');
   const [organizationName, setOrganizationName] = useState('');
@@ -96,6 +128,41 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
   >({});
   const [reviewNoteByApp, setReviewNoteByApp] = useState<Record<string, string>>({});
 
+  // Phase 09: Recruiter Profile (Institution) & Verification Queue (Admin)
+  const [myRecruiterProfile, setMyRecruiterProfile] = useState<RecruiterProfileRecord | null>(null);
+  const [recCompanyName, setRecCompanyName] = useState('');
+  const [recCompanyDomain, setRecCompanyDomain] = useState('');
+  const [recCompanyWebsite, setRecCompanyWebsite] = useState('');
+  const [recIndustry, setRecIndustry] = useState('');
+  const [recCity, setRecCity] = useState('');
+  const [savingRecruiter, setSavingRecruiter] = useState(false);
+
+  const [adminRecruiters, setAdminRecruiters] = useState<RecruiterProfileRecord[]>([]);
+  const [reviewRecStatusById, setReviewRecStatusById] = useState<
+    Record<string, RecruiterVerificationStatus>
+  >({});
+  const [reviewRecQuotaById, setReviewRecQuotaById] = useState<Record<string, string>>({});
+  const [loadingRecruiters, setLoadingRecruiters] = useState(false);
+
+  // Phase 09: 18+ Opted-In Talent Discovery
+  const [talentList, setTalentList] = useState<DiscoverableTalentItem[]>([]);
+  const [talentTotal, setTalentTotal] = useState(0);
+  const [talentLoading, setTalentLoading] = useState(false);
+  const [talentError, setTalentError] = useState<string | null>(null);
+  const [talentQuery, setTalentQuery] = useState('');
+  const [talentSkill, setTalentSkill] = useState('');
+  const [talentWorkMode, setTalentWorkMode] = useState<WorkMode | ''>('');
+  const [talentExpLevel, setTalentExpLevel] = useState<ExperienceLevel | ''>('');
+
+  // Phase 09: Super Admin External Opportunity Sync
+  const [syncRuns, setSyncRuns] = useState<OpportunitySyncRunRecord[]>([]);
+  const [syncProviders, setSyncProviders] = useState<OpportunityProviderStatus[]>([]);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncRunning, setSyncRunning] = useState(false);
+  const [selectedSyncProvider, setSelectedSyncProvider] = useState<OpportunityProvider | 'all'>('all');
+  const [syncQuery, setSyncQuery] = useState('');
+  const [syncLocation, setSyncLocation] = useState('');
+
   const loadPostings = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -110,9 +177,88 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
     }
   }, [mode, onCountChange]);
 
+  const loadRecruiterData = useCallback(async () => {
+    setLoadingRecruiters(true);
+    setError(null);
+    try {
+      if (isAdmin) {
+        const res = await fetchAdminRecruiterProfiles();
+        setAdminRecruiters(res.profiles);
+        const statuses: Record<string, RecruiterVerificationStatus> = {};
+        const quotas: Record<string, string> = {};
+        for (const p of res.profiles) {
+          statuses[p.id] = p.verificationStatus;
+          quotas[p.id] = String(p.allowedPostingQuota);
+        }
+        setReviewRecStatusById(statuses);
+        setReviewRecQuotaById(quotas);
+      } else {
+        const res = await fetchMyRecruiterProfile();
+        setMyRecruiterProfile(res.profile);
+        if (res.profile) {
+          setRecCompanyName(res.profile.companyName);
+          setRecCompanyDomain(res.profile.companyDomain);
+          setRecCompanyWebsite(res.profile.companyWebsite);
+          setRecIndustry(res.profile.industry);
+          setRecCity(res.profile.headquartersCity);
+        }
+      }
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setLoadingRecruiters(false);
+    }
+  }, [isAdmin]);
+
+  const loadTalent = useCallback(async () => {
+    setTalentLoading(true);
+    setTalentError(null);
+    try {
+      const res = await fetchDiscoverableTalent(mode, {
+        q: talentQuery.trim() || undefined,
+        skill: talentSkill.trim() || undefined,
+        workMode: talentWorkMode || undefined,
+        experienceLevel: talentExpLevel || undefined,
+        limit: 30,
+      });
+      setTalentList(res.candidates);
+      setTalentTotal(res.totalCount);
+    } catch (err) {
+      setTalentError(formatAuthoringError(err));
+      setTalentList([]);
+      setTalentTotal(0);
+    } finally {
+      setTalentLoading(false);
+    }
+  }, [mode, talentQuery, talentSkill, talentWorkMode, talentExpLevel]);
+
+  const loadSyncRuns = useCallback(async () => {
+    if (!isAdmin) return;
+    setSyncLoading(true);
+    setError(null);
+    try {
+      const res = await fetchAdminOpportunitySyncRuns(30);
+      setSyncRuns(res.runs);
+      setSyncProviders(res.providers);
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setSyncLoading(false);
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     void loadPostings();
   }, [loadPostings]);
+
+  useEffect(() => {
+    if (activeView === 'recruiter') {
+      void loadRecruiterData();
+      void loadTalent();
+    } else if (activeView === 'sync' && isAdmin) {
+      void loadSyncRuns();
+    }
+  }, [activeView, isAdmin, loadRecruiterData, loadTalent, loadSyncRuns]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,31 +395,140 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
     }
   };
 
+  const handleSaveRecruiterProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRecruiter(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { profile } = await saveMyRecruiterProfile({
+        companyName: recCompanyName.trim(),
+        companyDomain: recCompanyDomain.trim(),
+        companyWebsite: recCompanyWebsite.trim(),
+        industry: recIndustry.trim(),
+        headquartersCity: recCity.trim(),
+      });
+      setMyRecruiterProfile(profile);
+      setNotice(
+        profile.verificationStatus === 'verified'
+          ? `Recruiter profile for "${profile.companyName}" updated.`
+          : `Recruiter profile for "${profile.companyName}" saved (status: ${profile.verificationStatus}).`,
+      );
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setSavingRecruiter(false);
+    }
+  };
+
+  const handleReviewRecruiter = async (profileId: string) => {
+    setSavingRecruiter(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const verificationStatus = reviewRecStatusById[profileId] ?? 'pending';
+      const parsedQuota = Number(reviewRecQuotaById[profileId]);
+      const { profile } = await reviewAdminRecruiterProfile(profileId, {
+        verificationStatus,
+        allowedPostingQuota: Number.isFinite(parsedQuota) ? Math.max(0, Math.min(500, Math.floor(parsedQuota))) : undefined,
+      });
+      setAdminRecruiters((prev) => prev.map((item) => (item.id === profile.id ? profile : item)));
+      setNotice(`Recruiter "${profile.companyName}" updated to ${profile.verificationStatus} (quota: ${profile.allowedPostingQuota}).`);
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setSavingRecruiter(false);
+    }
+  };
+
+  const handleRunOpportunitySync = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSyncRunning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload: {
+        providers?: OpportunityProvider[];
+        query?: string;
+        location?: string;
+      } = {};
+      if (selectedSyncProvider !== 'all') {
+        payload.providers = [selectedSyncProvider];
+      }
+      if (syncQuery.trim()) payload.query = syncQuery.trim();
+      if (syncLocation.trim()) payload.location = syncLocation.trim();
+      const { runs } = await triggerAdminOpportunitySync(payload);
+      const totalUpserted = runs.reduce((acc, r) => acc + r.upsertedCount, 0);
+      setNotice(
+        `Sync completed across ${runs.length} provider${runs.length === 1 ? '' : 's'} (${totalUpserted} opportunities upserted).`,
+      );
+      await loadSyncRuns();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setSyncRunning(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-950">
-        <p className="leading-5">
-          <strong>Adult-Only (18+) Internal Placement Board:</strong> All postings authored here enforce{' '}
-          <code>adult_only = true</code> and <code>source_kind = &apos;internal&apos;</code>. Only verified 18+
-          learners who opted into recruitment can view or apply. External connectors remain disabled per ADR-004.
-        </p>
-        <button
-          type="button"
-          onClick={() => void loadPostings()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-bold text-sky-900 hover:bg-sky-100 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Postings
-        </button>
+      {/* Monochrome Sub-View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveView('postings')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+              activeView === 'postings'
+                ? 'bg-black text-white'
+                : 'border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
+            }`}
+          >
+            <Briefcase className="h-3.5 w-3.5" />
+            Job Postings &amp; Applicants ({postings.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('recruiter')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+              activeView === 'recruiter'
+                ? 'bg-black text-white'
+                : 'border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
+            }`}
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            {isAdmin ? 'Recruiter Verification & 18+ Talent' : 'Recruiter Profile & 18+ Talent'}
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveView('sync')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                activeView === 'sync'
+                  ? 'bg-black text-white'
+                  : 'border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5" />
+              External Opportunity Sync
+            </button>
+          )}
+        </div>
+
+        <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-50 px-2.5 py-1 text-[11px] font-bold text-neutral-800">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          ADR-002 18+ Enforced
+        </span>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
+          className="flex items-start gap-2 rounded-xl border border-neutral-900 bg-neutral-100 px-4 py-3 text-xs font-medium text-neutral-900"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-black" />
           <span>{error}</span>
         </div>
       )}
@@ -281,453 +536,1016 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
       {notice && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900"
+          className="flex items-start gap-2 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs font-medium text-neutral-900"
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-black" />
           <span>{notice}</span>
         </div>
       )}
 
-      {/* Create Draft Job Posting Form */}
-      <form
-        onSubmit={(e) => void handleCreate(e)}
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-      >
-        <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
-          <Plus className="h-4 w-4 text-indigo-700" />
-          Create Draft 18+ Job / Placement Posting
-        </h2>
-        <p className="mt-1 text-xs text-slate-600">
-          New postings start in <strong>draft</strong> status. Publish when ready to accept verified adult applications.
-        </p>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="block text-xs font-bold text-slate-700">
-            Slug (lowercase, hyphens)
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={80}
-              placeholder="junior-fullstack-intern-2026"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Role Title
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={160}
-              placeholder="Junior Full-Stack Engineering Intern"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Organisation / Employer Name
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={160}
-              placeholder="Acme Systems Pvt. Ltd."
-              value={organizationName}
-              onChange={(e) => setOrganizationName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Job Type
-            <select
-              value={jobType}
-              onChange={(e) => setJobType(e.target.value as JobType)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+      {/* ================================================================== */}
+      {/* VIEW 1: INTERNAL JOB POSTINGS & APPLICANTS                         */}
+      {/* ================================================================== */}
+      {activeView === 'postings' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-800">
+            <p className="leading-5">
+              <strong>Adult-Only (18+) Internal Placement Board:</strong> All postings authored here enforce{' '}
+              <code>adult_only = true</code> and <code>source_kind = &apos;internal&apos;</code>. Only verified 18+
+              learners who opted into recruitment can view or apply.
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadPostings()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
             >
-              {JOB_TYPES.map((jt) => (
-                <option key={jt} value={jt}>
-                  {formatLabel(jt)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Work Mode
-            <select
-              value={workMode}
-              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            >
-              {WORK_MODES.map((wm) => (
-                <option key={wm} value={wm}>
-                  {formatLabel(wm)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Location
-            <input
-              type="text"
-              maxLength={160}
-              placeholder="Indore, MP / Remote"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Stipend or Salary Label
-            <input
-              type="text"
-              maxLength={120}
-              placeholder="INR 20,000 / month"
-              value={stipendOrSalaryLabel}
-              onChange={(e) => setStipendOrSalaryLabel(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Application Deadline (optional)
-            <input
-              type="date"
-              value={applicationDeadline}
-              onChange={(e) => setApplicationDeadline(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Required Skills (comma-separated)
-            <input
-              type="text"
-              placeholder="TypeScript, React, PostgreSQL"
-              value={requiredSkillsText}
-              onChange={(e) => setRequiredSkillsText(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-            />
-          </label>
-        </div>
-
-        <label className="mt-4 block text-xs font-bold text-slate-700">
-          Role Description (min 20 characters)
-          <textarea
-            required
-            minLength={20}
-            maxLength={10000}
-            rows={4}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe responsibilities, eligibility, selection rounds, and learning/placement outcomes."
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-          />
-        </label>
-
-        <div className="mt-4">
-          <button
-            type="submit"
-            disabled={creating}
-            className="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-600 disabled:opacity-60"
-          >
-            {creating ? 'Creating Draft…' : 'Create Draft Posting'}
-          </button>
-        </div>
-      </form>
-
-      {/* Managed Postings List */}
-      <div className="space-y-4">
-        {postings.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-            <Briefcase className="mx-auto mb-2 h-6 w-6 text-slate-400" />
-            No placement postings authored in this scope yet. Create your first draft posting above.
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh Postings
+            </button>
           </div>
-        ) : (
-          postings.map((posting) => {
-            const isEditing = editingId === posting.id;
-            const isReviewing = reviewPostingId === posting.id;
-            const apps = applicationsByPosting[posting.id] ?? [];
 
-            return (
-              <article
-                key={posting.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+          {/* Create Draft Job Posting Form */}
+          <form
+            onSubmit={(e) => void handleCreate(e)}
+            className="rounded-2xl border border-neutral-200 bg-white p-5"
+          >
+            <h2 className="flex items-center gap-2 text-base font-black text-black">
+              <Plus className="h-4 w-4 text-black" />
+              Create Draft 18+ Job / Placement Posting
+            </h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              New postings start in <strong>draft</strong> status. Publish when ready to accept verified adult applications.
+            </p>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="block text-xs font-bold text-neutral-800">
+                Slug (lowercase, hyphens)
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={80}
+                  placeholder="junior-fullstack-intern-2026"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Role Title
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={160}
+                  placeholder="Junior Full-Stack Engineering Intern"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Organisation / Employer Name
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={160}
+                  placeholder="Acme Systems Pvt. Ltd."
+                  value={organizationName}
+                  onChange={(e) => setOrganizationName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Job Type
+                <select
+                  value={jobType}
+                  onChange={(e) => setJobType(e.target.value as JobType)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {JOB_TYPES.map((jt) => (
+                    <option key={jt} value={jt}>
+                      {formatLabel(jt)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Work Mode
+                <select
+                  value={workMode}
+                  onChange={(e) => setWorkMode(e.target.value as WorkMode)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {WORK_MODES.map((wm) => (
+                    <option key={wm} value={wm}>
+                      {formatLabel(wm)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Location
+                <input
+                  type="text"
+                  maxLength={160}
+                  placeholder="Indore, MP / Remote"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Stipend or Salary Label
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="INR 20,000 / month"
+                  value={stipendOrSalaryLabel}
+                  onChange={(e) => setStipendOrSalaryLabel(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Application Deadline (optional)
+                <input
+                  type="date"
+                  value={applicationDeadline}
+                  onChange={(e) => setApplicationDeadline(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Required Skills (comma-separated)
+                <input
+                  type="text"
+                  placeholder="TypeScript, React, PostgreSQL"
+                  value={requiredSkillsText}
+                  onChange={(e) => setRequiredSkillsText(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+
+            <label className="mt-4 block text-xs font-bold text-neutral-800">
+              Role Description (min 20 characters)
+              <textarea
+                required
+                minLength={20}
+                maxLength={10000}
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Describe responsibilities, eligibility, selection rounds, and learning/placement outcomes."
+                className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+              />
+            </label>
+
+            <div className="mt-4">
+              <button
+                type="submit"
+                disabled={creating}
+                className="rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-black text-slate-900">{posting.title}</h3>
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                          POSTING_STATUS_BADGE[posting.status]
-                        }`}
-                      >
-                        {posting.status}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
-                        <ShieldCheck className="h-3 w-3" />
-                        18+ Adult Only
-                      </span>
+                {creating ? 'Creating Draft…' : 'Create Draft Posting'}
+              </button>
+            </div>
+          </form>
+
+          {/* Managed Postings List */}
+          <div className="space-y-4">
+            {postings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-8 text-center text-sm text-neutral-600">
+                <Briefcase className="mx-auto mb-2 h-6 w-6 text-neutral-400" />
+                No placement postings authored in this scope yet. Create your first draft posting above.
+              </div>
+            ) : (
+              postings.map((posting) => {
+                const isEditing = editingId === posting.id;
+                const isReviewing = reviewPostingId === posting.id;
+                const apps = applicationsByPosting[posting.id] ?? [];
+
+                return (
+                  <article
+                    key={posting.id}
+                    className="rounded-2xl border border-neutral-200 bg-white p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-black text-black">{posting.title}</h3>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              POSTING_STATUS_BADGE[posting.status]
+                            }`}
+                          >
+                            {posting.status}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-neutral-50 px-2.5 py-0.5 text-[11px] font-bold text-neutral-800">
+                            <ShieldCheck className="h-3 w-3" />
+                            18+ Adult Only
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-neutral-600">
+                          <code>{posting.slug}</code> · {posting.organizationName} · {formatLabel(posting.jobType)} ·{' '}
+                          {formatLabel(posting.workMode)}
+                          {posting.location ? ` · ${posting.location}` : ''} ·{' '}
+                          <strong>{posting.applicationCount ?? 0}</strong> application
+                          {(posting.applicationCount ?? 0) === 1 ? '' : 's'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isEditing) {
+                              setEditingId(null);
+                            } else {
+                              setEditingId(posting.id);
+                              setEditTitle(posting.title);
+                              setEditOrganization(posting.organizationName);
+                              setEditLocation(posting.location);
+                              setEditStipend(posting.stipendOrSalaryLabel);
+                              setEditDeadline(posting.applicationDeadline ?? '');
+                              setEditDescription(posting.description);
+                            }
+                          }}
+                          className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-bold text-neutral-800 hover:bg-neutral-100"
+                        >
+                          {isEditing ? 'Cancel Edit' : 'Edit'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleApplicants(posting.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-900 bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-neutral-100"
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          {isReviewing ? 'Hide Applicants' : `Applicants (${posting.applicationCount ?? 0})`}
+                        </button>
+
+                        {(posting.status === 'draft' || posting.status === 'closed') && (
+                          <button
+                            type="button"
+                            disabled={savingAction}
+                            onClick={() => void handleTransitionStatus(posting.id, 'published')}
+                            className="rounded-lg bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
+                          >
+                            Publish
+                          </button>
+                        )}
+
+                        {posting.status === 'published' && (
+                          <button
+                            type="button"
+                            disabled={savingAction}
+                            onClick={() => void handleTransitionStatus(posting.id, 'closed')}
+                            className="rounded-lg border border-neutral-400 bg-neutral-100 px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-200 disabled:opacity-60"
+                          >
+                            Close
+                          </button>
+                        )}
+
+                        {posting.status === 'archived' && (
+                          <button
+                            type="button"
+                            disabled={savingAction}
+                            onClick={() => void handleTransitionStatus(posting.id, 'draft')}
+                            className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-60"
+                          >
+                            Restore Draft
+                          </button>
+                        )}
+
+                        {posting.status !== 'archived' && (
+                          <button
+                            type="button"
+                            disabled={savingAction}
+                            onClick={() => void handleTransitionStatus(posting.id, 'archived')}
+                            className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-bold text-neutral-600 hover:bg-neutral-100 disabled:opacity-60"
+                          >
+                            Archive
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      <code>{posting.slug}</code> · {posting.organizationName} · {formatLabel(posting.jobType)} ·{' '}
-                      {formatLabel(posting.workMode)}
-                      {posting.location ? ` · ${posting.location}` : ''} ·{' '}
-                      <strong>{posting.applicationCount ?? 0}</strong> application
-                      {(posting.applicationCount ?? 0) === 1 ? '' : 's'}
-                    </p>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isEditing) {
-                          setEditingId(null);
-                        } else {
-                          setEditingId(posting.id);
-                          setEditTitle(posting.title);
-                          setEditOrganization(posting.organizationName);
-                          setEditLocation(posting.location);
-                          setEditStipend(posting.stipendOrSalaryLabel);
-                          setEditDeadline(posting.applicationDeadline ?? '');
-                          setEditDescription(posting.description);
-                        }
-                      }}
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                    >
-                      {isEditing ? 'Cancel Edit' : 'Edit'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleApplicants(posting.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      {isReviewing ? 'Hide Applicants' : `Applicants (${posting.applicationCount ?? 0})`}
-                    </button>
-
-                    {(posting.status === 'draft' || posting.status === 'closed') && (
-                      <button
-                        type="button"
-                        disabled={savingAction}
-                        onClick={() => void handleTransitionStatus(posting.id, 'published')}
-                        className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-60"
-                      >
-                        Publish
-                      </button>
+                    {isEditing && (
+                      <div className="mt-4 space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          <label className="block text-xs font-bold text-neutral-800">
+                            Role Title
+                            <input
+                              type="text"
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-normal"
+                            />
+                          </label>
+                          <label className="block text-xs font-bold text-neutral-800">
+                            Organisation
+                            <input
+                              type="text"
+                              value={editOrganization}
+                              onChange={(e) => setEditOrganization(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-normal"
+                            />
+                          </label>
+                          <label className="block text-xs font-bold text-neutral-800">
+                            Location
+                            <input
+                              type="text"
+                              value={editLocation}
+                              onChange={(e) => setEditLocation(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-normal"
+                            />
+                          </label>
+                          <label className="block text-xs font-bold text-neutral-800">
+                            Stipend / Salary
+                            <input
+                              type="text"
+                              value={editStipend}
+                              onChange={(e) => setEditStipend(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-normal"
+                            />
+                          </label>
+                          <label className="block text-xs font-bold text-neutral-800">
+                            Deadline
+                            <input
+                              type="date"
+                              value={editDeadline}
+                              onChange={(e) => setEditDeadline(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-normal"
+                            />
+                          </label>
+                        </div>
+                        <label className="block text-xs font-bold text-neutral-800">
+                          Description
+                          <textarea
+                            rows={3}
+                            value={editDescription}
+                            onChange={(e) => setEditDescription(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-normal"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={savingAction}
+                          onClick={() => void handleSaveEdit(posting.id)}
+                          className="rounded-lg bg-black px-4 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
+                        >
+                          Save Changes
+                        </button>
+                      </div>
                     )}
 
-                    {posting.status === 'published' && (
-                      <button
-                        type="button"
-                        disabled={savingAction}
-                        onClick={() => void handleTransitionStatus(posting.id, 'closed')}
-                        className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-900 hover:bg-sky-100 disabled:opacity-60"
-                      >
-                        Close
-                      </button>
-                    )}
+                    {isReviewing && (
+                      <div className="mt-4 space-y-3 rounded-xl border border-neutral-300 bg-neutral-50 p-4">
+                        <h4 className="text-xs font-black uppercase tracking-wide text-black">
+                          Applications for {posting.title}
+                        </h4>
 
-                    {posting.status === 'archived' && (
-                      <button
-                        type="button"
-                        disabled={savingAction}
-                        onClick={() => void handleTransitionStatus(posting.id, 'draft')}
-                        className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
-                      >
-                        Restore Draft
-                      </button>
-                    )}
-
-                    {posting.status !== 'archived' && (
-                      <button
-                        type="button"
-                        disabled={savingAction}
-                        onClick={() => void handleTransitionStatus(posting.id, 'archived')}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
-                      >
-                        Archive
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {isEditing && (
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <label className="block text-xs font-bold text-slate-700">
-                        Role Title
-                        <input
-                          type="text"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal"
-                        />
-                      </label>
-                      <label className="block text-xs font-bold text-slate-700">
-                        Organisation
-                        <input
-                          type="text"
-                          value={editOrganization}
-                          onChange={(e) => setEditOrganization(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal"
-                        />
-                      </label>
-                      <label className="block text-xs font-bold text-slate-700">
-                        Location
-                        <input
-                          type="text"
-                          value={editLocation}
-                          onChange={(e) => setEditLocation(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal"
-                        />
-                      </label>
-                      <label className="block text-xs font-bold text-slate-700">
-                        Stipend / Salary
-                        <input
-                          type="text"
-                          value={editStipend}
-                          onChange={(e) => setEditStipend(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal"
-                        />
-                      </label>
-                      <label className="block text-xs font-bold text-slate-700">
-                        Deadline
-                        <input
-                          type="date"
-                          value={editDeadline}
-                          onChange={(e) => setEditDeadline(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal"
-                        />
-                      </label>
-                    </div>
-                    <label className="block text-xs font-bold text-slate-700">
-                      Description
-                      <textarea
-                        rows={3}
-                        value={editDescription}
-                        onChange={(e) => setEditDescription(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-normal"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={savingAction}
-                      onClick={() => void handleSaveEdit(posting.id)}
-                      className="rounded-lg bg-indigo-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-indigo-600 disabled:opacity-60"
-                    >
-                      Save Changes
-                    </button>
-                  </div>
-                )}
-
-                {isReviewing && (
-                  <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/30 p-4 space-y-3">
-                    <h4 className="text-xs font-black uppercase tracking-wide text-indigo-900">
-                      Applications for {posting.title}
-                    </h4>
-
-                    {loadingApps ? (
-                      <p className="text-xs text-slate-500">Loading applications…</p>
-                    ) : apps.length === 0 ? (
-                      <p className="text-xs text-slate-600">No applications received for this posting yet.</p>
-                    ) : (
-                      <ul className="space-y-3">
-                        {apps.map((app) => {
-                          const isWithdrawn = app.status === 'withdrawn';
-                          return (
-                            <li
-                              key={app.id}
-                              className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs space-y-2"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-bold text-slate-800">
-                                  Applicant: <code>{app.userId}</code> · Verified {app.ageBandSnapshot}
-                                </span>
-                                <span
-                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                    APP_STATUS_BADGE[app.status]
-                                  }`}
+                        {loadingApps ? (
+                          <p className="text-xs text-neutral-600">Loading applications…</p>
+                        ) : apps.length === 0 ? (
+                          <p className="text-xs text-neutral-600">No applications received for this posting yet.</p>
+                        ) : (
+                          <ul className="space-y-3">
+                            {apps.map((app) => {
+                              const isWithdrawn = app.status === 'withdrawn';
+                              return (
+                                <li
+                                  key={app.id}
+                                  className="space-y-2 rounded-xl border border-neutral-200 bg-white p-3.5 text-xs"
                                 >
-                                  {formatLabel(app.status)}
-                                </span>
-                              </div>
-                              {app.coverNote && (
-                                <p className="whitespace-pre-wrap text-slate-700">{app.coverNote}</p>
-                              )}
-                              {app.portfolioRef && (
-                                <p className="text-slate-500">
-                                  Portfolio Ref: <code>{app.portfolioRef}</code>
-                                </p>
-                              )}
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-bold text-neutral-900">
+                                      Applicant: <code>{app.userId}</code> · Verified {app.ageBandSnapshot}
+                                    </span>
+                                    <span
+                                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                        APP_STATUS_BADGE[app.status]
+                                      }`}
+                                    >
+                                      {formatLabel(app.status)}
+                                    </span>
+                                  </div>
+                                  {app.coverNote && (
+                                    <p className="whitespace-pre-wrap text-neutral-700">{app.coverNote}</p>
+                                  )}
+                                  {app.portfolioRef && (
+                                    <p className="text-neutral-600">
+                                      Portfolio Ref: <code>{app.portfolioRef}</code>
+                                    </p>
+                                  )}
 
-                              {!isWithdrawn && (
-                                <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-12">
-                                  <select
-                                    aria-label={`Review status for ${app.userId}`}
-                                    value={reviewStatusByApp[app.id] ?? 'under_review'}
-                                    onChange={(e) =>
-                                      setReviewStatusByApp((prev) => ({
-                                        ...prev,
-                                        [app.id]: e.target.value as ReviewableJobApplicationStatus,
-                                      }))
-                                    }
-                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
-                                  >
-                                    {REVIEWABLE_JOB_APPLICATION_STATUSES.map((st) => (
-                                      <option key={st} value={st}>
-                                        {formatLabel(st)}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    type="text"
-                                    maxLength={1000}
-                                    aria-label={`Reviewer note for ${app.userId}`}
-                                    placeholder="Optional reviewer note visible to applicant"
-                                    value={reviewNoteByApp[app.id] ?? ''}
-                                    onChange={(e) =>
-                                      setReviewNoteByApp((prev) => ({
-                                        ...prev,
-                                        [app.id]: e.target.value,
-                                      }))
-                                    }
-                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-7"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={savingAction}
-                                    onClick={() => void handleReviewApplication(posting.id, app.id)}
-                                    className="rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-600 disabled:opacity-50 sm:col-span-2"
-                                  >
-                                    Save Review
-                                  </button>
-                                </div>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
+                                  {!isWithdrawn && (
+                                    <div className="grid gap-2 border-t border-neutral-200 pt-2 sm:grid-cols-12">
+                                      <select
+                                        aria-label={`Review status for ${app.userId}`}
+                                        value={reviewStatusByApp[app.id] ?? 'under_review'}
+                                        onChange={(e) =>
+                                          setReviewStatusByApp((prev) => ({
+                                            ...prev,
+                                            [app.id]: e.target.value as ReviewableJobApplicationStatus,
+                                          }))
+                                        }
+                                        className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
+                                      >
+                                        {REVIEWABLE_JOB_APPLICATION_STATUSES.map((st) => (
+                                          <option key={st} value={st}>
+                                            {formatLabel(st)}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <input
+                                        type="text"
+                                        maxLength={1000}
+                                        aria-label={`Reviewer note for ${app.userId}`}
+                                        placeholder="Optional reviewer note visible to applicant"
+                                        value={reviewNoteByApp[app.id] ?? ''}
+                                        onChange={(e) =>
+                                          setReviewNoteByApp((prev) => ({
+                                            ...prev,
+                                            [app.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-7"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={savingAction}
+                                        onClick={() => void handleReviewApplication(posting.id, app.id)}
+                                        className="rounded-lg bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-50 sm:col-span-2"
+                                      >
+                                        Save Review
+                                      </button>
+                                    </div>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
                     )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* VIEW 2: RECRUITER PROFILE / VERIFICATION & 18+ TALENT DISCOVERY    */}
+      {/* ================================================================== */}
+      {activeView === 'recruiter' && (
+        <div className="space-y-6">
+          {!isAdmin ? (
+            <form
+              onSubmit={(e) => void handleSaveRecruiterProfile(e)}
+              className="rounded-2xl border border-neutral-200 bg-white p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-black text-black">
+                    <Building2 className="h-4 w-4 text-black" />
+                    Institution Recruiter Profile
+                  </h2>
+                  <p className="mt-1 text-xs text-neutral-600">
+                    Complete your organization details for Super Admin verification. Verified recruiters unlock 18+ opted-in talent discovery.
+                  </p>
+                </div>
+                {myRecruiterProfile && (
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                        VERIFICATION_BADGE[myRecruiterProfile.verificationStatus]
+                      }`}
+                    >
+                      {myRecruiterProfile.verificationStatus}
+                    </span>
+                    <span className="rounded-full border border-neutral-300 bg-neutral-50 px-2.5 py-0.5 text-[11px] font-bold text-neutral-800">
+                      Quota: {myRecruiterProfile.allowedPostingQuota} postings
+                    </span>
                   </div>
                 )}
-              </article>
-            );
-          })
-        )}
-      </div>
+              </div>
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="block text-xs font-bold text-neutral-800">
+                  Company / Placement Cell Name
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={160}
+                    value={recCompanyName}
+                    onChange={(e) => setRecCompanyName(e.target.value)}
+                    placeholder="Eltnoy Partner Tech Pvt. Ltd."
+                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-neutral-800">
+                  Company Domain
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={recCompanyDomain}
+                    onChange={(e) => setRecCompanyDomain(e.target.value)}
+                    placeholder="company.com"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-neutral-800">
+                  Company Website (https://)
+                  <input
+                    type="url"
+                    maxLength={300}
+                    value={recCompanyWebsite}
+                    onChange={(e) => setRecCompanyWebsite(e.target.value)}
+                    placeholder="https://company.com"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-neutral-800">
+                  Industry
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={recIndustry}
+                    onChange={(e) => setRecIndustry(e.target.value)}
+                    placeholder="Software & IT Services"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-neutral-800">
+                  Headquarters City
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={recCity}
+                    onChange={(e) => setRecCity(e.target.value)}
+                    placeholder="Indore, MP"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={savingRecruiter}
+                  className="rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
+                >
+                  {savingRecruiter ? 'Saving Profile…' : 'Save Recruiter Profile'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void loadRecruiterData()}
+                  disabled={loadingRecruiters}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-bold text-neutral-800 hover:bg-neutral-100 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingRecruiters ? 'animate-spin' : ''}`} />
+                  Refresh Status
+                </button>
+              </div>
+            </form>
+          ) : (
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-black text-black">
+                    <Building2 className="h-4 w-4 text-black" />
+                    Recruiter Verification Queue ({adminRecruiters.length})
+                  </h2>
+                  <p className="mt-1 text-xs text-neutral-600">
+                    Approve or suspend institutional recruiter profiles and control posting quotas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadRecruiterData()}
+                  disabled={loadingRecruiters}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingRecruiters ? 'animate-spin' : ''}`} />
+                  Refresh Queue
+                </button>
+              </div>
+
+              {adminRecruiters.length === 0 ? (
+                <p className="mt-4 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600">
+                  No recruiter profiles submitted yet.
+                </p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {adminRecruiters.map((rec) => (
+                    <li
+                      key={rec.id}
+                      className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-black text-black">{rec.companyName}</span>
+                          <span className="ml-2 text-neutral-600">
+                            {rec.industry || 'General'} {rec.headquartersCity ? `· ${rec.headquartersCity}` : ''}
+                          </span>
+                          <p className="mt-0.5 text-[11px] text-neutral-500">
+                            Institution Account: <code>{rec.userId}</code>
+                            {rec.companyDomain ? ` · ${rec.companyDomain}` : ''}
+                            {rec.companyWebsite ? ` · ${rec.companyWebsite}` : ''}
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                            VERIFICATION_BADGE[rec.verificationStatus]
+                          }`}
+                        >
+                          {rec.verificationStatus}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-neutral-200 pt-3">
+                        <label className="text-[11px] font-bold text-neutral-700">
+                          Status
+                          <select
+                            aria-label={`Verification status for ${rec.companyName}`}
+                            value={reviewRecStatusById[rec.id] ?? rec.verificationStatus}
+                            onChange={(e) =>
+                              setReviewRecStatusById((prev) => ({
+                                ...prev,
+                                [rec.id]: e.target.value as RecruiterVerificationStatus,
+                              }))
+                            }
+                            className="mt-1 block rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-normal"
+                          >
+                            {RECRUITER_VERIFICATION_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {formatLabel(st)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="text-[11px] font-bold text-neutral-700">
+                          Posting Quota (0–500)
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            aria-label={`Posting quota for ${rec.companyName}`}
+                            value={reviewRecQuotaById[rec.id] ?? String(rec.allowedPostingQuota)}
+                            onChange={(e) =>
+                              setReviewRecQuotaById((prev) => ({
+                                ...prev,
+                                [rec.id]: e.target.value,
+                              }))
+                            }
+                            className="mt-1 block w-28 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-normal"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          disabled={savingRecruiter}
+                          onClick={() => void handleReviewRecruiter(rec.id)}
+                          className="rounded-lg bg-black px-3.5 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+                        >
+                          Save Decision
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* 18+ Opted-In Talent Discovery */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-black text-black">
+                  <Search className="h-4 w-4 text-black" />
+                  18+ Opted-In Talent Discovery ({talentTotal})
+                </h2>
+                <p className="mt-1 text-xs text-neutral-600">
+                  Strictly filtered to verified <code>adult_18_plus</code> learners with{' '}
+                  <code>recruitment_enabled = true</code>. Zero raw email/phone/DOB exposed.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadTalent()}
+                disabled={talentLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${talentLoading ? 'animate-spin' : ''}`} />
+                Search Talent
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <input
+                type="text"
+                aria-label="Search candidates by role, city, or headline"
+                placeholder="Role, city, or keyword…"
+                value={talentQuery}
+                onChange={(e) => setTalentQuery(e.target.value)}
+                className="rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                aria-label="Filter candidates by skill"
+                placeholder="Filter by skill (e.g. React, Python)"
+                value={talentSkill}
+                onChange={(e) => setTalentSkill(e.target.value)}
+                className="rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+              />
+              <select
+                aria-label="Filter candidates by work mode"
+                value={talentWorkMode}
+                onChange={(e) => setTalentWorkMode(e.target.value as WorkMode | '')}
+                className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">All Work Modes</option>
+                {WORK_MODES.map((wm) => (
+                  <option key={wm} value={wm}>
+                    {formatLabel(wm)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter candidates by experience level"
+                value={talentExpLevel}
+                onChange={(e) => setTalentExpLevel(e.target.value as ExperienceLevel | '')}
+                className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">All Experience Levels</option>
+                {EXPERIENCE_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {formatLabel(lvl)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {talentError ? (
+              <div className="mt-4 rounded-xl border border-neutral-900 bg-neutral-100 px-4 py-3 text-xs text-neutral-900">
+                {talentError}
+              </div>
+            ) : talentLoading ? (
+              <p className="mt-4 text-xs text-neutral-600">Searching verified 18+ talent…</p>
+            ) : talentList.length === 0 ? (
+              <p className="mt-4 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600">
+                No opted-in 18+ candidates matched your current filters.
+              </p>
+            ) : (
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {talentList.map((cand) => (
+                  <article
+                    key={cand.profileId}
+                    className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-black text-black">{cand.displayName}</h3>
+                        <p className="text-neutral-700">
+                          {cand.headline || cand.preferredCareerDomain || 'Career Intelligence Profile'}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-black px-2.5 py-0.5 text-[10px] font-bold text-white">
+                        {cand.verifiedSkillCount} Verified Skill{cand.verifiedSkillCount === 1 ? '' : 's'}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-[11px] text-neutral-600">
+                      {formatLabel(cand.experienceLevel)}
+                      {cand.currentCity ? ` · ${cand.currentCity}` : ''}
+                      {cand.workModes.length > 0 ? ` · ${cand.workModes.map(formatLabel).join(', ')}` : ''}
+                      {' · '}
+                      Visibility: {formatLabel(cand.profileVisibility)}
+                    </p>
+
+                    {cand.preferredJobRoles.length > 0 && (
+                      <p className="mt-1.5 text-[11px] text-neutral-700">
+                        <strong>Target Roles:</strong> {cand.preferredJobRoles.slice(0, 4).join(', ')}
+                      </p>
+                    )}
+
+                    {cand.skills.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {cand.skills.slice(0, 10).map((sk) => (
+                          <span
+                            key={`${cand.profileId}-${sk.skillName}`}
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              sk.sourceKind === 'assessment_verified'
+                                ? 'border-black bg-black text-white'
+                                : 'border-neutral-300 bg-white text-neutral-800'
+                            }`}
+                          >
+                            {sk.skillName}
+                            {sk.sourceKind === 'assessment_verified' ? ' ✓' : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* VIEW 3: SUPER ADMIN EXTERNAL OPPORTUNITY SYNC CONTROLS             */}
+      {/* ================================================================== */}
+      {activeView === 'sync' && isAdmin && (
+        <div className="space-y-6">
+          {/* Provider Configuration Strip */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-black text-black">
+                  <Globe className="h-4 w-4 text-black" />
+                  External Opportunity Provider Status (ADR-004)
+                </h2>
+                <p className="mt-1 text-xs text-neutral-600">
+                  Live provider readiness from server environment variables. Unconfigured providers are safely skipped.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadSyncRuns()}
+                disabled={syncLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncLoading ? 'animate-spin' : ''}`} />
+                Refresh Status
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {syncProviders.map((prov) => (
+                <div
+                  key={prov.provider}
+                  className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black uppercase text-black">{prov.provider}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        prov.configured
+                          ? 'bg-black text-white'
+                          : 'border border-neutral-300 bg-white text-neutral-600'
+                      }`}
+                    >
+                      {prov.configured ? 'Ready' : 'Off'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-neutral-600">{prov.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Manual Sync Trigger Form */}
+          <form
+            onSubmit={(e) => void handleRunOpportunitySync(e)}
+            className="rounded-2xl border border-neutral-200 bg-white p-5"
+          >
+            <h2 className="flex items-center gap-2 text-base font-black text-black">
+              <Play className="h-4 w-4 text-black" />
+              Trigger External Opportunity Sync
+            </h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              Pulls live listings, normalizes skills and work modes, deduplicates by SHA-256 hash, and expires stale listings.
+            </p>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <label className="block text-xs font-bold text-neutral-800">
+                Provider Scope
+                <select
+                  value={selectedSyncProvider}
+                  onChange={(e) =>
+                    setSelectedSyncProvider(e.target.value as OpportunityProvider | 'all')
+                  }
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="all">All Configured Providers</option>
+                  {OPPORTUNITY_PROVIDERS.map((p) => (
+                    <option key={p} value={p}>
+                      {formatLabel(p)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Optional Role / Skill Query
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="software engineer intern"
+                  value={syncQuery}
+                  onChange={(e) => setSyncQuery(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-neutral-800">
+                Optional Location
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="India / Bengaluru / Remote"
+                  value={syncLocation}
+                  onChange={(e) => setSyncLocation(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4">
+              <button
+                type="submit"
+                disabled={syncRunning}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
+              >
+                <Play className="h-3.5 w-3.5" />
+                {syncRunning ? 'Running Sync…' : 'Run Opportunity Sync'}
+              </button>
+            </div>
+          </form>
+
+          {/* Recent Sync Runs Audit Table */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <h2 className="text-base font-black text-black">Recent Sync Runs ({syncRuns.length})</h2>
+            {syncRuns.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600">
+                No external opportunity sync runs recorded yet.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 text-[11px] font-bold uppercase text-neutral-600">
+                      <th className="py-2 pr-3">Provider</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Query</th>
+                      <th className="py-2 pr-3">Fetched</th>
+                      <th className="py-2 pr-3">Upserted</th>
+                      <th className="py-2 pr-3">Expired</th>
+                      <th className="py-2 pr-3">Duration</th>
+                      <th className="py-2">Notes / Error</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {syncRuns.map((run) => (
+                      <tr key={run.id}>
+                        <td className="py-2.5 pr-3 font-bold uppercase text-black">{run.provider}</td>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              run.status === 'succeeded'
+                                ? 'bg-black text-white'
+                                : 'border border-neutral-300 bg-neutral-100 text-neutral-800'
+                            }`}
+                          >
+                            {run.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3 text-neutral-700">{run.querySummary || '—'}</td>
+                        <td className="py-2.5 pr-3 font-mono">{run.fetchedCount}</td>
+                        <td className="py-2.5 pr-3 font-mono">{run.upsertedCount}</td>
+                        <td className="py-2.5 pr-3 font-mono">{run.expiredCount}</td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {run.durationMs !== null ? `${run.durationMs}ms` : '—'}
+                        </td>
+                        <td className="py-2.5 text-neutral-600">{run.errorMessage || 'OK'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

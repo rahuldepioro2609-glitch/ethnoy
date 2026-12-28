@@ -30,6 +30,7 @@ import {
   PROFILE_VISIBILITIES,
   fetchBalaTalentConsents,
   fetchBalaTalentProfile,
+  fetchCandidateOnboarding,
   formatBalaTalentError,
   recordBalaTalentConsent,
   updateBalaTalentProfile,
@@ -37,6 +38,7 @@ import {
   type BalaTalentCapabilities,
   type BalaTalentConsentRecord,
   type BalaTalentProfile,
+  type CandidateOnboardingRecord,
   type ConsentDecision,
   type ConsentType,
   type ProfileVisibility,
@@ -167,6 +169,7 @@ export function BalaTalentWorkspace({
   const [policyVersion, setPolicyVersion] = useState('2026-12-v1');
   const [savingConsent, setSavingConsent] = useState(false);
   const [consentStatus, setConsentStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+  const [onboarding, setOnboarding] = useState<CandidateOnboardingRecord | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
@@ -196,19 +199,24 @@ export function BalaTalentWorkspace({
     setLoading(true);
     setLoadError(null);
     try {
-      const [profileRes, consentsRes] = await Promise.all([
+      const [profileRes, consentsRes, onboardingRes] = await Promise.all([
         fetchBalaTalentProfile(),
         fetchBalaTalentConsents(),
+        fetchCandidateOnboarding().catch(() => null),
       ]);
       setProfile(profileRes.profile);
       setCapabilities(profileRes.capabilities);
       setConsents(consentsRes.consents);
+      if (onboardingRes?.onboarding) {
+        setOnboarding(onboardingRes.onboarding);
+      }
       syncFormFromProfile(profileRes.profile);
 
-      if (
-        !onboardingDismissed &&
-        (!profileRes.profile.headline.trim() || profileRes.profile.ageBand === 'unknown')
-      ) {
+      const onboardingIncomplete = onboardingRes?.onboarding
+        ? !onboardingRes.onboarding.isCompleted
+        : (!profileRes.profile.headline.trim() || profileRes.profile.ageBand === 'unknown');
+
+      if (!onboardingDismissed && onboardingIncomplete) {
         setOnboardingOpen(true);
       }
     } catch (error) {
@@ -644,6 +652,31 @@ export function BalaTalentWorkspace({
 
         {/* MAIN CONTENT */}
         <main className="mx-auto w-full max-w-7xl min-w-0 p-4 sm:p-6">
+          {onboarding && !onboarding.isCompleted && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-xs dark:border-neutral-800 dark:bg-[#0A0A0A]">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-black text-white dark:bg-white dark:text-black">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="font-black text-black dark:text-white">
+                    Complete your Career Onboarding (Step {Math.min(6, Math.max(1, onboarding.currentStep))} of 6)
+                  </p>
+                  <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                    Finish your preferences, private resume, skills, and AI career roles to unlock personalized matches.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnboardingOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-black px-3.5 py-2 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+              >
+                Resume Career Onboarding
+              </button>
+            </div>
+          )}
+
           {loadError && (
             <div
               role="alert"
@@ -729,9 +762,9 @@ export function BalaTalentWorkspace({
                     <button
                       type="button"
                       onClick={() => setOnboardingOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-black/25 dark:border-white/30 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-bold text-black dark:text-white hover:bg-black/10 dark:hover:bg-white/20 dark:text-white"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-black/25 dark:border-white/30 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-bold text-black dark:text-white hover:bg-black/10 dark:hover:bg-white/20"
                     >
-                      <Sparkles className="h-3 w-3" /> Quick Setup
+                      <Sparkles className="h-3 w-3" /> Career Onboarding Wizard
                     </button>
                     {profile && (
                       <span className="rounded-md bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-[#141414] dark:text-neutral-300">
@@ -1095,6 +1128,9 @@ export function BalaTalentWorkspace({
             onClose={() => {
               setOnboardingOpen(false);
               setOnboardingDismissed(true);
+            }}
+            onOnboardingUpdated={(nextOnboarding) => {
+              setOnboarding(nextOnboarding);
             }}
             onCompleted={(nextProfile, nextCaps) => {
               setProfile(nextProfile);

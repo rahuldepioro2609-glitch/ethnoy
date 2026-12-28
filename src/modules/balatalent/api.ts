@@ -212,6 +212,54 @@ export function formatBalaTalentError(error: unknown): string {
         return 'This task could not be found for your account.';
       case 'learner_task_limit_reached':
         return error.message || 'You have reached the active task limit (50). Archive completed tasks to add more.';
+      case 'invalid_salary_range':
+        return 'Minimum expected salary cannot exceed maximum expected salary.';
+      case 'invalid_stipend_range':
+        return 'Minimum expected stipend cannot exceed maximum expected stipend.';
+      case 'candidate_skill_not_found':
+        return 'This skill entry could not be found for your account.';
+      case 'insufficient_profile_data':
+        return 'Add at least one skill or preferred career domain before generating AI career role recommendations.';
+      case 'career_role_not_found':
+        return 'This career role recommendation could not be found for your account.';
+      case 'invalid_content_type':
+        return 'Resume uploads must be sent as a binary file stream (application/octet-stream).';
+      case 'resume_too_large':
+        return 'Resume exceeds the 5 MB file size limit. Please compress or upload a smaller PDF/DOCX file.';
+      case 'empty_resume_file':
+        return 'Please select a non-empty PDF or DOCX resume file.';
+      case 'unsupported_resume_format':
+        return 'Only valid PDF (.pdf) and Word (.docx) resumes are supported.';
+      case 'resume_version_limit':
+        return 'You have reached the 20-version resume vault limit. Archive an older version to upload a new resume.';
+      case 'resume_file_not_found':
+      case 'resume_file_missing':
+        return 'This resume file is no longer available in your private vault.';
+      case 'resume_storage_unconfigured':
+      case 'resume_storage_invalid':
+        return 'Private resume storage is not configured on this server yet. Contact support or use the Resume Builder.';
+      case 'ai_processing_consent_required':
+        return 'Please grant explicit AI Processing Consent before analyzing your resume with AI.';
+      case 'unreadable_resume_text':
+        return 'No selectable text could be extracted from this file (it may be an image-only scan). Upload a text-based PDF/DOCX or add skills manually.';
+      case 'linkedin_import_unconfigured':
+        return 'LinkedIn Profile Import is not configured on this server yet. You can fill your profile manually or upload a resume.';
+      case 'invalid_linkedin_identifier':
+      case 'invalid_linkedin_url':
+      case 'invalid_linkedin_username':
+        return 'Enter a valid LinkedIn username (e.g. adamselipsky) or profile URL (https://www.linkedin.com/in/username).';
+      case 'linkedin_profile_not_found':
+      case 'linkedin_profile_empty':
+        return 'No public LinkedIn profile matched that username or URL.';
+      case 'linkedin_upstream_timeout':
+      case 'linkedin_upstream_unreachable':
+      case 'linkedin_upstream_error':
+      case 'linkedin_malformed_response':
+        return 'Unable to reach the LinkedIn import service right now. Please try again shortly or continue manually.';
+      case 'opportunity_not_found':
+        return 'This opportunity is no longer active or accessible in your scope.';
+      case 'bookmark_not_found':
+        return 'This saved opportunity entry could not be found for your account.';
       default:
         if (error.status === 401) {
           return 'Your Student session has expired. Please sign in again to continue.';
@@ -1556,6 +1604,554 @@ export function archiveLearnerTask(
 ): Promise<{ task: BalaTalentLearnerTask }> {
   return apiRequest<{ task: BalaTalentLearnerTask }>(
     `/api/balatalent/me/tasks/${encodeURIComponent(taskId)}/archive`,
+    { method: 'POST' },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Career Intelligence (Phases 04 & 05): Onboarding, Skills, AI Roles,
+// Private Resume Vault & 1-Click LinkedIn Profile Import
+// ---------------------------------------------------------------------------
+
+export const CANDIDATE_CATEGORIES = [
+  'school_student',
+  'college_student',
+  'fresher',
+  'experienced_professional',
+  'career_switcher',
+  'returning_professional',
+] as const;
+export type CandidateCategory = (typeof CANDIDATE_CATEGORIES)[number];
+
+export const EXPERIENCE_LEVELS = ['student', 'entry', 'junior', 'mid', 'senior', 'lead'] as const;
+export type ExperienceLevel = (typeof EXPERIENCE_LEVELS)[number];
+
+export const OPPORTUNITY_TYPE_OPTIONS = [
+  'full_time_jobs',
+  'part_time_jobs',
+  'internships',
+  'paid_internships',
+  'unpaid_internships',
+  'remote_jobs',
+  'work_from_home_jobs',
+  'apprenticeships',
+  'campus_placements',
+  'government_jobs',
+  'freelance_opportunities',
+  'walk_in_interviews',
+] as const;
+export type OpportunityTypeOption = (typeof OPPORTUNITY_TYPE_OPTIONS)[number];
+
+export const WORK_SCHEDULE_OPTIONS = ['full_time', 'flexible', 'part_time'] as const;
+export type WorkScheduleOption = (typeof WORK_SCHEDULE_OPTIONS)[number];
+
+export interface CandidateOnboardingRecord {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  fullName: string;
+  currentCity: string;
+  candidateCategory: CandidateCategory;
+  educationLevel: string;
+  degreeOrQualification: string;
+  collegeOrUniversity: string;
+  specialization: string;
+  graduationYear: number | null;
+  employmentStatus: string;
+  experienceLevel: ExperienceLevel;
+  preferredCareerDomain: string;
+  languages: string[];
+  careerObjectives: string;
+  opportunityTypes: string[];
+  preferredIndustries: string[];
+  preferredJobRoles: string[];
+  preferredLocations: string[];
+  workModes: string[];
+  expectedSalaryMin: number | null;
+  expectedSalaryMax: number | null;
+  expectedStipendMin: number | null;
+  expectedStipendMax: number | null;
+  salaryCurrency: string;
+  availability: string;
+  preferredInternshipDuration: string;
+  willingToRelocate: boolean;
+  workSchedule: WorkScheduleOption;
+  currentStep: number;
+  isCompleted: boolean;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveCandidateOnboardingPayload {
+  fullName?: string;
+  currentCity?: string;
+  candidateCategory?: CandidateCategory;
+  educationLevel?: string;
+  degreeOrQualification?: string;
+  collegeOrUniversity?: string;
+  specialization?: string;
+  graduationYear?: number | null;
+  employmentStatus?: string;
+  experienceLevel?: ExperienceLevel;
+  preferredCareerDomain?: string;
+  languages?: string[];
+  careerObjectives?: string;
+  opportunityTypes?: OpportunityTypeOption[];
+  preferredIndustries?: string[];
+  preferredJobRoles?: string[];
+  preferredLocations?: string[];
+  workModes?: WorkMode[];
+  expectedSalaryMin?: number | null;
+  expectedSalaryMax?: number | null;
+  expectedStipendMin?: number | null;
+  expectedStipendMax?: number | null;
+  salaryCurrency?: string;
+  availability?: string;
+  preferredInternshipDuration?: string;
+  willingToRelocate?: boolean;
+  workSchedule?: WorkScheduleOption;
+  currentStep?: number;
+  markCompleted?: boolean;
+}
+
+export const CANDIDATE_SKILL_CATEGORIES = [
+  'programming_development',
+  'artificial_intelligence',
+  'data_science',
+  'cybersecurity',
+  'cloud_computing',
+  'design_ui_ux',
+  'digital_marketing',
+  'sales',
+  'human_resources',
+  'finance',
+  'accounting',
+  'teaching',
+  'engineering',
+  'operations',
+  'communication',
+  'management',
+  'other',
+] as const;
+export type CandidateSkillCategory = (typeof CANDIDATE_SKILL_CATEGORIES)[number];
+
+export const SKILL_PROFICIENCIES = ['beginner', 'intermediate', 'advanced', 'expert'] as const;
+export type SkillProficiency = (typeof SKILL_PROFICIENCIES)[number];
+
+export const SKILL_SOURCE_KINDS = [
+  'explicit',
+  'ai_inferred',
+  'candidate_confirmed',
+  'assessment_verified',
+] as const;
+export type SkillSourceKind = (typeof SKILL_SOURCE_KINDS)[number];
+
+export interface CandidateSkillRecord {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  skillId: string | null;
+  skillName: string;
+  normalizedName: string;
+  category: CandidateSkillCategory;
+  sourceKind: SkillSourceKind;
+  proficiency: SkillProficiency;
+  yearsExperience: number;
+  verificationId: string | null;
+  resumeFileId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertCandidateSkillItem {
+  skillName: string;
+  category: CandidateSkillCategory;
+  sourceKind: 'explicit' | 'candidate_confirmed';
+  proficiency: SkillProficiency;
+  yearsExperience: number;
+}
+
+export const CANDIDATE_ROLE_DECISIONS = ['pending', 'approved', 'rejected', 'modified'] as const;
+export type CandidateRoleDecision = (typeof CANDIDATE_ROLE_DECISIONS)[number];
+
+export interface CareerRoleRecommendation {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  roleTitle: string;
+  rationale: string;
+  matchedSkills: string[];
+  missingSkills: string[];
+  confidenceScore: number;
+  candidateDecision: CandidateRoleDecision;
+  customTitle: string | null;
+  modelName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecideCareerRolePayload {
+  decision: 'approved' | 'rejected' | 'modified';
+  customTitle?: string;
+}
+
+export type ResumeParseStatus = 'pending' | 'processing' | 'succeeded' | 'failed' | 'skipped';
+export type SupportedResumeMediaType =
+  | 'application/pdf'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+export interface ResumeFileRecord {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  versionNumber: number;
+  originalFilename: string;
+  detectedMediaType: SupportedResumeMediaType;
+  fileSizeBytes: number;
+  contentSha256: string;
+  isActive: boolean;
+  parseStatus: ResumeParseStatus;
+  extractedJson: Record<string, unknown> | null;
+  parseError: string | null;
+  parsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExtractedResumeData {
+  candidateName: string;
+  professionalSummary: string;
+  technicalSkills: Array<{ name: string; category: CandidateSkillCategory }>;
+  softSkills: string[];
+  programmingLanguages: string[];
+  frameworks: string[];
+  toolsAndTechnologies: string[];
+  education: ResumeEducationEntry[];
+  certifications: string[];
+  experience: ResumeExperienceEntry[];
+  projects: Array<{ title: string; summary: string; technologies: string[] }>;
+  languages: string[];
+  inferredCareerDomain: string;
+  inferredExperienceLevel: ExperienceLevel;
+}
+
+export interface LinkedInImportStatus {
+  configured: boolean;
+  hostConfigured: boolean;
+  viaEgressProxy: boolean;
+}
+
+export interface LinkedInImportResult {
+  username: string;
+  fullName: string;
+  headline: string;
+  city: string;
+  educationsImported: number;
+  positionsImported: number;
+  skillsImported: number;
+  note: string;
+}
+
+export function fetchCandidateOnboarding(): Promise<{ onboarding: CandidateOnboardingRecord }> {
+  return apiRequest<{ onboarding: CandidateOnboardingRecord }>('/api/balatalent/me/onboarding');
+}
+
+export function saveCandidateOnboarding(
+  payload: SaveCandidateOnboardingPayload,
+): Promise<{ onboarding: CandidateOnboardingRecord }> {
+  return apiRequest<{ onboarding: CandidateOnboardingRecord }>('/api/balatalent/me/onboarding', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchCandidateSkills(): Promise<{ skills: CandidateSkillRecord[] }> {
+  return apiRequest<{ skills: CandidateSkillRecord[] }>('/api/balatalent/me/skills');
+}
+
+export function saveCandidateSkills(
+  skills: UpsertCandidateSkillItem[],
+): Promise<{ skills: CandidateSkillRecord[] }> {
+  return apiRequest<{ skills: CandidateSkillRecord[] }>('/api/balatalent/me/skills', {
+    method: 'PUT',
+    body: JSON.stringify({ skills }),
+  });
+}
+
+export function archiveCandidateSkill(
+  skillRowId: string,
+): Promise<{ skill: CandidateSkillRecord }> {
+  return apiRequest<{ skill: CandidateSkillRecord }>(
+    `/api/balatalent/me/skills/${encodeURIComponent(skillRowId)}/archive`,
+    { method: 'POST' },
+  );
+}
+
+export function fetchCareerRoleRecommendations(): Promise<{ recommendations: CareerRoleRecommendation[] }> {
+  return apiRequest<{ recommendations: CareerRoleRecommendation[] }>('/api/balatalent/me/career-roles');
+}
+
+export function generateCareerRoleRecommendations(): Promise<{
+  recommendations: CareerRoleRecommendation[];
+  model: string;
+}> {
+  return apiRequest<{ recommendations: CareerRoleRecommendation[]; model: string }>(
+    '/api/balatalent/me/career-roles/generate',
+    { method: 'POST' },
+  );
+}
+
+export function decideCareerRoleRecommendation(
+  recommendationId: string,
+  payload: DecideCareerRolePayload,
+): Promise<{ recommendation: CareerRoleRecommendation }> {
+  return apiRequest<{ recommendation: CareerRoleRecommendation }>(
+    `/api/balatalent/me/career-roles/${encodeURIComponent(recommendationId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function fetchResumeFiles(): Promise<{ files: ResumeFileRecord[] }> {
+  return apiRequest<{ files: ResumeFileRecord[] }>('/api/balatalent/me/resume-files');
+}
+
+export function getResumeFileContentUrl(fileId: string, download = false): string {
+  const base = `/api/balatalent/me/resume-files/${encodeURIComponent(fileId)}/content`;
+  return download ? `${base}?download=1` : base;
+}
+
+export async function uploadResumeFile(file: File): Promise<{ file: ResumeFileRecord }> {
+  const query = `?filename=${encodeURIComponent(file.name || 'resume.pdf')}`;
+  const response = await fetch(`/api/balatalent/me/resume-files${query}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      Accept: 'application/json',
+    },
+    body: file,
+  });
+  let payload: { file?: ResumeFileRecord; error?: string; code?: string } | null = null;
+  try {
+    payload = (await response.json()) as { file?: ResumeFileRecord; error?: string; code?: string };
+  } catch {
+    payload = null;
+  }
+  if (!response.ok || !payload?.file) {
+    throw new ApiError(
+      payload?.error || `Resume upload failed (${response.status}).`,
+      response.status,
+      payload?.code,
+    );
+  }
+  return { file: payload.file };
+}
+
+export function activateResumeFile(fileId: string): Promise<{ file: ResumeFileRecord }> {
+  return apiRequest<{ file: ResumeFileRecord }>(
+    `/api/balatalent/me/resume-files/${encodeURIComponent(fileId)}/activate`,
+    { method: 'POST' },
+  );
+}
+
+export function archiveResumeFile(fileId: string): Promise<{ file: ResumeFileRecord }> {
+  return apiRequest<{ file: ResumeFileRecord }>(
+    `/api/balatalent/me/resume-files/${encodeURIComponent(fileId)}/archive`,
+    { method: 'POST' },
+  );
+}
+
+export function extractResumeFileWithAi(fileId: string): Promise<{
+  resumeFile: ResumeFileRecord;
+  extracted: ExtractedResumeData;
+  inferredSkillsAdded: number;
+  model: string;
+}> {
+  return apiRequest<{
+    resumeFile: ResumeFileRecord;
+    extracted: ExtractedResumeData;
+    inferredSkillsAdded: number;
+    model: string;
+  }>(`/api/balatalent/me/resume-files/${encodeURIComponent(fileId)}/extract`, {
+    method: 'POST',
+  });
+}
+
+export function fetchLinkedInImportStatus(): Promise<{ status: LinkedInImportStatus }> {
+  return apiRequest<{ status: LinkedInImportStatus }>('/api/balatalent/me/linkedin-import/status');
+}
+
+export function importLinkedInProfile(payload: {
+  profileUrlOrUsername: string;
+  overwriteExisting?: boolean;
+}): Promise<LinkedInImportResult> {
+  return apiRequest<LinkedInImportResult>('/api/balatalent/me/linkedin-import', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 07/08: Personalized Matched Opportunity Feed & Application Tracker
+// ---------------------------------------------------------------------------
+
+export const OPPORTUNITY_PROVIDERS = ['adzuna', 'jooble', 'greenhouse', 'lever', 'remotive'] as const;
+export type OpportunityProvider = (typeof OPPORTUNITY_PROVIDERS)[number];
+
+export const NORMALIZED_OPPORTUNITY_TYPES = [
+  'full_time',
+  'part_time',
+  'internship',
+  'apprenticeship',
+  'contract',
+  'freelance',
+] as const;
+export type NormalizedOpportunityType = (typeof NORMALIZED_OPPORTUNITY_TYPES)[number];
+
+export const BOOKMARK_STAGES = [
+  'saved',
+  'applied',
+  'interviewing',
+  'offer',
+  'rejected',
+  'dismissed',
+] as const;
+export type BookmarkStage = (typeof BOOKMARK_STAGES)[number];
+
+export interface OpportunityProviderStatus {
+  provider: OpportunityProvider;
+  configured: boolean;
+  viaEgressProxy: boolean;
+  detail: string;
+}
+
+export interface MatchScoreBreakdown {
+  totalScore: number;
+  skillOverlapScore: number;
+  roleAlignmentScore: number;
+  opportunityTypeScore: number;
+  workModeLocationScore: number;
+  experienceFitScore: number;
+  compensationScore: number;
+  freshnessQualityScore: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  reasons: string[];
+}
+
+export interface MatchedOpportunityItem {
+  id: string;
+  sourceType: 'internal' | 'external';
+  provider: 'internal' | OpportunityProvider;
+  title: string;
+  companyName: string;
+  location: string;
+  workMode: WorkMode;
+  opportunityType: NormalizedOpportunityType;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  salaryCurrency: string;
+  salaryLabel: string;
+  requiredSkills: string[];
+  descriptionExcerpt: string;
+  canonicalUrl: string | null;
+  postedAt: string | null;
+  bookmarkId: string | null;
+  bookmarkStage: BookmarkStage | null;
+  match: MatchScoreBreakdown;
+}
+
+export interface OpportunityBookmarkRecord {
+  id: string;
+  userId: string;
+  institutionId: string | null;
+  sourceType: 'internal' | 'external';
+  internalPostingId: string | null;
+  externalOpportunityId: string | null;
+  stage: BookmarkStage;
+  notes: string;
+  appliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  opportunityTitle?: string;
+  companyName?: string;
+  location?: string;
+  canonicalUrl?: string | null;
+  provider?: string;
+}
+
+export interface OpportunityFeedQueryParams {
+  sourceType?: 'all' | 'internal' | 'external';
+  provider?: OpportunityProvider;
+  workMode?: WorkMode;
+  opportunityType?: NormalizedOpportunityType;
+  q?: string;
+  minScore?: number;
+  includeDismissed?: boolean;
+  limit?: number;
+}
+
+export interface UpsertOpportunityBookmarkPayload {
+  sourceType: 'internal' | 'external';
+  internalPostingId?: string;
+  externalOpportunityId?: string;
+  stage: BookmarkStage;
+  notes?: string;
+}
+
+export function fetchOpportunityProviders(): Promise<{ providers: OpportunityProviderStatus[] }> {
+  return apiRequest<{ providers: OpportunityProviderStatus[] }>('/api/balatalent/opportunities/providers');
+}
+
+export function fetchPersonalizedOpportunitiesFeed(
+  params: OpportunityFeedQueryParams = {},
+): Promise<{
+  items: MatchedOpportunityItem[];
+  totalCount: number;
+  providers: OpportunityProviderStatus[];
+}> {
+  const qs = new URLSearchParams();
+  if (params.sourceType && params.sourceType !== 'all') qs.set('sourceType', params.sourceType);
+  if (params.provider) qs.set('provider', params.provider);
+  if (params.workMode) qs.set('workMode', params.workMode);
+  if (params.opportunityType) qs.set('opportunityType', params.opportunityType);
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+  if (typeof params.minScore === 'number' && params.minScore > 0) qs.set('minScore', String(params.minScore));
+  if (params.includeDismissed) qs.set('includeDismissed', 'true');
+  if (typeof params.limit === 'number' && params.limit > 0) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest<{
+    items: MatchedOpportunityItem[];
+    totalCount: number;
+    providers: OpportunityProviderStatus[];
+  }>(query ? `/api/balatalent/opportunities/feed?${query}` : '/api/balatalent/opportunities/feed');
+}
+
+export function fetchCandidateBookmarks(
+  stage?: BookmarkStage,
+): Promise<{ bookmarks: OpportunityBookmarkRecord[] }> {
+  const query = stage ? `?stage=${encodeURIComponent(stage)}` : '';
+  return apiRequest<{ bookmarks: OpportunityBookmarkRecord[] }>(`/api/balatalent/me/bookmarks${query}`);
+}
+
+export function upsertOpportunityBookmark(
+  payload: UpsertOpportunityBookmarkPayload,
+): Promise<{ bookmark: OpportunityBookmarkRecord }> {
+  return apiRequest<{ bookmark: OpportunityBookmarkRecord }>('/api/balatalent/me/bookmarks', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function archiveOpportunityBookmark(
+  bookmarkId: string,
+): Promise<{ bookmark: OpportunityBookmarkRecord }> {
+  return apiRequest<{ bookmark: OpportunityBookmarkRecord }>(
+    `/api/balatalent/me/bookmarks/${encodeURIComponent(bookmarkId)}/archive`,
     { method: 'POST' },
   );
 }

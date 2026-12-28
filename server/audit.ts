@@ -316,6 +316,23 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'balatalent.learner_task_created': { category: 'operations', resourceType: 'balatalent_learner_task', retention: 'operational', metadata: { has_target_tab: 'boolean', has_due_date: 'boolean' } },
   'balatalent.learner_task_updated': { category: 'operations', resourceType: 'balatalent_learner_task', retention: 'operational', metadata: { completed: 'boolean' } },
   'balatalent.learner_task_archived': { category: 'operations', resourceType: 'balatalent_learner_task', retention: 'operational', metadata: { was_completed: 'boolean' } },
+  // BalaTalent.ai Career Intelligence Phase 04 (zero PII: counts, steps, categories, and decisions only).
+  'balatalent.onboarding_updated': { category: 'account', resourceType: 'balatalent_candidate_onboarding', retention: 'operational', metadata: { current_step: 'integer', candidate_category: 'string', completed: 'boolean' }, required: ['current_step', 'candidate_category'] },
+  'balatalent.skill_profile_updated': { category: 'account', resourceType: 'balatalent_candidate_skill', retention: 'operational', metadata: { upserted_count: 'integer', archived: 'boolean' }, required: ['upserted_count'] },
+  'balatalent.career_roles_generated': { category: 'operations', resourceType: 'balatalent_career_role_recommendation', retention: 'operational', metadata: { generated_count: 'integer', model_name: 'string' }, required: ['generated_count'] },
+  'balatalent.career_role_decided': { category: 'operations', resourceType: 'balatalent_career_role_recommendation', retention: 'operational', metadata: { decision: 'string' }, required: ['decision'] },
+  // BalaTalent.ai Career Intelligence Phase 05: private resume vault, AI extraction & LinkedIn import (zero PII).
+  'balatalent.resume_file_uploaded': { category: 'document', resourceType: 'balatalent_resume_file', retention: 'operational', metadata: { media_type: 'string', file_size_bytes: 'integer', version_number: 'integer' }, required: ['media_type', 'version_number'] },
+  'balatalent.resume_file_archived': { category: 'document', resourceType: 'balatalent_resume_file', retention: 'operational', metadata: { version_number: 'integer' }, required: ['version_number'] },
+  'balatalent.resume_file_parsed': { category: 'operations', resourceType: 'balatalent_resume_file', retention: 'operational', metadata: { parse_status: 'string', extracted_skill_count: 'integer', model_name: 'string' }, required: ['parse_status', 'extracted_skill_count'] },
+  'balatalent.linkedin_profile_imported': { category: 'account', resourceType: 'balatalent_profile', retention: 'operational', metadata: { skills_imported: 'integer', positions_imported: 'integer', educations_imported: 'integer' }, required: ['skills_imported'] },
+  // BalaTalent.ai Career Intelligence Phase 07: external opportunity sync & 7-factor hybrid matching (zero PII).
+  'balatalent.opportunity_sync_run': { category: 'operations', resourceType: 'balatalent_provider_sync_run', retention: 'operational', metadata: { provider: 'string', status: 'string', fetched_count: 'integer', upserted_count: 'integer' }, required: ['provider', 'status'] },
+  'balatalent.opportunity_bookmark_saved': { category: 'operations', resourceType: 'balatalent_opportunity_bookmark', retention: 'operational', metadata: { source_type: 'string', stage: 'string' }, required: ['source_type', 'stage'] },
+  'balatalent.opportunity_bookmark_archived': { category: 'operations', resourceType: 'balatalent_opportunity_bookmark', retention: 'operational', metadata: { source_type: 'string' }, required: ['source_type'] },
+  // BalaTalent.ai Career Intelligence Phase 09: recruiter verification & adult-only talent discovery (zero PII).
+  'balatalent.recruiter_profile_saved': { category: 'account', resourceType: 'balatalent_recruiter_profile', retention: 'governance', metadata: { company_name: 'string', verification_status: 'string' }, required: ['company_name', 'verification_status'] },
+  'balatalent.recruiter_profile_reviewed': { category: 'review', resourceType: 'balatalent_recruiter_profile', retention: 'governance', metadata: { verification_status: 'string', allowed_posting_quota: 'integer' }, required: ['verification_status'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;
