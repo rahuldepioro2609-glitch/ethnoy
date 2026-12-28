@@ -8,28 +8,23 @@ import {
   Code2,
   FolderKanban,
   Home,
-  LayoutDashboard,
+  LogOut,
   Mail,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  UserCheck,
 } from 'lucide-react';
 import type { PortalRole } from '../../components/RolePortal';
 
 export interface BalaTalentAuthGateProps {
   loggedInUser: { name: string; role: PortalRole; id: string } | null;
   onHome: () => void;
-  onCandidateLogin: () => void;
-  onOpenDashboard: () => void;
   googleErrorParam: string | null;
 }
 
 export function BalaTalentAuthGate({
   loggedInUser,
   onHome,
-  onCandidateLogin,
-  onOpenDashboard,
   googleErrorParam,
 }: BalaTalentAuthGateProps) {
   const [step, setStep] = useState<'email' | 'otp'>('email');
@@ -118,6 +113,13 @@ export function BalaTalentAuthGate({
   };
 
   if (loggedInUser) {
+    const handleSignOut = async () => {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      } finally {
+        window.location.replace('/balatalent/app');
+      }
+    };
     return (
       <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-6">
         <section className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
@@ -127,20 +129,20 @@ export function BalaTalentAuthGate({
             </span>
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-brand-700">BalaTalent.ai</p>
-              <h1 className="text-xl font-black text-eltnoy-navy-800">Student Sign-In Required</h1>
+              <h1 className="text-xl font-black text-eltnoy-navy-800">Separate Learner Account Required</h1>
             </div>
           </div>
           <p className="mt-4 text-sm leading-6 text-slate-600">
             You are currently signed in as <strong>{loggedInUser.name}</strong> ({loggedInUser.role}).
-            The BalaTalent.ai Learner Workspace is available for Student accounts on the Exam surface.
+            BalaTalent.ai is a separate workspace — please sign out and sign in with your Gmail OTP to continue.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={onOpenDashboard}
+              onClick={() => void handleSignOut()}
               className="inline-flex items-center gap-2 rounded-lg bg-eltnoy-navy-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-eltnoy-navy-900"
             >
-              <LayoutDashboard className="h-4 w-4" /> Open My Dashboard
+              <LogOut className="h-4 w-4" /> Sign Out
             </button>
             <button
               type="button"
@@ -386,14 +388,7 @@ export function BalaTalentAuthGate({
           )}
 
           <div className="mt-6 border-t border-slate-100 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <button
-                type="button"
-                onClick={onCandidateLogin}
-                className="inline-flex items-center gap-1.5 font-semibold text-slate-600 hover:text-brand-700"
-              >
-                <UserCheck className="h-3.5 w-3.5" /> Student ID Login
-              </button>
+            <div className="flex items-center justify-end text-xs">
               <button
                 type="button"
                 onClick={onHome}

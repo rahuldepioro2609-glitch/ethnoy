@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
   BarChart3,
   BookOpen,
   Bot,
@@ -13,13 +12,12 @@ import {
   FileText,
   FolderKanban,
   Home,
-  LayoutDashboard,
   Lock,
+  LogOut,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Unlock,
-  UserCheck,
 } from 'lucide-react';
 import type { PortalRole } from '../../components/RolePortal';
 import {
@@ -57,8 +55,6 @@ export interface BalaTalentWorkspaceProps {
   loggedInUser: { name: string; role: PortalRole; id: string } | null;
   authLoading: boolean;
   onHome: () => void;
-  onCandidateLogin: () => void;
-  onOpenDashboard: () => void;
 }
 
 const AGE_BAND_LABELS: Record<AgeBand, string> = {
@@ -103,8 +99,6 @@ export function BalaTalentWorkspace({
   loggedInUser,
   authLoading,
   onHome,
-  onCandidateLogin,
-  onOpenDashboard,
 }: BalaTalentWorkspaceProps) {
   const isCandidate = loggedInUser?.role === 'candidate';
   const [activeTab, setActiveTab] = useState<'learning' | 'coding' | 'assessments' | 'portfolio' | 'mentor' | 'jobs' | 'resume' | 'analytics' | 'profile'>('learning');
@@ -256,11 +250,19 @@ export function BalaTalentWorkspace({
     }
   };
 
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } finally {
+      window.location.replace('/balatalent/app');
+    }
+  };
+
   if (authLoading) {
     return (
       <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-8" role="status">
         <div className="text-center">
-          <p className="text-sm font-semibold text-slate-600">Checking your Student session…</p>
+          <p className="text-sm font-semibold text-slate-600">Checking your BalaTalent.ai session…</p>
         </div>
       </main>
     );
@@ -271,8 +273,6 @@ export function BalaTalentWorkspace({
       <BalaTalentAuthGate
         loggedInUser={loggedInUser}
         onHome={onHome}
-        onCandidateLogin={onCandidateLogin}
-        onOpenDashboard={onOpenDashboard}
         googleErrorParam={googleErrorParam}
       />
     );
@@ -329,10 +329,10 @@ export function BalaTalentWorkspace({
             </button>
             <button
               type="button"
-              onClick={onOpenDashboard}
+              onClick={() => void handleSignOut()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> Student Dashboard
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
             </button>
             <button
               type="button"
@@ -641,7 +641,7 @@ export function BalaTalentWorkspace({
           </div>
         ) : activeTab === 'assessments' ? (
           <div id="bt-panel-assessments" role="tabpanel" aria-labelledby="bt-tab-assessments">
-            <SkillAssessmentsPanel onOpenDashboard={onOpenDashboard} />
+            <SkillAssessmentsPanel />
           </div>
         ) : activeTab === 'portfolio' ? (
           <div id="bt-panel-portfolio" role="tabpanel" aria-labelledby="bt-tab-portfolio">
