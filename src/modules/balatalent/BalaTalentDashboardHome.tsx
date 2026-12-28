@@ -79,7 +79,6 @@ function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
     }
   }
 
-  // Current streak ending today or yesterday
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   let currentStreak = 0;
@@ -92,7 +91,6 @@ function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
     cursor.setDate(cursor.getDate() - 1);
   }
 
-  // Longest streak across all recorded days
   const sorted = Array.from(activeDays).sort();
   let longestStreak = 0;
   let run = 0;
@@ -108,8 +106,7 @@ function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
     prevMs = ms;
   }
 
-  // Current week Mon–Sun
-  const dayOfWeek = today.getDay(); // 0=Sun..6=Sat
+  const dayOfWeek = today.getDay();
   const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
   const monday = new Date(today);
   monday.setDate(today.getDate() + diffToMon);
@@ -140,25 +137,25 @@ function CircularProgressRing({ value }: { value: number }) {
           r={radius}
           fill="none"
           stroke="currentColor"
-          strokeWidth="10"
-          className="text-slate-100 dark:text-slate-800"
+          strokeWidth="8"
+          className="text-zinc-200 dark:text-[#2A2D36]"
         />
         <circle
           cx="54"
           cy="54"
           r={radius}
           fill="none"
-          stroke="#6525D9"
-          strokeWidth="10"
+          stroke="currentColor"
+          strokeWidth="8"
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="transition-all duration-500"
+          className="text-zinc-950 transition-all duration-500 dark:text-white"
         />
       </svg>
       <div className="absolute text-center">
-        <p className="text-xl font-black text-[#17132B] dark:text-white">{pct}%</p>
-        <p className="text-[10px] font-semibold text-[#64748B] dark:text-slate-400">Overall</p>
+        <p className="text-xl font-black text-zinc-950 dark:text-white">{pct}%</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Overall</p>
       </div>
     </div>
   );
@@ -185,7 +182,6 @@ export function BalaTalentDashboardHome({
   const firstName = getFirstName(userName);
   const recruitmentActive = Boolean(capabilities?.recruitmentActive);
 
-  // Real setup completion percentage
   const setupChecks = useMemo(() => {
     const items = [
       Boolean(profile?.headline.trim()),
@@ -198,7 +194,6 @@ export function BalaTalentDashboardHome({
     return { done, total: items.length, pct: Math.round((done / items.length) * 100) };
   }, [profile, enrollments.length, submissions.length, verifications.length, analytics?.portfolio.activeProjects]);
 
-  // Real progress metrics (transparent benchmarks)
   const learningPct = useMemo(() => {
     if (analytics?.learning.averageProgressPct !== null && analytics?.learning.averageProgressPct !== undefined) {
       return clampPct(analytics.learning.averageProgressPct);
@@ -224,7 +219,7 @@ export function BalaTalentDashboardHome({
 
   const projectsPct = useMemo(() => {
     const activeProjects = analytics?.portfolio.activeProjects ?? 0;
-    return clampPct((activeProjects / 3) * 100); // transparent target: 3 projects
+    return clampPct((activeProjects / 3) * 100);
   }, [analytics?.portfolio.activeProjects]);
 
   const overallPct = clampPct((learningPct + codingPct + assessmentPct + projectsPct) / 4);
@@ -253,42 +248,36 @@ export function BalaTalentDashboardHome({
       title: 'Learning Paths',
       subtitle: `${paths.length} structured ${paths.length === 1 ? 'track' : 'tracks'}`,
       icon: BookOpen,
-      tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
     },
     {
       id: 'coding',
       title: 'Coding Practice',
       subtitle: `${challenges.length} live ${challenges.length === 1 ? 'problem' : 'problems'}`,
       icon: Code2,
-      tone: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
     },
     {
       id: 'mentor',
       title: 'AI Mentor',
-      subtitle: 'Personalized guidance',
+      subtitle: 'Live guidance',
       icon: Bot,
-      tone: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300',
     },
     {
       id: 'jobs',
       title: 'Jobs & Internships',
       subtitle: recruitmentActive ? `${jobs.length} open ${jobs.length === 1 ? 'role' : 'roles'}` : '18+ opt-in required',
       icon: Briefcase,
-      tone: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
     },
     {
       id: 'resume',
       title: 'Resume Builder',
       subtitle: 'Structured JSON export',
       icon: FileText,
-      tone: 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300',
     },
     {
       id: 'interviews',
       title: 'Interview Studio',
       subtitle: 'Rubric-guided prep',
       icon: Mic,
-      tone: 'bg-pink-50 text-pink-700 dark:bg-pink-950/40 dark:text-pink-300',
     },
   ];
 
@@ -298,26 +287,26 @@ export function BalaTalentDashboardHome({
   );
 
   return (
-    <div className="space-y-5">
-      {/* WELCOME HERO BANNER */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#5B21B6] via-[#6525D9] to-[#8B5CF6] p-6 text-white shadow-sm">
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-4">
+      {/* CLEAN MONOCHROME HERO CARD */}
+      <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 dark:border-[#2A2D36] dark:bg-[#16181D]">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold backdrop-blur-xs">
-              <ShieldCheck className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-[11px] font-semibold text-zinc-700 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-300">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               {recruitmentActive ? '18+ Career Mode Active' : 'Youth-Safe Learning Mode'}
             </div>
-            <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">
+            <h1 className="mt-3 text-2xl font-black tracking-tight text-zinc-950 sm:text-3xl dark:text-white">
               Welcome back, {firstName}
             </h1>
-            <p className="mt-1.5 text-sm text-purple-100">
+            <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
               Continue learning, practice coding, and build verified skills with BalaTalent.ai.
             </p>
             <div className="mt-4 flex flex-wrap gap-2.5">
               <button
                 type="button"
-                onClick={() => onNavigateTab(activeEnrollment ? 'learning' : 'learning')}
-                className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-bold text-[#6525D9] shadow-xs transition hover:bg-purple-50"
+                onClick={() => onNavigateTab('learning')}
+                className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
               >
                 {activeEnrollment ? 'Resume Learning' : 'Browse Learning Paths'}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -325,48 +314,37 @@ export function BalaTalentDashboardHome({
               <button
                 type="button"
                 onClick={() => onNavigateTab('mentor')}
-                className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-50 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-100 dark:hover:bg-[#262933]"
               >
                 <Sparkles className="h-3.5 w-3.5" /> Ask AI Mentor
               </button>
             </div>
           </div>
 
-          {/* Right pillars card */}
-          <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-white/20 bg-white/10 p-4 text-xs font-semibold backdrop-blur-xs sm:min-w-[240px]">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-purple-200" />
-              <span>Learn</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-purple-200" />
-              <span>Practice</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-purple-200" />
-              <span>Build</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-purple-200" />
-              <span>{recruitmentActive ? 'Get Hired' : 'Career Prep'}</span>
-            </div>
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs font-semibold text-zinc-700 sm:min-w-[230px] dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-300">
+            {['Learn', 'Practice', 'Build', recruitmentActive ? 'Get Hired' : 'Career Prep'].map((item) => (
+              <div key={item} className="flex items-center gap-2">
+                <CheckCircle2 className="h-3.5 w-3.5 text-zinc-950 dark:text-white" />
+                <span>{item}</span>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* COMPACT SETUP PROGRESS BAR */}
       {setupChecks.pct < 100 && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E3EF] bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-[#17132E]">
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3 dark:border-[#2A2D36] dark:bg-[#16181D]">
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-[#17132B] dark:text-white">
+              <span className="font-semibold text-zinc-950 dark:text-white">
                 Workspace Setup ({setupChecks.done}/{setupChecks.total} steps complete)
               </span>
-              <span className="font-bold text-[#6525D9] dark:text-purple-300">{setupChecks.pct}%</span>
+              <span className="font-bold text-zinc-700 dark:text-zinc-300">{setupChecks.pct}%</span>
             </div>
-            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#6525D9] to-[#8B5CF6] transition-all duration-300"
+                className="h-full rounded-full bg-zinc-950 transition-all duration-300 dark:bg-white"
                 style={{ width: `${setupChecks.pct}%` }}
               />
             </div>
@@ -374,14 +352,14 @@ export function BalaTalentDashboardHome({
           <button
             type="button"
             onClick={() => onNavigateTab('profile')}
-            className="shrink-0 rounded-lg border border-[#DCCEFF] bg-[#F6F2FF] px-3 py-1.5 text-xs font-bold text-[#6525D9] hover:bg-purple-100 dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-300"
+            className="shrink-0 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white dark:hover:bg-[#262933]"
           >
             Complete Profile
           </button>
         </section>
       )}
 
-      {/* 6 QUICK-ACCESS FEATURE CARDS */}
+      {/* 6 QUICK-ACCESS MODULE CARDS */}
       <section aria-label="Quick access modules" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {quickCards.map((card) => {
           const Icon = card.icon;
@@ -390,13 +368,13 @@ export function BalaTalentDashboardHome({
               key={card.id}
               type="button"
               onClick={() => onNavigateTab(card.id)}
-              className="group flex flex-col items-start rounded-2xl border border-[#E7E3EF] bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-[#C4B5FD] hover:shadow-sm dark:border-slate-800 dark:bg-[#17132E] dark:hover:border-purple-700"
+              className="group flex flex-col items-start rounded-2xl border border-zinc-200 bg-white p-3.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#16181D] dark:hover:border-zinc-500"
             >
-              <span className={`grid h-9 w-9 place-items-center rounded-xl ${card.tone}`}>
-                <Icon className="h-4.5 w-4.5" />
+              <span className="grid h-8 w-8 place-items-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-100">
+                <Icon className="h-4 w-4" />
               </span>
-              <span className="mt-2.5 text-xs font-bold text-[#17132B] dark:text-white">{card.title}</span>
-              <span className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">{card.subtitle}</span>
+              <span className="mt-2.5 text-xs font-bold text-zinc-950 dark:text-white">{card.title}</span>
+              <span className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{card.subtitle}</span>
             </button>
           );
         })}
@@ -404,34 +382,36 @@ export function BalaTalentDashboardHome({
 
       {/* MIDDLE ROW: LEARNING PROGRESS + CONTINUE LEARNING + UPCOMING */}
       <div className="grid gap-4 lg:grid-cols-12">
-        {/* My Learning Progress */}
-        <section className="rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs lg:col-span-5 dark:border-slate-800 dark:bg-[#17132E]">
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D]">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-black text-[#17132B] dark:text-white">My Learning Progress</h2>
+            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">My Learning Progress</h2>
             <button
               type="button"
               onClick={() => onNavigateTab('analytics')}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6525D9] hover:text-[#4C1D95] dark:text-purple-300"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
             >
-              View Details <ArrowRight className="h-3 w-3" />
+              Details <ArrowRight className="h-3 w-3" />
             </button>
           </div>
           <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row">
             <CircularProgressRing value={overallPct} />
             <div className="w-full space-y-2.5 text-xs">
               {[
-                { label: 'Learning', pct: learningPct, color: 'bg-emerald-500' },
-                { label: 'Coding', pct: codingPct, color: 'bg-rose-500' },
-                { label: 'Assessments', pct: assessmentPct, color: 'bg-blue-500' },
-                { label: 'Projects (of 3)', pct: projectsPct, color: 'bg-amber-500' },
+                { label: 'Learning', pct: learningPct },
+                { label: 'Coding', pct: codingPct },
+                { label: 'Assessments', pct: assessmentPct },
+                { label: 'Projects (of 3)', pct: projectsPct },
               ].map((bar) => (
                 <div key={bar.label}>
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-[#17132B] dark:text-slate-200">{bar.label}</span>
-                    <span className="font-bold text-[#64748B] dark:text-slate-400">{bar.pct}%</span>
+                    <span className="font-medium text-zinc-700 dark:text-zinc-300">{bar.label}</span>
+                    <span className="font-bold text-zinc-950 dark:text-white">{bar.pct}%</span>
                   </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <div className={`h-full rounded-full ${bar.color}`} style={{ width: `${bar.pct}%` }} />
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
+                    <div
+                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
+                      style={{ width: `${bar.pct}%` }}
+                    />
                   </div>
                 </div>
               ))}
@@ -439,40 +419,39 @@ export function BalaTalentDashboardHome({
           </div>
         </section>
 
-        {/* Continue Learning */}
-        <section className="flex flex-col rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs lg:col-span-4 dark:border-slate-800 dark:bg-[#17132E]">
+        <section className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-4 dark:border-[#2A2D36] dark:bg-[#16181D]">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-black text-[#17132B] dark:text-white">Continue Learning</h2>
+            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Continue Learning</h2>
             <button
               type="button"
               onClick={() => onNavigateTab('learning')}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6525D9] hover:text-[#4C1D95] dark:text-purple-300"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
             >
-              View All <ArrowRight className="h-3 w-3" />
+              All <ArrowRight className="h-3 w-3" />
             </button>
           </div>
           {loading && !activeEnrollment ? (
-            <p className="mt-4 text-xs text-[#64748B]">Loading your active learning path…</p>
+            <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">Loading your active learning path…</p>
           ) : activeEnrollment ? (
-            <div className="mt-4 flex flex-1 flex-col justify-between rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-4 dark:border-slate-700 dark:bg-slate-900/60">
+            <div className="mt-4 flex flex-1 flex-col justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6525D9] dark:text-purple-300">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   {activeEnrollment.path.track.replace(/_/g, ' ')}
                 </p>
-                <h3 className="mt-1 text-sm font-black text-[#17132B] dark:text-white">
+                <h3 className="mt-1 text-sm font-bold text-zinc-950 dark:text-white">
                   {activeEnrollment.path.title}
                 </h3>
-                <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
+                <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                   {activeEnrollment.path.difficulty} · {activeEnrollment.path.estimatedHours} hrs
                 </p>
                 <div className="mt-3 flex items-center gap-2">
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
                     <div
-                      className="h-full rounded-full bg-[#6525D9]"
+                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
                       style={{ width: `${clampPct(activeEnrollment.progressPct)}%` }}
                     />
                   </div>
-                  <span className="text-[11px] font-bold text-[#17132B] dark:text-white">
+                  <span className="text-[11px] font-bold text-zinc-950 dark:text-white">
                     {clampPct(activeEnrollment.progressPct)}%
                   </span>
                 </div>
@@ -480,22 +459,22 @@ export function BalaTalentDashboardHome({
               <button
                 type="button"
                 onClick={() => onNavigateTab('learning')}
-                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#6525D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#4C1D95]"
+                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-950 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
               >
                 <Play className="h-3.5 w-3.5" /> Continue
               </button>
             </div>
           ) : (
-            <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[#E7E3EF] bg-[#F8F7FC] p-5 text-center dark:border-slate-700 dark:bg-slate-900/50">
-              <BookOpen className="h-7 w-7 text-slate-300" />
-              <p className="mt-2 text-xs font-semibold text-[#17132B] dark:text-slate-200">No active enrollments yet</p>
-              <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
+            <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-5 text-center dark:border-[#2A2D36] dark:bg-[#0D0E12]">
+              <BookOpen className="h-6 w-6 text-zinc-400 dark:text-zinc-500" />
+              <p className="mt-2 text-xs font-semibold text-zinc-900 dark:text-zinc-200">No active enrollments yet</p>
+              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                 Pick a published track to start tracking real progress.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigateTab('learning')}
-                className="mt-3 rounded-lg bg-[#6525D9] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#4C1D95]"
+                className="mt-3 rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
               >
                 Explore Paths
               </button>
@@ -503,21 +482,20 @@ export function BalaTalentDashboardHome({
           )}
         </section>
 
-        {/* Upcoming & Recommended */}
-        <section className="rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs lg:col-span-3 dark:border-slate-800 dark:bg-[#17132E]">
-          <h2 className="text-sm font-black text-[#17132B] dark:text-white">Upcoming &amp; Recommended</h2>
-          <div className="mt-3 space-y-2.5">
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-3 dark:border-[#2A2D36] dark:bg-[#16181D]">
+          <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Upcoming</h2>
+          <div className="mt-3 space-y-2">
             {drives.slice(0, 2).map((d) => (
               <button
                 key={d.id}
                 type="button"
                 onClick={() => onNavigateTab('drives')}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-2.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                className="flex w-full items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
               >
-                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-[#6525D9]" />
+                <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-700 dark:text-zinc-300" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-[#17132B] dark:text-white">{d.title}</p>
-                  <p className="truncate text-[10px] text-[#64748B] dark:text-slate-400">{d.organizationName}</p>
+                  <p className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{d.title}</p>
+                  <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">{d.organizationName}</p>
                 </div>
               </button>
             ))}
@@ -526,12 +504,12 @@ export function BalaTalentDashboardHome({
                 key={a.id}
                 type="button"
                 onClick={() => onNavigateTab('assessments')}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-2.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                className="flex w-full items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
               >
-                <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                <ClipboardCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-700 dark:text-zinc-300" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-[#17132B] dark:text-white">{a.title}</p>
-                  <p className="truncate text-[10px] text-[#64748B] dark:text-slate-400">
+                  <p className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{a.title}</p>
+                  <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">
                     Pass target: {a.passingPercentage}%
                   </p>
                 </div>
@@ -542,17 +520,17 @@ export function BalaTalentDashboardHome({
                 key={j.id}
                 type="button"
                 onClick={() => onNavigateTab('jobs')}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-2.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                className="flex w-full items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
               >
-                <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <Briefcase className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-700 dark:text-zinc-300" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-[#17132B] dark:text-white">{j.title}</p>
-                  <p className="truncate text-[10px] text-[#64748B] dark:text-slate-400">{j.organizationName}</p>
+                  <p className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{j.title}</p>
+                  <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">{j.organizationName}</p>
                 </div>
               </button>
             ))}
             {drives.length === 0 && assessments.length === 0 && (!recruitmentActive || jobs.length === 0) && (
-              <p className="rounded-xl border border-dashed border-[#E7E3EF] bg-[#F8F7FC] p-3 text-center text-[11px] text-[#64748B] dark:border-slate-700 dark:bg-slate-900/50">
+              <p className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-3 text-center text-[11px] text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-400">
                 No upcoming drives or assessments published yet.
               </p>
             )}
@@ -560,24 +538,23 @@ export function BalaTalentDashboardHome({
         </section>
       </div>
 
-      {/* LOWER ROW: SKILL PATHS + CODING STREAK + BADGES & CERTIFICATES */}
+      {/* LOWER ROW: SKILL PATHS + CODING STREAK + BADGES */}
       <div className="grid gap-4 lg:grid-cols-12">
-        {/* My Skill Paths */}
-        <section className="rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs lg:col-span-5 dark:border-slate-800 dark:bg-[#17132E]">
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D]">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-black text-[#17132B] dark:text-white">
-              My Skill Paths <span className="text-xs font-semibold text-[#64748B]">({enrollments.length} Active)</span>
+            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">
+              My Skill Paths <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">({enrollments.length})</span>
             </h2>
             <button
               type="button"
               onClick={() => onNavigateTab('learning')}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6525D9] dark:text-purple-300"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
             >
               View All <ArrowRight className="h-3 w-3" />
             </button>
           </div>
           {enrollments.length === 0 ? (
-            <p className="mt-4 rounded-xl border border-dashed border-[#E7E3EF] bg-[#F8F7FC] p-4 text-center text-xs text-[#64748B] dark:border-slate-700 dark:bg-slate-900/50">
+            <p className="mt-4 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-400">
               Enroll in a learning path to track progress here.
             </p>
           ) : (
@@ -587,19 +564,22 @@ export function BalaTalentDashboardHome({
                   key={en.id}
                   type="button"
                   onClick={() => onNavigateTab('learning')}
-                  className="w-full rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-3 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-bold text-[#17132B] dark:text-white">{en.path.title}</span>
-                    <span className="text-[11px] font-bold text-[#6525D9] dark:text-purple-300">
+                    <span className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{en.path.title}</span>
+                    <span className="text-[11px] font-bold text-zinc-950 dark:text-white">
                       {clampPct(en.progressPct)}%
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[10px] text-[#64748B] dark:text-slate-400">
+                  <p className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
                     {en.path.difficulty} · {en.path.estimatedHours} hrs
                   </p>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                    <div className="h-full rounded-full bg-[#6525D9]" style={{ width: `${clampPct(en.progressPct)}%` }} />
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
+                    <div
+                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
+                      style={{ width: `${clampPct(en.progressPct)}%` }}
+                    />
                   </div>
                 </button>
               ))}
@@ -607,17 +587,16 @@ export function BalaTalentDashboardHome({
           )}
         </section>
 
-        {/* Coding Streak */}
-        <section className="rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs lg:col-span-3 dark:border-slate-800 dark:bg-[#17132E]">
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-3 dark:border-[#2A2D36] dark:bg-[#16181D]">
           <div className="flex items-center gap-2">
-            <Flame className="h-4.5 w-4.5 text-orange-500" />
-            <h2 className="text-sm font-black text-[#17132B] dark:text-white">Coding Streak</h2>
+            <Flame className="h-4 w-4 text-zinc-900 dark:text-white" />
+            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Coding Streak</h2>
           </div>
-          <p className="mt-2 text-2xl font-black text-[#17132B] dark:text-white">
-            {streak.currentStreak} <span className="text-xs font-semibold text-[#64748B]">days</span>
+          <p className="mt-2 text-2xl font-black text-zinc-950 dark:text-white">
+            {streak.currentStreak} <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">days</span>
           </p>
-          <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-            Longest: {streak.longestStreak} days · Active: {streak.totalActiveDays}
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            Longest: {streak.longestStreak} · Active: {streak.totalActiveDays}
           </p>
           <div className="mt-4 grid grid-cols-7 gap-1 text-center">
             {streak.week.map((day) => (
@@ -625,36 +604,35 @@ export function BalaTalentDashboardHome({
                 <span
                   className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold ${
                     day.active
-                      ? 'bg-emerald-500 text-white'
-                      : 'border border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                      : 'border border-zinc-200 bg-zinc-50 text-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-500'
                   }`}
                   title={day.active ? `${day.label}: submission recorded` : `${day.label}: no submission`}
                 >
                   {day.active ? '✓' : '·'}
                 </span>
-                <span className="text-[10px] font-medium text-[#64748B] dark:text-slate-400">{day.label}</span>
+                <span className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">{day.label}</span>
               </div>
             ))}
           </div>
         </section>
 
-        {/* My Badges & Certificates */}
-        <section className="rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs lg:col-span-4 dark:border-slate-800 dark:bg-[#17132E]">
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-4 dark:border-[#2A2D36] dark:bg-[#16181D]">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-black text-[#17132B] dark:text-white">My Badges &amp; Certificates</h2>
+            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Badges &amp; Certificates</h2>
             <button
               type="button"
               onClick={() => onNavigateTab('certificates')}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6525D9] dark:text-purple-300"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
             >
-              View All <ArrowRight className="h-3 w-3" />
+              All <ArrowRight className="h-3 w-3" />
             </button>
           </div>
           {verifiedBadges.length === 0 && activeTokens.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-[#E7E3EF] bg-[#F8F7FC] p-4 text-center dark:border-slate-700 dark:bg-slate-900/50">
-              <Trophy className="mx-auto h-6 w-6 text-slate-300" />
-              <p className="mt-1.5 text-xs font-semibold text-[#17132B] dark:text-slate-200">No verified badges yet</p>
-              <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400">
+            <div className="mt-4 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center dark:border-[#2A2D36] dark:bg-[#0D0E12]">
+              <Trophy className="mx-auto h-5 w-5 text-zinc-400 dark:text-zinc-500" />
+              <p className="mt-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-200">No verified badges yet</p>
+              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                 Complete a skill assessment to earn your first verified badge.
               </p>
             </div>
@@ -663,23 +641,23 @@ export function BalaTalentDashboardHome({
               {verifiedBadges.slice(0, 3).map((b) => (
                 <div
                   key={b.id}
-                  className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-center dark:border-amber-900/50 dark:bg-amber-950/30"
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-center dark:border-[#2A2D36] dark:bg-[#1E2028]"
                 >
-                  <Award className="mx-auto h-5 w-5 text-amber-600" />
-                  <p className="mt-1 truncate text-[11px] font-bold text-[#17132B] dark:text-white">
+                  <Award className="mx-auto h-4 w-4 text-zinc-900 dark:text-white" />
+                  <p className="mt-1 truncate text-[11px] font-bold text-zinc-950 dark:text-white">
                     {b.skillName || b.assessmentTitle || b.examCode}
                   </p>
-                  <p className="text-[10px] text-[#64748B] dark:text-slate-400">{b.scorePct}% verified</p>
+                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400">{b.scorePct}% verified</p>
                 </div>
               ))}
               {activeTokens.slice(0, 1).map((tok) => (
                 <div
                   key={tok.id}
-                  className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-center dark:border-emerald-900/50 dark:bg-emerald-950/30"
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-center dark:border-[#2A2D36] dark:bg-[#1E2028]"
                 >
-                  <ShieldCheck className="mx-auto h-5 w-5 text-emerald-600" />
-                  <p className="mt-1 truncate text-[11px] font-bold text-[#17132B] dark:text-white">{tok.label}</p>
-                  <p className="text-[10px] text-[#64748B] dark:text-slate-400">Public link active</p>
+                  <ShieldCheck className="mx-auto h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <p className="mt-1 truncate text-[11px] font-bold text-zinc-950 dark:text-white">{tok.label}</p>
+                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400">Public link active</p>
                 </div>
               ))}
             </div>
@@ -687,11 +665,11 @@ export function BalaTalentDashboardHome({
         </section>
       </div>
 
-      {/* RECOMMENDED FOR YOU TABS */}
-      <section className="rounded-2xl border border-[#E7E3EF] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#17132E]">
+      {/* RECOMMENDED FOR YOU — SKILLMEET CLEAN FEED CARDS */}
+      <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#2A2D36] dark:bg-[#16181D]">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-black text-[#17132B] dark:text-white">Recommended for You</h2>
-          <div className="flex flex-wrap gap-1.5">
+          <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Recommended for You</h2>
+          <div className="flex flex-wrap gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 p-1 dark:border-[#2A2D36] dark:bg-[#0D0E12]">
             {(
               [
                 ['courses', 'Courses'],
@@ -705,10 +683,10 @@ export function BalaTalentDashboardHome({
                 key={id}
                 type="button"
                 onClick={() => setRecTab(id)}
-                className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
                   recTab === id
-                    ? 'bg-[#6525D9] text-white'
-                    : 'bg-[#F8F7FC] text-[#64748B] hover:bg-purple-50 hover:text-[#6525D9] dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
                 }`}
               >
                 {label}
@@ -720,28 +698,31 @@ export function BalaTalentDashboardHome({
         <div className="mt-4">
           {recTab === 'courses' && (
             paths.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#E7E3EF] p-4 text-center text-xs text-[#64748B]">
+              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
                 No published learning paths available yet.
               </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {paths.slice(0, 4).map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => onNavigateTab('learning')}
-                    className="flex flex-col justify-between rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-3.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                    className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
                   >
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-[#6525D9] dark:text-purple-300">
-                        {p.track.replace(/_/g, ' ')}
-                      </span>
-                      <h3 className="mt-1 text-xs font-bold text-[#17132B] dark:text-white">{p.title}</h3>
-                      <p className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400">
-                        {p.difficulty} · {p.estimatedHours} hrs
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-600 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
+                          {p.track.replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                          {p.estimatedHours} hrs
+                        </span>
+                      </div>
+                      <h3 className="mt-2.5 text-sm font-bold text-zinc-950 dark:text-white">{p.title}</h3>
+                      <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{p.difficulty}</p>
                     </div>
-                    <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[#6525D9] dark:text-purple-300">
+                    <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-900 dark:text-white">
                       Open Path <ArrowRight className="h-3 w-3" />
                     </span>
                   </button>
@@ -752,22 +733,24 @@ export function BalaTalentDashboardHome({
 
           {recTab === 'practice' && (
             challenges.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#E7E3EF] p-4 text-center text-xs text-[#64748B]">
+              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
                 No published coding challenges available yet.
               </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {challenges.slice(0, 4).map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => onNavigateTab('coding')}
-                    className="rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-3.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                    className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
                   >
-                    <span className="text-[10px] font-bold uppercase text-rose-600">{c.difficulty}</span>
-                    <h3 className="mt-1 text-xs font-bold text-[#17132B] dark:text-white">{c.title}</h3>
-                    <p className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400">
-                      {c.allowedLanguages.join(', ')}
+                    <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
+                      {c.difficulty}
+                    </span>
+                    <h3 className="mt-2 text-sm font-bold text-zinc-950 dark:text-white">{c.title}</h3>
+                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {c.allowedLanguages.join(' · ')}
                     </p>
                   </button>
                 ))}
@@ -777,9 +760,9 @@ export function BalaTalentDashboardHome({
 
           {(recTab === 'jobs' || recTab === 'internships') && (
             !recruitmentActive ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-300">
                 <div className="flex items-center gap-2">
-                  <Lock className="h-4 w-4 shrink-0 text-amber-700" />
+                  <Lock className="h-4 w-4 shrink-0 text-zinc-500" />
                   <span>
                     Jobs and internships require a verified 18+ Adult Learner profile with recruitment opt-in enabled.
                   </span>
@@ -787,27 +770,44 @@ export function BalaTalentDashboardHome({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('profile')}
-                  className="rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800"
+                  className="rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                 >
                   Open Privacy Settings
                 </button>
               </div>
             ) : (recTab === 'jobs' ? jobs : internships).length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#E7E3EF] p-4 text-center text-xs text-[#64748B]">
+              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
                 No published {recTab} available right now.
               </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2.5">
                 {(recTab === 'jobs' ? jobs : internships).slice(0, 4).map((j) => (
                   <button
                     key={j.id}
                     type="button"
                     onClick={() => onNavigateTab('jobs')}
-                    className="rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-3.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                    className="flex w-full flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 sm:flex-row sm:items-center dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
                   >
-                    <span className="text-[10px] font-bold uppercase text-emerald-700">{j.workMode}</span>
-                    <h3 className="mt-1 text-xs font-bold text-[#17132B] dark:text-white">{j.title}</h3>
-                    <p className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400">{j.organizationName}</p>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-bold text-zinc-950 dark:text-white">{j.title}</h3>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          ✓ Verified source
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{j.organizationName}</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
+                          {j.workMode}
+                        </span>
+                        <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
+                          {j.jobType.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center justify-center rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-zinc-950">
+                      View Role ↗
+                    </span>
                   </button>
                 ))}
               </div>
@@ -816,21 +816,23 @@ export function BalaTalentDashboardHome({
 
           {recTab === 'assessments' && (
             assessments.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#E7E3EF] p-4 text-center text-xs text-[#64748B]">
+              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
                 No published skill assessments available yet.
               </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {assessments.slice(0, 4).map((a) => (
                   <button
                     key={a.id}
                     type="button"
                     onClick={() => onNavigateTab('assessments')}
-                    className="rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-3.5 text-left hover:border-[#C4B5FD] dark:border-slate-700 dark:bg-slate-900/60"
+                    className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
                   >
-                    <span className="text-[10px] font-bold uppercase text-blue-600">{a.examCode}</span>
-                    <h3 className="mt-1 text-xs font-bold text-[#17132B] dark:text-white">{a.title}</h3>
-                    <p className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400">
+                    <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
+                      {a.examCode}
+                    </span>
+                    <h3 className="mt-2 text-sm font-bold text-zinc-950 dark:text-white">{a.title}</h3>
+                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                       Pass target: {a.passingPercentage}%
                     </p>
                   </button>

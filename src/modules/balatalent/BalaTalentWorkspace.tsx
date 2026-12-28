@@ -177,6 +177,19 @@ const NAV_ITEMS: Array<{
   { id: 'help', label: 'Help & Support', icon: HelpCircle, tabId: "bt-tab-help", panelId: "bt-panel-help" },
 ];
 
+const QUICK_PILL_TABS: Array<{
+  id: WorkspaceTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'jobs', label: 'Jobs', icon: Briefcase },
+  { id: 'learning', label: 'Paths', icon: BookOpen },
+  { id: 'coding', label: 'Code', icon: Code2 },
+  { id: 'mentor', label: 'AI Mentor', icon: Bot },
+  { id: 'drives', label: 'Drives', icon: CalendarClock },
+];
+
 export function BalaTalentWorkspace({
   loggedInUser,
   authLoading,
@@ -193,13 +206,14 @@ export function BalaTalentWorkspace({
   const [mentorPrefillPrompt, setMentorPrefillPrompt] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('balatalent:theme') === 'dark';
+      const saved = window.localStorage.getItem('balatalent:theme');
+      if (saved === 'light') return false;
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
 
-  // Real backend data
   const [profile, setProfile] = useState<BalaTalentProfile | null>(null);
   const [capabilities, setCapabilities] = useState<BalaTalentCapabilities | null>(null);
   const [consents, setConsents] = useState<BalaTalentConsentRecord[]>([]);
@@ -218,7 +232,6 @@ export function BalaTalentWorkspace({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Profile editor state
   const [ageBand, setAgeBand] = useState<AgeBand>('unknown');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('private');
@@ -228,7 +241,6 @@ export function BalaTalentWorkspace({
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileStatus, setProfileStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
 
-  // Consent form state
   const [consentType, setConsentType] = useState<ConsentType>('ai_processing');
   const [decision, setDecision] = useState<ConsentDecision>('granted');
   const [guardianName, setGuardianName] = useState('');
@@ -396,6 +408,18 @@ export function BalaTalentWorkspace({
     return results.slice(0, 8);
   }, [searchQuery, paths, challenges, assessments, jobs, capabilities?.recruitmentActive]);
 
+  const liveStats = useMemo(() => {
+    const solvedIds = new Set(
+      submissions.filter((s) => s.status === 'passed').map((s) => s.challengeId),
+    );
+    const verifiedSkillsCount = verifications.filter((v) => v.status === 'verified').length;
+    return {
+      enrolledCount: enrollments.length,
+      solvedCount: solvedIds.size,
+      verifiedSkillsCount,
+    };
+  }, [enrollments.length, submissions, verifications]);
+
   const isSelectedAdult = ageBand === 'adult_18_plus';
   const requiresGuardianFields = consentType === 'guardian_learning' || consentType === 'guardian_internship';
 
@@ -480,8 +504,8 @@ export function BalaTalentWorkspace({
 
   if (authLoading) {
     return (
-      <main className="grid min-h-screen place-items-center bg-[#F8F7FC] p-8" role="status">
-        <p className="text-sm font-semibold text-slate-600">Checking your BalaTalent.ai session…</p>
+      <main className="grid min-h-screen place-items-center bg-[#0D0E12] p-8 text-zinc-300" role="status">
+        <p className="text-sm font-semibold">Checking your BalaTalent.ai session…</p>
       </main>
     );
   }
@@ -498,16 +522,16 @@ export function BalaTalentWorkspace({
 
   return (
     <div className={darkMode ? 'dark' : ''}>
-      <div className="min-h-screen bg-[#F8F7FC] text-[#17132B] transition-colors dark:bg-[#0D0A1E] dark:text-slate-100">
-        {/* GLOBAL HEADER */}
-        <header className="sticky top-0 z-30 border-b border-[#E7E3EF] bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#17132E]/95">
+      <div className="min-h-screen bg-[#F7F7F8] text-zinc-950 transition-colors dark:bg-[#0D0E12] dark:text-zinc-100">
+        {/* GLOBAL HEADER (SkillMeet minimalist white/black bar) */}
+        <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-xs dark:border-[#2A2D36] dark:bg-[#111318]/95">
           <div className="flex h-16 items-center justify-between gap-3 px-3 sm:px-5">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((v) => !v)}
                 aria-label="Toggle navigation menu"
-                className="grid h-9 w-9 place-items-center rounded-lg border border-[#E7E3EF] text-slate-600 hover:bg-[#F8F7FC] lg:hidden dark:border-slate-700 dark:text-slate-300"
+                className="grid h-9 w-9 place-items-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 lg:hidden dark:border-[#2A2D36] dark:text-zinc-300 dark:hover:bg-[#1E2028]"
               >
                 {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
@@ -516,39 +540,38 @@ export function BalaTalentWorkspace({
                 onClick={() => navigateTab('dashboard')}
                 className="flex items-center gap-2.5 text-left"
               >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#6525D9] to-[#8B5CF6] text-white shadow-xs">
-                  <Sparkles className="h-5 w-5" />
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-zinc-950 text-white dark:bg-white dark:text-zinc-950">
+                  <Sparkles className="h-4 w-4" />
                 </span>
                 <div className="leading-tight">
-                  <p className="text-sm font-black tracking-tight text-[#17132B] dark:text-white">
-                    BalaTalent<span className="text-[#6525D9] dark:text-purple-400">.ai</span>
+                  <p className="text-sm font-black tracking-tight text-zinc-950 dark:text-white">
+                    BalaTalent.ai
                   </p>
-                  <p className="hidden text-[10px] font-medium text-[#64748B] sm:block dark:text-slate-400">
+                  <p className="hidden text-[10px] font-medium text-zinc-500 sm:block dark:text-zinc-400">
                     A Product by Eltnoy Technology
                   </p>
                 </div>
               </button>
-              <span className="hidden rounded-full border border-[#DCCEFF] bg-[#F6F2FF] px-2.5 py-0.5 text-[11px] font-bold text-[#6525D9] md:inline-flex dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
-                Learner Workspace
-              </span>
             </div>
 
-            <div className="relative hidden max-w-md flex-1 md:block">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <div className="relative hidden max-w-lg flex-1 md:block">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-                placeholder="Search skills, problems, jobs, courses…"
+                placeholder="Search skills, coding problems, jobs, courses…"
                 aria-label="Global workspace search"
-                className="w-full rounded-full border border-[#E7E3EF] bg-[#F8F7FC] py-2 pl-9 pr-4 text-xs text-[#17132B] placeholder:text-slate-400 focus:border-[#6525D9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-200 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:bg-slate-900"
+                className="w-full rounded-full border border-zinc-200 bg-zinc-100 py-2 pl-10 pr-4 text-xs text-zinc-950 placeholder:text-zinc-500 focus:border-zinc-500 focus:bg-white focus:outline-none dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white dark:placeholder:text-zinc-400 dark:focus:border-zinc-500 dark:focus:bg-[#16181D]"
               />
               {searchFocused && searchQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 top-11 z-40 rounded-xl border border-[#E7E3EF] bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-[#17132E]">
+                <div className="absolute left-0 right-0 top-11 z-40 rounded-xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-[#2A2D36] dark:bg-[#16181D]">
                   {searchResults.length === 0 ? (
-                    <p className="px-3 py-2 text-xs text-[#64748B]">No matching courses, problems, or assessments found.</p>
+                    <p className="px-3 py-2 text-xs text-zinc-500 dark:text-zinc-400">
+                      No matching courses, problems, or assessments found.
+                    </p>
                   ) : (
                     <ul className="space-y-1">
                       {searchResults.map((res) => (
@@ -559,10 +582,10 @@ export function BalaTalentWorkspace({
                               navigateTab(res.tab);
                               setSearchQuery('');
                             }}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs hover:bg-[#F6F2FF] dark:hover:bg-slate-800"
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs hover:bg-zinc-100 dark:hover:bg-[#1E2028]"
                           >
-                            <span className="truncate font-semibold text-[#17132B] dark:text-white">{res.title}</span>
-                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-[#64748B] dark:bg-slate-800 dark:text-slate-300">
+                            <span className="truncate font-semibold text-zinc-950 dark:text-white">{res.title}</span>
+                            <span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-300">
                               {res.type}
                             </span>
                           </button>
@@ -574,41 +597,33 @@ export function BalaTalentWorkspace({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-2">
+              {/* Pill Theme Switch (Light White / Dark Black) */}
               <button
                 type="button"
-                onClick={() => navigateTab('mentor')}
-                className="hidden items-center gap-1.5 rounded-full bg-[#6525D9] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#4C1D95] sm:inline-flex"
-              >
-                <Sparkles className="h-3.5 w-3.5" /> AI Mentor
-              </button>
-
-              <button
-                type="button"
+                role="switch"
+                aria-checked={darkMode}
                 onClick={() => setDarkMode((d) => !d)}
-                aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="grid h-9 w-9 place-items-center rounded-full border border-[#E7E3EF] bg-white text-slate-600 hover:bg-[#F8F7FC] dark:border-slate-700 dark:bg-slate-900 dark:text-amber-300"
+                aria-label={darkMode ? 'Switch to white light theme' : 'Switch to black dark theme'}
+                className="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-zinc-300 bg-zinc-200 p-0.5 transition dark:border-[#2A2D36] dark:bg-zinc-800"
               >
-                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                <span
+                  className={`grid h-6.5 w-6.5 place-items-center rounded-full bg-white text-zinc-900 shadow-xs transition-transform dark:bg-zinc-950 dark:text-white ${
+                    darkMode ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                >
+                  {darkMode ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                </span>
               </button>
 
               <NotificationsBell scope="learner" onNavigateTab={navigateTab} />
 
               <button
                 type="button"
-                onClick={() => navigateTab('help')}
-                aria-label="Help and Support"
-                className="hidden h-9 w-9 place-items-center rounded-full border border-[#E7E3EF] bg-white text-slate-600 hover:bg-[#F8F7FC] sm:grid dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              >
-                <HelpCircle className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setRightSidebarOpen((v) => !v)}
                 aria-label="Toggle right sidebar"
                 title={rightSidebarOpen ? 'Hide side widgets' : 'Show side widgets'}
-                className="hidden h-9 w-9 place-items-center rounded-full border border-[#E7E3EF] bg-white text-slate-600 hover:bg-[#F8F7FC] xl:grid dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="hidden h-9 w-9 place-items-center rounded-full border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 xl:grid dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300 dark:hover:bg-[#1E2028]"
               >
                 {rightSidebarOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
               </button>
@@ -617,47 +632,47 @@ export function BalaTalentWorkspace({
                 <button
                   type="button"
                   onClick={() => setProfileMenuOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-full border border-[#E7E3EF] bg-white py-1 pl-1 pr-2.5 text-left transition hover:bg-[#F8F7FC] dark:border-slate-700 dark:bg-slate-900"
+                  className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-1 pr-2.5 text-left transition hover:bg-zinc-100 dark:border-[#2A2D36] dark:bg-[#16181D] dark:hover:bg-[#1E2028]"
                 >
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-[#6525D9] to-[#8B5CF6] text-[11px] font-black text-white">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-zinc-950 text-[11px] font-black text-white dark:bg-white dark:text-zinc-950">
                     {getInitials(loggedInUser.name)}
                   </span>
                   <div className="hidden leading-tight sm:block">
-                    <p className="max-w-[110px] truncate text-xs font-bold text-[#17132B] dark:text-white">
+                    <p className="max-w-[110px] truncate text-xs font-bold text-zinc-950 dark:text-white">
                       {loggedInUser.name}
                     </p>
-                    <p className="text-[10px] text-[#64748B] dark:text-slate-400">Learner</p>
+                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400">Learner</p>
                   </div>
-                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                  <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
                 </button>
                 {profileMenuOpen && (
-                  <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-[#E7E3EF] bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#17132E]">
-                    <div className="border-b border-[#E7E3EF] px-3 py-2 dark:border-slate-800">
-                      <p className="truncate text-xs font-bold text-[#17132B] dark:text-white">{loggedInUser.name}</p>
-                      <p className="truncate text-[10px] text-[#64748B] dark:text-slate-400">{loggedInUser.id}</p>
+                  <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-[#2A2D36] dark:bg-[#16181D]">
+                    <div className="border-b border-zinc-200 px-3 py-2 dark:border-[#2A2D36]">
+                      <p className="truncate text-xs font-bold text-zinc-950 dark:text-white">{loggedInUser.name}</p>
+                      <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">{loggedInUser.id}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTab('profile')}
-                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#17132B] hover:bg-[#F6F2FF] dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#1E2028]"
                     >
-                      <Settings className="h-3.5 w-3.5 text-[#6525D9]" /> Profile &amp; Settings
+                      <Settings className="h-3.5 w-3.5" /> Profile &amp; Settings
                     </button>
                     <button
                       type="button"
                       onClick={() => navigateTab('help')}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#17132B] hover:bg-[#F6F2FF] dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#1E2028]"
                     >
-                      <HelpCircle className="h-3.5 w-3.5 text-[#6525D9]" /> Help &amp; Support
+                      <HelpCircle className="h-3.5 w-3.5" /> Help &amp; Support
                     </button>
                     <button
                       type="button"
                       onClick={onHome}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#17132B] hover:bg-[#F6F2FF] dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#1E2028]"
                     >
-                      <Home className="h-3.5 w-3.5 text-[#6525D9]" /> Portal Home
+                      <Home className="h-3.5 w-3.5" /> Portal Home
                     </button>
-                    <div className="my-1 border-t border-[#E7E3EF] dark:border-slate-800" />
+                    <div className="my-1 border-t border-zinc-200 dark:border-[#2A2D36]" />
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
@@ -676,7 +691,7 @@ export function BalaTalentWorkspace({
         <div className="flex min-h-[calc(100vh-4rem)]">
           {mobileMenuOpen && (
             <div
-              className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"
+              className="fixed inset-0 z-30 bg-black/50 lg:hidden"
               onClick={() => setMobileMenuOpen(false)}
               aria-hidden="true"
             />
@@ -685,7 +700,7 @@ export function BalaTalentWorkspace({
           {/* LEFT COLLAPSIBLE SIDEBAR */}
           <aside
             aria-label="BalaTalent navigation sidebar"
-            className={`fixed bottom-0 left-0 top-16 z-40 flex flex-col border-r border-[#E7E3EF] bg-white transition-all lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] dark:border-slate-800 dark:bg-[#17132E] ${
+            className={`fixed bottom-0 left-0 top-16 z-40 flex flex-col border-r border-zinc-200 bg-white transition-all lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] dark:border-[#2A2D36] dark:bg-[#111318] ${
               mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
             } ${sidebarCollapsed ? 'lg:w-[72px]' : 'w-60'}`}
           >
@@ -711,8 +726,8 @@ export function BalaTalentWorkspace({
                     onClick={() => navigateTab(item.id)}
                     className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                       active
-                        ? 'bg-[#6525D9] text-white shadow-xs'
-                        : 'text-[#4A4566] hover:bg-[#F6F2FF] hover:text-[#6525D9] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#1E2028] dark:hover:text-white'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -721,7 +736,7 @@ export function BalaTalentWorkspace({
                         <span className="flex-1 truncate text-left">{item.label}</span>
                         {locked && (
                           <Lock
-                            className={`h-3 w-3 shrink-0 ${active ? 'text-purple-200' : 'text-amber-600'}`}
+                            className={`h-3 w-3 shrink-0 ${active ? 'text-zinc-400 dark:text-zinc-600' : 'text-zinc-400 dark:text-zinc-500'}`}
                             aria-label="18+ opt-in required"
                           />
                         )}
@@ -732,20 +747,20 @@ export function BalaTalentWorkspace({
               })}
             </nav>
 
-            <div className="space-y-2 border-t border-[#E7E3EF] p-3 dark:border-slate-800">
+            <div className="space-y-2 border-t border-zinc-200 p-3 dark:border-[#2A2D36]">
               {!sidebarCollapsed && (
-                <div className="rounded-xl bg-[#F6F2FF] p-3 text-center dark:bg-purple-950/40">
-                  <ShieldCheck className="mx-auto h-5 w-5 text-[#6525D9] dark:text-purple-300" />
-                  <p className="mt-1.5 text-[11px] font-bold text-[#17132B] dark:text-white">
+                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-center dark:border-[#2A2D36] dark:bg-[#16181D]">
+                  <ShieldCheck className="mx-auto h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <p className="mt-1.5 text-[11px] font-bold text-zinc-950 dark:text-white">
                     {capabilities?.recruitmentActive ? '18+ Opt-In Active' : 'Youth-Safe Mode'}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-[#64748B] dark:text-slate-400">
+                  <p className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
                     Privacy enforced server-side
                   </p>
                   <button
                     type="button"
                     onClick={() => navigateTab('profile')}
-                    className="mt-2 w-full rounded-lg bg-[#6525D9] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#4C1D95]"
+                    className="mt-2 w-full rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                   >
                     Manage Privacy
                   </button>
@@ -755,7 +770,7 @@ export function BalaTalentWorkspace({
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed((c) => !c)}
-                className="hidden w-full items-center justify-center gap-1.5 rounded-lg border border-[#E7E3EF] py-1.5 text-[11px] font-semibold text-[#64748B] hover:bg-[#F8F7FC] lg:flex dark:border-slate-700 dark:text-slate-300"
+                className="hidden w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 py-1.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-100 lg:flex dark:border-[#2A2D36] dark:text-zinc-400 dark:hover:bg-[#1E2028]"
               >
                 {sidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <><ChevronLeft className="h-3.5 w-3.5" /> Collapse</>}
               </button>
@@ -764,13 +779,38 @@ export function BalaTalentWorkspace({
 
           {/* CENTER MAIN CONTENT AREA */}
           <main className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
+            {/* FLOATING PILL BAR (SkillMeet center nav style) */}
+            <div className="mb-4 flex items-center justify-center">
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-zinc-200 bg-white p-1 shadow-xs dark:border-[#2A2D36] dark:bg-[#16181D]">
+                {QUICK_PILL_TABS.map((pill) => {
+                  const Icon = pill.icon;
+                  const active = activeTab === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => navigateTab(pill.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                          : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#1E2028] dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{pill.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {loadError && (
               <div
                 role="alert"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
               >
                 <div className="flex items-center gap-2">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                   <span>{loadError}</span>
                 </div>
                 <button
@@ -788,7 +828,7 @@ export function BalaTalentWorkspace({
                 <button
                   type="button"
                   onClick={() => navigateTab('dashboard')}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6525D9] hover:text-[#4C1D95] dark:text-purple-300"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" /> Back to Dashboard
                 </button>
@@ -796,7 +836,7 @@ export function BalaTalentWorkspace({
                   type="button"
                   onClick={() => void loadWorkspace()}
                   disabled={loading}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E3EF] bg-white px-3 py-1.5 text-xs font-semibold text-[#17132B] hover:bg-[#F8F7FC] disabled:opacity-50 dark:border-slate-700 dark:bg-[#17132E] dark:text-slate-200"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 disabled:opacity-50 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-200 dark:hover:bg-[#1E2028]"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
                 </button>
@@ -860,18 +900,18 @@ export function BalaTalentWorkspace({
             {activeTab === 'drives' && (
               <div id="bt-panel-drives" role="tabpanel" aria-labelledby="bt-tab-drives">
                 {!capabilities?.recruitmentActive ? (
-                  <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-xs dark:border-amber-900/50 dark:bg-[#17132E]">
+                  <section className="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-[#2A2D36] dark:bg-[#16181D]">
                     <div className="flex items-start gap-3">
-                      <Lock className="mt-0.5 h-5 w-5 text-amber-600" />
+                      <Lock className="mt-0.5 h-5 w-5 text-zinc-500" />
                       <div>
-                        <h2 className="text-base font-black text-[#17132B] dark:text-white">Recruitment Drives (18+ Only)</h2>
-                        <p className="mt-1 text-xs leading-5 text-[#64748B] dark:text-slate-400">
+                        <h2 className="text-base font-black text-zinc-950 dark:text-white">Recruitment Drives (18+ Only)</h2>
+                        <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
                           Placement drives and interview slot booking require a verified 18+ Adult Learner profile with recruitment opt-in enabled.
                         </p>
                         <button
                           type="button"
                           onClick={() => navigateTab('profile')}
-                          className="mt-3 rounded-lg bg-[#6525D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#4C1D95]"
+                          className="mt-3 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                         >
                           Configure Age &amp; Consent
                         </button>
@@ -918,24 +958,29 @@ export function BalaTalentWorkspace({
             )}
 
             {activeTab === 'help' && (
-              <section id="bt-panel-help" role="tabpanel" aria-labelledby="bt-tab-help" className="space-y-4 rounded-2xl border border-[#E7E3EF] bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-[#17132E]">
-                <div className="flex items-center gap-2.5 border-b border-[#E7E3EF] pb-4 dark:border-slate-800">
-                  <HelpCircle className="h-5 w-5 text-[#6525D9]" />
+              <section
+                id="bt-panel-help"
+                role="tabpanel"
+                aria-labelledby="bt-tab-help"
+                className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-[#2A2D36] dark:bg-[#16181D]"
+              >
+                <div className="flex items-center gap-2.5 border-b border-zinc-200 pb-4 dark:border-[#2A2D36]">
+                  <HelpCircle className="h-5 w-5 text-zinc-900 dark:text-white" />
                   <div>
-                    <h2 className="text-base font-black text-[#17132B] dark:text-white">Help &amp; Support</h2>
-                    <p className="text-xs text-[#64748B] dark:text-slate-400">BalaTalent.ai — A Product by Eltnoy Technology</p>
+                    <h2 className="text-base font-black text-zinc-950 dark:text-white">Help &amp; Support</h2>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">BalaTalent.ai — A Product by Eltnoy Technology</p>
                   </div>
                 </div>
                 <div className="grid gap-4 text-xs sm:grid-cols-2">
-                  <div className="rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-4 dark:border-slate-700 dark:bg-slate-900/60">
-                    <h3 className="font-bold text-[#17132B] dark:text-white">Youth-Safety &amp; Privacy</h3>
-                    <p className="mt-1.5 leading-5 text-[#64748B] dark:text-slate-400">
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
+                    <h3 className="font-bold text-zinc-950 dark:text-white">Youth-Safety &amp; Privacy</h3>
+                    <p className="mt-1.5 leading-5 text-zinc-600 dark:text-zinc-400">
                       Learners under 18 or with unverified age stay in Private Learning Mode automatically. Learning paths, coding practice, assessments, and the AI study coach remain unlocked.
                     </p>
                   </div>
-                  <div className="rounded-xl border border-[#E7E3EF] bg-[#F8F7FC] p-4 dark:border-slate-700 dark:bg-slate-900/60">
-                    <h3 className="font-bold text-[#17132B] dark:text-white">Need Technical Help?</h3>
-                    <p className="mt-1.5 leading-5 text-[#64748B] dark:text-slate-400">
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
+                    <h3 className="font-bold text-zinc-950 dark:text-white">Need Technical Help?</h3>
+                    <p className="mt-1.5 leading-5 text-zinc-600 dark:text-zinc-400">
                       Use the AI Career Mentor for instant study guidance, or reach Eltnoy Technology support at <strong>support@eltnoy.com</strong> for account or credential questions.
                     </p>
                   </div>
@@ -947,14 +992,14 @@ export function BalaTalentWorkspace({
               <div id="bt-panel-profile" role="tabpanel" aria-labelledby="bt-tab-profile" className="grid gap-6 lg:grid-cols-12">
                 <section
                   aria-labelledby="profile-form-heading"
-                  className="rounded-2xl border border-[#E7E3EF] bg-white p-6 shadow-xs lg:col-span-7 dark:border-slate-800 dark:bg-[#17132E]"
+                  className="rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-7 dark:border-[#2A2D36] dark:bg-[#16181D]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-4 dark:border-[#2A2D36]">
                     <div>
-                      <h2 id="profile-form-heading" className="text-base font-black text-[#17132B] dark:text-white">
+                      <h2 id="profile-form-heading" className="text-base font-black text-zinc-950 dark:text-white">
                         Learner Profile &amp; Youth-Safety Settings
                       </h2>
-                      <p className="text-xs text-[#64748B] dark:text-slate-400">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
                         Enforced server-side and at the database constraint layer.
                       </p>
                     </div>
@@ -962,12 +1007,12 @@ export function BalaTalentWorkspace({
                       <button
                         type="button"
                         onClick={() => setOnboardingOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700 hover:bg-brand-100"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1 text-[11px] font-bold text-zinc-900 hover:bg-zinc-100 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white"
                       >
                         <Sparkles className="h-3 w-3" /> Run Onboarding Quiz
                       </button>
                       {profile && (
-                        <span className="rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        <span className="rounded-md bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 dark:bg-[#1E2028] dark:text-zinc-300">
                           Guardian consent: {profile.guardianConsentStatus.replace('_', ' ')}
                         </span>
                       )}
@@ -980,8 +1025,8 @@ export function BalaTalentWorkspace({
                       aria-live="assertive"
                       className={`mt-4 flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                         profileStatus.kind === 'success'
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                          : 'border-red-200 bg-red-50 text-red-900'
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
+                          : 'border-red-300 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200'
                       }`}
                     >
                       {profileStatus.kind === 'success' ? (
@@ -996,14 +1041,14 @@ export function BalaTalentWorkspace({
                   <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-5 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label htmlFor="bt-age-band" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-age-band" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Age Band
                         </label>
                         <select
                           id="bt-age-band"
                           value={ageBand}
                           onChange={(e) => handleAgeBandChange(e.target.value as AgeBand)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                         >
                           {AGE_BANDS.map((band) => (
                             <option key={band} value={band}>
@@ -1014,7 +1059,7 @@ export function BalaTalentWorkspace({
                       </div>
 
                       <div>
-                        <label htmlFor="bt-dob" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-dob" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Date of Birth
                         </label>
                         <input
@@ -1022,9 +1067,9 @@ export function BalaTalentWorkspace({
                           type="date"
                           value={dateOfBirth}
                           onChange={(e) => setDateOfBirth(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                         />
-                        <p className="mt-1 text-[11px] text-slate-500">
+                        <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                           Verified server-side against your Age Band.
                         </p>
                       </div>
@@ -1032,10 +1077,10 @@ export function BalaTalentWorkspace({
 
                     <div>
                       <div className="flex items-center justify-between">
-                        <label htmlFor="bt-headline" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-headline" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Learner Headline
                         </label>
-                        <span className="text-[11px] text-slate-400">{headline.length}/200</span>
+                        <span className="text-[11px] text-zinc-400">{headline.length}/200</span>
                       </div>
                       <input
                         id="bt-headline"
@@ -1044,16 +1089,16 @@ export function BalaTalentWorkspace({
                         value={headline}
                         onChange={(e) => setHeadline(e.target.value)}
                         placeholder="e.g., B.Tech Computer Science Student • Python & Data Structures"
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                       />
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between">
-                        <label htmlFor="bt-bio" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-bio" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Learning Goals &amp; Bio
                         </label>
-                        <span className="text-[11px] text-slate-400">{bio.length}/2000</span>
+                        <span className="text-[11px] text-zinc-400">{bio.length}/2000</span>
                       </div>
                       <textarea
                         id="bt-bio"
@@ -1062,20 +1107,20 @@ export function BalaTalentWorkspace({
                         value={bio}
                         onChange={(e) => setBio(e.target.value)}
                         placeholder="Share the skills, exams, or coding tracks you are focusing on…"
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                       />
                     </div>
 
-                    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#17132B] dark:text-white">
-                        <ShieldCheck className="h-4 w-4 text-brand-700" />
+                    <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
+                      <div className="flex items-center gap-2 text-xs font-bold text-zinc-950 dark:text-white">
+                        <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                         <span>Privacy &amp; Recruitment Controls</span>
                       </div>
 
                       {!isSelectedAdult && (
                         <p
                           id="bt-youth-lock-note"
-                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950"
+                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
                         >
                           <strong>Youth-Safety Lock Active:</strong> Because your age band is{' '}
                           <strong>{AGE_BAND_LABELS[ageBand]}</strong>, your profile visibility is locked to{' '}
@@ -1085,7 +1130,7 @@ export function BalaTalentWorkspace({
                       )}
 
                       <div>
-                        <label htmlFor="bt-visibility" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-visibility" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Profile Visibility
                         </label>
                         <select
@@ -1094,7 +1139,7 @@ export function BalaTalentWorkspace({
                           disabled={!isSelectedAdult}
                           aria-describedby={!isSelectedAdult ? 'bt-youth-lock-note' : undefined}
                           onChange={(e) => setProfileVisibility(e.target.value as ProfileVisibility)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white dark:disabled:bg-zinc-900"
                         >
                           {PROFILE_VISIBILITIES.map((vis) => (
                             <option key={vis} value={vis}>
@@ -1104,17 +1149,17 @@ export function BalaTalentWorkspace({
                         </select>
                       </div>
 
-                      <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                      <label className="flex items-start gap-2.5 text-xs text-zinc-700 dark:text-zinc-300">
                         <input
                           type="checkbox"
                           checked={isSelectedAdult ? recruitmentEnabled : false}
                           disabled={!isSelectedAdult}
                           aria-describedby={!isSelectedAdult ? 'bt-youth-lock-note' : undefined}
                           onChange={(e) => setRecruitmentEnabled(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-700 focus:ring-brand-600 disabled:cursor-not-allowed"
+                          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 disabled:cursor-not-allowed"
                         />
                         <span>
-                          <strong className="block text-slate-800 dark:text-white">
+                          <strong className="block text-zinc-900 dark:text-white">
                             Opt in to Recruitment &amp; Employer Discovery (18+ only)
                           </strong>
                           Allow verified placement cells and employers to match your profile once adult eligibility is confirmed.
@@ -1126,7 +1171,7 @@ export function BalaTalentWorkspace({
                       <button
                         type="submit"
                         disabled={savingProfile || loading}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#6525D9] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#4C1D95] disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-bold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                       >
                         {savingProfile ? 'Saving…' : 'Save Learner Profile'}
                       </button>
@@ -1136,16 +1181,16 @@ export function BalaTalentWorkspace({
 
                 <section
                   aria-labelledby="consent-ledger-heading"
-                  className="flex flex-col rounded-2xl border border-[#E7E3EF] bg-white p-6 shadow-xs lg:col-span-5 dark:border-slate-800 dark:bg-[#17132E]"
+                  className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D]"
                 >
-                  <div className="border-b border-slate-100 pb-4 dark:border-slate-800">
+                  <div className="border-b border-zinc-200 pb-4 dark:border-[#2A2D36]">
                     <div className="flex items-center gap-2">
-                      <FileCheck2 className="h-4 w-4 text-brand-700" />
-                      <h2 id="consent-ledger-heading" className="text-base font-black text-[#17132B] dark:text-white">
+                      <FileCheck2 className="h-4 w-4 text-zinc-900 dark:text-white" />
+                      <h2 id="consent-ledger-heading" className="text-base font-black text-zinc-950 dark:text-white">
                         Consent Ledger (Append-Only)
                       </h2>
                     </div>
-                    <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
+                    <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                       Every consent grant or revocation is permanently appended for auditability.
                     </p>
                   </div>
@@ -1156,8 +1201,8 @@ export function BalaTalentWorkspace({
                       aria-live="assertive"
                       className={`mt-4 flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                         consentStatus.kind === 'success'
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                          : 'border-red-200 bg-red-50 text-red-900'
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
+                          : 'border-red-300 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200'
                       }`}
                     >
                       {consentStatus.kind === 'success' ? (
@@ -1169,16 +1214,16 @@ export function BalaTalentWorkspace({
                     </div>
                   )}
 
-                  <form onSubmit={(e) => void handleRecordConsent(e)} className="mt-4 space-y-3 border-b border-slate-100 pb-5 dark:border-slate-800">
+                  <form onSubmit={(e) => void handleRecordConsent(e)} className="mt-4 space-y-3 border-b border-zinc-200 pb-5 dark:border-[#2A2D36]">
                     <div>
-                      <label htmlFor="bt-consent-type" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <label htmlFor="bt-consent-type" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                         Consent Type
                       </label>
                       <select
                         id="bt-consent-type"
                         value={consentType}
                         onChange={(e) => setConsentType(e.target.value as ConsentType)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-900 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                       >
                         {CONSENT_TYPES.map((ct) => (
                           <option key={ct} value={ct}>
@@ -1190,14 +1235,14 @@ export function BalaTalentWorkspace({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label htmlFor="bt-consent-decision" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-consent-decision" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Decision
                         </label>
                         <select
                           id="bt-consent-decision"
                           value={decision}
                           onChange={(e) => setDecision(e.target.value as ConsentDecision)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-900 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                         >
                           {CONSENT_DECISIONS.map((d) => (
                             <option key={d} value={d}>
@@ -1208,7 +1253,7 @@ export function BalaTalentWorkspace({
                       </div>
 
                       <div>
-                        <label htmlFor="bt-policy-version" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <label htmlFor="bt-policy-version" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                           Policy Version
                         </label>
                         <input
@@ -1217,15 +1262,15 @@ export function BalaTalentWorkspace({
                           maxLength={64}
                           value={policyVersion}
                           onChange={(e) => setPolicyVersion(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
                         />
                       </div>
                     </div>
 
                     {requiresGuardianFields && (
-                      <div className="grid gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-2">
+                      <div className="grid gap-3 rounded-xl border border-amber-300 bg-amber-50/70 p-3 sm:grid-cols-2 dark:border-amber-900/50 dark:bg-amber-950/30">
                         <div>
-                          <label htmlFor="bt-guardian-name" className="block text-[11px] font-bold text-amber-950">
+                          <label htmlFor="bt-guardian-name" className="block text-[11px] font-bold text-amber-950 dark:text-amber-200">
                             Guardian Full Name
                           </label>
                           <input
@@ -1237,11 +1282,11 @@ export function BalaTalentWorkspace({
                             value={guardianName}
                             onChange={(e) => setGuardianName(e.target.value)}
                             placeholder="Parent / Guardian name"
-                            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 dark:border-amber-800 dark:bg-[#0D0E12] dark:text-white"
                           />
                         </div>
                         <div>
-                          <label htmlFor="bt-guardian-contact" className="block text-[11px] font-bold text-amber-950">
+                          <label htmlFor="bt-guardian-contact" className="block text-[11px] font-bold text-amber-950 dark:text-amber-200">
                             Guardian Email or Phone
                           </label>
                           <input
@@ -1253,7 +1298,7 @@ export function BalaTalentWorkspace({
                             value={guardianContact}
                             onChange={(e) => setGuardianContact(e.target.value)}
                             placeholder="Email or mobile number"
-                            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 dark:border-amber-800 dark:bg-[#0D0E12] dark:text-white"
                           />
                         </div>
                       </div>
@@ -1262,20 +1307,20 @@ export function BalaTalentWorkspace({
                     <button
                       type="submit"
                       disabled={savingConsent || loading}
-                      className="w-full rounded-lg bg-[#17132B] px-4 py-2 text-xs font-bold text-white hover:bg-[#2A1B6B] disabled:opacity-50"
+                      className="w-full rounded-lg bg-zinc-950 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                     >
                       {savingConsent ? 'Recording…' : 'Append Consent Record'}
                     </button>
                   </form>
 
                   <div className="mt-4 flex-1 space-y-2.5">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                       Recorded Entries ({consents.length})
                     </h3>
                     {loading && consents.length === 0 ? (
-                      <p className="text-xs text-slate-500">Loading consent ledger…</p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">Loading consent ledger…</p>
                     ) : consents.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/50">
+                      <p className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-400">
                         No consent records recorded yet.
                       </p>
                     ) : (
@@ -1283,30 +1328,30 @@ export function BalaTalentWorkspace({
                         {consents.map((item) => (
                           <li
                             key={item.id}
-                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-700 dark:bg-slate-900/60"
+                            className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-[#2A2D36] dark:bg-[#1E2028]"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-slate-800 dark:text-white">
+                              <span className="font-bold text-zinc-950 dark:text-white">
                                 {CONSENT_TYPE_LABELS[item.consentType]}
                               </span>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                   item.decision === 'granted'
-                                    ? 'bg-emerald-100 text-emerald-800'
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                                     : item.decision === 'revoked'
-                                      ? 'bg-red-100 text-red-800'
-                                      : 'bg-amber-100 text-amber-900'
+                                      ? 'bg-red-500/15 text-red-700 dark:text-red-400'
+                                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
                                 }`}
                               >
                                 {CONSENT_DECISION_LABELS[item.decision]}
                               </span>
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                               <span>Policy: {item.policyVersion}</span>
                               <span>{formatTimestamp(item.createdAt)}</span>
                             </div>
                             {(item.guardianName || item.guardianContact) && (
-                              <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                              <p className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-300">
                                 Guardian: {item.guardianName ?? '—'}
                                 {item.guardianContact ? ` (${item.guardianContact})` : ''}
                               </p>
@@ -1323,10 +1368,11 @@ export function BalaTalentWorkspace({
 
           {/* RIGHT COLLAPSIBLE SIDEBAR */}
           {rightSidebarOpen && (
-            <div className="hidden w-[290px] shrink-0 border-l border-[#E7E3EF] bg-[#F8F7FC] p-4 xl:block dark:border-slate-800 dark:bg-[#0D0A1E]">
+            <div className="hidden w-[290px] shrink-0 border-l border-zinc-200 bg-[#F7F7F8] p-4 xl:block dark:border-[#2A2D36] dark:bg-[#0D0E12]">
               <div className="sticky top-20">
                 <BalaTalentRightSidebar
                   notifications={notifications}
+                  liveStats={liveStats}
                   onAskMentor={handleAskMentor}
                   onNavigateTab={navigateTab}
                 />
