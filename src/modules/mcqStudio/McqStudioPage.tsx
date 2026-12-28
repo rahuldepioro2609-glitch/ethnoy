@@ -144,6 +144,7 @@ import { ScheduleClassModal, type LiveStudioBatchOption } from './ScheduleClassM
 import { PreLiveSetupModal } from './PreLiveSetupModal';
 import { McqLiveLmsWorkspace } from './McqLiveLmsWorkspace';
 import { McqLiveStudentClassroom } from './McqLiveStudentClassroom';
+import { StudentDashboardView } from './StudentDashboardView';
 import { acquireCameraStream, formatMediaError } from './cameraHelper';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
@@ -164,6 +165,7 @@ type StudioTab =
   | 'studio'
   | 'live-lms'
   | 'live-classroom'
+  | 'student-dashboard'
   | 'converter'
   | 'mcq-question-bank'
   | 'question-bank'
@@ -409,6 +411,7 @@ const VALID_STUDIO_TABS = new Set<StudioTab>([
   'studio',
   'live-lms',
   'live-classroom',
+  'student-dashboard',
   'converter',
   'mcq-question-bank',
   'question-bank',
@@ -3525,6 +3528,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab('student-dashboard')}
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition cursor-pointer ${
+                    tab === 'student-dashboard'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'border border-purple-200 bg-[#F3EEFF] text-[#6D28D9] hover:bg-purple-100'
+                  }`}
+                >
+                  <GraduationCap className="h-3.5 w-3.5" /> Academy Dashboard
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTab('live-classroom')}
                   className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition cursor-pointer ${
                     tab === 'live-classroom'
@@ -5735,6 +5749,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             )}
 
             {/* ================= LIVE LMS CLASSROOM (STUDENT) ================= */}
+            {tab === 'student-dashboard' && (
+              <StudentDashboardView
+                studentAccount={studentAccount}
+                onStudentAccountChange={setStudentAccount}
+                channels={publicChannels}
+                initialChannelHandle={viewedChannel?.handle ?? null}
+                passOrders={studentPassOrders}
+                onRefreshPassOrders={loadStudentPassOrders}
+                onNotify={notify}
+              />
+            )}
+
             {tab === 'live-classroom' && (
               <McqLiveStudentClassroom
                 isLoggedIn={isAnySignedIn}

@@ -914,10 +914,21 @@ const studentOtpSendSchema = z.object({
   fullName: z.string().trim().max(120).optional().default(''),
 }).strict();
 
+function normalizeStudentPhone(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const digits = String(raw).replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    const ten = digits.slice(2);
+    return /^[6-9]\d{9}$/.test(ten) ? ten : null;
+  }
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
 const studentOtpVerifySchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
   otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email'),
   fullName: z.string().trim().max(120).optional().default(''),
+  phone: z.string().trim().max(20).optional(),
 }).strict();
 
 const studentSetPasswordSchema = z.object({
@@ -926,13 +937,22 @@ const studentSetPasswordSchema = z.object({
 
 const studentRegisterSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  phone: z.string().trim().max(20).optional(),
   fullName: z.string().trim().min(2, 'Enter your name').max(120).optional().default('Student'),
   password: z.string().min(6, 'Password must be at least 6 characters').max(72),
+  selectedChannelHandle: z.string().trim().max(80).optional(),
 }).strict();
 
 const studentLoginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  email: z.string().trim().toLowerCase().max(180).optional(),
+  identifier: z.string().trim().max(180).optional(),
   password: z.string().min(1, 'Password is required').max(72),
+}).strict();
+
+const studentProfilePatchSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your name').max(120).optional(),
+  phone: z.string().trim().max(20).nullable().optional(),
+  selectedChannelHandle: z.string().trim().max(80).nullable().optional(),
 }).strict();
 
 const studentPassOrderSchema = z.object({
@@ -945,6 +965,9 @@ function mapStudentRow(row: Row): McqStudentAccount {
   return {
     id: String(row.id),
     email: String(row.email),
+    phone: row.phone ? String(row.phone) : null,
+    phoneVerified: Boolean(row.phone_verified),
+    selectedChannelHandle: row.selected_channel_handle ? String(row.selected_channel_handle) : null,
     fullName: String(row.full_name ?? 'Student'),
     emailVerified: Boolean(row.email_verified),
     hasPassword: Boolean(row.password_hash && String(row.password_hash).trim().length > 0),
@@ -2385,21 +2408,27 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const existingRes = await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
     let studentRow = existingRes.rows[0];
     let isNewStudent = false;
+    const normalizedPhone = normalizeStudentPhone(data.phone);
     if (!studentRow) {
       isNewStudent = true;
       const studentId = `mcqs-${randomUUID().slice(0, 12)}`;
       const fallbackName = data.fullName.trim() || data.email.split('@')[0] || 'Student';
       const inserted = await database.query(
-        `INSERT INTO mcq_studio_students (id, email, full_name, password_hash, email_verified, email_verified_at, free_tests_remaining)
-         VALUES ($1,$2,$3,'',true,NOW(),$4)
+        `INSERT INTO mcq_studio_students (id, email, phone, full_name, password_hash, email_verified, email_verified_at, free_tests_remaining)
+         VALUES ($1,$2,$3,$4,'',true,NOW(),$5)
          RETURNING *`,
-        [studentId, data.email, fallbackName, MCQ_STUDENT_FREE_TESTS],
+        [studentId, data.email, normalizedPhone, fallbackName, MCQ_STUDENT_FREE_TESTS],
       );
       studentRow = inserted.rows[0];
-    } else if (!studentRow.email_verified) {
+    } else if (!studentRow.email_verified || (normalizedPhone && !studentRow.phone)) {
       const updated = await database.query(
-        `UPDATE mcq_studio_students SET email_verified = true, email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = $1 RETURNING *`,
-        [String(studentRow.id)],
+        `UPDATE mcq_studio_students
+            SET email_verified = true,
+                email_verified_at = COALESCE(email_verified_at, NOW()),
+                phone = COALESCE(phone, $2),
+                updated_at = NOW()
+          WHERE id = $1 RETURNING *`,
+        [String(studentRow.id), normalizedPhone],
       );
       studentRow = updated.rows[0] ?? studentRow;
     }
@@ -2439,23 +2468,78 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({
       ok: true,
       student,
-      message: 'Password saved! Next time you can login directly with Email + Password or Email OTP.',
+      message: 'Password saved! Next time you can login directly with Email/Mobile + Password or Email OTP.',
+    });
+  }));
+
+  router.patch('/mcq-studio/student/profile', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const mcqStudent = (request as McqAuthRequest).mcqStudent;
+    if (!mcqStudent) {
+      throw new HttpError(403, 'Sign in with your student account first.', 'STUDENT_ONLY');
+    }
+    const data = parseBody(studentProfilePatchSchema, request);
+    let nextPhone: string | null | undefined = undefined;
+    if (data.phone !== undefined) {
+      if (data.phone === null || data.phone === '') {
+        nextPhone = null;
+      } else {
+        const norm = normalizeStudentPhone(data.phone);
+        if (!norm) throw new HttpError(400, 'Enter a valid 10-digit Indian mobile number.', 'INVALID_PHONE');
+        const clash = await database.query(
+          'SELECT id FROM mcq_studio_students WHERE phone = $1 AND id <> $2 LIMIT 1',
+          [norm, mcqStudent.id],
+        );
+        if (clash.rows[0]) throw new HttpError(409, 'This mobile number is already linked to another student account.', 'PHONE_EXISTS');
+        nextPhone = norm;
+      }
+    }
+    const existingRes = await database.query('SELECT * FROM mcq_studio_students WHERE id = $1 LIMIT 1', [mcqStudent.id]);
+    const cur = existingRes.rows[0];
+    if (!cur) throw new HttpError(404, 'Student account not found.', 'NOT_FOUND');
+    const updated = await database.query(
+      `UPDATE mcq_studio_students
+          SET full_name = $2,
+              phone = $3,
+              selected_channel_handle = $4,
+              updated_at = NOW()
+        WHERE id = $1 RETURNING *`,
+      [
+        mcqStudent.id,
+        data.fullName ?? String(cur.full_name ?? 'Student'),
+        nextPhone !== undefined ? nextPhone : (cur.phone ? String(cur.phone) : null),
+        data.selectedChannelHandle !== undefined ? (data.selectedChannelHandle || null) : (cur.selected_channel_handle ? String(cur.selected_channel_handle) : null),
+      ],
+    );
+    response.json({
+      ok: true,
+      student: mapStudentRow(updated.rows[0]),
+      message: 'Student profile updated.',
     });
   }));
 
   router.post('/public/mcq-studio/student/register', writeLimiter, asyncRoute(async (request, response) => {
     const data = parseBody(studentRegisterSchema, request);
+    const normalizedPhone = data.phone ? normalizeStudentPhone(data.phone) : null;
+    if (data.phone && !normalizedPhone) {
+      throw new HttpError(400, 'Enter a valid 10-digit Indian mobile number.', 'INVALID_PHONE');
+    }
     const existing = await database.query('SELECT id FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
     if (existing.rows[0]) {
       throw new HttpError(409, 'A student account with this email already exists. Please sign in instead.', 'EMAIL_EXISTS');
     }
+    if (normalizedPhone) {
+      const phoneClash = await database.query('SELECT id FROM mcq_studio_students WHERE phone = $1 LIMIT 1', [normalizedPhone]);
+      if (phoneClash.rows[0]) {
+        throw new HttpError(409, 'This mobile number is already registered. Please sign in instead.', 'PHONE_EXISTS');
+      }
+    }
     const studentId = `mcqs-${randomUUID().slice(0, 12)}`;
     const passwordHash = await bcrypt.hash(data.password, 10);
     const inserted = await database.query(
-      `INSERT INTO mcq_studio_students (id, email, full_name, password_hash, free_tests_remaining)
-       VALUES ($1,$2,$3,$4,$5)
+      `INSERT INTO mcq_studio_students (id, email, phone, full_name, password_hash, selected_channel_handle, free_tests_remaining)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
        RETURNING *`,
-      [studentId, data.email, data.fullName || 'Student', passwordHash, MCQ_STUDENT_FREE_TESTS],
+      [studentId, data.email, normalizedPhone, data.fullName || 'Student', passwordHash, data.selectedChannelHandle || null, MCQ_STUDENT_FREE_TESTS],
     );
     const student = mapStudentRow(inserted.rows[0]);
     const rawToken = newTeacherToken();
@@ -2468,22 +2552,29 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     setStudentCookie(response, rawToken);
     response.status(201).json({
       student,
-      message: `Student account created! You have ${MCQ_STUDENT_FREE_TESTS} FREE tests. After that, recharge ₹${MCQ_STUDENT_MONTHLY_PASS_INR}/month.`,
+      message: `Student account created! You have ${MCQ_STUDENT_FREE_TESTS} FREE tests. Verify your email from Profile anytime.`,
     });
   }));
 
   router.post('/public/mcq-studio/student/login', writeLimiter, asyncRoute(async (request, response) => {
     const data = parseBody(studentLoginSchema, request);
-    const { rows } = await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
+    const rawId = (data.identifier || data.email || '').trim();
+    if (!rawId) {
+      throw new HttpError(400, 'Enter your email address or 10-digit mobile number.', 'IDENTIFIER_REQUIRED');
+    }
+    const phoneCandidate = normalizeStudentPhone(rawId);
+    const { rows } = phoneCandidate
+      ? await database.query('SELECT * FROM mcq_studio_students WHERE phone = $1 LIMIT 1', [phoneCandidate])
+      : await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [rawId.toLowerCase()]);
     const row = rows[0];
     if (!row) {
-      throw new HttpError(401, 'No student account found for this email. Use Email OTP to sign up instantly.', 'INVALID_CREDENTIALS');
+      throw new HttpError(401, 'No student account found for that email/mobile. Create an account or verify with Email OTP.', 'INVALID_CREDENTIALS');
     }
     if (!row.password_hash || String(row.password_hash).trim().length === 0) {
-      throw new HttpError(400, 'No password set for this email yet. Please sign in using Email OTP and set a password.', 'PASSWORD_NOT_SET');
+      throw new HttpError(400, 'No password set for this account yet. Sign in using Email OTP and set a password.', 'PASSWORD_NOT_SET');
     }
     if (!(await bcrypt.compare(data.password, String(row.password_hash)))) {
-      throw new HttpError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
+      throw new HttpError(401, 'Invalid email/mobile or password.', 'INVALID_CREDENTIALS');
     }
     const student = mapStudentRow(row);
     const rawToken = newTeacherToken();

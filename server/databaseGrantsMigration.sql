@@ -357,7 +357,7 @@ BEGIN
     ('mcq_studio_teachers',                  'SELECT, INSERT',         ARRAY['first_name', 'last_name', 'full_name', 'phone', 'channel_name', 'address', 'logo_url', 'subject', 'bio', 'aadhaar_last4', 'aadhaar_hash', 'aadhaar_name', 'kyc_consent_at', 'status', 'admin_note', 'approved_at', 'updated_at']),
     ('mcq_studio_teacher_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
     ('mcq_studio_teacher_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
-    ('mcq_studio_students',                  'SELECT, INSERT',         ARRAY['full_name', 'password_hash', 'email_verified', 'email_verified_at', 'free_tests_remaining', 'pass_expires_at', 'updated_at']),
+    ('mcq_studio_students',                  'SELECT, INSERT',         ARRAY['full_name', 'phone', 'phone_verified', 'phone_verified_at', 'selected_channel_handle', 'password_hash', 'email_verified', 'email_verified_at', 'free_tests_remaining', 'pass_expires_at', 'updated_at']),
     ('mcq_studio_student_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
     ('mcq_studio_student_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
     ('mcq_studio_student_pass_orders',       'SELECT, INSERT',         ARRAY['status', 'updated_at']),

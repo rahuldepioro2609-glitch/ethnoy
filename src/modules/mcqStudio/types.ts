@@ -372,6 +372,9 @@ export interface McqTeacherAccount {
 export interface McqStudentAccount {
   id: string;
   email: string;
+  phone?: string | null;
+  phoneVerified?: boolean;
+  selectedChannelHandle?: string | null;
   fullName: string;
   emailVerified: boolean;
   hasPassword: boolean;

@@ -77,6 +77,7 @@ export const MIGRATION_FILES = [
   'platformStaffIdCardsMigration.sql',
   'mcqStudioMigration.sql',
   'mcqRecordingsMigration.sql',
+  'mcqStudentPortalMigration.sql',
   // BalaTalent.ai Phase 003 foundation (profiles, consent ledger, Postgres-backed async jobs).
   'balatalentFoundationMigration.sql',
   // BalaTalent.ai Phase 006 learning paths & skill graph foundation (5 tables).
