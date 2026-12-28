@@ -6,7 +6,8 @@ import {
   runAuditedTransaction,
 } from '../audit.js';
 import { pool } from '../db.js';
-import { computeCapabilities, getOrCreateBalaTalentProfile } from './profileService.js';
+import { getOrCreateBalaTalentProfile } from './profileService.js';
+import { evaluateCapabilities } from './youthSafety.js';
 
 export class PlacementDriveError extends Error {
   readonly status: number;
@@ -248,7 +249,7 @@ function mapSlot(row: SlotRow): BalaTalentInterviewSlot {
 
 async function assertAdultRecruitmentEligible(userId: string) {
   const profile = await getOrCreateBalaTalentProfile(userId);
-  const caps = computeCapabilities(profile);
+  const caps = evaluateCapabilities(profile);
   if (!caps.recruitmentEligible || !caps.recruitmentActive || profile.ageBand !== 'adult_18_plus') {
     throw new PlacementDriveError(
       403,
