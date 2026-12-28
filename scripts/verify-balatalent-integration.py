@@ -311,6 +311,106 @@ def main() -> int:
             f"tabs={len(tab_ids)}, labelledby={len(set(aria_labelledby) & set(tab_ids))}",
         )
 
+    # ------------------------------------------------------------------
+    # 7. Phases 051–055: Resume, Mock Interviews & Placement Drives Checks
+    # ------------------------------------------------------------------
+    migrate_ts = read("server/migrate.ts")
+    grants_sql = read("server/databaseGrantsMigration.sql")
+    audit_ts = read("server/audit.ts")
+    surface_ts = read("server/surface.ts")
+    router_ts = read("server/balatalent/router.ts")
+
+    for mig in [
+        "balatalentResumeInterviewMigration.sql",
+        "balatalentPlacementDrivesMigration.sql",
+    ]:
+        check("database", f"migration wired in migrate.ts: {mig}", mig in migrate_ts)
+
+    for tbl in [
+        "balatalent_resumes",
+        "balatalent_interview_sessions",
+        "balatalent_placement_drives",
+        "balatalent_interview_slots",
+    ]:
+        grant_match = re.search(rf"\('{re.escape(tbl)}',\s*'([^']*)'", grants_sql)
+        grant_privs = grant_match.group(1) if grant_match else ""
+        check(
+            "database",
+            f"least-privilege grant (zero DELETE): {tbl}",
+            bool(grant_match) and "SELECT" in grant_privs and "DELETE" not in grant_privs.upper(),
+            f"privs={grant_privs!r}" if grant_match else "grant row missing",
+        )
+
+    drives_sql = read("server/balatalentPlacementDrivesMigration.sql")
+    check(
+        "youth_safety",
+        "placement drives enforce ADR-002 adult_only = true CHECK",
+        "adult_only = true" in drives_sql,
+    )
+    check(
+        "youth_safety",
+        "interview slots enforce ADR-002 booked_age_band_snapshot CHECK",
+        "booked_age_band_snapshot = 'adult_18_plus'" in drives_sql,
+    )
+    check(
+        "youth_safety",
+        "PlacementDrivesPanel is embedded inside adult-only JobBoardPanel",
+        "PlacementDrivesPanel" in read("src/modules/balatalent/JobBoardPanel.tsx"),
+    )
+
+    resume_ui = read("src/modules/balatalent/ResumeInterviewPanel.tsx")
+    check(
+        "adr004",
+        "ResumeInterviewPanel states deterministic non-AI rubric notice (ADR-004)",
+        "ADR-004" in resume_ui and "non-AI" in resume_ui,
+    )
+
+    for contract in [
+        "balatalent.resume_updated",
+        "balatalent.interview_session_created",
+        "balatalent.interview_session_completed",
+        "balatalent.interview_session_archived",
+        "balatalent.placement_drive_created",
+        "balatalent.placement_drive_status_changed",
+        "balatalent.interview_slot_created",
+        "balatalent.interview_slot_booked",
+        "balatalent.interview_slot_cancelled",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+
+    phase_051_055_routes = [
+        ("GET", "/api/balatalent/me/resume", "/balatalent/me/resume"),
+        ("PUT", "/api/balatalent/me/resume", "/balatalent/me/resume"),
+        ("GET", "/api/balatalent/me/resume/export", "/balatalent/me/resume/export"),
+        ("GET", "/api/balatalent/me/interviews", "/balatalent/me/interviews"),
+        ("POST", "/api/balatalent/me/interviews", "/balatalent/me/interviews"),
+        ("POST", "/api/balatalent/me/interviews/:sessionId/complete", "/balatalent/me/interviews/:sessionId/complete"),
+        ("POST", "/api/balatalent/me/interviews/:sessionId/archive", "/balatalent/me/interviews/:sessionId/archive"),
+        ("GET", "/api/balatalent/drives", "/balatalent/drives"),
+        ("GET", "/api/balatalent/drives/:driveId/slots", "/balatalent/drives/:driveId/slots"),
+        ("POST", "/api/balatalent/drives/:driveId/slots/:slotId/book", "/balatalent/drives/:driveId/slots/:slotId/book"),
+        ("POST", "/api/balatalent/me/interview-slots/:slotId/cancel", "/balatalent/me/interview-slots/:slotId/cancel"),
+        ("GET", "/api/center/balatalent/drives", "/center/balatalent/drives"),
+        ("POST", "/api/center/balatalent/drives", "/center/balatalent/drives"),
+        ("POST", "/api/center/balatalent/drives/:driveId/status", "/center/balatalent/drives/:driveId/status"),
+        ("POST", "/api/center/balatalent/drives/:driveId/slots", "/center/balatalent/drives/:driveId/slots"),
+    ]
+    for method, surface_path, router_path in phase_051_055_routes:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+
+    for test_rel in [
+        "server/balatalent/resumeInterview.test.ts",
+        "server/balatalent/placementDrives.test.ts",
+    ]:
+        check("hygiene", f"unit test file present: {test_rel}", (ROOT / test_rel).is_file())
+
     # Summary output
     passed = [c for c in CHECKS if c[2]]
     failed = [c for c in CHECKS if not c[2]]
