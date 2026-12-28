@@ -322,7 +322,7 @@ export function BalaTalentWorkspace({
 
   if (authLoading) {
     return (
-      <main className="grid min-h-screen place-items-center bg-[#0E1217] p-8 text-[#C9D1D9]" role="status">
+      <main className="grid min-h-screen place-items-center bg-black p-8 text-neutral-300" role="status">
         <p className="text-sm font-semibold">Checking your BalaTalent.ai session…</p>
       </main>
     );
@@ -340,7 +340,7 @@ export function BalaTalentWorkspace({
 
   return (
     <div className={darkMode ? 'bt-mono-theme dark' : 'bt-mono-theme'}>
-      <div className="min-h-screen bg-[#F6F8FA] text-[#1F2328] transition-colors dark:bg-[#0E1217] dark:text-[#F0F6FC]">
+      <div className="min-h-screen bg-neutral-100 text-black transition-colors dark:bg-black dark:text-white">
         {(hamburgerOpen || profileMenuOpen) && (
           <div
             className="fixed inset-0 z-30"
@@ -353,7 +353,7 @@ export function BalaTalentWorkspace({
         )}
 
         {/* TOP HEADER BAR */}
-        <header className="sticky top-0 z-40 border-b border-[#D0D7DE] bg-white dark:border-[#2D333B] dark:bg-[#161B22]">
+        <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-[#0A0A0A]">
           <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-5">
             <div className="relative flex shrink-0 items-center gap-2.5">
               <button
@@ -364,7 +364,7 @@ export function BalaTalentWorkspace({
                 }}
                 aria-label="Open main menu"
                 aria-expanded={hamburgerOpen}
-                className="grid h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/10 dark:hover:text-white"
+                className="grid h-8 w-8 place-items-center rounded-lg text-neutral-600 hover:bg-black/5 hover:text-black dark:text-neutral-300 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 {hamburgerOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
@@ -373,39 +373,39 @@ export function BalaTalentWorkspace({
                 onClick={() => navigateTab('jobs')}
                 className="flex items-center gap-1.5 text-left"
               >
-                <span className="text-base font-black tracking-tight text-[#1F2328] dark:text-white">
+                <span className="text-base font-black tracking-tight text-black dark:text-white">
                   balatalent
-                  <span className="text-[#0284C7] dark:text-[#38BDF8]">.ai</span>
+                  <span className="text-black dark:text-white">.ai</span>
                 </span>
               </button>
 
               {hamburgerOpen && (
-                <div className="absolute left-0 top-11 z-50 w-64 rounded-2xl border border-[#D0D7DE] bg-white p-2 shadow-2xl dark:border-[#2D333B] dark:bg-[#161B22]">
-                  <div className="border-b border-[#D0D7DE] px-3 py-2.5 dark:border-[#2D333B]">
-                    <p className="truncate text-sm font-bold text-[#1F2328] dark:text-white">{loggedInUser.name}</p>
-                    <p className="truncate text-[11px] text-[#656D76] dark:text-[#8B949E]">{loggedInUser.id}</p>
+                <div className="absolute left-0 top-11 z-50 w-64 rounded-2xl border border-neutral-200 bg-white p-2 shadow-2xl dark:border-neutral-800 dark:bg-[#0A0A0A]">
+                  <div className="border-b border-neutral-200 px-3 py-2.5 dark:border-neutral-800">
+                    <p className="truncate text-sm font-bold text-black dark:text-white">{loggedInUser.name}</p>
+                    <p className="truncate text-[11px] text-neutral-600 dark:text-neutral-400">{loggedInUser.id}</p>
                   </div>
                   <div className="mt-1 space-y-0.5">
                     <button
                       type="button"
                       onClick={() => navigateTab('jobs')}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
-                      <Briefcase className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Jobs
+                      <Briefcase className="h-4 w-4 text-neutral-600 dark:text-neutral-400" /> Jobs
                     </button>
                     <button
                       type="button"
                       onClick={() => navigateTab('resume')}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
-                      <FileText className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Resume
+                      <FileText className="h-4 w-4 text-neutral-600 dark:text-neutral-400" /> Resume
                     </button>
                     <button
                       type="button"
                       onClick={() => navigateTab('profile')}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
-                      <User className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Profile &amp; Safety
+                      <User className="h-4 w-4 text-neutral-600 dark:text-neutral-400" /> Profile &amp; Safety
                     </button>
                     <button
                       type="button"
@@ -413,9 +413,9 @@ export function BalaTalentWorkspace({
                         setHamburgerOpen(false);
                         setFeedbackOpen(true);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
-                      <MessageSquare className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Feedback
+                      <MessageSquare className="h-4 w-4 text-neutral-600 dark:text-neutral-400" /> Feedback
                     </button>
                     <button
                       type="button"
@@ -426,31 +426,31 @@ export function BalaTalentWorkspace({
                     </button>
                   </div>
 
-                  <div className="my-1.5 border-t border-[#D0D7DE] dark:border-[#2D333B]" />
+                  <div className="my-1.5 border-t border-neutral-200 dark:border-neutral-800" />
 
                   <button
                     type="button"
                     onClick={() => setCompanyOpen((v) => !v)}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                   >
                     <span className="inline-flex items-center gap-2.5">
-                      <Info className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Company
+                      <Info className="h-4 w-4 text-neutral-600 dark:text-neutral-400" /> Company
                     </span>
-                    <ChevronDown className={`h-3.5 w-3.5 text-[#8B949E] transition-transform ${companyOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`h-3.5 w-3.5 text-neutral-500 transition-transform ${companyOpen ? 'rotate-180' : ''}`} />
                   </button>
                   {companyOpen && (
-                    <div className="mt-0.5 space-y-0.5 rounded-lg bg-[#F6F8FA] p-1.5 dark:bg-[#1C2128]">
+                    <div className="mt-0.5 space-y-0.5 rounded-lg bg-neutral-100 p-1.5 dark:bg-[#141414]">
                       <button
                         type="button"
                         onClick={onHome}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#C9D1D9] dark:hover:bg-white/5"
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-black/5 dark:text-neutral-300 dark:hover:bg-white/5"
                       >
                         <Home className="h-3.5 w-3.5" /> Know BalaTalent
                       </button>
                       <button
                         type="button"
                         onClick={() => navigateTab('help')}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#C9D1D9] dark:hover:bg-white/5"
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-black/5 dark:text-neutral-300 dark:hover:bg-white/5"
                       >
                         <HelpCircle className="h-3.5 w-3.5" /> Help &amp; Support
                       </button>
@@ -460,19 +460,19 @@ export function BalaTalentWorkspace({
                   <button
                     type="button"
                     onClick={() => setTermsOpen((v) => !v)}
-                    className="mt-0.5 flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                    className="mt-0.5 flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                   >
                     <span className="inline-flex items-center gap-2.5">
-                      <ShieldCheck className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Terms &amp; Privacy
+                      <ShieldCheck className="h-4 w-4 text-neutral-600 dark:text-neutral-400" /> Terms &amp; Privacy
                     </span>
-                    <ChevronDown className={`h-3.5 w-3.5 text-[#8B949E] transition-transform ${termsOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`h-3.5 w-3.5 text-neutral-500 transition-transform ${termsOpen ? 'rotate-180' : ''}`} />
                   </button>
                   {termsOpen && (
-                    <div className="mt-0.5 space-y-0.5 rounded-lg bg-[#F6F8FA] p-1.5 dark:bg-[#1C2128]">
+                    <div className="mt-0.5 space-y-0.5 rounded-lg bg-neutral-100 p-1.5 dark:bg-[#141414]">
                       <button
                         type="button"
                         onClick={() => navigateTab('profile')}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#C9D1D9] dark:hover:bg-white/5"
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-black hover:bg-black/5 dark:text-neutral-300 dark:hover:bg-white/5"
                       >
                         <FileCheck2 className="h-3.5 w-3.5" /> Safety &amp; Consent Ledger
                       </button>
@@ -483,7 +483,7 @@ export function BalaTalentWorkspace({
             </div>
 
             <div className="relative hidden max-w-xl flex-1 md:block">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#656D76] dark:text-[#8B949E]" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
               <input
                 type="search"
                 value={searchQuery}
@@ -493,7 +493,7 @@ export function BalaTalentWorkspace({
                 }}
                 placeholder="Search jobs, roles, organizations, or skills…"
                 aria-label="Search jobs"
-                className="w-full rounded-full border border-[#D0D7DE] bg-[#F6F8FA] py-1.5 pl-10 pr-4 text-xs text-[#1F2328] placeholder:text-[#656D76] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#21262D] dark:text-[#F0F6FC] dark:placeholder:text-[#8B949E]"
+                className="w-full rounded-full border border-neutral-200 bg-neutral-100 py-1.5 pl-10 pr-4 text-xs text-black placeholder:text-neutral-600 focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:placeholder:text-neutral-500"
               />
             </div>
 
@@ -505,11 +505,11 @@ export function BalaTalentWorkspace({
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
                 className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${
-                  darkMode ? 'bg-[#2EB4F0]' : 'bg-[#D0D7DE]'
+                  darkMode ? 'bg-white' : 'bg-neutral-300'
                 }`}
               >
                 <span
-                  className={`grid h-6 w-6 place-items-center rounded-full bg-white text-[#1F2328] shadow-xs transition-transform ${
+                  className={`grid h-6 w-6 place-items-center rounded-full bg-white text-black shadow-xs transition-transform dark:bg-black dark:text-white ${
                     darkMode ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 >
@@ -529,41 +529,41 @@ export function BalaTalentWorkspace({
                     setProfileMenuOpen((v) => !v);
                   }}
                   aria-label="Account menu"
-                  className="flex items-center gap-1.5 rounded-full border border-[#D0D7DE] bg-white p-0.5 pr-2 transition hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#161B22]"
+                  className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white p-0.5 pr-2 transition hover:border-black dark:hover:border-white dark:border-neutral-800 dark:bg-[#0A0A0A]"
                 >
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[#2EB4F0] text-[11px] font-black text-[#07111A]">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-black dark:bg-white text-[11px] font-black text-white dark:text-black">
                     {getInitials(loggedInUser.name)}
                   </span>
-                  <ChevronDown className="h-3.5 w-3.5 text-[#8B949E]" />
+                  <ChevronDown className="h-3.5 w-3.5 text-neutral-500" />
                 </button>
                 {profileMenuOpen && (
-                  <div className="absolute right-0 top-10 z-50 w-56 rounded-xl border border-[#D0D7DE] bg-white p-1.5 shadow-xl dark:border-[#2D333B] dark:bg-[#161B22]">
-                    <div className="border-b border-[#D0D7DE] px-3 py-2 dark:border-[#2D333B]">
-                      <p className="truncate text-xs font-bold text-[#1F2328] dark:text-white">{loggedInUser.name}</p>
-                      <p className="truncate text-[10px] text-[#656D76] dark:text-[#8B949E]">{loggedInUser.id}</p>
+                  <div className="absolute right-0 top-10 z-50 w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl dark:border-neutral-800 dark:bg-[#0A0A0A]">
+                    <div className="border-b border-neutral-200 px-3 py-2 dark:border-neutral-800">
+                      <p className="truncate text-xs font-bold text-black dark:text-white">{loggedInUser.name}</p>
+                      <p className="truncate text-[10px] text-neutral-600 dark:text-neutral-400">{loggedInUser.id}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTab('profile')}
-                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
                       <Settings className="h-3.5 w-3.5" /> Profile &amp; Safety
                     </button>
                     <button
                       type="button"
                       onClick={() => navigateTab('help')}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
                       <HelpCircle className="h-3.5 w-3.5" /> Help &amp; Support
                     </button>
                     <button
                       type="button"
                       onClick={onHome}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
                     >
                       <Home className="h-3.5 w-3.5" /> Portal Home
                     </button>
-                    <div className="my-1 border-t border-[#D0D7DE] dark:border-[#2D333B]" />
+                    <div className="my-1 border-t border-neutral-200 dark:border-neutral-800" />
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
@@ -578,14 +578,14 @@ export function BalaTalentWorkspace({
           </div>
 
           {/* SECONDARY PILL NAV BAR: Jobs & Resume Only */}
-          <div className="border-t border-[#D0D7DE]/70 bg-[#F6F8FA] px-3 py-2 dark:border-[#2D333B]/70 dark:bg-[#0E1217] sm:px-5">
+          <div className="border-t border-neutral-200 bg-neutral-100 px-3 py-2 dark:border-neutral-800 dark:bg-black sm:px-5">
             <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
               <span className="hidden w-20 sm:block" aria-hidden="true" />
 
               <nav
                 role="tablist"
                 aria-label="BalaTalent workspace sections"
-                className="mx-auto flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[#D0D7DE] bg-white p-1 dark:border-[#2D333B] dark:bg-[#161B22]"
+                className="mx-auto flex min-w-0 max-w-full items-center gap-1 rounded-full border border-neutral-200 bg-white p-1 dark:border-neutral-800 dark:bg-[#0A0A0A]"
               >
                 {PRIMARY_NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
@@ -601,8 +601,8 @@ export function BalaTalentWorkspace({
                       onClick={() => navigateTab(item.id)}
                       className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-5 py-1.5 text-xs font-semibold transition ${
                         active
-                          ? 'border border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
-                          : 'border border-transparent text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/5 dark:hover:text-white'
+                          ? 'border border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                          : 'border border-transparent text-neutral-600 hover:bg-black/5 hover:text-black dark:text-neutral-300 dark:hover:bg-white/5 dark:hover:text-white'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
@@ -633,7 +633,7 @@ export function BalaTalentWorkspace({
                 type="button"
                 onClick={() => void loadWorkspace()}
                 disabled={loading}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#D0D7DE] bg-white px-3 py-1.5 text-xs font-semibold text-[#1F2328] hover:border-[#38BDF8] disabled:opacity-50 dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#F0F6FC]"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-black hover:border-black dark:hover:border-white disabled:opacity-50 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-white"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Refresh</span>
@@ -684,25 +684,25 @@ export function BalaTalentWorkspace({
               id="bt-panel-help"
               role="tabpanel"
               aria-labelledby="bt-tab-help"
-              className="space-y-4 rounded-2xl border border-[#D0D7DE] bg-white p-6 dark:border-[#2D333B] dark:bg-[#161B22]"
+              className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#0A0A0A]"
             >
-              <div className="flex items-center gap-2.5 border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
-                <HelpCircle className="h-5 w-5 text-[#38BDF8]" />
+              <div className="flex items-center gap-2.5 border-b border-neutral-200 pb-4 dark:border-neutral-800">
+                <HelpCircle className="h-5 w-5 text-black dark:text-white" />
                 <div>
-                  <h2 className="text-base font-black text-[#1F2328] dark:text-white">Help &amp; Support</h2>
-                  <p className="text-xs text-[#656D76] dark:text-[#8B949E]">BalaTalent.ai — A Product by Eltnoy Technology</p>
+                  <h2 className="text-base font-black text-black dark:text-white">Help &amp; Support</h2>
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400">BalaTalent.ai — A Product by Eltnoy Technology</p>
                 </div>
               </div>
               <div className="grid gap-4 text-xs sm:grid-cols-2">
-                <div className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-4 dark:border-[#2D333B] dark:bg-[#1C2128]">
-                  <h3 className="font-bold text-[#1F2328] dark:text-white">Youth-Safety &amp; Privacy</h3>
-                  <p className="mt-1.5 leading-5 text-[#656D76] dark:text-[#8B949E]">
+                <div className="rounded-xl border border-neutral-200 bg-neutral-100 p-4 dark:border-neutral-800 dark:bg-[#141414]">
+                  <h3 className="font-bold text-black dark:text-white">Youth-Safety &amp; Privacy</h3>
+                  <p className="mt-1.5 leading-5 text-neutral-600 dark:text-neutral-400">
                     Learners under 18 or with unverified age stay in Private Mode automatically. Verify 18+ Adult Learner status and opt in under Profile &amp; Safety to browse jobs and apply.
                   </p>
                 </div>
-                <div className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-4 dark:border-[#2D333B] dark:bg-[#1C2128]">
-                  <h3 className="font-bold text-[#1F2328] dark:text-white">Need Technical Help?</h3>
-                  <p className="mt-1.5 leading-5 text-[#656D76] dark:text-[#8B949E]">
+                <div className="rounded-xl border border-neutral-200 bg-neutral-100 p-4 dark:border-neutral-800 dark:bg-[#141414]">
+                  <h3 className="font-bold text-black dark:text-white">Need Technical Help?</h3>
+                  <p className="mt-1.5 leading-5 text-neutral-600 dark:text-neutral-400">
                     Reach Eltnoy Technology support at <strong>support@eltnoy.com</strong> for account, job application, or resume questions.
                   </p>
                 </div>
@@ -714,14 +714,14 @@ export function BalaTalentWorkspace({
             <div id="bt-panel-profile" role="tabpanel" aria-labelledby="bt-tab-profile" className="grid gap-6 lg:grid-cols-12">
               <section
                 aria-labelledby="profile-form-heading"
-                className="rounded-2xl border border-[#D0D7DE] bg-white p-6 lg:col-span-7 dark:border-[#2D333B] dark:bg-[#161B22]"
+                className="rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-7 dark:border-neutral-800 dark:bg-[#0A0A0A]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-4 dark:border-neutral-800">
                   <div>
-                    <h2 id="profile-form-heading" className="text-base font-black text-[#1F2328] dark:text-white">
+                    <h2 id="profile-form-heading" className="text-base font-black text-black dark:text-white">
                       Profile &amp; Youth-Safety Settings
                     </h2>
-                    <p className="text-xs text-[#656D76] dark:text-[#8B949E]">
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
                       Enforced server-side and at the database constraint layer.
                     </p>
                   </div>
@@ -729,12 +729,12 @@ export function BalaTalentWorkspace({
                     <button
                       type="button"
                       onClick={() => setOnboardingOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-2.5 py-1 text-[11px] font-bold text-[#0284C7] hover:bg-[#38BDF8]/20 dark:text-[#38BDF8]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-black/25 dark:border-white/30 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-bold text-black dark:text-white hover:bg-black/10 dark:hover:bg-white/20 dark:text-white"
                     >
                       <Sparkles className="h-3 w-3" /> Quick Setup
                     </button>
                     {profile && (
-                      <span className="rounded-md bg-[#F6F8FA] px-2.5 py-1 text-[11px] font-semibold text-[#656D76] dark:bg-[#1C2128] dark:text-[#C9D1D9]">
+                      <span className="rounded-md bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 dark:bg-[#141414] dark:text-neutral-300">
                         Guardian consent: {profile.guardianConsentStatus.replace('_', ' ')}
                       </span>
                     )}
@@ -763,14 +763,14 @@ export function BalaTalentWorkspace({
                 <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-5 space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label htmlFor="bt-age-band" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-age-band" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Age Band
                       </label>
                       <select
                         id="bt-age-band"
                         value={ageBand}
                         onChange={(e) => handleAgeBandChange(e.target.value as AgeBand)}
-                        className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white"
                       >
                         {AGE_BANDS.map((band) => (
                           <option key={band} value={band}>
@@ -781,7 +781,7 @@ export function BalaTalentWorkspace({
                     </div>
 
                     <div>
-                      <label htmlFor="bt-dob" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-dob" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Date of Birth
                       </label>
                       <input
@@ -789,9 +789,9 @@ export function BalaTalentWorkspace({
                         type="date"
                         value={dateOfBirth}
                         onChange={(e) => setDateOfBirth(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white"
                       />
-                      <p className="mt-1 text-[11px] text-[#656D76] dark:text-[#8B949E]">
+                      <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
                         Verified server-side against your Age Band.
                       </p>
                     </div>
@@ -799,10 +799,10 @@ export function BalaTalentWorkspace({
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <label htmlFor="bt-headline" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-headline" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Headline
                       </label>
-                      <span className="text-[11px] text-[#8B949E]">{headline.length}/200</span>
+                      <span className="text-[11px] text-neutral-500">{headline.length}/200</span>
                     </div>
                     <input
                       id="bt-headline"
@@ -811,16 +811,16 @@ export function BalaTalentWorkspace({
                       value={headline}
                       onChange={(e) => setHeadline(e.target.value)}
                       placeholder="e.g., B.Tech Computer Science Student • Full-Stack Developer"
-                      className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                      className="mt-1.5 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white"
                     />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <label htmlFor="bt-bio" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-bio" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Bio &amp; Career Goals
                       </label>
-                      <span className="text-[11px] text-[#8B949E]">{bio.length}/2000</span>
+                      <span className="text-[11px] text-neutral-500">{bio.length}/2000</span>
                     </div>
                     <textarea
                       id="bt-bio"
@@ -829,12 +829,12 @@ export function BalaTalentWorkspace({
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
                       placeholder="Share the roles, skills, or opportunities you are targeting…"
-                      className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                      className="mt-1.5 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm text-black focus:border-black dark:focus:border-white focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white"
                     />
                   </div>
 
-                  <div className="space-y-3 rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-4 dark:border-[#2D333B] dark:bg-[#1C2128]">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#1F2328] dark:text-white">
+                  <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-100 p-4 dark:border-neutral-800 dark:bg-[#141414]">
+                    <div className="flex items-center gap-2 text-xs font-bold text-black dark:text-white">
                       <ShieldCheck className="h-4 w-4 text-emerald-500" />
                       <span>Privacy &amp; Recruitment Controls</span>
                     </div>
@@ -851,7 +851,7 @@ export function BalaTalentWorkspace({
                     )}
 
                     <div>
-                      <label htmlFor="bt-visibility" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-visibility" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Profile Visibility
                       </label>
                       <select
@@ -860,7 +860,7 @@ export function BalaTalentWorkspace({
                         disabled={!isSelectedAdult}
                         aria-describedby={!isSelectedAdult ? 'bt-youth-lock-note' : undefined}
                         onChange={(e) => setProfileVisibility(e.target.value as ProfileVisibility)}
-                        className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-white px-3 py-2 text-sm text-[#1F2328] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-black disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-800 dark:bg-black dark:text-white"
                       >
                         {PROFILE_VISIBILITIES.map((vis) => (
                           <option key={vis} value={vis}>
@@ -870,17 +870,17 @@ export function BalaTalentWorkspace({
                       </select>
                     </div>
 
-                    <label className="flex items-start gap-2.5 text-xs text-[#656D76] dark:text-[#C9D1D9]">
+                    <label className="flex items-start gap-2.5 text-xs text-neutral-600 dark:text-neutral-300">
                       <input
                         type="checkbox"
                         checked={isSelectedAdult ? recruitmentEnabled : false}
                         disabled={!isSelectedAdult}
                         aria-describedby={!isSelectedAdult ? 'bt-youth-lock-note' : undefined}
                         onChange={(e) => setRecruitmentEnabled(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded border-[#D0D7DE] text-[#2EB4F0] focus:ring-[#38BDF8] disabled:cursor-not-allowed"
+                        className="mt-0.5 h-4 w-4 rounded border-neutral-200 text-black dark:text-white focus:ring-black dark:focus:ring-white disabled:cursor-not-allowed"
                       />
                       <span>
-                        <strong className="block text-[#1F2328] dark:text-white">
+                        <strong className="block text-black dark:text-white">
                           Opt in to Recruitment &amp; Employer Discovery (18+ only)
                         </strong>
                         Allow verified placement cells and employers to match your profile once adult eligibility is confirmed.
@@ -892,7 +892,7 @@ export function BalaTalentWorkspace({
                     <button
                       type="submit"
                       disabled={savingProfile || loading}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#2EB4F0] px-5 py-2.5 text-sm font-bold text-[#07111A] hover:bg-[#49C2F7] disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-lg bg-black dark:bg-white px-5 py-2.5 text-sm font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-50"
                     >
                       {savingProfile ? 'Saving…' : 'Save Profile'}
                     </button>
@@ -902,16 +902,16 @@ export function BalaTalentWorkspace({
 
               <section
                 aria-labelledby="consent-ledger-heading"
-                className="flex flex-col rounded-2xl border border-[#D0D7DE] bg-white p-6 lg:col-span-5 dark:border-[#2D333B] dark:bg-[#161B22]"
+                className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-6 lg:col-span-5 dark:border-neutral-800 dark:bg-[#0A0A0A]"
               >
-                <div className="border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
+                <div className="border-b border-neutral-200 pb-4 dark:border-neutral-800">
                   <div className="flex items-center gap-2">
-                    <FileCheck2 className="h-4 w-4 text-[#38BDF8]" />
-                    <h2 id="consent-ledger-heading" className="text-base font-black text-[#1F2328] dark:text-white">
+                    <FileCheck2 className="h-4 w-4 text-black dark:text-white" />
+                    <h2 id="consent-ledger-heading" className="text-base font-black text-black dark:text-white">
                       Consent Ledger (Append-Only)
                     </h2>
                   </div>
-                  <p className="mt-1 text-xs text-[#656D76] dark:text-[#8B949E]">
+                  <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                     Every consent grant or revocation is permanently appended for auditability.
                   </p>
                 </div>
@@ -935,16 +935,16 @@ export function BalaTalentWorkspace({
                   </div>
                 )}
 
-                <form onSubmit={(e) => void handleRecordConsent(e)} className="mt-4 space-y-3 border-b border-[#D0D7DE] pb-5 dark:border-[#2D333B]">
+                <form onSubmit={(e) => void handleRecordConsent(e)} className="mt-4 space-y-3 border-b border-neutral-200 pb-5 dark:border-neutral-800">
                   <div>
-                    <label htmlFor="bt-consent-type" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                    <label htmlFor="bt-consent-type" className="block text-xs font-bold text-black dark:text-neutral-300">
                       Consent Type
                     </label>
                     <select
                       id="bt-consent-type"
                       value={consentType}
                       onChange={(e) => setConsentType(e.target.value as ConsentType)}
-                      className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs font-medium text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                      className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-xs font-medium text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                     >
                       {CONSENT_TYPES.map((ct) => (
                         <option key={ct} value={ct}>
@@ -956,14 +956,14 @@ export function BalaTalentWorkspace({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="bt-consent-decision" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-consent-decision" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Decision
                       </label>
                       <select
                         id="bt-consent-decision"
                         value={decision}
                         onChange={(e) => setDecision(e.target.value as ConsentDecision)}
-                        className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs font-medium text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                        className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-xs font-medium text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                       >
                         {CONSENT_DECISIONS.map((d) => (
                           <option key={d} value={d}>
@@ -974,7 +974,7 @@ export function BalaTalentWorkspace({
                     </div>
 
                     <div>
-                      <label htmlFor="bt-policy-version" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
+                      <label htmlFor="bt-policy-version" className="block text-xs font-bold text-black dark:text-neutral-300">
                         Policy Version
                       </label>
                       <input
@@ -983,7 +983,7 @@ export function BalaTalentWorkspace({
                         maxLength={64}
                         value={policyVersion}
                         onChange={(e) => setPolicyVersion(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
+                        className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-xs text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                       />
                     </div>
                   </div>
@@ -1003,7 +1003,7 @@ export function BalaTalentWorkspace({
                           value={guardianName}
                           onChange={(e) => setGuardianName(e.target.value)}
                           placeholder="Parent / Guardian name"
-                          className="mt-1 w-full rounded-lg border border-amber-500/40 bg-white px-2.5 py-1.5 text-xs text-[#1F2328] dark:bg-[#0E1217] dark:text-white"
+                          className="mt-1 w-full rounded-lg border border-amber-500/40 bg-white px-2.5 py-1.5 text-xs text-black dark:bg-black dark:text-white"
                         />
                       </div>
                       <div>
@@ -1019,7 +1019,7 @@ export function BalaTalentWorkspace({
                           value={guardianContact}
                           onChange={(e) => setGuardianContact(e.target.value)}
                           placeholder="Email or mobile number"
-                          className="mt-1 w-full rounded-lg border border-amber-500/40 bg-white px-2.5 py-1.5 text-xs text-[#1F2328] dark:bg-[#0E1217] dark:text-white"
+                          className="mt-1 w-full rounded-lg border border-amber-500/40 bg-white px-2.5 py-1.5 text-xs text-black dark:bg-black dark:text-white"
                         />
                       </div>
                     </div>
@@ -1028,20 +1028,20 @@ export function BalaTalentWorkspace({
                   <button
                     type="submit"
                     disabled={savingConsent || loading}
-                    className="w-full rounded-lg bg-[#2EB4F0] px-4 py-2 text-xs font-bold text-[#07111A] hover:bg-[#49C2F7] disabled:opacity-50"
+                    className="w-full rounded-lg bg-black dark:bg-white px-4 py-2 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-50"
                   >
                     {savingConsent ? 'Recording…' : 'Append Consent Record'}
                   </button>
                 </form>
 
                 <div className="mt-4 flex-1 space-y-2.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
                     Recorded Entries ({consents.length})
                   </h3>
                   {loading && consents.length === 0 ? (
-                    <p className="text-xs text-[#656D76] dark:text-[#8B949E]">Loading consent ledger…</p>
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">Loading consent ledger…</p>
                   ) : consents.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[#D0D7DE] bg-[#F6F8FA] p-4 text-center text-xs text-[#656D76] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-[#8B949E]">
+                    <p className="rounded-xl border border-dashed border-neutral-200 bg-neutral-100 p-4 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
                       No consent records recorded yet.
                     </p>
                   ) : (
@@ -1049,10 +1049,10 @@ export function BalaTalentWorkspace({
                       {consents.map((item) => (
                         <li
                           key={item.id}
-                          className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-3 text-xs dark:border-[#2D333B] dark:bg-[#1C2128]"
+                          className="rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs dark:border-neutral-800 dark:bg-[#141414]"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#1F2328] dark:text-white">
+                            <span className="font-bold text-black dark:text-white">
                               {CONSENT_TYPE_LABELS[item.consentType]}
                             </span>
                             <span
@@ -1067,12 +1067,12 @@ export function BalaTalentWorkspace({
                               {CONSENT_DECISION_LABELS[item.decision]}
                             </span>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#656D76] dark:text-[#8B949E]">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
                             <span>Policy: {item.policyVersion}</span>
                             <span>{formatTimestamp(item.createdAt)}</span>
                           </div>
                           {(item.guardianName || item.guardianContact) && (
-                            <p className="mt-1 text-[11px] text-[#656D76] dark:text-[#C9D1D9]">
+                            <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-300">
                               Guardian: {item.guardianName ?? '—'}
                               {item.guardianContact ? ` (${item.guardianContact})` : ''}
                             </p>
