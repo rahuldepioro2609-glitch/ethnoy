@@ -171,7 +171,7 @@ const NAV_ITEMS: Array<{
   panelId: string;
   adultBadge?: boolean;
 }> = [
-  { id: 'dashboard', label: 'Find Jobs & Feed', icon: LayoutDashboard, tabId: "bt-tab-dashboard", panelId: "bt-panel-dashboard" },
+  { id: 'dashboard', label: 'Feed', icon: LayoutDashboard, tabId: "bt-tab-dashboard", panelId: "bt-panel-dashboard" },
   { id: 'learning', label: 'Paths', icon: BookOpen, tabId: "bt-tab-learning", panelId: "bt-panel-learning" },
   { id: 'coding', label: 'Code', icon: Code2, tabId: "bt-tab-coding", panelId: "bt-panel-coding" },
   { id: 'assessments', label: 'Tests', icon: ClipboardCheck, tabId: "bt-tab-assessments", panelId: "bt-panel-assessments" },

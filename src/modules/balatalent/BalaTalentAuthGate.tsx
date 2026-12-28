@@ -138,37 +138,37 @@ export function BalaTalentAuthGate({
     };
     return (
       <div className={darkMode ? 'bt-mono-theme dark' : 'bt-mono-theme'}>
-        <main className="grid min-h-screen place-items-center bg-[#F7F7F8] p-6 text-zinc-950 dark:bg-[#0D0E12] dark:text-zinc-100">
-          <section className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-8 dark:border-[#2A2D36] dark:bg-[#16181D]">
+        <main className="grid min-h-screen place-items-center bg-[#F6F8FA] p-6 text-[#1F2328] dark:bg-[#0E1217] dark:text-[#F0F6FC]">
+          <section className="w-full max-w-lg rounded-2xl border border-[#D0D7DE] bg-white p-8 dark:border-[#2D333B] dark:bg-[#161B22]">
             <div className="flex items-center gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#2EB4F0] text-[#07111A]">
                 <ShieldCheck className="h-6 w-6" />
               </span>
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  BalaTalent.ai
+                <p className="text-xs font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                  balatalent.ai
                 </p>
-                <h1 className="text-xl font-black text-zinc-950 dark:text-white">
+                <h1 className="text-xl font-black text-[#1F2328] dark:text-white">
                   Separate Learner Account Required
                 </h1>
               </div>
             </div>
-            <p className="mt-4 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-              You are currently signed in as <strong className="text-zinc-950 dark:text-white">{loggedInUser.name}</strong> ({loggedInUser.role}).
+            <p className="mt-4 text-sm leading-6 text-[#656D76] dark:text-[#8B949E]">
+              You are currently signed in as <strong className="text-[#1F2328] dark:text-white">{loggedInUser.name}</strong> ({loggedInUser.role}).
               BalaTalent.ai is a separate workspace — please sign out and sign in with your Gmail OTP to continue.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-sm font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#2EB4F0] px-5 py-2.5 text-sm font-bold text-[#07111A] hover:bg-[#49C2F7]"
               >
                 <LogOut className="h-4 w-4" /> Sign Out
               </button>
               <button
                 type="button"
                 onClick={onHome}
-                className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-[#2A2D36] dark:text-zinc-300 dark:hover:bg-[#1E2028]"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#D0D7DE] px-4 py-2.5 text-sm font-semibold text-[#1F2328] hover:border-[#38BDF8] dark:border-[#2D333B] dark:text-[#C9D1D9]"
               >
                 <Home className="h-4 w-4" /> Back to Home
               </button>
@@ -181,16 +181,20 @@ export function BalaTalentAuthGate({
 
   return (
     <div className={darkMode ? 'bt-mono-theme dark' : 'bt-mono-theme'}>
-      <main className="min-h-screen bg-[#F7F7F8] px-4 py-8 text-zinc-950 transition-colors sm:px-6 lg:flex lg:flex-col lg:items-center lg:justify-center dark:bg-[#0D0E12] dark:text-white">
-        {/* Top bar with theme switch */}
+      <main className="min-h-screen bg-[#F6F8FA] px-4 py-8 text-[#1F2328] transition-colors sm:px-6 lg:flex lg:flex-col lg:items-center lg:justify-center dark:bg-[#0E1217] dark:text-[#F0F6FC]">
+        {/* Top bar with SkillMeet wordmark + sky-blue theme switch */}
         <div className="mx-auto mb-6 flex w-full max-w-5xl items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-zinc-950 text-white dark:bg-white dark:text-zinc-950">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#2EB4F0] text-[#07111A]">
               <Sparkles className="h-4 w-4" />
             </span>
             <div className="leading-tight">
-              <p className="text-sm font-black tracking-tight text-zinc-950 dark:text-white">BalaTalent.ai</p>
-              <p className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">A Product by Eltnoy Technology</p>
+              <p className="text-base font-black tracking-tight text-[#1F2328] dark:text-white">
+                balatalent<span className="text-[#0284C7] dark:text-[#38BDF8]">.ai</span>
+              </p>
+              <p className="text-[10px] font-medium text-[#656D76] dark:text-[#8B949E]">
+                A Product by Eltnoy Technology
+              </p>
             </div>
           </div>
           <button
@@ -198,12 +202,14 @@ export function BalaTalentAuthGate({
             role="switch"
             aria-checked={darkMode}
             onClick={() => setDarkMode((d) => !d)}
-            aria-label={darkMode ? 'Switch to white light theme' : 'Switch to black dark theme'}
-            className="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-zinc-300 bg-zinc-200 p-0.5 transition dark:border-[#2A2D36] dark:bg-zinc-800"
+            aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${
+              darkMode ? 'bg-[#2EB4F0]' : 'bg-[#D0D7DE]'
+            }`}
           >
             <span
-              className={`grid h-6.5 w-6.5 place-items-center rounded-full bg-white text-zinc-900 shadow-xs transition-transform dark:bg-zinc-950 dark:text-white ${
-                darkMode ? 'translate-x-6' : 'translate-x-0'
+              className={`grid h-6 w-6 place-items-center rounded-full bg-white text-[#1F2328] shadow-xs transition-transform ${
+                darkMode ? 'translate-x-5' : 'translate-x-0'
               }`}
             >
               {darkMode ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
@@ -214,16 +220,16 @@ export function BalaTalentAuthGate({
         <div className="mx-auto grid w-full max-w-5xl gap-8 lg:grid-cols-12 lg:items-center">
           {/* Left: BalaTalent.ai Brand Story & Value */}
           <section className="space-y-6 lg:col-span-7">
-            <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-3.5 py-1.5 text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8]">
               <Sparkles className="h-3.5 w-3.5" />
-              BalaTalent.ai — Powered by Eltnoy Technology
+              BalaTalent.ai — Skill-Matched Learning &amp; Career Workspace
             </div>
 
             <div className="space-y-3">
-              <h1 className="text-3xl font-black leading-tight tracking-tight text-zinc-950 sm:text-4xl lg:text-5xl dark:text-white">
+              <h1 className="text-3xl font-black leading-tight tracking-tight text-[#1F2328] sm:text-4xl lg:text-5xl dark:text-white">
                 Learn Real Skills. Prove Your Talent. Launch Your Career.
               </h1>
-              <p className="max-w-xl text-sm leading-6 text-zinc-600 sm:text-base dark:text-zinc-400">
+              <p className="max-w-xl text-sm leading-6 text-[#656D76] sm:text-base dark:text-[#8B949E]">
                 BalaTalent.ai is your AI-powered learning, coding, and career readiness workspace — built
                 for school students, college learners, and aspiring professionals across India. Practice
                 hands-on skills, earn verified credentials, and grow safely at your own pace.
@@ -234,18 +240,18 @@ export function BalaTalentAuthGate({
               {[
                 {
                   icon: BookOpen,
-                  title: 'Guided Learning Paths',
-                  desc: 'Structured tracks in Web Dev, Python, AI, DSA, and UI/UX with real progress tracking.',
+                  title: 'Guided Learning Roadmaps',
+                  desc: 'Structured tracks in Web Dev, Python, AI, DSA, and Competitive Exams with real progress tracking.',
                 },
                 {
                   icon: Code2,
                   title: 'Coding Practice & Labs',
-                  desc: 'Solve curated coding challenges, build real projects, and prepare for technical rounds.',
+                  desc: 'Solve curated coding challenges, build real projects, and track your 9-month coding heatmap.',
                 },
                 {
                   icon: FolderKanban,
                   title: 'Verified Skill Portfolio',
-                  desc: 'Turn completed assessments and projects into shareable, tamper-proof credentials.',
+                  desc: 'Turn completed CBT assessments and projects into shareable, revocable credentials.',
                 },
                 {
                   icon: Bot,
@@ -257,26 +263,26 @@ export function BalaTalentAuthGate({
                 return (
                   <div
                     key={item.title}
-                    className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-[#2A2D36] dark:bg-[#16181D]"
+                    className="rounded-2xl border border-[#D0D7DE] bg-white p-4 dark:border-[#2D333B] dark:bg-[#161B22]"
                   >
                     <div className="flex items-center gap-2.5">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#0284C7] dark:text-[#38BDF8]">
                         <Icon className="h-4 w-4" />
                       </span>
-                      <h2 className="text-sm font-bold text-zinc-950 dark:text-white">{item.title}</h2>
+                      <h2 className="text-sm font-bold text-[#1F2328] dark:text-white">{item.title}</h2>
                     </div>
-                    <p className="mt-2 text-xs leading-5 text-zinc-600 dark:text-zinc-400">{item.desc}</p>
+                    <p className="mt-2 text-xs leading-5 text-[#656D76] dark:text-[#8B949E]">{item.desc}</p>
                   </div>
                 );
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-600 dark:text-zinc-400">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#656D76] dark:text-[#8B949E]">
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> Passwordless Gmail OTP Login
+                <ShieldCheck className="h-4 w-4 text-emerald-500" /> Passwordless Gmail OTP Login
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> Youth-Safe Mode Built In
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Youth-Safe Mode Built In
               </span>
             </div>
           </section>
@@ -284,23 +290,23 @@ export function BalaTalentAuthGate({
           {/* Right: Clean Gmail OTP Login / Sign-Up Card */}
           <section
             aria-labelledby="bt-auth-heading"
-            className="rounded-2xl border border-zinc-200 bg-white p-6 text-zinc-950 shadow-xl sm:p-8 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-white"
+            className="rounded-2xl border border-[#D0D7DE] bg-white p-6 text-[#1F2328] shadow-xl sm:p-8 lg:col-span-5 dark:border-[#2D333B] dark:bg-[#161B22] dark:text-white"
           >
             <div className="flex items-center gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#2EB4F0] text-[#07111A]">
                 <Sparkles className="h-5 w-5" />
               </span>
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  BalaTalent.ai
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                  balatalent.ai
                 </p>
-                <h2 id="bt-auth-heading" className="text-xl font-black text-zinc-950 dark:text-white">
+                <h2 id="bt-auth-heading" className="text-xl font-black text-[#1F2328] dark:text-white">
                   {step === 'email' ? 'Sign In / Sign Up' : 'Verify Gmail OTP'}
                 </h2>
               </div>
             </div>
 
-            <p className="mt-3 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
+            <p className="mt-3 text-xs leading-5 text-[#656D76] dark:text-[#8B949E]">
               {step === 'email'
                 ? 'Enter your Gmail address to receive a 6-digit OTP. New learners are automatically onboarded in 1 minute.'
                 : `Enter the 6-digit verification code sent to ${maskedDestination}.`}
@@ -309,9 +315,9 @@ export function BalaTalentAuthGate({
             {error && (
               <div
                 role="alert"
-                className="mt-4 flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-red-400/50 bg-red-500/10 px-3.5 py-2.5 text-xs font-medium text-red-900 dark:text-red-200"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
                 <span>{error}</span>
               </div>
             )}
@@ -319,9 +325,9 @@ export function BalaTalentAuthGate({
             {info && (
               <div
                 role="status"
-                className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200"
               >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
                 <span>{info}</span>
               </div>
             )}
@@ -329,11 +335,11 @@ export function BalaTalentAuthGate({
             {step === 'email' ? (
               <form onSubmit={(e) => void handleSendOtp(e)} className="mt-5 space-y-4">
                 <div>
-                  <label htmlFor="bt-gmail-input" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                  <label htmlFor="bt-gmail-input" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                     Gmail / Email Address
                   </label>
                   <div className="relative mt-1.5">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#656D76] dark:text-[#8B949E]" />
                     <input
                       id="bt-gmail-input"
                       type="email"
@@ -343,7 +349,7 @@ export function BalaTalentAuthGate({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="yourname@gmail.com"
-                      className="w-full rounded-xl border border-zinc-300 bg-white py-2.5 pl-10 pr-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white dark:placeholder:text-zinc-500"
+                      className="w-full rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] py-2.5 pl-10 pr-3 text-sm text-[#1F2328] placeholder:text-[#656D76] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white dark:placeholder:text-[#8B949E]"
                     />
                   </div>
                 </div>
@@ -351,7 +357,7 @@ export function BalaTalentAuthGate({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-5 py-3 text-sm font-bold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2EB4F0] px-5 py-3 text-sm font-bold text-[#07111A] transition hover:bg-[#49C2F7] disabled:opacity-60"
                 >
                   {submitting ? (
                     <>
@@ -367,7 +373,7 @@ export function BalaTalentAuthGate({
             ) : (
               <form onSubmit={(e) => void handleVerifyOtp(e)} className="mt-5 space-y-4">
                 <div>
-                  <label htmlFor="bt-otp-input" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                  <label htmlFor="bt-otp-input" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                     6-Digit OTP Code
                   </label>
                   <input
@@ -382,14 +388,14 @@ export function BalaTalentAuthGate({
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="000000"
-                    className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-center text-xl font-black tracking-[0.45em] text-zinc-950 placeholder:text-zinc-300 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white dark:placeholder:text-zinc-600"
+                    className="mt-1.5 w-full rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] px-4 py-3 text-center text-xl font-black tracking-[0.45em] text-[#1F2328] placeholder:text-[#8B949E] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white dark:placeholder:text-[#8B949E]"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting || otp.length !== 6}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-5 py-3 text-sm font-bold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2EB4F0] px-5 py-3 text-sm font-bold text-[#07111A] transition hover:bg-[#49C2F7] disabled:opacity-60"
                 >
                   {submitting ? (
                     <>
@@ -412,7 +418,7 @@ export function BalaTalentAuthGate({
                       setError(null);
                       setInfo(null);
                     }}
-                    className="font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+                    className="font-semibold text-[#656D76] hover:text-[#1F2328] dark:text-[#8B949E] dark:hover:text-white"
                   >
                     Change Gmail
                   </button>
@@ -420,7 +426,7 @@ export function BalaTalentAuthGate({
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleSendOtp()}
-                    className="font-bold text-zinc-950 hover:underline dark:text-white"
+                    className="font-bold text-[#0284C7] hover:underline dark:text-[#38BDF8]"
                   >
                     Resend OTP
                   </button>
@@ -428,12 +434,12 @@ export function BalaTalentAuthGate({
               </form>
             )}
 
-            <div className="mt-6 border-t border-zinc-200 pt-4 dark:border-[#2A2D36]">
+            <div className="mt-6 border-t border-[#D0D7DE] pt-4 dark:border-[#2D333B]">
               <div className="flex items-center justify-end text-xs">
                 <button
                   type="button"
                   onClick={onHome}
-                  className="inline-flex items-center gap-1.5 font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#656D76] hover:text-[#1F2328] dark:text-[#8B949E] dark:hover:text-white"
                 >
                   <Home className="h-3.5 w-3.5" /> Back to Home
                 </button>
