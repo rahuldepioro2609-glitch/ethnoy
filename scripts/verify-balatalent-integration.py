@@ -273,7 +273,7 @@ def main() -> int:
     # 6. Accessibility (WCAG-oriented static checks) across all TSX views
     # ------------------------------------------------------------------
     tsx_files = sorted((ROOT / "src/modules/balatalent").glob("*.tsx"))
-    check("a11y", "discovered 23 BalaTalent TSX components", len(tsx_files) == 23, f"found {len(tsx_files)}")
+    check("a11y", "discovered 25 BalaTalent TSX components", len(tsx_files) == 25, f"found {len(tsx_files)}")
 
     for path in tsx_files:
         txt = path.read_text(encoding="utf-8")

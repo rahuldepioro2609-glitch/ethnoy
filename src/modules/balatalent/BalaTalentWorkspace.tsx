@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  Bookmark,
   Bot,
   Briefcase,
   CalendarClock,
@@ -15,21 +16,26 @@ import {
   Code2,
   FileCheck2,
   FileText,
+  GitBranch,
   HelpCircle,
   Home,
+  Info,
   LayoutDashboard,
   Lock,
   LogOut,
   Menu,
+  MessageSquare,
   Mic,
   Moon,
   RefreshCw,
+  Rocket,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
   Sun,
   Trophy,
+  User,
   X,
 } from 'lucide-react';
 import type { PortalRole } from '../../components/RolePortal';
@@ -75,6 +81,8 @@ import {
 } from './api';
 import { BalaTalentAuthGate } from './BalaTalentAuthGate';
 import { BalaTalentDashboardHome, computeCodingStreak } from './BalaTalentDashboardHome';
+import { BalaTalentFeedbackModal } from './BalaTalentFeedbackModal';
+import { BalaTalentProfileOverview } from './BalaTalentProfileOverview';
 import { BalaTalentRightSidebar } from './BalaTalentRightSidebar';
 import { CareerMentorPanel } from './CareerMentorPanel';
 import { CareerOnboardingModal } from './CareerOnboardingModal';
@@ -187,6 +195,11 @@ export function BalaTalentWorkspace({
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [hamburgerOpen, setHamburgerOpen] = useState(false);
+  const [companyOpen, setCompanyOpen] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [profileSubView, setProfileSubView] = useState<'overview' | 'settings'>('overview');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterSort, setFilterSort] = useState<'recommended' | 'newest' | 'oldest'>('recommended');
@@ -359,6 +372,7 @@ export function BalaTalentWorkspace({
       setActiveTab(rawTab as WorkspaceTab);
       setMobileMenuOpen(false);
       setProfileMenuOpen(false);
+      setHamburgerOpen(false);
     }
   }, []);
 
@@ -520,14 +534,15 @@ export function BalaTalentWorkspace({
         {/* TOP HEADER BAR (Exact SkillMeet layout) */}
         <header className="sticky top-0 z-30 border-b border-[#D0D7DE] bg-white dark:border-[#2D333B] dark:bg-[#161B22]">
           <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-5">
-            <div className="flex items-center gap-3">
+            <div className="relative flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen((v) => !v)}
-                aria-label="Toggle navigation menu"
-                className="grid h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 lg:hidden dark:text-[#C9D1D9] dark:hover:bg-white/10"
+                onClick={() => setHamburgerOpen((v) => !v)}
+                aria-label="Open main menu"
+                aria-expanded={hamburgerOpen}
+                className="grid h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/10 dark:hover:text-white"
               >
-                {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                {hamburgerOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
               <button
                 type="button"
@@ -539,6 +554,117 @@ export function BalaTalentWorkspace({
                   <span className="text-[#0284C7] dark:text-[#38BDF8]">.ai</span>
                 </span>
               </button>
+
+              {/* SkillMeet-style Top-Left Popover Menu */}
+              {hamburgerOpen && (
+                <div className="absolute left-0 top-11 z-50 w-64 rounded-2xl border border-[#D0D7DE] bg-white p-2 shadow-2xl dark:border-[#2D333B] dark:bg-[#161B22]">
+                  <div className="border-b border-[#D0D7DE] px-3 py-2.5 dark:border-[#2D333B]">
+                    <p className="truncate text-sm font-bold text-[#1F2328] dark:text-white">{loggedInUser.name}</p>
+                    <p className="truncate text-[11px] text-[#656D76] dark:text-[#8B949E]">{loggedInUser.id}</p>
+                  </div>
+                  <div className="mt-1 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSubView('overview');
+                        navigateTab('profile');
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                    >
+                      <User className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> My Profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTab('portfolio')}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                    >
+                      <Rocket className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Portfolio Studio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTab('jobs')}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                    >
+                      <Bookmark className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Jobs &amp; Applications
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHamburgerOpen(false);
+                        setFeedbackOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                    >
+                      <MessageSquare className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Feedback
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                    >
+                      <LogOut className="h-4 w-4" /> Sign Out
+                    </button>
+                  </div>
+
+                  <div className="my-1.5 border-t border-[#D0D7DE] dark:border-[#2D333B]" />
+
+                  {/* Company Accordion */}
+                  <button
+                    type="button"
+                    onClick={() => setCompanyOpen((v) => !v)}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Info className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Company
+                    </span>
+                    <ChevronDown className={`h-3.5 w-3.5 text-[#8B949E] transition-transform ${companyOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {companyOpen && (
+                    <div className="mt-0.5 space-y-0.5 rounded-lg bg-[#F6F8FA] p-1.5 dark:bg-[#1C2128]">
+                      <button
+                        type="button"
+                        onClick={onHome}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#C9D1D9] dark:hover:bg-white/5"
+                      >
+                        <Home className="h-3.5 w-3.5" /> Know BalaTalent
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTab('help')}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#C9D1D9] dark:hover:bg-white/5"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" /> Help &amp; Support
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Terms & Privacy Accordion */}
+                  <button
+                    type="button"
+                    onClick={() => setTermsOpen((v) => !v)}
+                    className="mt-0.5 flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <ShieldCheck className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Terms &amp; Privacy
+                    </span>
+                    <ChevronDown className={`h-3.5 w-3.5 text-[#8B949E] transition-transform ${termsOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {termsOpen && (
+                    <div className="mt-0.5 space-y-0.5 rounded-lg bg-[#F6F8FA] p-1.5 dark:bg-[#1C2128]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileSubView('settings');
+                          navigateTab('profile');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#C9D1D9] dark:hover:bg-white/5"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" /> Safety &amp; Consent Ledger
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="relative hidden max-w-xl flex-1 md:block">
@@ -648,24 +774,45 @@ export function BalaTalentWorkspace({
                 })}
               </nav>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => navigateTab('analytics')}
-                  aria-label="My Progress"
-                  title="My Progress"
-                  className="hidden h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] sm:grid dark:text-[#C9D1D9] dark:hover:bg-white/10"
+                  onClick={() => navigateTab('learning')}
+                  aria-label="Learning Roadmaps"
+                  title="Learning Roadmaps"
+                  className={`hidden h-8 w-8 place-items-center rounded-lg border transition sm:grid ${
+                    activeTab === 'learning'
+                      ? 'border-[#2EB4F0] bg-[#2EB4F0]/10 text-[#0284C7] dark:text-[#38BDF8]'
+                      : 'border-transparent text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/10'
+                  }`}
                 >
-                  <BarChart3 className="h-4 w-4" />
+                  <GitBranch className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => navigateTab('certificates')}
                   aria-label="Badges and Certificates"
-                  title="Certificates"
-                  className="hidden h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] sm:grid dark:text-[#C9D1D9] dark:hover:bg-white/10"
+                  title="Badges &amp; Certificates"
+                  className={`hidden h-8 w-8 place-items-center rounded-lg border transition sm:grid ${
+                    activeTab === 'certificates'
+                      ? 'border-[#2EB4F0] bg-[#2EB4F0]/10 text-amber-500'
+                      : 'border-transparent text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/10'
+                  }`}
                 >
                   <Trophy className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTab('analytics')}
+                  aria-label="My Progress"
+                  title="My Progress"
+                  className={`hidden h-8 w-8 place-items-center rounded-lg border transition sm:grid ${
+                    activeTab === 'analytics'
+                      ? 'border-[#2EB4F0] bg-[#2EB4F0]/10 text-[#0284C7] dark:text-[#38BDF8]'
+                      : 'border-transparent text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/10'
+                  }`}
+                >
+                  <BarChart3 className="h-4 w-4" />
                 </button>
 
                 <div className="relative">
@@ -1094,7 +1241,54 @@ export function BalaTalentWorkspace({
             )}
 
             {activeTab === 'profile' && (
-              <div id="bt-panel-profile" role="tabpanel" aria-labelledby="bt-tab-profile" className="grid gap-6 lg:grid-cols-12">
+              <div id="bt-panel-profile" role="tabpanel" aria-labelledby="bt-tab-profile" className="space-y-5">
+                {/* Sub-view switcher: SkillMeet Profile Overview vs Safety & Consent Settings */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex rounded-xl border border-[#D0D7DE] bg-white p-1 dark:border-[#2D333B] dark:bg-[#161B22]">
+                    <button
+                      type="button"
+                      onClick={() => setProfileSubView('overview')}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                        profileSubView === 'overview'
+                          ? 'bg-[#2EB4F0] text-[#07111A]'
+                          : 'text-[#656D76] hover:text-[#1F2328] dark:text-[#8B949E] dark:hover:text-white'
+                      }`}
+                    >
+                      Profile Overview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileSubView('settings')}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                        profileSubView === 'settings'
+                          ? 'bg-[#2EB4F0] text-[#07111A]'
+                          : 'text-[#656D76] hover:text-[#1F2328] dark:text-[#8B949E] dark:hover:text-white'
+                      }`}
+                    >
+                      Safety, Privacy &amp; Consent Settings
+                    </button>
+                  </div>
+                </div>
+
+                {profileSubView === 'overview' && (
+                  <BalaTalentProfileOverview
+                    userName={loggedInUser.name}
+                    userId={loggedInUser.id}
+                    profile={profile}
+                    capabilities={capabilities}
+                    analytics={analytics}
+                    enrollments={enrollments}
+                    submissions={submissions}
+                    verifications={verifications}
+                    credentialTokens={credentialTokens}
+                    jobs={jobs}
+                    onEditSettings={() => setProfileSubView('settings')}
+                    onNavigateTab={navigateTab}
+                  />
+                )}
+
+                {profileSubView === 'settings' && (
+                <div className="grid gap-6 lg:grid-cols-12">
                 <section
                   aria-labelledby="profile-form-heading"
                   className="rounded-2xl border border-[#D0D7DE] bg-white p-6 lg:col-span-7 dark:border-[#2D333B] dark:bg-[#161B22]"
@@ -1467,6 +1661,8 @@ export function BalaTalentWorkspace({
                     )}
                   </div>
                 </section>
+                </div>
+                )}
               </div>
             )}
           </main>
@@ -1507,6 +1703,12 @@ export function BalaTalentWorkspace({
             }}
           />
         </div>
+
+        <BalaTalentFeedbackModal
+          open={feedbackOpen}
+          userId={loggedInUser.id}
+          onClose={() => setFeedbackOpen(false)}
+        />
       </div>
     </div>
   );
