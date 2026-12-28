@@ -5,10 +5,12 @@ import {
   runAuditedTransaction,
 } from '../audit.js';
 import { pool } from '../db.js';
+import { getThroughEgressWithResponse, parseEgressAddress } from '../egressTransport.js';
 import type { AuthoringScope } from './authoringService.js';
 import { getOrCreateBalaTalentProfile } from './profileService.js';
 import type {
   BalaTalentExternalConnectorStatus,
+  BalaTalentExternalJobListing,
   BalaTalentJobApplication,
   BalaTalentJobPosting,
   CreateJobPostingInput,
@@ -34,16 +36,242 @@ export class JobsBoardError extends Error {
   }
 }
 
+const ADZUNA_HOST = 'api.adzuna.com';
+const ADZUNA_CACHE_TTL_MS = 30 * 60 * 1000;
+const ADZUNA_CACHE_MAX_ENTRIES = 50;
+const ADZUNA_TIMEOUT_MS = 8_000;
+
+interface AdzunaCacheEntry {
+  expiresAt: number;
+  jobs: BalaTalentExternalJobListing[];
+}
+
+const adzunaCache = new Map<string, AdzunaCacheEntry>();
+
+function getAdzunaConfig(env: NodeJS.ProcessEnv = process.env): {
+  appId: string;
+  appKey: string;
+  country: string;
+} | null {
+  const appId = env.ADZUNA_APP_ID?.trim() ?? '';
+  const appKey = env.ADZUNA_APP_KEY?.trim() ?? '';
+  if (!appId || !appKey) return null;
+  const rawCountry = (env.ADZUNA_COUNTRY?.trim() || 'in').toLowerCase();
+  const country = /^[a-z]{2}$/.test(rawCountry) ? rawCountry : 'in';
+  return { appId, appKey, country };
+}
+
+function resolveEgressAddress(env: NodeJS.ProcessEnv = process.env): string {
+  return (
+    env.BALATALENT_EGRESS_PROXY ||
+    env.EGRESS_PROXY_ADDRESS ||
+    env.RESEND_EGRESS_ADDRESS ||
+    env.RESEND_EGRESS_PROXY ||
+    ''
+  ).trim();
+}
+
+function stripHtml(raw: string): string {
+  return raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function sanitizeExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function formatAdzunaSalary(min: unknown, max: unknown, country: string): string {
+  const lo = typeof min === 'number' && Number.isFinite(min) && min > 0 ? Math.round(min) : null;
+  const hi = typeof max === 'number' && Number.isFinite(max) && max > 0 ? Math.round(max) : null;
+  if (!lo && !hi) return '';
+  const currency = country === 'in' ? '₹' : country === 'gb' ? '£' : country === 'us' ? '$' : '';
+  const fmt = (val: number) => {
+    if (country === 'in' && val >= 100_000) {
+      return `${currency}${(val / 100_000).toFixed(1).replace(/\.0$/, '')}L`;
+    }
+    return `${currency}${val.toLocaleString(country === 'in' ? 'en-IN' : 'en-US')}`;
+  };
+  if (lo && hi && lo !== hi) return `${fmt(lo)} – ${fmt(hi)} / yr`;
+  return `${fmt(lo ?? hi!)} / yr`;
+}
+
+function formatAdzunaJobType(contractTime: unknown, contractType: unknown): string {
+  const parts: string[] = [];
+  if (typeof contractTime === 'string' && contractTime.trim()) {
+    parts.push(contractTime.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+  }
+  if (typeof contractType === 'string' && contractType.trim()) {
+    parts.push(contractType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+  }
+  return parts.join(' · ') || 'Full Time';
+}
+
 /**
  * ADR-004: External job-board connectors remain disabled behind feature flags until
  * explicitly provisioned, egress-allowlisted, and approved.
  */
-export function getExternalConnectorsStatus(): BalaTalentExternalConnectorStatus {
+export function getExternalConnectorsStatus(
+  env: NodeJS.ProcessEnv = process.env,
+): BalaTalentExternalConnectorStatus {
+  const adzuna = getAdzunaConfig(env);
+  if (adzuna) {
+    return Object.freeze({
+      enabled: true,
+      connectors: Object.freeze(['jooble', 'adzuna', 'greenhouse', 'lever', 'ashby'] as const),
+      activeConnectors: Object.freeze(['adzuna'] as const),
+      country: adzuna.country,
+      reason: 'adzuna_live' as const,
+    });
+  }
   return Object.freeze({
-    enabled: false as const,
+    enabled: false,
     connectors: Object.freeze(['jooble', 'adzuna', 'greenhouse', 'lever', 'ashby'] as const),
+    activeConnectors: Object.freeze([] as const),
     reason: 'external_connectors_disabled_by_policy' as const,
   });
+}
+
+interface AdzunaRawResult {
+  id?: string | number;
+  title?: string;
+  description?: string;
+  redirect_url?: string;
+  created?: string;
+  salary_min?: number;
+  salary_max?: number;
+  contract_time?: string;
+  contract_type?: string;
+  company?: { display_name?: string };
+  location?: { display_name?: string };
+  category?: { label?: string };
+}
+
+export async function fetchAdzunaExternalJobs(
+  options: { query?: string; location?: string; resultsPerPage?: number } = {},
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ jobs: BalaTalentExternalJobListing[]; cached: boolean; error: string | null }> {
+  const config = getAdzunaConfig(env);
+  if (!config) {
+    return { jobs: [], cached: false, error: null };
+  }
+
+  const query = (options.query ?? '').trim();
+  const location = (options.location ?? '').trim();
+  const resultsPerPage = Math.min(Math.max(Math.floor(options.resultsPerPage ?? 12), 1), 20);
+  const cacheKey = `${config.country}|${query.toLowerCase()}|${location.toLowerCase()}|${resultsPerPage}`;
+
+  const now = Date.now();
+  const existing = adzunaCache.get(cacheKey);
+  if (existing && existing.expiresAt > now) {
+    return { jobs: existing.jobs, cached: true, error: null };
+  }
+
+  const url = new URL(`https://${ADZUNA_HOST}/v1/api/jobs/${encodeURIComponent(config.country)}/search/1`);
+  url.searchParams.set('app_id', config.appId);
+  url.searchParams.set('app_key', config.appKey);
+  url.searchParams.set('results_per_page', String(resultsPerPage));
+  url.searchParams.set('content-type', 'application/json');
+  if (query) url.searchParams.set('what', query);
+  if (location) url.searchParams.set('where', location);
+
+  const rawEgress = resolveEgressAddress(env);
+  const egress = rawEgress ? parseEgressAddress(rawEgress) : null;
+  if (rawEgress && !egress) {
+    return { jobs: [], cached: false, error: 'Adzuna egress proxy configuration is invalid.' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ADZUNA_TIMEOUT_MS);
+  const headers: Record<string, string> = { Accept: 'application/json' };
+
+  let statusCode = 0;
+  let responseBody = '';
+  try {
+    if (egress) {
+      const res = await getThroughEgressWithResponse(egress, url, headers, controller.signal);
+      statusCode = res.status;
+      responseBody = res.body;
+    } else {
+      const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+      statusCode = res.status;
+      responseBody = await res.text();
+    }
+  } catch (err) {
+    const isAbort = err instanceof Error && (err.name === 'AbortError' || err.message === 'aborted');
+    return {
+      jobs: [],
+      cached: false,
+      error: isAbort
+        ? 'Live Adzuna job search timed out. Try refreshing shortly.'
+        : 'Could not reach the live Adzuna jobs service right now.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (statusCode === 429) {
+    return {
+      jobs: [],
+      cached: false,
+      error: 'Adzuna API call quota limit reached for the current billing/test window.',
+    };
+  }
+  if (statusCode === 401 || statusCode === 403) {
+    return {
+      jobs: [],
+      cached: false,
+      error: 'Adzuna API credentials were rejected by upstream. Verify ADZUNA_APP_ID and ADZUNA_APP_KEY.',
+    };
+  }
+  if (statusCode < 200 || statusCode >= 300) {
+    return {
+      jobs: [],
+      cached: false,
+      error: `Adzuna jobs service returned HTTP ${statusCode}.`,
+    };
+  }
+
+  let parsed: { results?: AdzunaRawResult[] };
+  try {
+    parsed = JSON.parse(responseBody) as { results?: AdzunaRawResult[] };
+  } catch {
+    return { jobs: [], cached: false, error: 'Received an unexpected response from Adzuna.' };
+  }
+
+  const rawList = Array.isArray(parsed.results) ? parsed.results : [];
+  const jobs: BalaTalentExternalJobListing[] = [];
+  for (const item of rawList) {
+    const redirectUrl = sanitizeExternalUrl(item.redirect_url);
+    const title = typeof item.title === 'string' ? stripHtml(item.title) : '';
+    if (!redirectUrl || !title) continue;
+    jobs.push({
+      id: `adzuna_${String(item.id ?? randomUUID())}`,
+      source: 'adzuna',
+      title,
+      organizationName: (item.company?.display_name || 'Hiring Organization').trim(),
+      location: (item.location?.display_name || config.country.toUpperCase()).trim(),
+      description: typeof item.description === 'string' ? stripHtml(item.description).slice(0, 600) : '',
+      salaryLabel: formatAdzunaSalary(item.salary_min, item.salary_max, config.country),
+      jobTypeLabel: formatAdzunaJobType(item.contract_time, item.contract_type),
+      categoryLabel: (item.category?.label || 'General').trim(),
+      redirectUrl,
+      createdAt: typeof item.created === 'string' && item.created ? item.created : null,
+    });
+  }
+
+  if (adzunaCache.size >= ADZUNA_CACHE_MAX_ENTRIES) {
+    const oldestKey = adzunaCache.keys().next().value;
+    if (oldestKey) adzunaCache.delete(oldestKey);
+  }
+  adzunaCache.set(cacheKey, { expiresAt: now + ADZUNA_CACHE_TTL_MS, jobs });
+
+  return { jobs, cached: false, error: null };
 }
 
 const VALID_POSTING_TRANSITIONS: Readonly<Record<JobPostingStatus, readonly JobPostingStatus[]>> = Object.freeze({
@@ -181,9 +409,12 @@ function scopeWhereClause(scope: AuthoringScope, paramIndex: number): { sql: str
 
 export async function listPublishedJobPostings(
   userId: string,
-  filters: { jobType?: JobType; workMode?: WorkMode },
+  filters: { jobType?: JobType; workMode?: WorkMode; q?: string; location?: string; includeExternal?: boolean },
 ): Promise<{
   postings: Array<BalaTalentJobPosting & { myApplicationStatus: JobApplicationStatus | null }>;
+  externalJobs: BalaTalentExternalJobListing[];
+  externalCached: boolean;
+  externalError: string | null;
   externalConnectors: BalaTalentExternalConnectorStatus;
 }> {
   const profile = await getOrCreateBalaTalentProfile(userId);
@@ -203,27 +434,42 @@ export async function listPublishedJobPostings(
     conditions.push(`p.work_mode = $${values.length}`);
   }
 
-  const res = await pool.query<PostingRow & { my_application_status: JobApplicationStatus | null }>(
-    `SELECT p.id, p.slug, p.institution_id, p.title, p.organization_name, p.job_type,
-            p.work_mode, p.location, p.description, p.required_skills, p.stipend_or_salary_label,
-            p.application_deadline, p.source_kind, p.status, p.adult_only, p.published_at,
-            p.closed_at, p.created_by_user_id, p.created_at, p.updated_at,
-            a.status AS my_application_status
-       FROM balatalent_job_postings p
-       LEFT JOIN balatalent_job_applications a
-         ON a.posting_id = p.id AND a.user_id = $1
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY p.published_at DESC NULLS LAST, p.updated_at DESC
-      LIMIT 100`,
-    values,
-  );
+  const externalConnectors = getExternalConnectorsStatus();
+  const shouldFetchExternal = externalConnectors.enabled && filters.includeExternal !== false;
+
+  const [res, externalRes] = await Promise.all([
+    pool.query<PostingRow & { my_application_status: JobApplicationStatus | null }>(
+      `SELECT p.id, p.slug, p.institution_id, p.title, p.organization_name, p.job_type,
+              p.work_mode, p.location, p.description, p.required_skills, p.stipend_or_salary_label,
+              p.application_deadline, p.source_kind, p.status, p.adult_only, p.published_at,
+              p.closed_at, p.created_by_user_id, p.created_at, p.updated_at,
+              a.status AS my_application_status
+         FROM balatalent_job_postings p
+         LEFT JOIN balatalent_job_applications a
+           ON a.posting_id = p.id AND a.user_id = $1
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY p.published_at DESC NULLS LAST, p.updated_at DESC
+        LIMIT 100`,
+      values,
+    ),
+    shouldFetchExternal
+      ? fetchAdzunaExternalJobs({
+          query: filters.q,
+          location: filters.location,
+          resultsPerPage: 12,
+        })
+      : Promise.resolve({ jobs: [] as BalaTalentExternalJobListing[], cached: false, error: null }),
+  ]);
 
   return {
     postings: res.rows.map((row) => ({
       ...mapPosting(row),
       myApplicationStatus: row.my_application_status ?? null,
     })),
-    externalConnectors: getExternalConnectorsStatus(),
+    externalJobs: externalRes.jobs,
+    externalCached: externalRes.cached,
+    externalError: externalRes.error,
+    externalConnectors,
   };
 }
 

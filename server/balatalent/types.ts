@@ -493,9 +493,25 @@ export const REVIEWABLE_JOB_APPLICATION_STATUSES = [
 export type ReviewableJobApplicationStatus = (typeof REVIEWABLE_JOB_APPLICATION_STATUSES)[number];
 
 export interface BalaTalentExternalConnectorStatus {
-  enabled: false;
+  enabled: boolean;
   connectors: readonly ('jooble' | 'adzuna' | 'greenhouse' | 'lever' | 'ashby')[];
-  reason: 'external_connectors_disabled_by_policy';
+  activeConnectors?: readonly ('adzuna')[];
+  country?: string;
+  reason: 'external_connectors_disabled_by_policy' | 'adzuna_live';
+}
+
+export interface BalaTalentExternalJobListing {
+  id: string;
+  source: 'adzuna';
+  title: string;
+  organizationName: string;
+  location: string;
+  description: string;
+  salaryLabel: string;
+  jobTypeLabel: string;
+  categoryLabel: string;
+  redirectUrl: string;
+  createdAt: string | null;
 }
 
 export interface BalaTalentJobPosting {
@@ -541,6 +557,9 @@ export interface BalaTalentJobApplication {
 export const listJobPostingsQuerySchema = z.object({
   jobType: z.enum(JOB_TYPES).optional(),
   workMode: z.enum(WORK_MODES).optional(),
+  q: z.string().trim().max(120).optional(),
+  location: z.string().trim().max(80).optional(),
+  includeExternal: z.boolean().optional(),
 }).strict();
 
 export const createJobPostingSchema = z.object({

@@ -101,3 +101,45 @@ export function postThroughEgressWithResponse(
     request.end(body);
   });
 }
+
+/**
+ * Sends a GET request to `url` through the egress proxy and resolves with `{ status, body }`.
+ */
+export function getThroughEgressWithResponse(
+  egress: EgressAddress,
+  url: URL,
+  headers: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<{ status: number; body: string }> {
+  if (url.protocol !== 'https:') return Promise.reject(new Error('egress requires https'));
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('aborted'));
+      return;
+    }
+    const request = httpsRequest({
+      host: egress.host,
+      port: egress.port,
+      servername: url.hostname,
+      method: 'GET',
+      path: `${url.pathname}${url.search}`,
+      headers: { ...headers, Host: url.host },
+      agent: false,
+      signal,
+    }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer | string) => {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      });
+      response.on('end', () => {
+        resolve({
+          status: response.statusCode ?? 0,
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+      });
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end();
+  });
+}

@@ -661,9 +661,25 @@ export const REVIEWABLE_JOB_APPLICATION_STATUSES = [
 export type ReviewableJobApplicationStatus = (typeof REVIEWABLE_JOB_APPLICATION_STATUSES)[number];
 
 export interface BalaTalentExternalConnectorStatus {
-  enabled: false;
+  enabled: boolean;
   connectors: readonly ('jooble' | 'adzuna' | 'greenhouse' | 'lever' | 'ashby')[];
-  reason: 'external_connectors_disabled_by_policy';
+  activeConnectors?: readonly ('adzuna')[];
+  country?: string;
+  reason: 'external_connectors_disabled_by_policy' | 'adzuna_live';
+}
+
+export interface BalaTalentExternalJobListing {
+  id: string;
+  source: 'adzuna';
+  title: string;
+  organizationName: string;
+  location: string;
+  description: string;
+  salaryLabel: string;
+  jobTypeLabel: string;
+  categoryLabel: string;
+  redirectUrl: string;
+  createdAt: string | null;
 }
 
 export interface BalaTalentJobPosting {
@@ -722,17 +738,32 @@ export interface SubmitJobApplicationPayload {
 }
 
 export function fetchJobPostings(
-  filters: { jobType?: JobType; workMode?: WorkMode } = {},
+  filters: {
+    jobType?: JobType;
+    workMode?: WorkMode;
+    q?: string;
+    location?: string;
+    includeExternal?: boolean;
+  } = {},
 ): Promise<{
   postings: BalaTalentJobPostingWithMyApplication[];
+  externalJobs?: BalaTalentExternalJobListing[];
+  externalCached?: boolean;
+  externalError?: string | null;
   externalConnectors: BalaTalentExternalConnectorStatus;
 }> {
   const params = new URLSearchParams();
   if (filters.jobType) params.set('jobType', filters.jobType);
   if (filters.workMode) params.set('workMode', filters.workMode);
+  if (filters.q) params.set('q', filters.q);
+  if (filters.location) params.set('location', filters.location);
+  if (filters.includeExternal === false) params.set('includeExternal', '0');
   const query = params.toString();
   return apiRequest<{
     postings: BalaTalentJobPostingWithMyApplication[];
+    externalJobs?: BalaTalentExternalJobListing[];
+    externalCached?: boolean;
+    externalError?: string | null;
     externalConnectors: BalaTalentExternalConnectorStatus;
   }>(query ? `/api/balatalent/jobs?${query}` : '/api/balatalent/jobs');
 }

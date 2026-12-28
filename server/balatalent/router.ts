@@ -1152,9 +1152,20 @@ export function createBalaTalentRouter(): express.Router {
     requireRoles('candidate'),
     requireAdultJobsAccess('job_board_browse'),
     asyncRoute(async (request, response) => {
+      const rawIncludeExternal = typeof request.query.includeExternal === 'string'
+        ? request.query.includeExternal.trim().toLowerCase()
+        : undefined;
+      const includeExternal = rawIncludeExternal === 'false' || rawIncludeExternal === '0'
+        ? false
+        : rawIncludeExternal === 'true' || rawIncludeExternal === '1'
+          ? true
+          : undefined;
       const parsed = listJobPostingsQuerySchema.safeParse({
         jobType: typeof request.query.jobType === 'string' && request.query.jobType ? request.query.jobType : undefined,
         workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
+        q: typeof request.query.q === 'string' && request.query.q.trim() ? request.query.q.trim() : undefined,
+        location: typeof request.query.location === 'string' && request.query.location.trim() ? request.query.location.trim() : undefined,
+        includeExternal,
       });
       if (!parsed.success) {
         sendValidationError(response, parsed.error);
