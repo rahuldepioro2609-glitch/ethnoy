@@ -606,4 +606,294 @@ ALTER TABLE mcq_studio_bank_questions ADD COLUMN IF NOT EXISTS section_name text
 ALTER TABLE mcq_studio_question_folders ADD COLUMN IF NOT EXISTS distribution_mode text NOT NULL DEFAULT 'private';
 ALTER TABLE mcq_studio_question_folders ADD COLUMN IF NOT EXISTS b2b_share_percent integer NOT NULL DEFAULT 40;
 
+-- ============================================================================
+-- PDF Mart V2: Digital Bookstore, Collections, Entitlements, Purchases,
+-- Reading Progress, Bookmarks, Wishlist & Storefront Settings (Additive)
+-- ============================================================================
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS author_name text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS exam_category text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'English';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS tags_json jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS collection_id text;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS cover_image_url text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS page_count integer NOT NULL DEFAULT 0 CHECK (page_count >= 0);
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS preview_page_limit integer NOT NULL DEFAULT 3 CHECK (preview_page_limit >= 0);
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS allow_download boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS allow_print boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS student_access text NOT NULL DEFAULT 'all';
+ALTER TABLE mcq_studio_pdf_mart
+  ADD COLUMN IF NOT EXISTS view_count integer NOT NULL DEFAULT 0 CHECK (view_count >= 0);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_collections (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  subject text NOT NULL DEFAULT 'General',
+  exam_category text NOT NULL DEFAULT '',
+  cover_image_url text NOT NULL DEFAULT '',
+  sort_order integer NOT NULL DEFAULT 0,
+  is_published boolean NOT NULL DEFAULT true,
+  is_deleted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_collections_teacher
+  ON mcq_studio_pdf_collections (teacher_id, is_deleted, sort_order, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_purchases (
+  id text PRIMARY KEY,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  student_id text NOT NULL,
+  student_email text NOT NULL DEFAULT '',
+  student_name text NOT NULL DEFAULT 'Student',
+  amount_paise integer NOT NULL DEFAULT 0 CHECK (amount_paise >= 0),
+  platform_fee_paise integer NOT NULL DEFAULT 0 CHECK (platform_fee_paise >= 0),
+  creator_share_paise integer NOT NULL DEFAULT 0 CHECK (creator_share_paise >= 0),
+  gateway text NOT NULL DEFAULT 'free' CHECK (gateway IN ('free', 'razorpay', 'upi_utr')),
+  razorpay_order_id text,
+  razorpay_payment_id text,
+  razorpay_signature text,
+  utr_number text,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'pending_verification', 'paid', 'failed', 'rejected')),
+  verified_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_purchases_student
+  ON mcq_studio_pdf_purchases (student_id, pdf_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_purchases_teacher
+  ON mcq_studio_pdf_purchases (teacher_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_reading_progress (
+  student_id text NOT NULL,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  current_page integer NOT NULL DEFAULT 1 CHECK (current_page >= 1),
+  total_pages integer NOT NULL DEFAULT 0 CHECK (total_pages >= 0),
+  progress_percent integer NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100),
+  last_read_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (student_id, pdf_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_reading_progress_pdf
+  ON mcq_studio_pdf_reading_progress (pdf_id, last_read_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_bookmarks (
+  id text PRIMARY KEY,
+  student_id text NOT NULL,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  page_number integer NOT NULL CHECK (page_number >= 1),
+  label text NOT NULL DEFAULT '',
+  is_deleted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_pdf_bookmarks_lookup
+  ON mcq_studio_pdf_bookmarks (student_id, pdf_id, is_deleted, page_number ASC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_wishlist (
+  student_id text NOT NULL,
+  pdf_id text NOT NULL REFERENCES mcq_studio_pdf_mart(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'removed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (student_id, pdf_id)
+);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_pdf_storefront_settings (
+  teacher_id text PRIMARY KEY,
+  headline text NOT NULL DEFAULT '',
+  subheadline text NOT NULL DEFAULT '',
+  featured_pdf_id text,
+  accent_color text NOT NULL DEFAULT '#7C3AED',
+  show_free_shelf boolean NOT NULL DEFAULT true,
+  show_popular_shelf boolean NOT NULL DEFAULT true,
+  default_preview_pages integer NOT NULL DEFAULT 3 CHECK (default_preview_pages >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ============================================================================
+-- Self-Hosted LMS Live Classroom (MediaMTX WHIP/WHEP/LL-HLS + YouTube Fallback)
+-- Gated Batches, Enrollments, Attendance, Live Polls & Live Doubt/Chat
+-- ============================================================================
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS batch_id text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS stream_mode text NOT NULL DEFAULT 'eltnoy_live';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS access_mode text NOT NULL DEFAULT 'batch_only';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS stream_key_hash text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS stream_path text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS max_concurrent_viewers integer NOT NULL DEFAULT 60 CHECK (max_concurrent_viewers BETWEEN 1 AND 1000);
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS invite_code text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS scheduled_at timestamptz;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS allow_chat boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS allow_polls boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS recording_saved_id text;
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_sessions_batch
+  ON mcq_studio_sessions (batch_id, status, updated_at DESC)
+  WHERE batch_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS mcq_studio_lms_batches (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  teacher_name text NOT NULL DEFAULT 'Educator',
+  title text NOT NULL,
+  subject text NOT NULL DEFAULT 'General',
+  exam_category text NOT NULL DEFAULT '',
+  description text NOT NULL DEFAULT '',
+  cover_image_url text NOT NULL DEFAULT '',
+  price_paise integer NOT NULL DEFAULT 0 CHECK (price_paise >= 0),
+  validity_days integer NOT NULL DEFAULT 90 CHECK (validity_days BETWEEN 1 AND 1825),
+  max_students integer NOT NULL DEFAULT 100 CHECK (max_students BETWEEN 1 AND 5000),
+  auto_approve_free boolean NOT NULL DEFAULT true,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'draft', 'archived')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_lms_batches_teacher
+  ON mcq_studio_lms_batches (teacher_id, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_lms_enrollments (
+  id text PRIMARY KEY,
+  batch_id text NOT NULL REFERENCES mcq_studio_lms_batches(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  student_id text NOT NULL,
+  student_name text NOT NULL DEFAULT 'Student',
+  student_email text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),
+  payment_mode text NOT NULL DEFAULT 'free' CHECK (payment_mode IN ('free', 'upi_utr', 'razorpay', 'teacher_added')),
+  amount_paise integer NOT NULL DEFAULT 0 CHECK (amount_paise >= 0),
+  utr_number text,
+  expires_at timestamptz,
+  enrolled_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (batch_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_lms_enrollments_batch
+  ON mcq_studio_lms_enrollments (batch_id, status, enrolled_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_lms_enrollments_student
+  ON mcq_studio_lms_enrollments (student_id, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_attendance (
+  id text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES mcq_studio_sessions(id) ON DELETE CASCADE,
+  batch_id text,
+  student_id text NOT NULL,
+  student_name text NOT NULL DEFAULT 'Student',
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  last_ping_at timestamptz NOT NULL DEFAULT now(),
+  left_at timestamptz,
+  watch_seconds integer NOT NULL DEFAULT 0 CHECK (watch_seconds >= 0),
+  device_session_id text NOT NULL DEFAULT '',
+  UNIQUE (session_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_attendance_session
+  ON mcq_studio_live_attendance (session_id, last_ping_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_polls (
+  id text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES mcq_studio_sessions(id) ON DELETE CASCADE,
+  teacher_id text NOT NULL,
+  question_id text,
+  question_text text NOT NULL,
+  options_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+  correct_index integer CHECK (correct_index IS NULL OR (correct_index BETWEEN 0 AND 5)),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_polls_session
+  ON mcq_studio_live_polls (session_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_poll_votes (
+  poll_id text NOT NULL REFERENCES mcq_studio_live_polls(id) ON DELETE CASCADE,
+  student_id text NOT NULL,
+  student_name text NOT NULL DEFAULT 'Student',
+  selected_index integer NOT NULL CHECK (selected_index BETWEEN 0 AND 5),
+  response_ms integer NOT NULL DEFAULT 0 CHECK (response_ms >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (poll_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_live_chat (
+  id text PRIMARY KEY,
+  session_id text NOT NULL REFERENCES mcq_studio_sessions(id) ON DELETE CASCADE,
+  sender_id text NOT NULL,
+  sender_role text NOT NULL DEFAULT 'student' CHECK (sender_role IN ('teacher', 'student')),
+  sender_name text NOT NULL DEFAULT 'Student',
+  message text NOT NULL,
+  is_doubt boolean NOT NULL DEFAULT false,
+  is_pinned boolean NOT NULL DEFAULT false,
+  is_resolved boolean NOT NULL DEFAULT false,
+  is_deleted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_live_chat_session
+  ON mcq_studio_live_chat (session_id, is_deleted, created_at DESC);
+
+-- ============================================================================
+-- Live Studio Redesign: Schedule Metadata, Conflict Windows & Cancellation
+-- ============================================================================
+ALTER TABLE mcq_studio_sessions
+  DROP CONSTRAINT IF EXISTS mcq_studio_sessions_status_check;
+ALTER TABLE mcq_studio_sessions
+  ADD CONSTRAINT mcq_studio_sessions_status_check
+  CHECK (status IN ('draft', 'live', 'ended', 'cancelled'));
+
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS chapter text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS duration_minutes integer NOT NULL DEFAULT 30 CHECK (duration_minutes BETWEEN 5 AND 480);
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT 'Asia/Kolkata';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS recurring_rule text NOT NULL DEFAULT 'none';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS recording_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS attached_pdf_id text;
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_sessions_teacher_schedule
+  ON mcq_studio_sessions (teacher_id, status, scheduled_at ASC NULLS LAST, updated_at DESC);
+
+
+
+
 

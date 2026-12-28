@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, Sparkles } from 'lucide-react';
+import { acquireCameraStream, formatMediaError } from './cameraHelper';
 
 export interface TeacherCamChromaBoxProps {
   academyName: string;
   academyLogoUrl?: string;
   compact?: boolean;
+  onRequestCamera?: () => void;
 }
 
 export const TeacherCamChromaBox: React.FC<TeacherCamChromaBoxProps> = ({
   academyName,
   academyLogoUrl,
   compact = false,
+  onRequestCamera,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -36,16 +39,23 @@ export const TeacherCamChromaBox: React.FC<TeacherCamChromaBoxProps> = ({
   };
 
   const startCamera = async () => {
+    if (onRequestCamera) {
+      onRequestCamera();
+      return;
+    }
     setCamError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: 'user' },
+      const res = await acquireCameraStream({
+        width: 480,
+        height: 360,
         audio: false,
+        allowVideoOnlyFallback: true,
+        allowAudioOnlyFallback: false,
       });
-      streamRef.current = stream;
+      streamRef.current = res.stream;
       setCamActive(true);
-    } catch {
-      setCamError('Camera permission denied or unavailable.');
+    } catch (err) {
+      setCamError(formatMediaError(err));
     }
   };
 

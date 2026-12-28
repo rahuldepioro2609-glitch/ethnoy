@@ -51,6 +51,7 @@ interface DocumentEnvironment {
   INSTITUTION_DOCUMENT_REPLACEMENT_ENABLED?: string;
   INSTITUTION_DOCUMENT_MAX_VERSIONS_PER_DOCUMENT?: string;
   INSTITUTION_DOCUMENT_REVIEW_DECISION_CODES?: string;
+  [key: string]: string | undefined;
 }
 
 export interface StagedDocument<T extends SupportedMediaType = SupportedDocumentMediaType> {

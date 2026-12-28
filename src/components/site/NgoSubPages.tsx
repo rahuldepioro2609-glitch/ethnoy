@@ -16,6 +16,7 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  Download,
   Droplets,
   ExternalLink,
   Eye,
@@ -714,6 +715,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       badge: string;
       logoSrc?: string;
       image: string | null;
+      pdfUrl?: string;
       cardCls: string;
       badgeBg: string;
     }> = [
@@ -752,6 +754,26 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         image: '/assets/cert-niti-aayog.jpg',
         cardCls: 'border-rose-300 bg-rose-50/80 hover:border-rose-500',
         badgeBg: 'bg-rose-700 text-white',
+      },
+      {
+        id: 'msme-udyam',
+        code: 'MSME UDYAM',
+        subtitle: 'UDYAM-MP-20-0122570 (Micro)',
+        badge: 'MSME',
+        image: '/assets/cert-msme.jpg',
+        pdfUrl: '/assets/cert-msme.pdf',
+        cardCls: 'border-sky-300 bg-sky-50/80 hover:border-sky-500',
+        badgeBg: 'bg-[#1E3A8A] text-white',
+      },
+      {
+        id: 'e-anudaan',
+        code: 'e-ANUDAAN',
+        subtitle: 'MSJE Govt. of India · MP/00060384',
+        badge: 'MSJE',
+        image: '/assets/cert-eanudaan.jpg',
+        pdfUrl: '/assets/cert-eanudaan.pdf',
+        cardCls: 'border-indigo-300 bg-indigo-50/80 hover:border-indigo-500',
+        badgeBg: 'bg-indigo-700 text-white',
       },
       {
         id: 'eltnoy',
@@ -968,14 +990,28 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   <h3 className="text-base font-black text-[#0B2545]">{activeZoomCert.code} {activeZoomCert.subtitle}</h3>
                   <p className="text-xs font-semibold text-[#087A35]">{name}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setZoomCertId(null)}
-                  aria-label="Close certificate"
-                  className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                <div className="flex items-center gap-2">
+                  {activeZoomCert.pdfUrl && (
+                    <a
+                      href={activeZoomCert.pdfUrl}
+                      download
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-3.5 py-1.5 text-xs font-black text-white shadow-xs hover:bg-[#065F2A]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download PDF
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setZoomCertId(null)}
+                    aria-label="Close certificate"
+                    className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
               <img
                 src={activeZoomCert.image}
@@ -1553,6 +1589,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       desc: string;
       statusLabel: 'Registered' | 'Approved';
       image: string | null;
+      pdfUrl?: string;
       rowCls: string;
       badgeBg: string;
     }> = [
@@ -1570,11 +1607,23 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         id: 'legal-msme',
         badge: 'MSME',
         title: 'MSME – Udyam Registration',
-        desc: 'Registered with the Ministry of Micro, Small and Medium Enterprises (Government of India).',
+        desc: 'Registered with the Ministry of Micro, Small and Medium Enterprises, Government of India (Udyam Reg. No.: UDYAM-MP-20-0122570 · Micro Enterprise, Services).',
         statusLabel: 'Registered',
-        image: null,
+        image: '/assets/cert-msme.jpg',
+        pdfUrl: '/assets/cert-msme.pdf',
         rowCls: 'border-sky-300 bg-sky-50/75',
         badgeBg: 'bg-[#1E3A8A] text-white',
+      },
+      {
+        id: 'legal-eanudaan',
+        badge: 'MSJE',
+        title: 'e-Anudaan – Ministry of Social Justice & Empowerment',
+        desc: 'Enrolled on the e-Anudaan portal (MSJE & NIC, Government of India) · NGO ID: MP/00060384.',
+        statusLabel: 'Registered',
+        image: '/assets/cert-eanudaan.jpg',
+        pdfUrl: '/assets/cert-eanudaan.pdf',
+        rowCls: 'border-indigo-300 bg-indigo-50/75',
+        badgeBg: 'bg-indigo-700 text-white',
       },
       {
         id: 'legal-niti',
@@ -1773,14 +1822,28 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   <h3 className="text-base font-black text-[#0B2545]">{activeZoomLegal.title}</h3>
                   <p className="text-xs font-semibold text-[#087A35]">{name}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setZoomCertId(null)}
-                  aria-label="Close certificate"
-                  className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                <div className="flex items-center gap-2">
+                  {activeZoomLegal.pdfUrl && (
+                    <a
+                      href={activeZoomLegal.pdfUrl}
+                      download
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-3.5 py-1.5 text-xs font-black text-white shadow-xs hover:bg-[#065F2A]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download PDF
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setZoomCertId(null)}
+                    aria-label="Close certificate"
+                    className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
               <img
                 src={activeZoomLegal.image}

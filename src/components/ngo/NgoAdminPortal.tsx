@@ -11,6 +11,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  FileText,
   GraduationCap,
   Heart,
   HeartHandshake,
@@ -18,6 +20,7 @@ import {
   Megaphone,
   Play,
   Plus,
+  Printer,
   QrCode,
   Radio,
   RefreshCw,
@@ -29,6 +32,7 @@ import {
   Trash2,
   Users,
   Video,
+  X,
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
@@ -53,6 +57,12 @@ interface NgoOverview {
   scholarshipApplications: number;
   freeEducationApplications: number;
   jobApplications: number;
+  jobFeesPaise?: number;
+  jobFeesPaidCount?: number;
+  scholarshipFeesPaise?: number;
+  scholarshipFeesPaidCount?: number;
+  freeEducationFeesPaise?: number;
+  grandTotalFundPaise?: number;
   contactEnquiries: number;
   pendingApprovals: number;
   totalDonationsCount?: number;
@@ -69,11 +79,14 @@ interface AdminApplication {
   user_id: string;
   applicant_name: string;
   contact_email: string;
+  applicant_mobile?: string;
   program_type: 'scholarship' | 'free_education' | 'job';
   sub_category: string;
+  form_data?: Record<string, unknown> | null;
   status: string;
   review_notes: string;
   fee_paise: number;
+  utr_number?: string | null;
   created_at: string;
 }
 
@@ -271,6 +284,8 @@ type AdminNgoTab =
   | 'funding-engine'
   | 'social-manager'
   | 'e-test'
+  | 'jobs'
+  | 'scholarships'
   | 'applications'
   | 'students'
   | 'volunteers'
@@ -284,8 +299,156 @@ type AdminNgoTab =
   | 'enquiries'
   | 'actions';
 
+interface ExtractedAppDoc {
+  key: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  dataUrl: string;
+  isImage: boolean;
+}
+
+function escapeSlipHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function extractApplicationDocuments(formData: Record<string, unknown> | null | undefined): ExtractedAppDoc[] {
+  if (!formData || typeof formData !== 'object') return [];
+  const docsRaw = formData.documents;
+  if (!docsRaw || typeof docsRaw !== 'object') return [];
+  const out: ExtractedAppDoc[] = [];
+  for (const [key, val] of Object.entries(docsRaw as Record<string, unknown>)) {
+    if (!val) continue;
+    const label = key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()).trim();
+    if (typeof val === 'string' && val.trim()) {
+      const trimmed = val.trim();
+      const isImage = trimmed.startsWith('data:image/') || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(trimmed);
+      out.push({ key, label, fileName: label, mimeType: isImage ? 'image/*' : 'application/octet-stream', dataUrl: trimmed, isImage });
+    } else if (typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      const rawData = String(obj.dataBase64 || obj.dataUrl || obj.url || '').trim();
+      if (!rawData) continue;
+      const mimeType = String(obj.mimeType || 'application/octet-stream');
+      const fileName = String(obj.fileName || obj.name || label);
+      const dataUrl = rawData.startsWith('data:') || rawData.startsWith('http://') || rawData.startsWith('https://') || rawData.startsWith('/')
+        ? rawData
+        : `data:${mimeType};base64,${rawData}`;
+      const isImage = mimeType.startsWith('image/') || dataUrl.startsWith('data:image/');
+      out.push({ key, label, fileName, mimeType, dataUrl, isImage });
+    }
+  }
+  return out;
+}
+
+function openApprovalSlip(app: AdminApplication): void {
+  const fd = (app.form_data ?? {}) as Record<string, unknown>;
+  const docs = extractApplicationDocuments(fd);
+  const photoDoc = docs.find((d) => d.key.toLowerCase().includes('photo') && d.isImage);
+  const programLabel = app.program_type === 'job'
+    ? 'Job / Recruitment Application'
+    : app.program_type === 'scholarship'
+      ? 'Scholarship Application'
+      : 'Free Education / Program Application';
+  const postOrScheme = app.program_type === 'job'
+    ? String(fd.jobPost || app.sub_category || 'Job Post')
+    : app.program_type === 'scholarship'
+      ? (Array.isArray(fd.selectedClasses) ? (fd.selectedClasses as unknown[]).join(', ') : String(app.sub_category || 'Scholarship'))
+      : String(app.sub_category || fd.formTitle || 'Program');
+  const mobile = app.applicant_mobile || String(fd.mobile || '—');
+  const email = app.contact_email || String(fd.email || '—');
+  const fatherName = String(fd.fatherName || '—');
+  const motherName = String(fd.motherName || '—');
+  const dob = String(fd.dateOfBirth || '—');
+  const gender = String(fd.gender || '—');
+  const category = String(fd.category || '—');
+  const address = [fd.address, fd.block, fd.city, fd.district, fd.state, fd.pinCode]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean)
+    .join(', ') || '—';
+  const paymentRef = String(fd.razorpayPaymentId || app.utr_number || fd.paymentRef || '—');
+  const gateway = String(fd.paymentGateway || fd.paymentMethod || (paymentRef.startsWith('pay_') ? 'Razorpay' : 'UPI / Portal')).toUpperCase();
+  const feeText = app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free / ₹0';
+  const submittedDate = new Date(app.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const issuedDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Approval Slip - ${escapeSlipHtml(app.application_code)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 24px; background: #f8fafc; color: #0f172a; }
+    .slip { max-width: 780px; margin: 0 auto; background: #fff; border: 2px solid #087A35; border-radius: 14px; overflow: hidden; box-shadow: 0 8px 28px rgba(15,23,42,.08); }
+    .hdr { background: linear-gradient(90deg, #004B35, #087A35); color: #fff; padding: 20px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .hdr h1 { margin: 0; font-size: 20px; }
+    .hdr p { margin: 4px 0 0; font-size: 12px; opacity: .9; }
+    .badge { background: #dcfce7; color: #166534; font-weight: 800; padding: 6px 14px; border-radius: 999px; font-size: 12px; letter-spacing: .06em; }
+    .body { padding: 22px 24px; }
+    .top-grid { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 18px; }
+    .photo { width: 108px; height: 126px; border: 1px solid #cbd5e1; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    td { padding: 8px 10px; border: 1px solid #e2e8f0; vertical-align: top; }
+    td.lbl { width: 32%; background: #f8fafc; font-weight: 700; color: #334155; }
+    .note { margin-top: 16px; padding: 12px 14px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: 12px; color: #166534; }
+    .ftr { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 12px; }
+    .actions { max-width: 780px; margin: 14px auto 0; text-align: right; }
+    .btn { background: #087A35; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    @media print { body { background: #fff; padding: 0; } .actions { display: none; } .slip { box-shadow: none; } }
+  </style>
+</head>
+<body>
+  <div class="slip">
+    <div class="hdr">
+      <div>
+        <h1>OFFICIAL APPLICATION APPROVAL SLIP</h1>
+        <p>${escapeSlipHtml(programLabel)} · Reference: <strong>${escapeSlipHtml(app.application_code)}</strong></p>
+      </div>
+      <span class="badge">APPROVED</span>
+    </div>
+    <div class="body">
+      <div class="top-grid">
+        <table>
+          <tr><td class="lbl">Reference / Application Code</td><td><strong>${escapeSlipHtml(app.application_code)}</strong></td></tr>
+          <tr><td class="lbl">Applied For (Post / Scheme)</td><td><strong>${escapeSlipHtml(postOrScheme)}</strong></td></tr>
+          <tr><td class="lbl">Applicant Full Name</td><td><strong>${escapeSlipHtml(app.applicant_name)}</strong></td></tr>
+          <tr><td class="lbl">Father's / Mother's Name</td><td>${escapeSlipHtml(fatherName)} / ${escapeSlipHtml(motherName)}</td></tr>
+          <tr><td class="lbl">DOB / Gender / Category</td><td>${escapeSlipHtml(dob)} · ${escapeSlipHtml(gender)} · ${escapeSlipHtml(category)}</td></tr>
+          <tr><td class="lbl">Mobile / Email</td><td>${escapeSlipHtml(mobile)} · ${escapeSlipHtml(email)}</td></tr>
+          <tr><td class="lbl">Address</td><td>${escapeSlipHtml(address)}</td></tr>
+          <tr><td class="lbl">Fee Paid</td><td><strong>${escapeSlipHtml(feeText)}</strong></td></tr>
+          <tr><td class="lbl">Payment Gateway / Reference</td><td>${escapeSlipHtml(gateway)} · ${escapeSlipHtml(paymentRef)}</td></tr>
+          <tr><td class="lbl">Submitted Date / Approval Slip Date</td><td>${escapeSlipHtml(submittedDate)} / ${escapeSlipHtml(issuedDate)}</td></tr>
+        </table>
+        ${photoDoc ? `<img class="photo" src="${escapeSlipHtml(photoDoc.dataUrl)}" alt="Applicant Photo" />` : ''}
+      </div>
+      ${app.review_notes ? `<div class="note"><strong>Admin Review Note:</strong> ${escapeSlipHtml(app.review_notes)}</div>` : ''}
+      <div class="ftr">
+        <span>Digitally verified approval slip generated from NGO ERP Dashboard.</span>
+        <span>Status: <strong>APPROVED</strong></span>
+      </div>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+</body>
+</html>`;
+  const win = window.open('', '_blank', 'width=860,height=780');
+  if (win) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }
+}
+
 export const NgoAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminNgoTab>('overview');
+  const [selectedAppForReview, setSelectedAppForReview] = useState<AdminApplication | null>(null);
   const [liveMeets, setLiveMeets] = useState<AdminLiveMeeting[]>([]);
   const [campaigns, setCampaigns] = useState<AdminCampaign[]>([]);
   const [campaignSaving, setCampaignSaving] = useState(false);
@@ -507,7 +670,9 @@ export const NgoAdminPortal: React.FC = () => {
         body: JSON.stringify({ status }),
       });
       setDonations((prev) => {
-        const next = prev.map((d) => (d.id === donationId ? { ...d, ...res.donation } : d));
+        const next = status === 'rejected'
+          ? prev.filter((d) => d.id !== donationId)
+          : prev.map((d) => (d.id === donationId ? { ...d, ...res.donation } : d));
         setTotalVerifiedDonationPaise(
           next.filter((d) => d.status === 'verified').reduce((sum, d) => sum + Number(d.amount_paise || 0), 0),
         );
@@ -648,7 +813,10 @@ export const NgoAdminPortal: React.FC = () => {
         method: 'PATCH',
         body: JSON.stringify({ status, reviewNotes: reviewNotes[id] ?? '' }),
       });
-      setNotice(`Application marked as ${status.replace(/_/g, ' ')}.`);
+      if (status === 'rejected') {
+        setSelectedAppForReview((prev) => (prev?.id === id ? null : prev));
+      }
+      setNotice(status === 'rejected' ? 'Application rejected and removed from active list.' : `Application marked as ${status.replace(/_/g, ' ')}.`);
       await loadAll();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update application status.');
@@ -893,6 +1061,19 @@ export const NgoAdminPortal: React.FC = () => {
     }
   };
 
+  const jobApplicationsList = applications.filter((a) => a.program_type === 'job');
+  const totalJobFeePaise = jobApplicationsList.reduce((sum, a) => sum + Number(a.fee_paise || 0), 0);
+  const scholarshipApplicationsList = applications.filter((a) => a.program_type === 'scholarship');
+  const totalScholarshipFeePaise = scholarshipApplicationsList.reduce((sum, a) => sum + Number(a.fee_paise || 0), 0);
+  const freeEduFeePaise = applications
+    .filter((a) => a.program_type === 'free_education')
+    .reduce((sum, a) => sum + Number(a.fee_paise || 0), 0);
+
+  const overviewJobFeesPaise = overview?.jobFeesPaise ?? totalJobFeePaise;
+  const overviewScholarshipFeesPaise = overview?.scholarshipFeesPaise ?? totalScholarshipFeePaise;
+  const overviewDonationsPaise = overview?.totalDonationsPaise ?? totalVerifiedDonationPaise;
+  const overviewGrandTotalFundPaise = overview?.grandTotalFundPaise ?? (overviewJobFeesPaise + overviewScholarshipFeesPaise + freeEduFeePaise + overviewDonationsPaise);
+
   const filteredApps = programFilter === 'all'
     ? applications
     : applications.filter((a) => a.program_type === programFilter);
@@ -951,7 +1132,9 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'funding-engine', label: 'Funding Engine & CSR', icon: QrCode },
           { id: 'social-manager', label: 'Social Media Manager', icon: Megaphone },
           { id: 'e-test', label: 'E-Test Portal', icon: GraduationCap },
-          { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
+          { id: 'jobs', label: `Job Applications (${jobApplicationsList.length})`, icon: Briefcase },
+          { id: 'scholarships', label: `Scholarship (${scholarshipApplicationsList.length})`, icon: GraduationCap },
+          { id: 'applications', label: `All Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
           { id: 'staff', label: `Staff (${staffMembers.length})`, icon: Briefcase },
@@ -982,27 +1165,269 @@ export const NgoAdminPortal: React.FC = () => {
 
       {/* OVERVIEW */}
       {activeTab === 'overview' && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { label: 'Approved Students', value: overview?.totalStudents ?? students.length, tone: 'text-[#102B55]' },
-            { label: 'Approved Volunteers', value: overview?.totalVolunteers ?? volunteers.length, tone: 'text-[#087A35]' },
-            { label: 'Approved Partnerships', value: partnerships.length, tone: 'text-[#1D4ED8]' },
-            { label: 'Pending Approvals', value: overview?.pendingApprovals ?? 0, tone: 'text-amber-700' },
-            { label: 'Verified Donations', value: formatInrFromPaise(overview?.totalDonationsPaise ?? totalVerifiedDonationPaise), tone: 'text-[#087A35]' },
-            { label: 'Total Donations', value: `${overview?.verifiedDonationsCount ?? 0} / ${overview?.totalDonationsCount ?? donations.length}`, tone: 'text-[#FF8A00]' },
-            { label: 'Scholarship Applications', value: overview?.scholarshipApplications ?? 0, tone: 'text-[#5B21B6]' },
-            { label: 'Free Education Apps', value: overview?.freeEducationApplications ?? 0, tone: 'text-emerald-700' },
-            { label: 'Job Applications', value: overview?.jobApplications ?? 0, tone: 'text-sky-700' },
-            { label: 'Team Members', value: overview?.teamMembersCount ?? teamMembers.length, tone: 'text-[#102B55]' },
-            { label: 'Success Stories', value: overview?.storiesCount ?? stories.length, tone: 'text-emerald-700' },
-            { label: 'Latest Updates', value: overview?.updatesCount ?? updates.length, tone: 'text-amber-700' },
-            { label: 'Contact Enquiries', value: overview?.contactEnquiries ?? 0, tone: 'text-sky-700' },
-          ].map((card) => (
-            <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-              <p className="text-xs font-bold text-slate-500">{card.label}</p>
-              <p className={`mt-2 text-2xl font-black ${card.tone}`}>{card.value}</p>
+        <div className="space-y-5">
+          {/* Fund Breakdown Summary: Job + Scholarship + Donations -> Grand Total */}
+          <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-extrabold text-[#102B55]">Total Fund &amp; Fee Collection Breakdown</h3>
+                <p className="text-xs text-slate-500">Separate category-wise collections for Job Fees, Scholarship Fees, and Verified Donations with combined Grand Total.</p>
+              </div>
             </div>
-          ))}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('jobs')}
+                className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 text-left transition hover:border-sky-300 hover:bg-sky-50"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wide text-sky-700">Job Application Fund</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-[#102B55]">{formatInrFromPaise(overviewJobFeesPaise)}</p>
+                <p className="mt-1 text-[11px] font-semibold text-sky-700">
+                  {overview?.jobFeesPaidCount ?? jobApplicationsList.filter((a) => a.fee_paise > 0).length} paid · {overview?.jobApplications ?? jobApplicationsList.length} applications
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('scholarships')}
+                className="rounded-xl border border-violet-200 bg-violet-50/70 p-4 text-left transition hover:border-violet-300 hover:bg-violet-50"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wide text-violet-700">Scholarship Fund</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-[#5B21B6]">{formatInrFromPaise(overviewScholarshipFeesPaise)}</p>
+                <p className="mt-1 text-[11px] font-semibold text-violet-700">
+                  {overview?.scholarshipFeesPaidCount ?? scholarshipApplicationsList.filter((a) => a.fee_paise > 0).length} paid · {overview?.scholarshipApplications ?? scholarshipApplicationsList.length} applications
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('donations')}
+                className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Verified Donations Fund</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-[#087A35]">{formatInrFromPaise(overviewDonationsPaise)}</p>
+                <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                  {overview?.verifiedDonationsCount ?? donations.filter((d) => d.status === 'verified').length} verified / {overview?.totalDonationsCount ?? donations.length} total
+                </p>
+              </button>
+              <div className="rounded-xl border border-[#087A35] bg-gradient-to-br from-[#004B35] to-[#087A35] p-4 text-white shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-100">Grand Total Fund</p>
+                <p className="mt-1.5 font-mono text-2xl font-black text-white">{formatInrFromPaise(overviewGrandTotalFundPaise)}</p>
+                <p className="mt-1 text-[11px] font-semibold text-emerald-100">Job + Scholarship + Donations</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { label: 'Approved Students', value: overview?.totalStudents ?? students.length, tone: 'text-[#102B55]' },
+              { label: 'Approved Volunteers', value: overview?.totalVolunteers ?? volunteers.length, tone: 'text-[#087A35]' },
+              { label: 'Approved Partnerships', value: partnerships.length, tone: 'text-[#1D4ED8]' },
+              { label: 'Pending Approvals', value: overview?.pendingApprovals ?? 0, tone: 'text-amber-700' },
+              { label: 'Scholarship Applications', value: overview?.scholarshipApplications ?? scholarshipApplicationsList.length, tone: 'text-[#5B21B6]' },
+              { label: 'Free Education Apps', value: overview?.freeEducationApplications ?? 0, tone: 'text-emerald-700' },
+              { label: 'Job Applications', value: overview?.jobApplications ?? jobApplicationsList.length, tone: 'text-sky-700' },
+              { label: 'Team Members', value: overview?.teamMembersCount ?? teamMembers.length, tone: 'text-[#102B55]' },
+              { label: 'Success Stories', value: overview?.storiesCount ?? stories.length, tone: 'text-emerald-700' },
+              { label: 'Latest Updates', value: overview?.updatesCount ?? updates.length, tone: 'text-amber-700' },
+              { label: 'Contact Enquiries', value: overview?.contactEnquiries ?? 0, tone: 'text-sky-700' },
+            ].map((card) => (
+              <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <p className="text-xs font-bold text-slate-500">{card.label}</p>
+                <p className={`mt-2 text-2xl font-black ${card.tone}`}>{card.value}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* JOB APPLICATIONS */}
+      {activeTab === 'jobs' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#102B55]">Job Applications &amp; Fee Ledger</h3>
+              <p className="text-xs text-slate-500">Compact list of active recruitment applications. Approved records are locked with printable Approval Slip.</p>
+            </div>
+            <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-right">
+              <p className="text-[10px] font-bold uppercase text-sky-700">Total Job Fee Collected</p>
+              <p className="font-mono text-lg font-black text-[#102B55]">{formatInrFromPaise(totalJobFeePaise)}</p>
+            </div>
+          </div>
+          {jobApplicationsList.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No active job applications.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Ref Code</th>
+                    <th className="px-3 py-2.5">Applicant</th>
+                    <th className="px-3 py-2.5">Post &amp; Category</th>
+                    <th className="px-3 py-2.5">Fee / Payment</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {jobApplicationsList.map((app) => {
+                    const fd = (app.form_data ?? {}) as Record<string, unknown>;
+                    const jobPost = String(fd.jobPost || app.sub_category || 'Job Application');
+                    const category = String(fd.category || '');
+                    const mobile = app.applicant_mobile || String(fd.mobile || '');
+                    const paymentRef = String(fd.razorpayPaymentId || app.utr_number || '');
+                    const isApproved = app.status === 'approved';
+                    return (
+                      <tr key={app.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-mono font-bold text-[#102B55]">
+                          {app.application_code}
+                          <p className="text-[10px] font-normal text-slate-400">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-bold text-slate-900">{app.applicant_name}</p>
+                          <p className="text-[11px] text-slate-500">{[mobile, app.contact_email].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700">
+                          <span className="font-semibold">{jobPost}</span>
+                          {category && <span className="ml-1 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">{category}</span>}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono">
+                          <span className="font-black text-[#087A35]">{app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}</span>
+                          {paymentRef && <p className="max-w-[160px] truncate text-[10px] text-slate-500" title={paymentRef}>{paymentRef}</p>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {app.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppForReview(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <Eye className="h-3 w-3" /> Form
+                            </button>
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalSlip(app)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Printer className="h-3 w-3" /> Slip
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Review</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06622A]">Approve</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SCHOLARSHIP APPLICATIONS */}
+      {activeTab === 'scholarships' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#5B21B6]">Scholarship Applications &amp; Fee Ledger</h3>
+              <p className="text-xs text-slate-500">Compact list of active scholarship applications. Approved records are locked with printable Approval Slip.</p>
+            </div>
+            <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-2 text-right">
+              <p className="text-[10px] font-bold uppercase text-violet-700">Total Scholarship Fee</p>
+              <p className="font-mono text-lg font-black text-[#5B21B6]">{formatInrFromPaise(totalScholarshipFeePaise)}</p>
+            </div>
+          </div>
+          {scholarshipApplicationsList.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No active scholarship applications.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Ref Code</th>
+                    <th className="px-3 py-2.5">Student</th>
+                    <th className="px-3 py-2.5">Class / Scheme</th>
+                    <th className="px-3 py-2.5">Fee / Payment</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {scholarshipApplicationsList.map((app) => {
+                    const fd = (app.form_data ?? {}) as Record<string, unknown>;
+                    const scheme = Array.isArray(fd.selectedClasses)
+                      ? (fd.selectedClasses as unknown[]).join(', ')
+                      : String(app.sub_category || 'Scholarship');
+                    const mobile = app.applicant_mobile || String(fd.mobile || '');
+                    const paymentRef = String(fd.razorpayPaymentId || app.utr_number || fd.paymentRef || '');
+                    const isApproved = app.status === 'approved';
+                    return (
+                      <tr key={app.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-mono font-bold text-[#5B21B6]">
+                          {app.application_code}
+                          <p className="text-[10px] font-normal text-slate-400">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-bold text-slate-900">{app.applicant_name}</p>
+                          <p className="text-[11px] text-slate-500">{[mobile, app.contact_email].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700 font-semibold">{scheme}</td>
+                        <td className="px-3 py-2.5 font-mono">
+                          <span className="font-black text-[#087A35]">{app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}</span>
+                          {paymentRef && <p className="max-w-[160px] truncate text-[10px] text-slate-500" title={paymentRef}>{paymentRef}</p>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {app.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppForReview(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <Eye className="h-3 w-3" /> Form
+                            </button>
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalSlip(app)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Printer className="h-3 w-3" /> Slip
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Review</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06622A]">Approve</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -1023,32 +1448,79 @@ export const NgoAdminPortal: React.FC = () => {
             </select>
           </div>
           {filteredApps.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No applications found.</p>
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No active applications found.</p>
           ) : (
-            <div className="space-y-3">
-              {filteredApps.map((app) => (
-                <article key={app.id} className="rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold uppercase text-[#5B21B6]">{app.program_type.replace(/_/g, ' ')} · {app.application_code}</p>
-                      <h4 className="text-sm font-extrabold text-[#1E1B4B]">{app.applicant_name}</h4>
-                      <p className="text-xs text-slate-500">{app.contact_email || 'No email'} · {new Date(app.created_at).toLocaleDateString('en-IN')}</p>
-                    </div>
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize text-slate-700">{app.status.replace(/_/g, ' ')}</span>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <input
-                      value={reviewNotes[app.id] ?? app.review_notes ?? ''}
-                      onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                      placeholder="Optional review note…"
-                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                    />
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
-                  </div>
-                </article>
-              ))}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Ref Code</th>
+                    <th className="px-3 py-2.5">Program</th>
+                    <th className="px-3 py-2.5">Applicant</th>
+                    <th className="px-3 py-2.5">Fee</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredApps.map((app) => {
+                    const isApproved = app.status === 'approved';
+                    return (
+                      <tr key={app.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-mono font-bold text-[#102B55]">
+                          {app.application_code}
+                          <p className="text-[10px] font-normal text-slate-400">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#5B21B6]">
+                            {app.program_type.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-bold text-slate-900">{app.applicant_name}</p>
+                          <p className="text-[11px] text-slate-500">{[app.applicant_mobile, app.contact_email].filter(Boolean).join(' · ') || '—'}</p>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono font-black text-[#087A35]">
+                          {app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            isApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {app.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppForReview(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <Eye className="h-3 w-3" /> Form
+                            </button>
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalSlip(app)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Printer className="h-3 w-3" /> Slip
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Review</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06622A]">Approve</button>
+                                <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -2578,6 +3050,163 @@ export const NgoAdminPortal: React.FC = () => {
       {activeTab === 'funding-engine' && <NgoFundingEngineTab />}
       {activeTab === 'social-manager' && <NgoSocialManagerTab />}
       {activeTab === 'e-test' && <NgoETestAdminTab />}
+
+      {/* FULL APPLICATION FORM & DOCUMENTS REVIEW MODAL */}
+      {selectedAppForReview && (() => {
+        const app = applications.find((a) => a.id === selectedAppForReview.id) ?? selectedAppForReview;
+        const fd = (app.form_data ?? {}) as Record<string, unknown>;
+        const docs = extractApplicationDocuments(fd);
+        const skipKeys = new Set(['documents', 'feeSplit', 'submissionMode', 'formId', 'feeRupees']);
+        const detailEntries = Object.entries(fd)
+          .filter(([k, v]) => !skipKeys.has(k) && v !== null && v !== undefined && String(v).trim() !== '' && !(typeof v === 'object' && !Array.isArray(v)))
+          .map(([k, v]) => ({
+            key: k,
+            label: k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()).trim(),
+            value: Array.isArray(v) ? v.join(', ') : String(v),
+          }));
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+            <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#004B35] to-[#087A35] px-5 py-4 text-white">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+                    {app.program_type.replace(/_/g, ' ')} Application · {app.application_code}
+                  </p>
+                  <h3 className="text-lg font-black">{app.applicant_name}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAppForReview(null)}
+                  className="rounded-lg bg-white/15 p-1.5 text-white hover:bg-white/25"
+                  aria-label="Close review modal"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-5 overflow-y-auto p-5">
+                {/* Quick Status & Fee Strip */}
+                <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-4">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Status</p>
+                    <p className="mt-0.5 text-xs font-extrabold capitalize text-[#102B55]">{app.status.replace(/_/g, ' ')}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Fee Paid</p>
+                    <p className="mt-0.5 font-mono text-xs font-extrabold text-[#087A35]">{app.fee_paise > 0 ? formatInrFromPaise(app.fee_paise) : 'Free'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Payment / UTR ID</p>
+                    <p className="mt-0.5 truncate font-mono text-xs font-bold text-slate-700" title={String(fd.razorpayPaymentId || app.utr_number || '—')}>
+                      {String(fd.razorpayPaymentId || app.utr_number || '—')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Submitted On</p>
+                    <p className="mt-0.5 text-xs font-bold text-slate-700">{new Date(app.created_at).toLocaleDateString('en-IN')}</p>
+                  </div>
+                </div>
+
+                {/* Full Submitted Form Fields */}
+                <div>
+                  <h4 className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#102B55]">
+                    <FileText className="h-4 w-4 text-[#087A35]" /> Complete Application Details
+                  </h4>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Applicant Name</p>
+                      <p className="text-xs font-bold text-slate-900">{app.applicant_name || '—'}</p>
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Mobile / Email</p>
+                      <p className="text-xs font-bold text-slate-900">{[app.applicant_mobile || String(fd.mobile || ''), app.contact_email || String(fd.email || '')].filter(Boolean).join(' · ') || '—'}</p>
+                    </div>
+                    {detailEntries.map((item) => (
+                      <div key={item.key} className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
+                        <p className="text-[10px] font-bold uppercase text-slate-500">{item.label}</p>
+                        <p className="break-words text-xs font-semibold text-slate-800">{item.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Uploaded Documents & Photos */}
+                <div>
+                  <h4 className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#102B55]">
+                    <Download className="h-4 w-4 text-[#087A35]" /> Uploaded Documents ({docs.length})
+                  </h4>
+                  {docs.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                      No uploaded documents attached with this application.
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {docs.map((doc) => (
+                        <div key={doc.key} className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-extrabold text-[#102B55]">{doc.label}</p>
+                              <p className="max-w-[200px] truncate text-[11px] text-slate-500">{doc.fileName}</p>
+                            </div>
+                            <a
+                              href={doc.dataUrl}
+                              download={doc.fileName}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <Download className="h-3 w-3" /> Download
+                            </a>
+                          </div>
+                          {doc.isImage && (
+                            <img
+                              src={doc.dataUrl}
+                              alt={doc.label}
+                              className="mt-2.5 max-h-48 w-full rounded-lg border border-slate-100 bg-slate-50 object-contain"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Modal Action Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+                {app.status === 'approved' ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approved &amp; Locked
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openApprovalSlip(app)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#087A35] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]"
+                    >
+                      <Printer className="h-3.5 w-3.5" /> Print / Download Approval Slip
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      value={reviewNotes[app.id] ?? app.review_notes ?? ''}
+                      onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                      placeholder="Optional review note…"
+                      className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
+                      <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 };

@@ -684,7 +684,6 @@ export const NgoSiteTemplate: React.FC<{
         { label: 'Free Form Utility Tools', icon: Wrench, iconColor: 'text-[#087A35]', page: 'utility-tools', highlight: true },
         { label: 'All Forms & Charts Hub', icon: BarChart3, iconColor: 'text-[#087A35]', page: 'apply-hub' },
         { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'downloads' },
-        { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', page: 'member-portal' },
         { label: 'Notices', icon: Megaphone, iconColor: 'text-[#1E3A8A]', page: 'notices' },
       ],
     },

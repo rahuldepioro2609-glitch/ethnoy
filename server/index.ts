@@ -108,6 +108,7 @@ import { createNgoSocialManagerRouter } from './ngoSocialManager.js';
 import { createNgoETestRouter } from './ngoETest.js';
 import { createNgoAiMentorRouter } from './ngoAiMentor.js';
 import { createNgoRevenueAdsRouter } from './ngoRevenueAds.js';
+import { createBalaTalentRouter } from './balatalent/router.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -118,6 +119,7 @@ import {
   issueSubmissionCapability,
   setInstitutionSubmissionCookie,
 } from './institutionSubmission.js';
+import { evaluateMediaMtxAuthRequest } from './mcqLiveLms.js';
 
 export const app = express();
 const sessionSeconds = Math.floor(SESSION_TTL_MS / 1000);
@@ -131,16 +133,39 @@ export const surfaceGate = createSurfaceGate({
   onReject: (reason) => surfaceRejectionLog.record(reason),
 });
 app.set('trust proxy', false);
+
+// Internal-only MediaMTX HTTP auth callback (Docker internal network / loopback peers only).
+app.post('/api/internal/mediamtx/auth', express.json({ limit: '16kb' }), (request, response) => {
+  const rawIp = String(request.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
+  const isInternalPeer =
+    rawIp === '127.0.0.1' ||
+    rawIp === '::1' ||
+    rawIp.startsWith('10.') ||
+    rawIp.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(rawIp);
+  if (!isInternalPeer) {
+    response.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  const result = evaluateMediaMtxAuthRequest((request.body ?? {}) as Record<string, unknown>);
+  if (!result.allowed) {
+    response.status(401).json({ error: result.reason });
+    return;
+  }
+  response.status(200).json({ ok: true });
+});
+
 app.use(surfaceGate.identify);
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       styleSrc: ["'self'", "'unsafe-inline'"],
       styleSrcAttr: ["'unsafe-inline'"],
-      scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com', 'https://checkout.razorpay.com'],
-      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', `https://${['www', 'youtube', 'com'].join('.')}`, `https://${['www', 'youtube-nocookie', 'com'].join('.')}`],
-      connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://lumberjack.razorpay.com'],
-      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://cdn.razorpay.com', 'https://*.razorpay.com', `https://${['i', 'ytimg', 'com'].join('.')}`],
+      scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com'],
+      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://drive.google.com', 'https://docs.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com', `https://${['www', 'youtube', 'com'].join('.')}`, `https://${['www', 'youtube-nocookie', 'com'].join('.')}`],
+      connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://lumberjack.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://cdn.razorpay.com', 'https://*.razorpay.com', 'https://quge5.com', 'https://*.quge5.com', 'https://5gvci.com', 'https://*.5gvci.com', `https://${['i', 'ytimg', 'com'].join('.')}`],
+      workerSrc: ["'self'", 'blob:', 'https://5gvci.com', 'https://*.5gvci.com', 'https://quge5.com', 'https://*.quge5.com'],
       mediaSrc: ["'self'", 'blob:', 'data:'],
     },
   },
@@ -156,7 +181,7 @@ const defaultJsonParser = express.json({
     }
   },
 });
-const largeUploadJsonParser = express.json({ limit: '10mb' });
+const largeUploadJsonParser = express.json({ limit: '15mb' });
 const LARGE_JSON_POST_PATH_RES = [
   /^\/api\/public\/(?:sites\/[a-z0-9-]+\/)?otr-register\/?$/i,
   /^\/api\/public\/sites\/[a-z0-9-]+\/apply-form\/?$/i,
@@ -4422,6 +4447,7 @@ app.use('/api', createNgoSocialManagerRouter());
 app.use('/api', createNgoETestRouter());
 app.use('/api', createNgoAiMentorRouter());
 app.use('/api', createNgoRevenueAdsRouter());
+app.use('/api', createBalaTalentRouter());
 const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
 
 function escapeHtmlMeta(value: string): string {

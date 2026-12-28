@@ -4,9 +4,11 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   Bell,
   BellRing,
   BookOpen,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,7 +29,9 @@ import {
   Folder,
   FolderPlus,
   Globe,
+  GraduationCap,
   HardDrive,
+  HelpCircle,
   History,
   ShoppingBag,
   IndianRupee,
@@ -40,7 +44,10 @@ import {
   LogOut,
   Mail,
   Maximize2,
+  Menu,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Phone,
   Play,
@@ -48,6 +55,7 @@ import {
   Radio,
   RefreshCw,
   RotateCcw,
+  Settings,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -76,6 +84,7 @@ import {
   MCQ_STUDENT_FREE_TESTS,
   MCQ_STUDENT_MONTHLY_PASS_INR,
   MCQ_THEMES,
+  type LiveStudioSessionItem,
   type McqBankQuestionItem,
   type McqChannelProfile,
   type McqLeaderboardEntry,
@@ -129,7 +138,14 @@ import {
   saveMcqBinItems,
   type McqBinItem,
 } from './McqBinWorkspace';
-import { TeacherCamChromaBox } from './TeacherCamChromaBox';
+import { McqTeachingStudioView } from './McqTeachingStudioView';
+import { LiveStudioDashboard } from './LiveStudioDashboard';
+import { ScheduleClassModal, type LiveStudioBatchOption } from './ScheduleClassModal';
+import { PreLiveSetupModal } from './PreLiveSetupModal';
+import { McqLiveLmsWorkspace } from './McqLiveLmsWorkspace';
+import { McqLiveStudentClassroom } from './McqLiveStudentClassroom';
+import { StudentDashboardView } from './StudentDashboardView';
+import { acquireCameraStream, formatMediaError } from './cameraHelper';
 import type { McqMartFolderItem, McqQuestionReportItem } from './types';
 import type { ParsedBankQuestion } from './mcqFormats';
 
@@ -147,6 +163,9 @@ type StudioTab =
   | 'auth'
   | 'explore'
   | 'studio'
+  | 'live-lms'
+  | 'live-classroom'
+  | 'student-dashboard'
   | 'converter'
   | 'mcq-question-bank'
   | 'question-bank'
@@ -385,6 +404,36 @@ const McqCastLogo: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   </div>
 );
 
+const VALID_STUDIO_TABS = new Set<StudioTab>([
+  'dashboard',
+  'auth',
+  'explore',
+  'studio',
+  'live-lms',
+  'live-classroom',
+  'student-dashboard',
+  'converter',
+  'mcq-question-bank',
+  'question-bank',
+  'create-mcq-ai',
+  'test-list',
+  'mcq-mart',
+  'mcq-universe-mela',
+  'private-test-history',
+  'mcq-bin',
+  'pdf-mart',
+  'exam-analytics',
+  'mock-tests',
+  'pyq',
+  'recordings',
+  'my-channel',
+  'channel-view',
+  'viewer',
+  'test',
+  'earnings',
+  'recharge',
+]);
+
 export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   initialChannelHandle,
   initialBankSlug,
@@ -393,9 +442,80 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   onNavigate,
   loggedInUser,
 }) => {
-  const [tab, setTab] = useState<StudioTab>(
-    initialBankSlug ? 'explore' : initialChannelHandle ? 'channel-view' : 'explore',
+  const [tab, setTabRaw] = useState<StudioTab>(() => {
+    if (initialBankSlug) return 'explore';
+    if (initialChannelHandle) return 'channel-view';
+    const urlTab = new URLSearchParams(window.location.search).get('tab') as StudioTab | null;
+    if (urlTab && VALID_STUDIO_TABS.has(urlTab)) return urlTab;
+    return 'explore';
+  });
+  const tabRef = useRef<StudioTab>(tab);
+  tabRef.current = tab;
+
+  const setTab = useCallback(
+    (
+      next: StudioTab | ((prev: StudioTab) => StudioTab),
+      opts?: { replace?: boolean; skipHistory?: boolean },
+    ) => {
+      const resolved = typeof next === 'function' ? next(tabRef.current) : next;
+      const changed = resolved !== tabRef.current;
+      tabRef.current = resolved;
+      setTabRaw(resolved);
+
+      if (opts?.skipHistory || !changed) return;
+
+      const url = new URL(window.location.href);
+      if (resolved !== 'channel-view' && url.pathname !== '/mcq-studio') {
+        url.pathname = '/mcq-studio';
+      }
+      if (resolved === 'explore' || resolved === 'channel-view') {
+        url.searchParams.delete('tab');
+        url.searchParams.delete('lmsTab');
+      } else {
+        url.searchParams.set('tab', resolved);
+        if (resolved !== 'live-lms') url.searchParams.delete('lmsTab');
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      const nextState = { ...(window.history.state || {}), mcqStudioTab: resolved };
+      if (opts?.replace) {
+        window.history.replaceState(nextState, '', nextUrl);
+      } else {
+        window.history.pushState(nextState, '', nextUrl);
+      }
+    },
+    [],
   );
+
+  // Keep browser Back/Forward inside MCQCast tabs instead of exiting to home page
+  useEffect(() => {
+    if (!window.history.state?.mcqStudioTab) {
+      window.history.replaceState(
+        { ...(window.history.state || {}), mcqStudioTab: tabRef.current },
+        '',
+        window.location.href,
+      );
+    }
+    const handlePopState = (ev: PopStateEvent) => {
+      const path = window.location.pathname;
+      if (!/^\/mcq-studio(?:\/|$)/i.test(path)) return;
+      const stateTab = ev.state?.mcqStudioTab as StudioTab | undefined;
+      const queryTab = new URLSearchParams(window.location.search).get('tab') as StudioTab | null;
+      let targetTab: StudioTab = 'explore';
+      if (stateTab && VALID_STUDIO_TABS.has(stateTab)) {
+        targetTab = stateTab;
+      } else if (queryTab && VALID_STUDIO_TABS.has(queryTab)) {
+        targetTab = queryTab;
+      } else if (/^\/mcq-studio\/channel\/([a-z0-9-]+)\/?$/i.test(path)) {
+        targetTab = 'channel-view';
+      }
+      if (targetTab !== tabRef.current) {
+        tabRef.current = targetTab;
+        setTabRaw(targetTab);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
   const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'student'>('login');
@@ -448,13 +568,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const isAnySignedIn = Boolean(isSignedIn || studentAccount);
   const activeUserName = teacherAccount?.fullName || loggedInUser?.name || '';
 
-  const openTeacherAuth = useCallback((mode: 'login' | 'register' = 'login') => {
-    setAuthMode(mode);
-    setTab('auth');
-    if (window.location.pathname !== '/mcq-studio') {
-      window.history.pushState({}, '', '/mcq-studio');
-    }
-  }, []);
+  const openTeacherAuth = useCallback(
+    (mode: 'login' | 'register' = 'login') => {
+      setAuthMode(mode);
+      setTab('auth');
+    },
+    [setTab],
+  );
 
   const [sessions, setSessions] = useState<McqSessionSummary[]>([]);
   const [testSeriesList, setTestSeriesList] = useState<McqTestSeriesSummary[]>([]);
@@ -476,7 +596,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [viewedChannelMcqMart, setViewedChannelMcqMart] = useState<McqMartBankItem[]>([]);
   const [viewedChannelPdfMart, setViewedChannelPdfMart] = useState<McqPdfMartItem[]>([]);
   const [viewedChannelMartFolders, setViewedChannelMartFolders] = useState<McqMartFolderItem[]>([]);
-  const [channelSubTab, setChannelSubTab] = useState<'overview' | 'mcq-mart' | 'pdf-mart'>('overview');
+  const [channelSubTab, setChannelSubTab] = useState<'overview' | 'mcq-mart' | 'pdf-mart' | 'live-lms'>('overview');
   const [channelLoading, setChannelLoading] = useState(false);
 
   // Teacher Custom Taxonomy (Auto-Saved Courses & Subjects) & Live MCQ Mart Nested Folders
@@ -649,6 +769,31 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [qbQuestions, setQbQuestions] = useState<McqBankQuestionItem[]>([]);
   const [qbQuestionReports, setQbQuestionReports] = useState<McqQuestionReportItem[]>([]);
   const [sidebarMcqMartOpen, setSidebarMcqMartOpen] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('eltnoy_mcq_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [headerNotifOpen, setHeaderNotifOpen] = useState(false);
+  const [headerProfileOpen, setHeaderProfileOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [studioViewMode, setStudioViewMode] = useState<'dashboard' | 'broadcast'>('dashboard');
+  const [liveStudioSessions, setLiveStudioSessions] = useState<LiveStudioSessionItem[]>([]);
+  const [loadingLiveStudioSessions, setLoadingLiveStudioSessions] = useState(false);
+  const [liveStudioBatches, setLiveStudioBatches] = useState<LiveStudioBatchOption[]>([]);
+  const [scheduleModal, setScheduleModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit' | 'reschedule';
+    session: LiveStudioSessionItem | null;
+  }>({ open: false, mode: 'create', session: null });
+  const [preLiveModal, setPreLiveModal] = useState<{
+    open: boolean;
+    session: LiveStudioSessionItem | null;
+    testOnly: boolean;
+  }>({ open: false, session: null, testOnly: false });
   const [selectedQbFolderId, setSelectedQbFolderId] = useState<string>('');
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderSubject, setNewFolderSubject] = useState('General Science');
@@ -669,6 +814,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [martDesc, setMartDesc] = useState('');
   const [martUrl, setMartUrl] = useState('');
   const [martPriceInr, setMartPriceInr] = useState('49');
+  const [martPrintable, setMartPrintable] = useState(false);
   const [martBusy, setMartBusy] = useState(false);
   const [selectedMartIdForSession, setSelectedMartIdForSession] = useState('');
 
@@ -687,6 +833,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const [webcamStream, setWebcamStream] = useState<MediaStream | null>(null);
+  const [micMuted, setMicMuted] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [isRecording, setIsRecording] = useState(false);
@@ -1258,6 +1405,30 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   }, [activeUserName, isSignedIn, notify, teacherAccount?.channelName]);
 
+  const loadLiveStudioData = useCallback(async () => {
+    if (!isSignedIn) return;
+    setLoadingLiveStudioSessions(true);
+    try {
+      const [sessRes, batchRes] = await Promise.all([
+        apiRequest<{ sessions: LiveStudioSessionItem[] }>('/api/mcq-studio/live-lms/sessions').catch(() => ({ sessions: [] })),
+        apiRequest<{ batches: LiveStudioBatchOption[] }>('/api/mcq-studio/live-lms/batches').catch(() => ({ batches: [] })),
+      ]);
+      setLiveStudioSessions(sessRes.sessions ?? []);
+      setLiveStudioBatches(batchRes.batches ?? []);
+    } finally {
+      setLoadingLiveStudioSessions(false);
+    }
+  }, [isSignedIn]);
+
+  useEffect(() => {
+    if (isSignedIn) {
+      void loadLiveStudioData();
+    } else {
+      setLiveStudioSessions([]);
+      setLiveStudioBatches([]);
+    }
+  }, [isSignedIn, loadLiveStudioData]);
+
   const openChannelPage = useCallback(
     async (handle: string, pushUrl = true, initialSubTab: 'overview' | 'mcq-mart' | 'pdf-mart' = 'overview') => {
       setChannelLoading(true);
@@ -1281,11 +1452,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         setViewedChannelPdfMart(res.pdfMartItems ?? []);
         setViewedChannelMartFolders(res.martFolders ?? []);
         setChannelSubTab(initialSubTab);
-        setTab('channel-view');
         if (pushUrl) {
+          setTab('channel-view', { skipHistory: true });
           const nextPath = `/mcq-studio/channel/${encodeURIComponent(res.channel.handle)}`;
-          if (onNavigate) onNavigate(nextPath);
-          else window.history.pushState({}, '', nextPath);
+          const chState = { ...(window.history.state || {}), mcqStudioTab: 'channel-view', channelHandle: res.channel.handle };
+          if (onNavigate) {
+            onNavigate(nextPath);
+            window.history.replaceState(chState, '', nextPath);
+          } else {
+            window.history.pushState(chState, '', nextPath);
+          }
+        } else {
+          setTab('channel-view', { replace: true });
         }
       } catch (err) {
         notify('err', err instanceof Error ? err.message : 'Channel page not found.');
@@ -1380,13 +1558,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   useEffect(() => {
     if (!teacherAuthChecked) return;
     if (isSignedIn && tab === 'auth') {
-      setTab('dashboard');
+      setTab('dashboard', { replace: true });
       return;
     }
     if (studentAccount && !isSignedIn && tab === 'auth' && authMode === 'student' && !studentNeedsPasswordSetup) {
-      setTab('explore');
+      setTab('explore', { replace: true });
     }
-  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup]);
+  }, [teacherAuthChecked, isSignedIn, studentAccount, tab, authMode, studentNeedsPasswordSetup, setTab]);
 
   // Handle initial deep links ONCE per route target (never yank user back when auth state settles)
   const handledDeepLinkKeyRef = useRef<string>('');
@@ -1489,14 +1667,41 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     if (webcamStream) {
       for (const track of webcamStream.getTracks()) track.stop();
       setWebcamStream(null);
+      setMicMuted(false);
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      setWebcamStream(stream);
-    } catch {
-      notify('err', 'Camera permission denied or unavailable.');
+      const res = await acquireCameraStream({
+        audio: true,
+        allowVideoOnlyFallback: true,
+        allowAudioOnlyFallback: false,
+      });
+      setWebcamStream(res.stream);
+      setMicMuted(!res.hasAudio);
+      if (res.warning) {
+        notify('ok', res.warning);
+      }
+    } catch (err) {
+      notify('err', formatMediaError(err));
     }
+  };
+
+  const toggleMic = () => {
+    if (!webcamStream) {
+      notify('err', 'Turn on Camera first to use the studio microphone.');
+      return;
+    }
+    const audioTracks = webcamStream.getAudioTracks();
+    if (audioTracks.length === 0) {
+      notify('err', 'No microphone audio track active on this camera stream.');
+      return;
+    }
+    const nextMuted = !micMuted;
+    for (const track of audioTracks) {
+      track.enabled = !nextMuted;
+    }
+    setMicMuted(nextMuted);
+    notify('ok', nextMuted ? 'Studio microphone muted.' : 'Studio microphone unmuted.');
   };
 
   const toggleLocalRecording = async () => {
@@ -1706,6 +1911,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setTimerDuration(res.session.timerSeconds || 30);
       setTimeLeft(res.session.timerSeconds || 30);
       setTimerRunning(false);
+      setStudioViewMode('broadcast');
       setTab('studio');
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not open studio controls.');
@@ -1782,7 +1988,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleGoLive = async (sessionId: string) => {
+  const handleGoLive = async (sessionId: string): Promise<boolean> => {
     try {
       const res = await apiRequest<{ session: McqSessionDetail; wallet: McqWallet }>(
         `/api/mcq-studio/sessions/${encodeURIComponent(sessionId)}/start`,
@@ -1792,12 +1998,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setWallet(res.wallet);
       await loadCatalog();
       notify('ok', res.session.isFreeTrial ? 'LIVE started (Free Trial: 30 min max)!' : 'LIVE broadcast started!');
+      return true;
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not start live session.');
+      return false;
     }
   };
 
-  const sendControl = async (payload: Record<string, unknown>) => {
+  const sendControl = async (
+    payload: Record<string, unknown>,
+    opts?: { keepTimerRunning?: boolean },
+  ) => {
     if (!activeSession) return;
     try {
       const res = await apiRequest<{ session: McqSessionDetail }>(
@@ -1807,7 +2018,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       setActiveSession(res.session);
       if (payload.action === 'goto') {
         setTimeLeft(timerDuration);
-        setTimerRunning(false);
+        setTimerRunning(Boolean(opts?.keepTimerRunning));
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Live control failed.');
@@ -1834,6 +2045,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       notify('err', 'Enter PDF title and link.');
       return;
     }
+    const rawUrl = noteUrl.trim();
+    const resolvedFileUrl = rawUrl.startsWith('/') ? `${window.location.origin}${rawUrl}` : rawUrl;
     try {
       const res = await apiRequest<{ note: McqNoteItem }>(
         `/api/mcq-studio/sessions/${encodeURIComponent(activeSession.id)}/notes`,
@@ -1841,7 +2054,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           method: 'POST',
           body: JSON.stringify({
             title: noteTitle.trim(),
-            fileUrl: noteUrl.trim(),
+            fileUrl: resolvedFileUrl,
             priceInr: Number(notePriceInr) || 0,
           }),
         },
@@ -2079,7 +2292,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     notify('ok', `Imported ${mapped.length} MCQs from Question Bank into your test!`);
   };
 
-  const handleCreatePdfMartItem = async (): Promise<boolean> => {
+  const handleCreatePdfMartItem = async (extra?: {
+    authorName?: string;
+    coverImageUrl?: string;
+    batchName?: string;
+    isActive?: boolean;
+  }): Promise<boolean> => {
     if (!isSignedIn) {
       openTeacherAuth('login');
       return false;
@@ -2098,12 +2316,18 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           description: martDesc.trim(),
           fileUrl: martUrl.trim(),
           priceInr: Math.max(0, Number(martPriceInr) || 0),
+          isPrintable: martPrintable,
+          authorName: extra?.authorName?.trim() || '',
+          coverImageUrl: extra?.coverImageUrl || '',
+          batchName: extra?.batchName?.trim() || '',
+          isActive: extra?.isActive !== false,
         }),
       });
       setPdfMartItems((prev) => [res.item, ...prev]);
       setMartTitle('');
       setMartDesc('');
       setMartUrl('');
+      setMartPrintable(false);
       notify('ok', `"${res.item.title}" saved to PDF Mart! You earn ${100 - MCQ_PLATFORM_COMMISSION_PERCENT}% per sale.`);
       return true;
     } catch (err) {
@@ -2114,7 +2338,12 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleUploadPdfToMart = async (): Promise<boolean> => {
+  const handleUploadPdfToMart = async (extra?: {
+    authorName?: string;
+    coverImageUrl?: string;
+    batchName?: string;
+    isActive?: boolean;
+  }): Promise<boolean> => {
     if (!isSignedIn) {
       openTeacherAuth('login');
       return false;
@@ -2139,12 +2368,24 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         subject: martSubject.trim() || 'General',
         description: martDesc.trim(),
         priceInr: String(Math.max(0, Number(martPriceInr) || 0)),
+        isPrintable: martPrintable ? 'true' : 'false',
+        authorName: extra?.authorName?.trim() || '',
+        batchName: extra?.batchName?.trim() || '',
+        isActive: extra?.isActive === false ? 'false' : 'true',
       });
       const resp = await fetch(`/api/mcq-studio/pdf-mart/upload?${qs.toString()}`, {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/pdf',
+          'x-pdf-title': encodeURIComponent(martTitle.trim()),
+          'x-pdf-subject': encodeURIComponent(martSubject.trim() || 'General'),
+          'x-pdf-description': encodeURIComponent(martDesc.trim()),
+          'x-pdf-author': encodeURIComponent(extra?.authorName?.trim() || ''),
+          'x-pdf-batch': encodeURIComponent(extra?.batchName?.trim() || ''),
+          'x-pdf-price-inr': String(Math.max(0, Number(martPriceInr) || 0)),
+          'x-pdf-printable': martPrintable ? 'true' : 'false',
+          'x-pdf-active': extra?.isActive === false ? 'false' : 'true',
         },
         body: martSelectedFile,
       });
@@ -2160,18 +2401,34 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       if (!resp.ok || !data.item) {
         throw new Error(data.error || `PDF upload failed (${resp.status}).`);
       }
-      setPdfMartItems((prev) => [data.item!, ...prev]);
+      let finalItem = data.item;
+      if (extra?.coverImageUrl) {
+        try {
+          const patchRes = await apiRequest<{ item: McqPdfMartItem }>(
+            `/api/mcq-studio/pdf-mart/${encodeURIComponent(finalItem.id)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ coverImageUrl: extra.coverImageUrl }),
+            },
+          );
+          if (patchRes.item) finalItem = patchRes.item;
+        } catch {
+          // Keep uploaded PDF even if cover image patch fails
+        }
+      }
+      setPdfMartItems((prev) => [finalItem, ...prev]);
       setMartTitle('');
       setMartDesc('');
       setMartSelectedFile(null);
-      const savedPct = data.compression?.savedPercent ?? data.item.compressionRatioPercent ?? 0;
-      const origSize = formatStorageBytes(data.compression?.originalSizeBytes ?? data.item.originalSizeBytes ?? 0);
-      const compSize = formatStorageBytes(data.compression?.compressedSizeBytes ?? data.item.compressedSizeBytes ?? 0);
+      setMartPrintable(false);
+      const savedPct = data.compression?.savedPercent ?? finalItem.compressionRatioPercent ?? 0;
+      const origSize = formatStorageBytes(data.compression?.originalSizeBytes ?? finalItem.originalSizeBytes ?? 0);
+      const compSize = formatStorageBytes(data.compression?.compressedSizeBytes ?? finalItem.compressedSizeBytes ?? 0);
       notify(
         'ok',
         savedPct > 0
-          ? `"${data.item.title}" auto-compressed from ${origSize} → ${compSize} (${savedPct}% space saved)!`
-          : `"${data.item.title}" uploaded & optimized (${compSize}) to PDF Mart!`,
+          ? `"${finalItem.title}" auto-compressed from ${origSize} → ${compSize} (${savedPct}% space saved)!`
+          : `"${finalItem.title}" uploaded & optimized (${compSize}) to PDF Mart!`,
       );
       return true;
     } catch (err) {
@@ -2192,6 +2449,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       fileUrl?: string;
       priceInr?: number;
       isActive?: boolean;
+      isPrintable?: boolean;
+      authorName?: string;
+      coverImageUrl?: string;
+      batchName?: string;
     },
   ): Promise<boolean> => {
     setMartBusy(true);
@@ -2365,6 +2626,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       b2cPriceInr?: number;
       sellB2b?: boolean;
       b2bPriceInr?: number;
+      b2bSharePercent?: number;
+      b2bDemoTestIds?: string[];
+      validityDays?: number;
+      freeDemoDays?: number;
       isPublished?: boolean;
     },
   ) => {
@@ -2588,7 +2853,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     }
   };
 
-  const handleImportTestsToMartFolder = async (folderId: string, testIds: string[]) => {
+  const handleImportTestsToMartFolder = async (folderId: string, testIds: string[]): Promise<boolean> => {
     setMartFolderBusy(true);
     try {
       const res = await apiRequest<{ folders: McqMartFolderItem[]; erasedTestIds?: string[]; syncedFolderCount?: number }>(
@@ -2610,8 +2875,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           ? `${testIds.length} test(s) imported & auto-synced across ${synced} matching folders!`
           : `${testIds.length} test(s) imported into folder! Individual per-test cost auto-erased — folder price now applies.`,
       );
+      return true;
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not import tests.');
+      return false;
     } finally {
       setMartFolderBusy(false);
     }
@@ -2995,74 +3262,258 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   }
 
   return (
-    <div className={`flex flex-col bg-[#F4F3FB] text-slate-900 ${isSignedIn && tab !== 'auth' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'}`}>
-      {/* ================= TOP HEADER ================= */}
-      <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex items-center gap-3">
+    <div
+      style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif" }}
+      className={`flex flex-col bg-[#F6F8FC] text-[#111B3C] ${isSignedIn && tab !== 'auth' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'}`}
+    >
+      {/* ================= PHASE 2: SINGLE CLEAN GLOBAL HEADER ================= */}
+      <header className="sticky top-0 z-30 shrink-0 border-b border-[#E2E8F0] bg-white">
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+          {/* Left: Mobile Drawer Trigger + Back to ELTNOY + MCQ Cast Logo + Academy Switcher */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {isSignedIn && (
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Open navigation menu"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#111B3C] transition hover:bg-slate-50 lg:hidden cursor-pointer"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onHome}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-[#0B1942] hover:bg-slate-100 cursor-pointer"
+              title="Back to ELTNOY"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2 text-sm font-black tracking-tight text-[#111B3C] transition hover:bg-slate-100 cursor-pointer"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> ELTNOY
+              <ArrowLeft className="h-3.5 w-3.5 text-[#64748B]" />
+              <span>ELTNOY</span>
             </button>
-            <McqCastLogo />
+
+            <span className="hidden h-5 w-px bg-[#E2E8F0] sm:inline-block" aria-hidden="true" />
+
+            <div className="shrink-0">
+              <McqCastLogo />
+            </div>
+
+            {isSignedIn && (
+              <>
+                <span className="hidden h-5 w-px bg-[#E2E8F0] md:inline-block" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => setTab('my-channel')}
+                  title="Manage Academy & Channel"
+                  className="hidden h-10 max-w-[210px] items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111B3C] transition hover:border-[#C4B5FD] hover:bg-[#F3EEFF]/50 md:inline-flex cursor-pointer"
+                >
+                  <GraduationCap className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                  <span className="truncate">
+                    {myChannel?.channelName || teacherAccount?.channelName || activeUserName || 'My Academy'}
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                </button>
+              </>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right: Trial/Hours Pill + Recharge + Notifications + Profile Dropdown */}
+          <div className="flex items-center gap-2 shrink-0">
             {isSignedIn ? (
               <>
+                {/* Trial Classes / Streaming Hours Green Pill (Real Wallet Data) */}
                 <button
                   type="button"
                   onClick={() => setTab('recharge')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
+                  title={balanceLabel}
+                  className="hidden h-10 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 text-xs font-bold text-[#047857] transition hover:bg-[#D1FAE5] sm:inline-flex cursor-pointer"
                 >
-                  <Clock className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>{balanceLabel}</span>
+                  <GraduationCap className="h-4 w-4 shrink-0 text-[#10B981]" />
+                  <span className="whitespace-nowrap">
+                    {wallet
+                      ? wallet.freeTrialsRemaining > 0
+                        ? `${wallet.freeTrialsRemaining} trial ${wallet.freeTrialsRemaining === 1 ? 'class' : 'classes'} left`
+                        : `${formatDurationFromSeconds(wallet.creditsSeconds)} left`
+                      : balanceLabel}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('recharge')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#5B21B6] cursor-pointer"
-                >
-                  <Wallet className="h-3.5 w-3.5" /> Recharge ₹199
-                </button>
-                <div className="flex items-center gap-1.5">
+
+                {/* Recharge CTA when credits are low or trial exhausted (also accessible in Settings & Profile) */}
+                {wallet && (wallet.freeTrialsRemaining === 0 || wallet.creditsSeconds <= MCQ_LOW_BALANCE_THRESHOLD_SECONDS) && (
                   <button
                     type="button"
-                    onClick={() => setTab('dashboard')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-[#231059] hover:bg-purple-100 cursor-pointer"
+                    onClick={() => setTab('recharge')}
+                    className="hidden h-10 items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3 text-xs font-bold text-white shadow-xs transition hover:bg-[#5B21B6] xl:inline-flex cursor-pointer"
                   >
-                    <LayoutDashboard className="h-3.5 w-3.5 text-[#6D28D9]" />
-                    <span className="max-w-[120px] truncate">{activeUserName}</span>
-                    {teacherAccount && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                          teacherAccount.status === 'approved'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : teacherAccount.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {teacherAccount.status === 'approved'
-                          ? 'Approved'
-                          : teacherAccount.status === 'rejected'
-                            ? 'Action Needed'
-                            : 'Pending'}
-                      </span>
+                    <Wallet className="h-3.5 w-3.5" />
+                    <span>Recharge</span>
+                  </button>
+                )}
+
+                {/* Notifications Popover */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderNotifOpen((prev) => !prev);
+                      setHeaderProfileOpen(false);
+                    }}
+                    aria-label="Notifications"
+                    className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#334155] transition hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer"
+                  >
+                    <Bell className="h-[18px] w-[18px]" />
+                    {liveStudioSessions.some((s) => s.status === 'live' || (s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now())) && (
+                      <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#6D28D9] ring-2 ring-white" />
                     )}
                   </button>
-                  {teacherAccount && (
-                    <button
-                      type="button"
-                      onClick={() => void handleTeacherLogout()}
-                      title="Logout"
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                    </button>
+
+                  {headerNotifOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setHeaderNotifOpen(false)} />
+                      <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
+                          <span className="text-xs font-extrabold text-[#111B3C]">Live Studio Alerts</span>
+                          <span className="text-[11px] font-semibold text-[#64748B]">
+                            {liveStudioSessions.filter((s) => s.status === 'live' || (s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now())).length} active
+                          </span>
+                        </div>
+                        <div className="max-h-72 divide-y divide-[#F1F5F9] overflow-y-auto">
+                          {liveStudioSessions
+                            .filter((s) => s.status === 'live' || (s.status === 'draft' && s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now()))
+                            .slice(0, 5)
+                            .map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => {
+                                  setHeaderNotifOpen(false);
+                                  setTab('studio');
+                                  setStudioViewMode('dashboard');
+                                }}
+                                className="flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-[#F8FAFC] cursor-pointer"
+                              >
+                                <span
+                                  className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                                    s.status === 'live' ? 'bg-rose-500 animate-pulse' : 'bg-[#6D28D9]'
+                                  }`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-bold text-[#111B3C]">{s.title}</p>
+                                  <p className="mt-0.5 text-[11px] text-[#64748B]">
+                                    {s.status === 'live'
+                                      ? 'Live right now'
+                                      : s.scheduledAt
+                                        ? `Scheduled · ${new Date(s.scheduledAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+                                        : 'Upcoming class'}
+                                  </p>
+                                </div>
+                              </button>
+                            ))}
+                          {liveStudioSessions.filter(
+                            (s) => s.status === 'live' || (s.status === 'draft' && s.scheduledAt && new Date(s.scheduledAt).getTime() > Date.now()),
+                          ).length === 0 && (
+                            <div className="px-4 py-6 text-center text-xs text-[#64748B]">
+                              No live or upcoming class alerts right now.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Profile Dropdown */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderProfileOpen((prev) => !prev);
+                      setHeaderNotifOpen(false);
+                    }}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white pl-1.5 pr-2.5 text-xs font-bold text-[#111B3C] transition hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EDE9FE] text-[11px] font-extrabold text-[#6D28D9]">
+                      {(activeUserName || 'ED')
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || '')
+                        .join('') || 'ED'}
+                    </span>
+                    <span className="hidden max-w-[120px] truncate sm:inline">{activeUserName || 'Educator'}</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
+                  </button>
+
+                  {headerProfileOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setHeaderProfileOpen(false)} />
+                      <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+                        <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-extrabold text-[#111B3C]">{activeUserName || 'Educator'}</p>
+                            {teacherAccount && (
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  teacherAccount.status === 'approved'
+                                    ? 'bg-[#ECFDF5] text-[#047857]'
+                                    : teacherAccount.status === 'rejected'
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {teacherAccount.status === 'approved'
+                                  ? 'Verified'
+                                  : teacherAccount.status === 'rejected'
+                                    ? 'Action Needed'
+                                    : 'Pending'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-[#64748B]">
+                            {myChannel?.channelName || teacherAccount?.channelName || teacherAccount?.email || 'ELTNOY Educator'}
+                          </p>
+                          <p className="mt-1.5 text-[11px] font-semibold text-[#047857]">{balanceLabel}</p>
+                        </div>
+
+                        <div className="p-1.5 space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderProfileOpen(false);
+                              setTab('my-channel');
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer"
+                          >
+                            <Building2 className="h-4 w-4 text-[#64748B]" />
+                            <span>Academy &amp; Channel</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderProfileOpen(false);
+                              setTab('recharge');
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer"
+                          >
+                            <Wallet className="h-4 w-4 text-[#64748B]" />
+                            <span>Plan &amp; Recharge</span>
+                          </button>
+                          {teacherAccount && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHeaderProfileOpen(false);
+                                void handleTeacherLogout();
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <LogOut className="h-4 w-4" />
+                              <span>Sign out</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
                   )}
                 </div>
               </>
@@ -3071,14 +3522,36 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('explore')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0B1942] hover:bg-slate-50 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Back to Feed
                 </button>
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-extrabold text-teal-900">
-                  <Users className="h-3.5 w-3.5 text-teal-600" />
+                <button
+                  type="button"
+                  onClick={() => setTab('student-dashboard')}
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition cursor-pointer ${
+                    tab === 'student-dashboard'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'border border-purple-200 bg-[#F3EEFF] text-[#6D28D9] hover:bg-purple-100'
+                  }`}
+                >
+                  <GraduationCap className="h-3.5 w-3.5" /> Academy Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('live-classroom')}
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition cursor-pointer ${
+                    tab === 'live-classroom'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'border border-purple-200 bg-[#F3EEFF] text-[#6D28D9] hover:bg-purple-100'
+                  }`}
+                >
+                  <Radio className="h-3.5 w-3.5" /> Live LMS
+                </button>
+                <span className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#047857]">
+                  <Users className="h-3.5 w-3.5 text-[#10B981]" />
                   <span className="max-w-[110px] truncate">{studentAccount.fullName}</span>
-                  <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-black text-teal-800">
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
                     {studentAccount.hasActivePass
                       ? 'Pass Active'
                       : `${studentAccount.freeTestsRemaining}/${MCQ_STUDENT_FREE_TESTS} Free`}
@@ -3088,7 +3561,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   type="button"
                   onClick={() => void handleStudentLogout()}
                   title="Student Logout"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white px-2.5 text-xs font-bold text-[#64748B] hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
@@ -3097,7 +3570,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('explore')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#334155] hover:bg-slate-100 cursor-pointer"
               >
                 <Radio className="h-3.5 w-3.5 text-[#6D28D9]" /> Public Channels
               </button>
@@ -3106,16 +3579,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 <button
                   type="button"
                   onClick={() => openTeacherAuth('login')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#162B66] cursor-pointer"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#111B3C] px-3.5 text-xs font-extrabold text-white hover:bg-[#1E293B] cursor-pointer"
                 >
                   <LogIn className="h-3.5 w-3.5" /> Teacher Login
                 </button>
                 <button
                   type="button"
                   onClick={() => openTeacherAuth('register')}
-                  className="hidden items-center gap-1.5 rounded-xl border border-[#00B889] bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#0B1942] hover:bg-emerald-100 sm:inline-flex cursor-pointer"
+                  className="hidden h-10 items-center gap-1.5 rounded-xl border border-[#10B981] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#047857] hover:bg-[#D1FAE5] sm:inline-flex cursor-pointer"
                 >
-                  <UserPlus className="h-3.5 w-3.5 text-[#00B889]" /> Register
+                  <UserPlus className="h-3.5 w-3.5 text-[#10B981]" /> Register
                 </button>
               </div>
             )}
@@ -3136,7 +3609,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {wallet.creditsSeconds === 0
                     ? 'Your free demo classes & live credits are exhausted!'
                     : `Low Live Balance: ${formatDurationFromSeconds(wallet.creditsSeconds)} (${wallet.creditsSeconds.toLocaleString('en-IN')} sec) remaining — under 1 hour!`}
-                  {' '}Recharge ₹199 to add 1,08,000 sec (30 hrs) and remove the MCQBoost demo logo.
+                  {' '}Recharge ₹199 to add 1,08,000 sec (30 hrs) and remove the MCQCast demo logo.
                 </span>
               </div>
               <button
@@ -3164,117 +3637,116 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         </div>
       )}
 
-      {/* ================= SHELL: TOP WHITE HORIZONTAL TABS + LEFT DARK NAVY SIDEBAR (EXACT REFERENCE MOCKUP) ================= */}
-      <div className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F4F7FC]'}`}>
-        {/* Top Daily Current Affairs & Latest Updates Ticker Bar (Light Purple Theme) */}
-        {isSignedIn && (
-          <div className="shrink-0 border-b border-[#DFD1FF] bg-gradient-to-r from-[#F5F0FF] via-white to-[#FAF5FF] shadow-[0_1px_4px_rgba(124,58,237,0.06)]">
-            <style>{`@keyframes mcqAffairsScroll { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } } .mcq-affairs-track { display: flex; width: max-content; animation: mcqAffairsScroll 38s linear infinite; } .mcq-affairs-track:hover { animation-play-state: paused; }`}</style>
-            <div className="flex w-full items-center justify-between gap-3 px-4 sm:px-6 py-2">
-              <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#8B5CF6] px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-white shadow-2xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-purple-200 animate-pulse" />
-                  Daily Current Affairs
-                </span>
-                <div className="relative min-w-0 flex-1 overflow-hidden">
-                  <div className="mcq-affairs-track items-center gap-8 text-xs font-bold text-[#2E1065]">
-                    {[
-                      'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
-                      'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
-                      'Student Question Reporting is now live — check Test List -> Report to fix any flagged question in 1 click',
-                      'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
-                      'Daily Current Affairs & Exam Alerts: SSC CGL, UPSC CSE, Banking & Railway 2026 Practice Sets Live',
-                      'Tip: Use Auto-Synced Chapters & 1 Min/Question Timer in Create Test for faster mock test publishing',
-                      'Student Question Reporting is now live — check Test List -> Report to fix any flagged question in 1 click',
-                      'MCQ Mart: Bundle chapter tests into folders to auto-apply folder pricing for B2C & B2B buyers',
-                    ].map((headline, i) => (
-                      <span key={i} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]" />
-                        {headline}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+      {/* ================= SHELL: CLEAN WHITE COLLAPSIBLE SIDEBAR + MAIN WORKSPACE ================= */}
+      <div className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${tab === 'mcq-question-bank' ? 'bg-white' : 'bg-[#F6F8FC]'}`}>
+        {/* Body Shell: Collapsible White Sidebar (Mobile Drawer on <1024px) + Independently Scrollable Main Workspace */}
+        <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+          {/* Mobile Sidebar Backdrop */}
+          {isSignedIn && mobileSidebarOpen && (
+            <div
+              className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+          )}
+
+          {isSignedIn && (
+            <aside
+              className={`fixed inset-y-0 left-0 z-50 flex flex-col justify-between border-r border-[#E2E8F0] bg-white text-[#111B3C] transition-all duration-200 lg:static lg:z-auto lg:h-full lg:shrink-0 lg:translate-x-0 ${
+                mobileSidebarOpen ? 'translate-x-0 w-64 shadow-2xl' : '-translate-x-full w-64 lg:shadow-none'
+              } ${sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-60'}`}
+            >
+              {/* Mobile Drawer Top Bar */}
+              <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 lg:hidden">
+                <McqCastLogo />
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#64748B] hover:bg-slate-100 hover:text-[#111B3C] cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setTab('recharge')}
-                className="hidden shrink-0 items-center gap-1.5 rounded-xl bg-[#8B5CF6] px-3.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#7C3AED] xl:inline-flex cursor-pointer"
-              >
-                <Wallet className="h-3.5 w-3.5" />
-                <span>₹199 = 30 Hrs</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Body Shell: Fixed Left Light-Purple Sidebar + Independently Scrollable Main Workspace */}
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-          {isSignedIn && (
-            <aside className="relative flex shrink-0 flex-col justify-between border-r border-[#D8C7FF] bg-gradient-to-b from-[#F5F0FF] via-[#EDE6FF] to-[#E4D9FF] text-[#2E1065] lg:h-full lg:w-56 lg:overflow-y-auto">
-              <div className="relative z-10 p-3">
-                <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+              <div className="flex-1 overflow-y-auto px-3 py-4">
+                <nav className="flex flex-col gap-1" aria-label="Educator workspace navigation">
                   {/* 1. Dashboard */}
                   <button
                     type="button"
+                    title="Dashboard"
                     onClick={() => {
                       setTab('dashboard');
-                      if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
+                      setMobileSidebarOpen(false);
                     }}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                    className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold transition-all duration-200 cursor-pointer ${
                       tab === 'dashboard'
-                        ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
-                        : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
-                    }`}
+                        ? 'bg-[#F3EEFF] text-[#6D28D9] font-bold'
+                        : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
+                    } ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''}`}
                   >
-                    <LayoutDashboard className="h-4 w-4" />
-                    <span>Dashboard</span>
+                    <LayoutDashboard className={`h-[18px] w-[18px] shrink-0 ${tab === 'dashboard' ? 'text-[#6D28D9]' : 'text-[#475569]'}`} />
+                    <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>Dashboard</span>
                   </button>
 
-                  {/* 2. MCQ Mart (Expandable Sub-Menu: Create Test/MCQ, Test List, Live MCQ Mart — PYQ & Instructions merged into Create Test) */}
-                  <div className="shrink-0 space-y-1">
+                  {/* 2. MCQ Mart (Expandable Sub-Menu preserving all 8 sub-routes) */}
+                  <div className="space-y-1">
                     <button
                       type="button"
+                      title="MCQ Mart"
                       onClick={() => {
                         const isInMartGroup = ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab);
+                        if (sidebarCollapsed) {
+                          setSidebarCollapsed(false);
+                          try {
+                            window.localStorage.setItem('eltnoy_mcq_sidebar_collapsed', '0');
+                          } catch {}
+                          setSidebarMcqMartOpen(true);
+                          if (!isInMartGroup) setTab('mcq-mart');
+                          return;
+                        }
                         if (isInMartGroup) {
                           setSidebarMcqMartOpen((prev) => !prev);
                         } else {
                           setSidebarMcqMartOpen(true);
                           setTab('mcq-mart');
-                          if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
                         }
                       }}
-                      className={`flex w-full shrink-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                      className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold transition-all duration-200 cursor-pointer ${
                         ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab)
-                          ? 'bg-[#8B5CF6]/15 text-[#5B21B6] border border-[#C4B5FD]'
-                          : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
-                      }`}
+                          ? 'bg-[#F3EEFF] text-[#6D28D9] font-bold'
+                          : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
+                      } ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''}`}
                     >
-                      <span className="flex items-center gap-2.5">
-                        <BookOpen className="h-4 w-4 text-[#7C3AED]" />
-                        <span>MCQ Mart</span>
+                      <span className="flex items-center gap-3 min-w-0">
+                        <ShoppingBag
+                          className={`h-[18px] w-[18px] shrink-0 ${
+                            ['mcq-question-bank', 'question-bank', 'create-mcq-ai', 'test-list', 'mcq-mart', 'mcq-universe-mela', 'private-test-history', 'mcq-bin'].includes(tab)
+                              ? 'text-[#6D28D9]'
+                              : 'text-[#475569]'
+                          }`}
+                        />
+                        <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>MCQ Mart</span>
                       </span>
-                      {sidebarMcqMartOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5 text-[#6D28D9]" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 text-[#6D28D9]" />
-                      )}
+                      {!sidebarCollapsed &&
+                        (sidebarMcqMartOpen ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-[#64748B]" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B]" />
+                        ))}
                     </button>
 
-                    {sidebarMcqMartOpen && (
-                      <div className="flex gap-1 lg:ml-3 lg:flex-col lg:border-l-2 lg:border-[#C4B5FD] lg:pl-2">
+                    {sidebarMcqMartOpen && !sidebarCollapsed && (
+                      <div className="ml-4 flex flex-col gap-0.5 border-l border-[#E2E8F0] pl-2.5">
                         {(
                           [
-                            { id: 'mcq-question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5" /> },
-                            { id: 'question-bank' as StudioTab, label: 'Create MCQ', icon: <Plus className="h-3.5 w-3.5" /> },
-                            { id: 'create-mcq-ai' as StudioTab, label: 'Create MCQ by AI', icon: <Sparkles className="h-3.5 w-3.5" /> },
-                            { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5" /> },
-                            { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5" /> },
-                            { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5" /> },
-                            { id: 'private-test-history' as StudioTab, label: 'Private Test History', icon: <History className="h-3.5 w-3.5" /> },
-                            { id: 'mcq-bin' as StudioTab, label: mcqBinItems.length > 0 ? `MCQ Bin (${mcqBinItems.length})` : 'MCQ Bin', icon: <Trash2 className="h-3.5 w-3.5" /> },
+                            { id: 'mcq-question-bank' as StudioTab, label: 'MCQ Question Bank', icon: <Folder className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'question-bank' as StudioTab, label: 'Create MCQ', icon: <Plus className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'create-mcq-ai' as StudioTab, label: 'Create MCQ by AI', icon: <Sparkles className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'test-list' as StudioTab, label: 'Test List', icon: <ListChecks className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'mcq-mart' as StudioTab, label: 'Live MCQ Mart', icon: <BookOpen className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'mcq-universe-mela' as StudioTab, label: 'MCQ Universe Mela', icon: <ShoppingBag className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'private-test-history' as StudioTab, label: 'Private Test History', icon: <History className="h-3.5 w-3.5 shrink-0" /> },
+                            { id: 'mcq-bin' as StudioTab, label: mcqBinItems.length > 0 ? `MCQ Bin (${mcqBinItems.length})` : 'MCQ Bin', icon: <Trash2 className="h-3.5 w-3.5 shrink-0" /> },
                           ] as const
                         ).map((subItem) => {
                           const isSubActive = tab === subItem.id;
@@ -3284,16 +3756,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                               type="button"
                               onClick={() => {
                                 setTab(subItem.id);
-                                if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
+                                setMobileSidebarOpen(false);
                               }}
-                              className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-[11.5px] font-bold transition cursor-pointer ${
+                              className={`flex min-h-[38px] items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-all duration-150 cursor-pointer ${
                                 isSubActive
-                                  ? 'bg-[#8B5CF6] text-white shadow-[0_3px_10px_rgba(139,92,246,0.35)]'
-                                  : 'text-[#3B0764] hover:bg-[#DDD0FF]/70'
+                                  ? 'bg-[#6D28D9] text-white font-bold shadow-xs'
+                                  : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
                               }`}
                             >
                               {subItem.icon}
-                              <span>{subItem.label}</span>
+                              <span className="truncate">{subItem.label}</span>
                             </button>
                           );
                         })}
@@ -3301,86 +3773,101 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     )}
                   </div>
 
-                  {/* 3. Remaining Sidebar Tabs */}
+                  {/* 3. Remaining Primary Sidebar Navigation */}
                   {(
                     [
-                      { id: 'studio' as StudioTab, label: 'Live Studio', icon: <Tv className="h-4 w-4" /> },
-                      { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', icon: <ShoppingBag className="h-4 w-4" /> },
-                      { id: 'exam-analytics' as StudioTab, label: 'Analytics', icon: <FileText className="h-4 w-4" /> },
-                      { id: 'my-channel' as StudioTab, label: 'My Channel', icon: <Youtube className="h-4 w-4" /> },
-                      { id: 'recordings' as StudioTab, label: 'Recordings', icon: <HardDrive className="h-4 w-4" /> },
-                      { id: 'earnings' as StudioTab, label: 'Earnings', icon: <IndianRupee className="h-4 w-4" /> },
-                      { id: 'recharge' as StudioTab, label: 'Settings & Plan', icon: <Wallet className="h-4 w-4" /> },
+                      { id: 'pdf-mart' as StudioTab, label: 'PDF Mart', Icon: FileText },
+                      { id: 'studio' as StudioTab, label: 'Live Studio', Icon: Radio },
+                      { id: 'live-lms' as StudioTab, label: 'Batches', Icon: Layers },
+                      { id: 'recordings' as StudioTab, label: 'Recordings', Icon: Video },
+                      { id: 'exam-analytics' as StudioTab, label: 'Analytics', Icon: BarChart3 },
+                      { id: 'my-channel' as StudioTab, label: 'My Channel', Icon: Tv },
+                      { id: 'earnings' as StudioTab, label: 'Earnings', Icon: IndianRupee },
+                      { id: 'recharge' as StudioTab, label: 'Settings', Icon: Settings },
                     ] as const
-                  ).map((item) => {
+                  ).map(({ id, label, Icon }) => {
                     const isViewingOwnChannel =
                       tab === 'channel-view' && Boolean(teacherAccount && viewedChannel && viewedChannel.userId === teacherAccount.id);
-                    const isActive = tab === item.id || (item.id === 'my-channel' && isViewingOwnChannel);
+                    const isActive = tab === id || (id === 'my-channel' && isViewingOwnChannel);
                     return (
                       <button
-                        key={item.id}
+                        key={id}
                         type="button"
+                        title={label}
                         onClick={() => {
-                          setTab(item.id);
-                          if (window.location.pathname !== '/mcq-studio') window.history.pushState({}, '', '/mcq-studio');
+                          if (id === 'studio') setStudioViewMode('dashboard');
+                          setTab(id);
+                          setMobileSidebarOpen(false);
                         }}
-                        className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                        className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold transition-all duration-200 cursor-pointer ${
                           isActive
-                            ? 'bg-[#8B5CF6] text-white shadow-[0_4px_12px_rgba(139,92,246,0.35)]'
-                            : 'text-[#2E1065] hover:bg-[#DDD0FF]/70'
-                        }`}
+                            ? 'bg-[#F3EEFF] text-[#6D28D9] font-bold'
+                            : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#111B3C]'
+                        } ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''}`}
                       >
-                        {item.icon}
-                        <span>{item.label}</span>
+                        <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-[#6D28D9]' : 'text-[#475569]'}`} />
+                        <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>{label}</span>
                       </button>
                     );
                   })}
                 </nav>
               </div>
 
-              {/* Soft Light-Purple Wave at Bottom of Left Sidebar */}
-              <div className="pointer-events-none relative z-0 hidden h-28 overflow-hidden lg:block">
-                <svg viewBox="0 0 220 120" preserveAspectRatio="none" className="absolute bottom-0 left-0 h-full w-full">
-                  <path d="M0,75 C70,40 140,105 220,30 L220,120 L0,120 Z" fill="#C4B5FD" opacity="0.8" />
-                  <path d="M0,95 C80,65 150,115 220,55 L220,120 L0,120 Z" fill="#A78BFA" opacity="0.9" />
-                </svg>
-                <p className="relative z-10 px-4 pt-16 text-center text-[10px] font-extrabold text-[#3B0764]">
-                  by ELTNOY Technology
-                </p>
+              {/* Sidebar Footer: Help & Support + Desktop Collapse Toggle */}
+              <div className="border-t border-[#E2E8F0] p-3 space-y-1">
+                <button
+                  type="button"
+                  title="Help & support"
+                  onClick={() => {
+                    setHelpModalOpen(true);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-semibold text-[#334155] transition-all duration-200 hover:bg-[#F8FAFC] hover:text-[#111B3C] cursor-pointer ${
+                    sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''
+                  }`}
+                >
+                  <HelpCircle className="h-[18px] w-[18px] shrink-0 text-[#475569]" />
+                  <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>Help &amp; support</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarCollapsed((prev) => {
+                      const next = !prev;
+                      try {
+                        window.localStorage.setItem('eltnoy_mcq_sidebar_collapsed', next ? '1' : '0');
+                      } catch {}
+                      return next;
+                    });
+                  }}
+                  title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                  className={`hidden min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold text-[#64748B] transition-all duration-200 hover:bg-[#F8FAFC] hover:text-[#111B3C] lg:flex cursor-pointer ${
+                    sidebarCollapsed ? 'justify-center px-2' : ''
+                  }`}
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <>
+                      <PanelLeftClose className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Collapse sidebar</span>
+                    </>
+                  )}
+                </button>
               </div>
             </aside>
           )}
 
         {/* Main Content Area (Only Inner Workspace Scrolls on Desktop) */}
         <div className="flex min-h-0 flex-1 flex-col min-w-0 lg:h-full lg:overflow-hidden">
-          {/* Website Ads Monetization Banner (Explicitly Excluded from Recording) */}
-          {tab !== 'auth' && tab !== 'question-bank' && (
-            <div className="shrink-0 border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
-              <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 font-black text-[#1B0C47]">
-                    <Sparkles className="h-3.5 w-3.5 text-[#6D28D9]" />
-                    ELTNOY TECHNOLOGY
-                  </span>
-                  <span className="rounded-md border border-purple-300 bg-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#6D28D9]">
-                    Advertisement
-                  </span>
-                  <span className="text-[11px] font-medium text-slate-600">
-                    Launch your Coaching Channel on <strong>MCQCast</strong> — 3 Free 30-min classes, ₹199 for 30 hrs!
-                  </span>
-                </div>
-                <span className="text-[10.5px] font-semibold text-slate-500">Excluded from recording</span>
-              </div>
-            </div>
-          )}
-
           <main
             className={`w-full min-h-0 flex-1 ${
               tab === 'auth'
                 ? 'mx-auto max-w-6xl flex items-center px-4 sm:px-6 py-8 sm:py-12'
                 : tab === 'mcq-question-bank'
                   ? 'bg-white px-4 sm:px-6 lg:px-8 py-3 lg:overflow-y-auto'
-                  : 'px-4 sm:px-6 lg:px-8 py-5 lg:overflow-y-auto'
+                  : 'px-4 sm:px-6 lg:px-8 py-6 lg:overflow-y-auto'
             }`}
           >
             {/* ================= 0A. INSTITUTE & STUDENT AUTH PORTAL ================= */}
@@ -3459,7 +3946,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                               <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-400/20 font-mono text-[11px] font-black text-amber-200">03</span>
                               <div>
                                 <p className="text-xs font-extrabold text-white">{MCQ_FREE_TRIAL_VIDEOS} Free Demo Videos Included</p>
-                                <p className="text-[11px] text-slate-300">MCQBoost demo logo auto-removes when you recharge ₹199</p>
+                                <p className="text-[11px] text-slate-300">MCQCast demo logo auto-removes when you recharge ₹199</p>
                               </div>
                             </div>
                           </>
@@ -4832,6 +5319,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           >
                             <FileText className="h-3.5 w-3.5" /> PDF Mart ({viewedChannelPdfMart.length + viewedChannelNotes.length})
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setChannelSubTab('live-lms')}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                              channelSubTab === 'live-lms'
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                            }`}
+                          >
+                            <Radio className="h-3.5 w-3.5" /> Live LMS Batches
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -5084,6 +5582,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                           <StudentChannelMartFolders
                             channelName={viewedChannel.channelName}
                             channelHandle={viewedChannel.handle}
+                            academyBannerUrl={viewedChannel.bannerUrl || ''}
+                            academyLogoUrl={viewedChannel.logoUrl || ''}
                             martFolders={viewedChannelMartFolders}
                             onAttemptTest={(testId) => void openMcqMartBankTest(testId)}
                             onShareFolder={(folderName) =>
@@ -5213,9 +5713,22 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     {channelSubTab === 'pdf-mart' && (
                       <PdfMartStudentStorefront
                         channelName={viewedChannel.channelName}
+                        channelHandle={viewedChannel.handle}
+                        academyBannerUrl={viewedChannel.bannerUrl}
                         pdfMartItems={viewedChannelPdfMart}
                         sessionNotes={viewedChannelNotes}
                         onShare={shareLink}
+                      />
+                    )}
+
+                    {/* STUDENT-FACING LIVE LMS CLASSROOM & BATCHES TAB ON TEACHER CHANNEL */}
+                    {channelSubTab === 'live-lms' && (
+                      <McqLiveStudentClassroom
+                        isLoggedIn={isAnySignedIn}
+                        onRequireLogin={() => {
+                          setAuthMode('student');
+                          setTab('auth');
+                        }}
                       />
                     )}
                   </>
@@ -5223,697 +5736,174 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </div>
             )}
 
-            {/* ================= 3. TEACHING STUDIO (MOCKUP-INSPIRED BROADCAST STAGE) ================= */}
-            {tab === 'studio' && (
-              <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl font-black text-[#0B1942]">MCQ Teaching Studio</h1>
-                    <p className="text-xs text-slate-500">
-                      Record locally to your computer · Live YouTube embed · Instant student sync
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTab('my-channel')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <Youtube className="h-4 w-4 text-rose-600" />
-                      {myChannel?.youtubeLiveVideoId ? 'YouTube Connected' : 'Connect YouTube'}
-                    </button>
-                    {activeSession && activeSession.status !== 'live' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleGoLive(activeSession.id)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700 cursor-pointer"
-                      >
-                        <Radio className="h-4 w-4" /> Go Live on YouTube
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setTab('converter')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
-                    >
-                      <Plus className="h-4 w-4" /> New Session
-                    </button>
-                  </div>
-                </div>
+            {/* ================= LIVE LMS WORKSPACE (TEACHER) ================= */}
+            {tab === 'live-lms' && (
+              <McqLiveLmsWorkspace
+                existingSessions={mySessions}
+                onSessionCreated={() => {
+                  void loadAuthenticatedData();
+                  void loadCatalog();
+                }}
+                onNavigateTab={(target) => setTab(target as StudioTab)}
+              />
+            )}
 
-                {!activeSession ? (
-                  <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                    <p className="text-sm font-extrabold text-[#0B1942]">Select one of your sessions below or create a new MCQ set.</p>
-                    <div className="mt-4 flex flex-wrap justify-center gap-2">
-                      {mySessions.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => void openTeacherSession(s.id)}
-                          className="rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-2 text-xs font-bold text-[#231059] hover:bg-purple-100 cursor-pointer"
-                        >
-                          {s.title} ({s.questionCount} Qs · {s.status})
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => setTab('converter')}
-                        className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
-                      >
-                        + Open MCQ Converter
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                    {/* Left 8 Cols: Broadcast Stage + Controls */}
-                    <div className="space-y-3 xl:col-span-8">
-                      {/* News-Channel Studio Layout Selector + Per-Question Timer Presets */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-black text-[#0B1942]">Studio Layout:</span>
-                          {(
-                            [
-                              { id: 'newsroom', label: 'Newsroom Split' },
-                              { id: 'academy', label: 'Academy Studio' },
-                              { id: 'classic', label: 'Classic Stage' },
-                              { id: 'exam', label: 'Exam Focus' },
-                            ] as const
-                          ).map((lay) => (
-                            <button
-                              key={lay.id}
-                              type="button"
-                              onClick={() => setStudioLayout(lay.id)}
-                              className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
-                                studioLayout === lay.id
-                                  ? 'bg-[#6D28D9] text-white shadow-xs'
-                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                              }`}
-                            >
-                              {lay.label}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <span className="text-[11px] font-bold text-slate-500">Q Timer:</span>
-                          {[15, 30, 45, 60, 90].map((sec) => (
-                            <button
-                              key={sec}
-                              type="button"
-                              onClick={() => {
-                                setTimerDuration(sec);
-                                setTimeLeft(sec);
-                              }}
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-black cursor-pointer ${
-                                timerDuration === sec
-                                  ? 'bg-[#0B1942] text-amber-300'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              {sec}s
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+            {/* ================= LIVE LMS CLASSROOM (STUDENT) ================= */}
+            {tab === 'student-dashboard' && (
+              <StudentDashboardView
+                studentAccount={studentAccount}
+                onStudentAccountChange={setStudentAccount}
+                channels={publicChannels}
+                initialChannelHandle={viewedChannel?.handle ?? null}
+                passOrders={studentPassOrders}
+                onRefreshPassOrders={loadStudentPassOrders}
+                onNotify={notify}
+              />
+            )}
 
-                      {/* BROADCAST STAGE (News-Channel 16:9 Studio Canvas) */}
-                      <div
-                        ref={stageRef}
-                        className={`relative flex min-h-[450px] flex-col justify-between overflow-hidden rounded-3xl border-2 border-slate-900/20 shadow-xl ${
-                          studioLayout === 'exam'
-                            ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white'
-                            : studioLayout === 'academy'
-                              ? 'bg-gradient-to-br from-emerald-950 via-teal-900 to-slate-950 text-white'
-                              : activeTheme.stageClass
-                        }`}
-                      >
-                        {(activeSession.isFreeTrial || (wallet?.creditsSeconds ?? 0) === 0) && (
-                          <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
-                            <span className="inline-block h-2 w-2 rounded-full bg-[#00C896]" />
-                            <span className="text-[11px] font-black tracking-wide">MCQBoost</span>
-                            <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
-                          </div>
-                        )}
-                        {/* Top News-Channel Academy Banner + Live Viewers & Correct Stats */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-black/25 px-5 py-3 backdrop-blur-xs">
-                          <div className="flex items-center gap-2.5">
-                            {myChannel?.logoUrl && (
-                              <img
-                                src={myChannel.logoUrl}
-                                alt="Academy"
-                                className="h-8 w-8 rounded-lg border border-white/30 bg-white object-cover"
-                              />
-                            )}
-                            <span className="rounded-xl bg-white/15 px-3 py-1 text-xs font-black tracking-wide uppercase">
-                              {myChannel?.channelName || activeSession.teacherName}
-                            </span>
-                            <span className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10.5px] font-black uppercase text-slate-950">
-                              {activeSession.subject} · LIVE CLASS
-                            </span>
-                          </div>
+            {tab === 'live-classroom' && (
+              <McqLiveStudentClassroom
+                isLoggedIn={isAnySignedIn}
+                onRequireLogin={() => {
+                  setAuthMode('student');
+                  setTab('auth');
+                }}
+              />
+            )}
 
-                          <div className="flex flex-wrap items-center gap-2">
-                            {/* Live Class & Audience HUD */}
-                            <div className="flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10.5px] font-black text-white">
-                              <Users className="h-3.5 w-3.5 text-emerald-300" />
-                              <span>{myChannel?.followerCount ?? 0} Followers</span>
-                              <span className="ml-1 rounded bg-emerald-400/25 px-1.5 py-0.5 text-[10px] text-emerald-200">
-                                Q {activeSession.currentQuestionIndex + 1}/{activeSession.questions.length}
-                              </span>
-                            </div>
-                            {/* Countdown Ring (Locks at 0s) */}
-                            <div
-                              className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1 ${
-                                timeLeft === 0
-                                  ? 'border-rose-400 bg-rose-950/90 text-rose-200'
-                                  : 'border-amber-400 bg-slate-950/75 text-amber-300'
-                              }`}
-                            >
-                              <Clock className="h-3.5 w-3.5" />
-                              <span className="font-mono text-sm font-black">
-                                {timeLeft === 0 ? 'TIME UP' : formatTimerMMSS(timeLeft)}
-                              </span>
-                            </div>
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10.5px] font-black uppercase ${
-                                activeSession.status === 'live' ? 'bg-rose-600 text-white' : 'bg-white/15 text-white'
-                              }`}
-                            >
-                              {activeSession.status === 'live' && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
-                              {activeSession.status === 'live' ? 'LIVE | ON AIR' : activeSession.status}
-                            </span>
-                          </div>
-                        </div>
+            {/* ================= 3. LIVE STUDIO (DASHBOARD + BROADCAST STAGE) ================= */}
+            {tab === 'studio' && studioViewMode === 'dashboard' && (
+              <LiveStudioDashboard
+                sessions={liveStudioSessions}
+                loadingSessions={loadingLiveStudioSessions}
+                batches={liveStudioBatches}
+                recordings={myRecordings}
+                questionBankFolders={qbFolders}
+                pdfMartItems={pdfMartItems}
+                onStartClassWithFolder={async (folder) => {
+                  try {
+                    const res = await apiRequest<{ session: LiveStudioSessionItem }>('/api/mcq-studio/live-lms/sessions', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        title: folder.name,
+                        subject: folder.subject || teacherSubjects[0] || 'General',
+                        teacherName: activeUserName || myChannel?.channelName || 'Educator',
+                        status: 'draft',
+                        durationMinutes: 60,
+                        recordingEnabled: true,
+                        scheduledAt: new Date().toISOString(),
+                        forceOverlap: true,
+                      }),
+                    });
+                    await apiRequest(`/api/mcq-studio/live-lms/sessions/${encodeURIComponent(res.session.id)}/import-folder`, {
+                      method: 'POST',
+                      body: JSON.stringify({ folderId: folder.id, replaceExisting: true }),
+                    });
+                    void loadLiveStudioData();
+                    void loadAuthenticatedData();
+                    await openTeacherSession(res.session.id);
+                    if (!webcamStream) void toggleWebcam();
+                    setStudioViewMode('broadcast');
+                    setTab('studio');
+                    notify('ok', `Loaded "${folder.name}" into Live Studio.`);
+                  } catch (err) {
+                    notify('err', err instanceof Error ? err.message : 'Could not start class with MCQ Series.');
+                  }
+                }}
+                onRefreshSessions={() => {
+                  void loadLiveStudioData();
+                  void loadAuthenticatedData();
+                }}
+                onScheduleNew={() => setScheduleModal({ open: true, mode: 'create', session: null })}
+                onStartInstantClass={() => setPreLiveModal({ open: true, session: null, testOnly: false })}
+                onOpenStudio={(session) => {
+                  if (session.status === 'live') {
+                    void openTeacherSession(session.id);
+                    setStudioViewMode('broadcast');
+                  } else {
+                    setPreLiveModal({ open: true, session, testOnly: false });
+                  }
+                }}
+                onEditSession={(session) => setScheduleModal({ open: true, mode: 'edit', session })}
+                onRescheduleSession={(session) => setScheduleModal({ open: true, mode: 'reschedule', session })}
+                onOpenTestCameraMic={() => setPreLiveModal({ open: true, session: null, testOnly: true })}
+                onNavigateTool={(tool) => {
+                  if (tool === 'create_mcq') setTab('question-bank');
+                  else if (tool === 'select_mcq') setTab('mcq-question-bank');
+                  else if (tool === 'import_pdf' || tool === 'upload_material') setTab('pdf-mart');
+                  else if (tool === 'import_word') setTab('converter');
+                  else if (tool === 'ai_mcq') setTab('create-mcq-ai');
+                  else if (tool === 'whiteboard') setPreLiveModal({ open: true, session: null, testOnly: false });
+                  else if (tool === 'view_recordings') setTab('recordings');
+                }}
+                onPlayRecording={() => setTab('recordings')}
+              />
+            )}
 
-                        {/* Center Split: MCQ Left + News Anchor Camera (with Green Screen Chroma Key) Right */}
-                        <div className="grid flex-1 grid-cols-1 items-center gap-4 px-5 py-4 md:grid-cols-12">
-                          <div
-                            className={
-                              studioLayout === 'newsroom' || studioLayout === 'academy' || webcamStream
-                                ? 'md:col-span-8'
-                                : 'md:col-span-12'
-                            }
-                          >
-                            {currentQ ? (
-                              <div className="space-y-3">
-                                <div className="flex items-start gap-2.5">
-                                  <span className="mt-0.5 rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-black text-slate-950">
-                                    Q.{activeSession.currentQuestionIndex + 1}
-                                  </span>
-                                  <p className={`text-lg font-extrabold leading-snug sm:text-xl ${activeTheme.questionTextClass}`}>
-                                    {currentQ.questionText}
-                                  </p>
-                                </div>
-                                <div className="space-y-2">
-                                  {currentQ.options.map((opt, idx) => {
-                                    const isSelected = activeSession.revealedOptionIndex === idx;
-                                    return (
-                                      <button
-                                        key={idx}
-                                        type="button"
-                                        onClick={() => void sendControl({ action: 'select_option', optionIndex: idx })}
-                                        className={`flex w-full items-center gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-bold transition cursor-pointer ${
-                                          isSelected ? activeTheme.optionActiveClass : activeTheme.optionClass
-                                        }`}
-                                      >
-                                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-black/20 text-xs font-black">
-                                          {OPTION_LETTERS[idx]}
-                                        </span>
-                                        <span className="flex-1">{opt}</span>
-                                        {isSelected && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                                {activeSession.showExplanation && currentQ.explanation && (
-                                  <div className="rounded-xl border border-emerald-300/40 bg-black/35 p-3 text-xs text-emerald-100">
-                                    <strong>Explanation:</strong> {currentQ.explanation}
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <p className="text-sm opacity-80">No questions in this session.</p>
-                            )}
-                          </div>
-
-                          {(studioLayout === 'newsroom' || studioLayout === 'academy') && (
-                            <div className="md:col-span-4">
-                              <TeacherCamChromaBox
-                                academyName={myChannel?.channelName || activeSession.teacherName}
-                                academyLogoUrl={myChannel?.logoUrl}
-                              />
-                            </div>
-                          )}
-
-                          {studioLayout !== 'newsroom' && studioLayout !== 'academy' && webcamStream && (
-                            <div className="overflow-hidden rounded-2xl border-2 border-amber-300/80 bg-black shadow-2xl md:col-span-4">
-                              <div className="aspect-[3/4] w-full md:aspect-square">
-                                <video ref={webcamVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Bottom News-Channel Scrolling Ticker Bar (Marquee) */}
-                        <div className="flex items-center overflow-hidden bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-xs font-black text-slate-950">
-                          <span className="shrink-0 bg-rose-600 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white">
-                            LIVE UPDATE
-                          </span>
-                          <div className="relative flex-1 overflow-hidden py-2">
-                            <style>{`@keyframes mcqNewsTicker{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}`}</style>
-                            <div
-                              className="inline-block whitespace-nowrap px-4"
-                              style={{ animation: 'mcqNewsTicker 22s linear infinite' }}
-                            >
-                              {activeSession.tickerText ||
-                                `${myChannel?.channelName || activeSession.teacherName} · New Batch & Test Series Admissions Open · Powered by ELTNOY Technology`}
-                            </div>
-                          </div>
-                          <span className="hidden shrink-0 bg-slate-950/90 px-3 py-2 text-[10px] font-extrabold uppercase text-amber-300 sm:inline">
-                            ELTNOY MCQCast
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Studio Action Toolbar */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void toggleWebcam()}
-                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                              webcamStream
-                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                                : 'border-slate-200 bg-slate-50 text-slate-700'
-                            }`}
-                          >
-                            {webcamStream ? <VideoOff className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
-                            {webcamStream ? 'Camera On' : 'Camera'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void toggleFullscreen()}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-                          >
-                            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                            {isFullscreen ? 'Exit Full' : 'Full Screen'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void shareLink(
-                                'Live Class',
-                                `/mcq-studio?session=${encodeURIComponent(activeSession.id)}`,
-                                `Join "${activeSession.title}" live MCQ class on MCQCast (Powered by ELTNOY Technology):`,
-                                true,
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 cursor-pointer"
-                          >
-                            <Share2 className="h-3.5 w-3.5" /> Share Class
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => void toggleLocalRecording()}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold cursor-pointer ${
-                            isRecording
-                              ? 'bg-rose-600 text-white animate-pulse'
-                              : 'border border-purple-300 bg-purple-50 text-[#5B21B6]'
-                          }`}
-                        >
-                          {isRecording ? <Square className="h-3.5 w-3.5" /> : <Film className="h-3.5 w-3.5" />}
-                          {isRecording ? 'Stop & Save to Computer' : 'Record Locally'}
-                        </button>
-                      </div>
-
-                      {/* Timer Strip + Prev / Reveal Answer / Next Controls (matches mockup) */}
-                      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1 text-xs font-black text-[#0B1942]">
-                              <Clock className="h-4 w-4 text-[#6D28D9]" /> Timer
-                            </span>
-                            <select
-                              value={timerDuration}
-                              onChange={(e) => {
-                                const secs = Number(e.target.value);
-                                setTimerDuration(secs);
-                                setTimeLeft(secs);
-                                setTimerRunning(false);
-                                void sendControl({ action: 'set_timer', timerSeconds: secs });
-                              }}
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold"
-                            >
-                              {[15, 30, 45, 60, 90, 120].map((s) => (
-                                <option key={s} value={s}>
-                                  {s}s
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => setTimerRunning(true)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
-                            >
-                              <Play className="h-3 w-3" /> Start
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setTimerRunning(false)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#6D28D9] px-3 py-1 text-xs font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
-                            >
-                              <Pause className="h-3 w-3" /> Pause
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTimerRunning(false);
-                                setTimeLeft(timerDuration);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 cursor-pointer"
-                            >
-                              <RotateCcw className="h-3 w-3" /> Reset
-                            </button>
-                          </div>
-                          <span className="text-[11px] font-medium text-slate-500">
-                            Recordings save directly to your computer.
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                          <button
-                            type="button"
-                            disabled={activeSession.currentQuestionIndex <= 0}
-                            onClick={() => void sendControl({ action: 'goto', questionIndex: activeSession.currentQuestionIndex - 1 })}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                          >
-                            <ArrowLeft className="h-4 w-4" /> Previous
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (currentQ && typeof currentQ.correctIndex === 'number') {
-                                void sendControl({ action: 'select_option', optionIndex: currentQ.correctIndex });
-                              }
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#6D28D9] py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#5B21B6] cursor-pointer"
-                          >
-                            <Eye className="h-4 w-4" /> Reveal Answer
-                          </button>
-                          <button
-                            type="button"
-                            disabled={activeSession.currentQuestionIndex >= activeSession.questions.length - 1}
-                            onClick={() => void sendControl({ action: 'goto', questionIndex: activeSession.currentQuestionIndex + 1 })}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                          >
-                            Next Question <ArrowRight className="h-4 w-4" />
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => void sendControl({ action: 'toggle_explanation' })}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-200 cursor-pointer"
-                          >
-                            {activeSession.showExplanation ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                            {activeSession.showExplanation ? 'Hide Explanation' : 'Show Explanation'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void sendControl({ action: 'clear_selection' })}
-                            className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
-                          >
-                            Clear Highlight
-                          </button>
-                          <div className="flex flex-1 items-center gap-1.5">
-                            <input
-                              value={liveTickerEdit}
-                              onChange={(e) => setLiveTickerEdit(e.target.value)}
-                              placeholder="Bottom batch ticker text..."
-                              className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void sendControl({ action: 'set_ticker', tickerText: liveTickerEdit.trim() })}
-                              className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 cursor-pointer"
-                            >
-                              Update Ticker
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right 4 Cols: Background Presets, Question Queue, Notes, End Session */}
-                    <div className="space-y-4 xl:col-span-4">
-                      {/* MCQ Background Presets (matches mockup) */}
-                      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
-                          <Layers className="h-4 w-4 text-[#6D28D9]" /> MCQ Background
-                        </h3>
-                        <div className="mt-3 grid grid-cols-2 gap-2">
-                          {MCQ_THEMES.map((preset) => {
-                            const selected = activeSession.themeKey === preset.key;
-                            return (
-                              <button
-                                key={preset.key}
-                                type="button"
-                                onClick={() => void sendControl({ action: 'set_theme', themeKey: preset.key })}
-                                className={`flex items-center gap-2 rounded-xl border-2 p-2 text-left transition cursor-pointer ${
-                                  selected ? 'border-[#6D28D9] bg-purple-50' : 'border-slate-200 hover:border-slate-300'
-                                }`}
-                              >
-                                <span className={`h-7 w-7 shrink-0 rounded-lg ${preset.swatchClass}`} />
-                                <span className="text-[11px] font-bold text-slate-800">{preset.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Private Teacher Answer & Explanation (Off-Broadcast Helper) */}
-                      {currentQ && (
-                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <h3 className="flex items-center gap-1.5 text-xs font-black text-emerald-950">
-                              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                              Teacher Answer Key
-                            </h3>
-                            <span className="rounded-full bg-emerald-200/70 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-900">
-                              Private · Off-Screen
-                            </span>
-                          </div>
-                          <div className="mt-2 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs">
-                            <p className="font-black text-emerald-800">
-                              Correct Answer:{' '}
-                              {typeof currentQ.correctIndex === 'number'
-                                ? OPTION_LETTERS[currentQ.correctIndex] ?? '—'
-                                : '—'}
-                            </p>
-                            <p className="mt-0.5 font-semibold text-slate-800">
-                              {typeof currentQ.correctIndex === 'number'
-                                ? currentQ.options[currentQ.correctIndex] ?? '—'
-                                : '—'}
-                            </p>
-                          </div>
-                          <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-950">
-                            <span className="font-black">Explanation: </span>
-                            {currentQ.explanation?.trim()
-                              ? currentQ.explanation
-                              : 'No explanation saved for this question.'}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Question Queue (matches mockup) */}
-                      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
-                          <ListChecks className="h-4 w-4 text-[#00B889]" />
-                          Question Queue ({activeSession.questions.length})
-                        </h3>
-                        <div className="mt-2.5 max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                          {activeSession.questions.map((q, idx) => {
-                            const isCurrent = idx === activeSession.currentQuestionIndex;
-                            return (
-                              <button
-                                key={q.id}
-                                type="button"
-                                onClick={() => void sendControl({ action: 'goto', questionIndex: idx })}
-                                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-bold transition cursor-pointer ${
-                                  isCurrent ? 'bg-purple-100 text-[#231059]' : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-                                }`}
-                              >
-                                <span className="font-mono text-[10px] font-black text-slate-500">
-                                  {String(idx + 1).padStart(2, '0')}
-                                </span>
-                                <span className="flex-1 truncate">{q.questionText}</span>
-                                <span className={`text-[10px] ${isCurrent ? 'text-emerald-700 font-black' : 'text-slate-400'}`}>
-                                  {isCurrent ? '● Current' : 'Pending'}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* PDF Mart Notes (Import from PDF Mart + 90% Teacher / 10% ELTNOY Split) */}
-                      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
-                            <ShoppingBag className="h-4 w-4 text-[#6D28D9]" /> PDF Mart Notes
-                          </h3>
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700">
-                            {100 - MCQ_PLATFORM_COMMISSION_PERCENT}% Yours · {MCQ_PLATFORM_COMMISSION_PERCENT}% Fee
-                          </span>
-                        </div>
-
-                        {pdfMartItems.length > 0 ? (
-                          <select
-                            value={selectedMartIdForSession}
-                            onChange={(e) => handleSelectMartForSession(e.target.value)}
-                            className="w-full rounded-xl border border-purple-200 bg-purple-50/60 px-2.5 py-2 text-xs font-bold text-[#231059]"
-                          >
-                            <option value="">Import from PDF Mart ({pdfMartItems.length} saved)...</option>
-                            {pdfMartItems.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.title} ({item.subject} · ₹{Math.round(item.defaultPricePaise) / 100})
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setTab('pdf-mart')}
-                            className="w-full rounded-xl border border-dashed border-purple-200 bg-purple-50/40 px-3 py-1.5 text-[11px] font-bold text-[#6D28D9] hover:bg-purple-50 cursor-pointer"
-                          >
-                            + Add reusable PDFs in PDF Mart tab
-                          </button>
-                        )}
-
-                        <input
-                          value={noteTitle}
-                          onChange={(e) => setNoteTitle(e.target.value)}
-                          placeholder="Notes Title (e.g., Science Chapter PDF)"
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                        />
-                        <input
-                          value={noteUrl}
-                          onChange={(e) => setNoteUrl(e.target.value)}
-                          placeholder="PDF / Google Drive Link"
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                        />
-                        <div className="flex gap-2">
-                          <input
-                            type="number"
-                            min="0"
-                            value={notePriceInr}
-                            onChange={(e) => setNotePriceInr(e.target.value)}
-                            placeholder="Price ₹"
-                            className="w-24 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleAttachNote()}
-                            className="flex-1 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
-                          >
-                            Attach to Video
-                          </button>
-                        </div>
-                        {Number(notePriceInr) > 0 && (
-                          <p className="text-[10px] font-semibold text-slate-500">
-                            Per sale: You earn{' '}
-                            <strong className="text-emerald-700">
-                              ₹{Math.round(Number(notePriceInr) * ((100 - MCQ_PLATFORM_COMMISSION_PERCENT) / 100) * 100) / 100}
-                            </strong>{' '}
-                            ({100 - MCQ_PLATFORM_COMMISSION_PERCENT}%) · ELTNOY:{' '}
-                            <strong>
-                              ₹{Math.round(Number(notePriceInr) * (MCQ_PLATFORM_COMMISSION_PERCENT / 100) * 100) / 100}
-                            </strong>{' '}
-                            ({MCQ_PLATFORM_COMMISSION_PERCENT}%)
-                          </p>
-                        )}
-                      </div>
-
-                      {/* End Session & Auto-Generate Test Series */}
-                      {activeSession.status === 'live' && (
-                        <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-                          <p className="text-xs font-black text-emerald-950">End Live &amp; Auto-Create Test Series</p>
-                          <div className="flex gap-2">
-                            <input
-                              type="number"
-                              min="0"
-                              value={endSeriesPriceInr}
-                              onChange={(e) => setEndSeriesPriceInr(e.target.value)}
-                              placeholder="Test Price ₹ (0 = Free)"
-                              className="w-28 rounded-xl border border-emerald-300 bg-white px-2.5 py-2 text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleEndSession()}
-                              className="flex-1 rounded-xl bg-slate-900 py-2 text-xs font-extrabold text-white hover:bg-slate-800 cursor-pointer"
-                            >
-                              End &amp; Publish Test
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Cloud Storage Auto-Compressor Add-on + 1-Click Upload */}
-                      <div className="space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="flex items-center gap-1.5 text-xs font-black text-[#0B1942]">
-                            <Cloud className="h-4 w-4 text-[#6D28D9]" /> Cloud Video Storage
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setTab('recordings')}
-                            className="text-[11px] font-extrabold text-[#6D28D9] hover:underline cursor-pointer"
-                          >
-                            Manage / Buy
-                          </button>
-                        </div>
-                        {wallet && (
-                          <div>
-                            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
-                              <span>
-                                {formatStorageBytes(wallet.storageUsedBytes)} / {formatStorageBytes(wallet.storageQuotaBytes)}
-                              </span>
-                              <span className="text-indigo-700">Auto-VP9/VP8</span>
-                            </div>
-                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-indigo-200/70">
-                              <div
-                                className="h-full rounded-full bg-[#6D28D9]"
-                                style={{
-                                  width: `${wallet.storageQuotaBytes > 0 ? Math.min(100, Math.round((wallet.storageUsedBytes / wallet.storageQuotaBytes) * 100)) : 0}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        )}
-                        <p className="text-[11px] leading-relaxed text-slate-600">
-                          Local recordings save free on your computer. Upload compressed classes to Cloud so students can replay anytime.
-                        </p>
-                        {lastRecordedBlob && (
-                          <button
-                            type="button"
-                            disabled={uploadingRecording}
-                            onClick={() => void handleUploadRecordingToCloud()}
-                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#6D28D9] py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-50 cursor-pointer"
-                          >
-                            <Upload className="h-3.5 w-3.5" />
-                            {uploadingRecording
-                              ? 'Uploading to Cloud…'
-                              : `Upload Recording (${formatStorageBytes(lastRecordedBlob.blob.size)})`}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+            {tab === 'studio' && studioViewMode === 'broadcast' && (
+              <McqTeachingStudioView
+                activeSession={activeSession}
+                mySessions={mySessions}
+                myChannel={myChannel}
+                wallet={wallet}
+                currentQ={currentQ}
+                activeTheme={activeTheme}
+                stageRef={stageRef}
+                webcamVideoRef={webcamVideoRef}
+                webcamStream={webcamStream}
+                micMuted={micMuted}
+                isFullscreen={isFullscreen}
+                isRecording={isRecording}
+                lastRecordedBlob={lastRecordedBlob}
+                uploadingRecording={uploadingRecording}
+                timerDuration={timerDuration}
+                timeLeft={timeLeft}
+                timerRunning={timerRunning}
+                liveTickerEdit={liveTickerEdit}
+                pdfMartItems={pdfMartItems}
+                selectedMartIdForSession={selectedMartIdForSession}
+                noteTitle={noteTitle}
+                noteUrl={noteUrl}
+                notePriceInr={notePriceInr}
+                onSetTimerDuration={setTimerDuration}
+                onSetTimeLeft={setTimeLeft}
+                onSetTimerRunning={setTimerRunning}
+                onSetLiveTickerEdit={setLiveTickerEdit}
+                onOpenTeacherSession={(sessionId) => void openTeacherSession(sessionId)}
+                onGoLive={(sessionId) => handleGoLive(sessionId)}
+                onEndSession={() => void handleEndSession()}
+                onSendControl={(payload, opts) => void sendControl(payload, opts)}
+                onToggleWebcam={() => void toggleWebcam()}
+                onToggleMic={toggleMic}
+                onToggleFullscreen={() => void toggleFullscreen()}
+                onToggleLocalRecording={() => void toggleLocalRecording()}
+                onUploadRecordingToCloud={() => void handleUploadRecordingToCloud()}
+                onShareClass={() => {
+                  if (!activeSession) return;
+                  void shareLink(
+                    'Live Class',
+                    `/mcq-studio?session=${encodeURIComponent(activeSession.id)}`,
+                    `Join "${activeSession.title}" live MCQ class on MCQCast (Powered by ELTNOY Technology):`,
+                    true,
+                  );
+                }}
+                onSelectMartForSession={handleSelectMartForSession}
+                onSetNoteTitle={setNoteTitle}
+                onSetNoteUrl={setNoteUrl}
+                onSetNotePriceInr={setNotePriceInr}
+                onAttachNote={() => void handleAttachNote()}
+                onNavigateTab={(nextTab) => setTab(nextTab as StudioTab)}
+                onBackToDashboard={() => {
+                  setStudioViewMode('dashboard');
+                  void loadLiveStudioData();
+                }}
+                questionBankFolders={qbFolders}
+                onReloadActiveSession={() => {
+                  if (activeSession) void openTeacherSession(activeSession.id);
+                  void loadLiveStudioData();
+                }}
+                onNotify={notify}
+              />
             )}
 
             {/* ================= 4. MCQ CONVERTER & SESSION BUILDER ================= */}
@@ -6430,6 +6420,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'mcq-mart' && (
               <LiveMcqMartManager
                 channel={myChannel}
+                academyBannerUrl={academyBannerUrl}
                 martFolders={martFolders}
                 allTests={qbFolders}
                 busy={martFolderBusy}
@@ -6503,7 +6494,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                             difficulty: q.difficulty,
                             points: 1,
                             negativeMarks: 0,
-                            sectionName: 'Section A',
+                            sectionName: q.sectionName?.trim() || 'Section A',
                           })),
                         }),
                       },
@@ -6528,7 +6519,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       }
                     }
                     setSelectedQbFolderId(createdFolder.id);
-                    notify('ok', `AI Test "${createdFolder.name}" saved with ${savedCount} MCQs!`);
+                    if (!payload.silent) {
+                      notify('ok', `AI Test "${createdFolder.name}" saved with ${savedCount} MCQs!`);
+                    }
                     return true;
                   } catch (err) {
                     notify('err', err instanceof Error ? err.message : 'Could not save AI test.');
@@ -6591,6 +6584,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             {tab === 'pdf-mart' && (
               <PdfMartTeacherWorkspace
                 items={pdfMartItems}
+                academyName={myChannel?.channelName || teacherAccount?.channelName || 'ELTNOY Academy'}
+                academyLogoUrl={academyCustomLogoUrl || myChannel?.logoUrl || teacherAccount?.logoUrl || ''}
+                academyBannerUrl={academyBannerUrl}
                 martBusy={martBusy}
                 martMode={martMode}
                 setMartMode={setMartMode}
@@ -6604,6 +6600,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 setMartUrl={setMartUrl}
                 martPriceInr={martPriceInr}
                 setMartPriceInr={setMartPriceInr}
+                martPrintable={martPrintable}
+                setMartPrintable={setMartPrintable}
                 martSelectedFile={martSelectedFile}
                 setMartSelectedFile={setMartSelectedFile}
                 martUploadStatus={martUploadStatus}
@@ -6638,6 +6636,13 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-rose-700 cursor-pointer"
                       >
                         <Radio className="h-3.5 w-3.5" /> Go Live Studio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('live-lms')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#162B66] cursor-pointer"
+                      >
+                        <Tv className="h-3.5 w-3.5" /> Live LMS &amp; Batches
                       </button>
                       <button
                         type="button"
@@ -6998,7 +7003,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                   {activeSession.isFreeTrial && (
                     <div className="pointer-events-none absolute bottom-14 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-white/30 bg-slate-950/75 px-3 py-1.5 text-white shadow-lg backdrop-blur-xs">
                       <span className="inline-block h-2 w-2 rounded-full bg-[#00C896]" />
-                      <span className="text-[11px] font-black tracking-wide">MCQBoost</span>
+                      <span className="text-[11px] font-black tracking-wide">MCQCast</span>
                       <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">DEMO</span>
                     </div>
                   )}
@@ -7465,13 +7470,156 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </main>
 
           {/* Persistent Footer Branding */}
-          <footer className="border-t border-slate-200 bg-white px-4 py-3 text-center text-[11px] font-semibold text-slate-500">
-            <span className="font-black text-[#0B1942]">MCQCast</span> — Create. Teach. Broadcast. ·{' '}
+          <footer className="border-t border-[#E2E8F0] bg-white px-4 py-3 text-center text-[11px] font-semibold text-[#64748B]">
+            <span className="font-black text-[#111B3C]">MCQCast</span> — Create. Teach. Broadcast. ·{' '}
             <span className="font-extrabold text-[#6D28D9]">Powered by ELTNOY Technology</span>
           </footer>
         </div>
         </div>
       </div>
+
+      {/* ================= LIVE STUDIO 5-STEP SCHEDULE CLASS MODAL ================= */}
+      {isSignedIn && (
+        <ScheduleClassModal
+          open={scheduleModal.open}
+          mode={scheduleModal.mode}
+          initialSession={scheduleModal.session}
+          teacherName={activeUserName || myChannel?.channelName || 'Educator'}
+          batches={liveStudioBatches}
+          questionBankFolders={qbFolders}
+          pdfMartItems={pdfMartItems}
+          onClose={() => setScheduleModal({ open: false, mode: 'create', session: null })}
+          onSaved={(savedSession, openStudioAfter) => {
+            setScheduleModal({ open: false, mode: 'create', session: null });
+            void loadLiveStudioData();
+            void loadAuthenticatedData();
+            notify(
+              'ok',
+              scheduleModal.mode === 'create'
+                ? `Class "${savedSession.title}" scheduled successfully.`
+                : `Class "${savedSession.title}" updated.`,
+            );
+            if (openStudioAfter) {
+              setPreLiveModal({ open: true, session: savedSession, testOnly: false });
+            }
+          }}
+        />
+      )}
+
+      {/* ================= PRE-LIVE GREEN ROOM / CAMERA & MIC SETUP MODAL ================= */}
+      {isSignedIn && (
+        <PreLiveSetupModal
+          open={preLiveModal.open}
+          session={preLiveModal.session}
+          testOnly={preLiveModal.testOnly}
+          onClose={() => setPreLiveModal({ open: false, session: null, testOnly: false })}
+          onConfirmStartStudio={async ({ session }) => {
+            setPreLiveModal({ open: false, session: null, testOnly: false });
+            if (!webcamStream) {
+              void toggleWebcam();
+            }
+            if (session) {
+              await openTeacherSession(session.id);
+              setStudioViewMode('broadcast');
+              setTab('studio');
+            } else {
+              // Instant class: create a ready-to-go live studio session and open broadcast
+              try {
+                const res = await apiRequest<{ session: LiveStudioSessionItem }>('/api/mcq-studio/live-lms/sessions', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    title: `Instant Live Class — ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
+                    subject: teacherSubjects[0] || 'General',
+                    teacherName: activeUserName || myChannel?.channelName || 'Educator',
+                    status: 'draft',
+                    durationMinutes: 60,
+                    recordingEnabled: true,
+                    scheduledAt: new Date().toISOString(),
+                    forceOverlap: true,
+                  }),
+                });
+                void loadLiveStudioData();
+                void loadAuthenticatedData();
+                await openTeacherSession(res.session.id);
+                setStudioViewMode('broadcast');
+                setTab('studio');
+              } catch (err) {
+                notify('err', err instanceof Error ? err.message : 'Could not start instant class.');
+              }
+            }
+          }}
+        />
+      )}
+
+      {/* ================= HELP & SUPPORT MODAL ================= */}
+      {helpModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => setHelpModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F3EEFF] text-[#6D28D9]">
+                  <HelpCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#111B3C]">Help &amp; Support</h3>
+                  <p className="text-xs text-[#64748B]">MCQ Cast · ELTNOY Technology</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                aria-label="Close help modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs text-[#334155]">
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <p className="font-bold text-[#111B3C]">Quick Live Class Checklist</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[#64748B]">
+                  <li>Use <strong>Test camera &amp; mic</strong> in Live Studio before going live.</li>
+                  <li>Attach an MCQ deck from <strong>MCQ Mart</strong> or upload PDF notes from <strong>PDF Mart</strong>.</li>
+                  <li>Choose <strong>ELTNOY Direct Server</strong> for zero-config low-latency classes, or add an optional YouTube Live URL.</li>
+                </ul>
+              </div>
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <p className="font-bold text-[#111B3C]">Educator Support Desk</p>
+                <p className="mt-1 text-[#64748B]">
+                  Email <a href="mailto:support@eltnoy.com" className="font-bold text-[#6D28D9] hover:underline">support@eltnoy.com</a> for billing, academy verification, or live streaming assistance.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpModalOpen(false);
+                  setPreLiveModal({ open: true, session: null, testOnly: true });
+                }}
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+              >
+                Test Camera &amp; Mic
+              </button>
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                className="inline-flex h-11 items-center rounded-xl bg-[#6D28D9] px-4 text-xs font-bold text-white hover:bg-[#5B21B6] cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

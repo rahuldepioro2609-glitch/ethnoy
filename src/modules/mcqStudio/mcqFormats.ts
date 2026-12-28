@@ -254,17 +254,87 @@ export function downloadSampleTemplate(format: McqImportFormat): void {
   URL.revokeObjectURL(url);
 }
 
+export interface ParsedPassageQuestion {
+  passageGroupId: string | null;
+  passageTitle: string;
+  passageText: string;
+  questionBody: string;
+}
+
+const PASSAGE_TAG_RE = /^\[\[PASSAGE:([^|\]]+)\|([^\]]*)\]\]\n([\s\S]*?)\n\[\[\/PASSAGE\]\]\n?([\s\S]*)$/;
+
+export function parsePassageQuestion(rawText: string): ParsedPassageQuestion {
+  const text = String(rawText ?? '');
+  const m = text.match(PASSAGE_TAG_RE);
+  if (!m) {
+    return {
+      passageGroupId: null,
+      passageTitle: '',
+      passageText: '',
+      questionBody: text,
+    };
+  }
+  return {
+    passageGroupId: m[1].trim() || null,
+    passageTitle: m[2].trim(),
+    passageText: m[3].trim(),
+    questionBody: m[4].trim(),
+  };
+}
+
+export function composePassageQuestion(
+  passageGroupId: string,
+  passageTitle: string,
+  passageText: string,
+  questionBody: string,
+): string {
+  const cleanPassage = passageText.trim();
+  const cleanBody = questionBody.trim();
+  if (!cleanPassage) return cleanBody;
+  const safeId = (passageGroupId.trim() || `pg_${Date.now().toString(36)}`).replace(/[|\]]/g, '');
+  const safeTitle = passageTitle.trim().replace(/[|\]]/g, '');
+  return `[[PASSAGE:${safeId}|${safeTitle}]]\n${cleanPassage}\n[[/PASSAGE]]\n${cleanBody}`;
+}
+
+/**
+ * Shuffles questions while keeping all questions linked to the same passageGroupId
+ * strictly adjacent as a single contiguous block in their original order.
+ */
+export function shuffleQuestionsGrouped<T extends { questionText: string }>(items: T[]): T[] {
+  const blocks: T[][] = [];
+  const groupIndexMap = new Map<string, number>();
+
+  for (const item of items) {
+    const { passageGroupId } = parsePassageQuestion(item.questionText);
+    if (passageGroupId) {
+      const existingIdx = groupIndexMap.get(passageGroupId);
+      if (existingIdx !== undefined) {
+        blocks[existingIdx].push(item);
+      } else {
+        groupIndexMap.set(passageGroupId, blocks.length);
+        blocks.push([item]);
+      }
+    } else {
+      blocks.push([item]);
+    }
+  }
+
+  for (let i = blocks.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+  }
+
+  return blocks.flat();
+}
+
 export function shuffleBankQuestions(
   questions: McqBankQuestionItem[],
   shuffleQuestions: boolean,
   shuffleOptions: boolean,
 ): McqBankQuestionItem[] {
-  const copy = questions.map((q) => ({ ...q, options: [...q.options], optionImages: [...(q.optionImages ?? [])] }));
+  let copy = questions.map((q) => ({ ...q, options: [...q.options], optionImages: [...(q.optionImages ?? [])] }));
   if (shuffleQuestions) {
-    for (let i = copy.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
+    copy = shuffleQuestionsGrouped(copy);
   }
   if (shuffleOptions) {
     for (const q of copy) {

@@ -115,13 +115,14 @@ export interface McqSessionSummary {
   teacherName: string;
   title: string;
   subject: string;
+  chapter?: string;
   description: string;
   youtubeUrl: string | null;
   youtubeVideoId: string | null;
   themeKey: McqThemeKey;
   tickerText: string;
   timerSeconds: number;
-  status: 'draft' | 'live' | 'ended';
+  status: 'draft' | 'live' | 'ended' | 'cancelled';
   currentQuestionIndex: number;
   revealedOptionIndex: number | null;
   showExplanation: boolean;
@@ -130,9 +131,59 @@ export interface McqSessionSummary {
   questionCount: number;
   noteCount: number;
   testSeriesId: string | null;
+  batchId?: string | null;
+  batchName?: string | null;
+  streamMode?: 'eltnoy_live' | 'youtube' | 'audio_board' | string;
+  accessMode?: 'batch_only' | 'invite_code' | 'public_youtube' | string;
+  inviteCode?: string | null;
+  scheduledAt?: string | null;
+  durationMinutes?: number;
+  timezone?: string;
+  recurringRule?: 'none' | 'daily' | 'weekdays' | 'weekly' | string;
+  recordingEnabled?: boolean;
+  attachedPdfId?: string | null;
+  allowChat?: boolean;
+  allowPolls?: boolean;
+  maxConcurrentViewers?: number;
+  activeViewers?: number;
   startedAt: string | null;
   endedAt: string | null;
+  cancelledAt?: string | null;
   createdAt: string;
+}
+
+export interface LiveStudioSessionItem {
+  id: string;
+  batchId: string | null;
+  batchName: string | null;
+  teacherId: string;
+  teacherName: string;
+  title: string;
+  subject: string;
+  chapter: string;
+  description: string;
+  streamMode: 'eltnoy_live' | 'youtube' | 'audio_board' | string;
+  accessMode: 'batch_only' | 'invite_code' | 'public_youtube' | string;
+  youtubeUrl: string | null;
+  youtubeVideoId: string | null;
+  inviteCode: string | null;
+  status: 'draft' | 'live' | 'ended' | 'cancelled';
+  scheduledAt: string | null;
+  durationMinutes: number;
+  timezone: string;
+  recurringRule: 'none' | 'daily' | 'weekdays' | 'weekly' | string;
+  recordingEnabled: boolean;
+  attachedPdfId: string | null;
+  allowChat: boolean;
+  allowPolls: boolean;
+  maxConcurrentViewers: number;
+  questionCount: number;
+  activeViewers: number;
+  startedAt: string | null;
+  endedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
 }
 
 export interface McqSessionDetail extends McqSessionSummary {
@@ -152,6 +203,7 @@ export interface McqWallet {
   paidOutPaise: number;
   storageQuotaBytes: number;
   storageUsedBytes: number;
+  storageReservedBytes?: number;
   totalSessionsCompleted: number;
 }
 
@@ -188,16 +240,58 @@ export interface McqRecordingItem {
   teacherName: string;
   sessionId: string | null;
   title: string;
+  description?: string;
   subject: string;
+  courseName?: string;
+  chapterName?: string;
+  sourceType?: 'upload' | 'browser_record' | 'live_session' | 'youtube_link';
+  externalProvider?: string | null;
+  externalVideoId?: string | null;
+  thumbnailUrl?: string | null;
   mimeType: string;
   sizeBytes: number;
   originalSizeBytes: number;
   durationSeconds: number;
+  durationMs?: number;
   compressionPreset: string;
+  mediaState?: 'uploading' | 'processing' | 'ready' | 'failed';
+  publicationState?: 'draft' | 'scheduled' | 'published';
+  visibility?: 'private' | 'batches' | 'public';
   isPublic: boolean;
+  publishAt?: string | null;
+  publishedAt?: string | null;
+  version?: number;
   status: 'active' | 'archived';
+  deletedAt?: string | null;
+  purgeAfter?: string | null;
+  batchIds?: string[];
+  batchTitles?: string[];
   streamUrl: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface McqRecordingBatchOption {
+  id: string;
+  title: string;
+  subject: string;
+  status: string;
+}
+
+export interface McqRecordingStorageState {
+  hasCloudPlan: boolean;
+  quotaBytes: number;
+  usedBytes: number;
+  reservedBytes: number;
+  remainingBytes: number;
+  maxFileBytes: number;
+  allowedMimeTypes: string[];
+  canUpload: boolean;
+  isLocalOnly: boolean;
+  planExpiredWithVideos: boolean;
+  activeCount: number;
+  trashCount: number;
+  trashRetentionDays: number;
 }
 
 export interface McqChannelProfile {
@@ -212,6 +306,7 @@ export interface McqChannelProfile {
   bannerTagline: string;
   accentColor: string;
   logoUrl?: string;
+  bannerUrl?: string;
   isPublic: boolean;
   followerCount: number;
   isFollowing?: boolean;
@@ -277,6 +372,9 @@ export interface McqTeacherAccount {
 export interface McqStudentAccount {
   id: string;
   email: string;
+  phone?: string | null;
+  phoneVerified?: boolean;
+  selectedChannelHandle?: string | null;
   fullName: string;
   emailVerified: boolean;
   hasPassword: boolean;
@@ -461,8 +559,110 @@ export interface McqPdfMartItem {
   compressedSizeBytes?: number;
   compressionRatioPercent?: number;
   isActive: boolean;
+  isPrintable?: boolean;
+  allowPrint?: boolean;
+  allowDownload?: boolean;
+  authorName?: string;
+  coverImageUrl?: string;
+  batchName?: string;
+  examCategory?: string;
+  language?: string;
+  tags?: string[];
+  collectionId?: string | null;
+  pageCount?: number;
+  previewPageLimit?: number;
+  visibility?: 'public' | 'unlisted' | 'students_only' | 'private' | string;
+  studentAccess?: 'all' | 'enrolled' | 'purchasers' | string;
+  viewCount?: number;
+  readerCount?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface McqPdfCollection {
+  id: string;
+  teacherId: string;
+  name: string;
+  description: string;
+  subject: string;
+  examCategory: string;
+  coverImageUrl: string;
+  sortOrder: number;
+  isPublished: boolean;
+  bookCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McqPdfAnalyticsSummary {
+  totalPublications: number;
+  publishedCount: number;
+  draftCount: number;
+  freeCount: number;
+  paidCount: number;
+  totalViews: number;
+  totalReaders: number;
+  totalSalesCount: number;
+  totalGrossPaise: number;
+  totalCreatorEarningsPaise: number;
+  storageUsedBytes: number;
+  storageSavedBytes: number;
+}
+
+export interface McqPdfPublicationAnalytics {
+  id: string;
+  title: string;
+  subject: string;
+  isActive: boolean;
+  pricePaise: number;
+  pageCount: number;
+  viewCount: number;
+  readerCount: number;
+  avgReadingProgress: number;
+  salesCount: number;
+  grossPaise: number;
+  creatorSharePaise: number;
+  storageBytes: number;
+}
+
+export interface McqPdfPurchaseRecord {
+  id: string;
+  pdfId: string;
+  pdfTitle: string;
+  studentName: string;
+  studentEmail: string;
+  amountPaise: number;
+  creatorSharePaise: number;
+  gateway: string;
+  utrNumber?: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface McqPdfStorefrontSettings {
+  headline: string;
+  subheadline: string;
+  featuredPdfId: string | null;
+  accentColor: string;
+  showFreeShelf: boolean;
+  showPopularShelf: boolean;
+  defaultPreviewPages: number;
+}
+
+export interface McqPdfReadingProgress {
+  pdfId: string;
+  currentPage: number;
+  totalPages: number;
+  progressPercent: number;
+  lastReadAt?: string;
+}
+
+export interface McqPdfBookmark {
+  id: string;
+  pdfId?: string;
+  pageNumber: number;
+  label: string;
+  createdAt?: string;
 }
 
 export interface McqMartFolderTestSummary {
@@ -490,6 +690,12 @@ export interface McqMartFolderItem {
   b2cPricePaise: number;
   sellB2b: boolean;
   b2bPricePaise: number;
+  b2bSharePercent?: number;
+  b2bDemoTestIds?: string[];
+  validityDays?: number;
+  freeDemoDays?: number;
+  minFloorPricePaise?: number;
+  isImportedB2b?: boolean;
   isPublished: boolean;
   sortOrder: number;
   testIds: string[];

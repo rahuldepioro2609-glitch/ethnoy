@@ -1,10 +1,12 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Award,
   Calendar,
   CheckCircle2,
   Download,
+  FileText,
   Globe,
+  Loader2,
   Mail,
   MapPin,
   Phone,
@@ -25,6 +27,11 @@ import {
   NGO_CERTIFICATE_LEGAL_LINE,
   type NgoMemberRecord,
 } from '../../utils/ngoMembership';
+import {
+  downloadMemberCertificatePdf,
+  downloadMemberIdCardPdf,
+  downloadMembershipFormPdf,
+} from '../../utils/ngoMemberPdf';
 
 export interface NgoOrgPrintMeta {
   orgName: string;
@@ -90,6 +97,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 }) => {
   const certRef = useRef<HTMLDivElement | null>(null);
   const idCardRef = useRef<HTMLDivElement | null>(null);
+  const [pdfBusy, setPdfBusy] = useState<'cert' | 'idcard' | 'form' | null>(null);
 
   const categoryConfig = useMemo(
     () => getMembershipCategory(member.category),
@@ -102,8 +110,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
     [org.siteSlug, member.membershipCode],
   );
 
-  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 120), [verifyUrl]);
-  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 86), [verifyUrl]);
+  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 180), [verifyUrl]);
+  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 150), [verifyUrl]);
 
   const certificateId = useMemo(() => formatCertificateId(member.membershipCode), [member.membershipCode]);
   const issueDateText = formatMembershipDate(member.issuedAt);
@@ -212,17 +220,27 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadHtmlDocument(
-                      certRef.current,
-                      `Membership-Certificate-${member.membershipCode}.html`,
-                      `Membership Certificate - ${member.applicantName}`,
-                      true,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
+                  disabled={pdfBusy !== null}
+                  onClick={async () => {
+                    setPdfBusy('cert');
+                    try { await downloadMemberCertificatePdf(member, org); } finally { setPdfBusy(null); }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download Certificate
+                  {pdfBusy === 'cert' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Download Certificate (PDF)
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy !== null}
+                  onClick={async () => {
+                    setPdfBusy('form');
+                    try { await downloadMembershipFormPdf(member, org); } finally { setPdfBusy(null); }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {pdfBusy === 'form' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                  Download Form (PDF)
                 </button>
               </div>
             )}
@@ -349,7 +367,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
 
                   {/* Center Certification Text */}
-                  <div className="col-span-8 text-center px-2">
+                  <div className="col-span-7 text-center px-2">
                     <p className="text-sm font-serif italic text-slate-700">This is to Certify that</p>
                     <p
                       className="mt-1 text-3xl sm:text-4xl font-serif italic font-bold text-[#0B2545] pb-1 inline-block px-6"
@@ -372,16 +390,16 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
 
                   {/* Right QR Verification Box */}
-                  <div className="col-span-2 flex flex-col items-center">
+                  <div className="col-span-3 flex flex-col items-center">
                     <div
-                      className="rounded-xl bg-white p-2 shadow-sm flex flex-col items-center"
+                      className="rounded-xl bg-white p-2.5 shadow-sm flex flex-col items-center"
                       style={{ border: `2px solid ${theme.outerBorder}` }}
                     >
                       <div
-                        className="w-[88px] h-[88px] [&>svg]:w-full [&>svg]:h-full"
+                        className="w-[136px] h-[136px] [&>svg]:w-full [&>svg]:h-full"
                         dangerouslySetInnerHTML={{ __html: qrSvg }}
                       />
-                      <p className="text-[10px] font-bold text-slate-600 mt-1">Member ID</p>
+                      <p className="text-[10px] font-bold text-slate-600 mt-1.5">Member ID</p>
                       <span
                         className="mt-0.5 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold"
                         style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
@@ -540,17 +558,15 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadHtmlDocument(
-                      idCardRef.current,
-                      `Member-ID-Card-${member.membershipCode}.html`,
-                      `Member ID Card - ${member.applicantName}`,
-                      false,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
+                  disabled={pdfBusy !== null}
+                  onClick={async () => {
+                    setPdfBusy('idcard');
+                    try { await downloadMemberIdCardPdf(member, org); } finally { setPdfBusy(null); }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download ID Card
+                  {pdfBusy === 'idcard' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Download ID Card (PDF)
                 </button>
               </div>
             )}
@@ -626,8 +642,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 <div className="flex flex-col items-center">
                   <div
-                    className="w-[86px] h-[86px] p-1 rounded-lg bg-white [&>svg]:w-full [&>svg]:h-full"
-                    style={{ border: `1.5px solid ${theme.outerBorder}` }}
+                    className="w-[126px] h-[126px] p-1.5 rounded-xl bg-white [&>svg]:w-full [&>svg]:h-full"
+                    style={{ border: `2px solid ${theme.outerBorder}` }}
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
                   <p className="text-[10px] font-bold text-slate-600 mt-1">Member ID</p>
@@ -778,11 +794,11 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 <div className="flex flex-col items-center shrink-0 border-l border-slate-200 pl-3">
                   <div
-                    className="w-[74px] h-[74px] p-1 rounded-lg bg-white [&>svg]:w-full [&>svg]:h-full"
-                    style={{ border: `1.5px solid ${theme.outerBorder}` }}
+                    className="w-[116px] h-[116px] p-1.5 rounded-xl bg-white [&>svg]:w-full [&>svg]:h-full"
+                    style={{ border: `2px solid ${theme.outerBorder}` }}
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
-                  <p className="text-[9px] font-extrabold text-[#0B2545] text-center mt-1 leading-tight">
+                  <p className="text-[10px] font-extrabold text-[#0B2545] text-center mt-1 leading-tight">
                     Scan &amp; Verify<br />Membership
                   </p>
                 </div>

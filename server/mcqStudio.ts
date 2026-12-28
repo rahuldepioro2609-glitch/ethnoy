@@ -8,7 +8,7 @@
 // - Auto Test Series generation on session end + PDF Notes marketplace (10% commission, ₹1,000 min payout)
 
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -19,7 +19,10 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { authenticateRequest, requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
-import { parseEgressAddress, postThroughEgress } from './egressTransport.js';
+import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
+import { evaluatePdfAccess, HttpError, registerPdfMartV2Routes } from './pdfMart.js';
+import { registerMcqLiveLmsRoutes } from './mcqLiveLms.js';
+import { registerMcqRecordingsRoutes } from './mcqRecordings.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
@@ -99,6 +102,13 @@ function hashTeacherToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+function safeHashEquals(a: string, b: string): boolean {
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqual(ba, bb);
+}
+
 function newTeacherToken(): string {
   return randomBytes(32).toString('base64url');
 }
@@ -176,14 +186,15 @@ async function sendMcqCastEmail(payload: {
 }): Promise<{ sent: boolean; reason?: string }> {
   const recipients = Array.from(new Set(payload.to.map((e) => e.trim().toLowerCase()).filter((e) => /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(e))));
   if (recipients.length === 0) return { sent: false, reason: 'no_recipients' };
-  const from = (process.env.RESEND_FROM_EMAIL ?? '').trim();
+  const from = (process.env.RESEND_FROM_EMAIL ?? process.env.RESEND_FROM ?? '').trim();
   if (!from) return { sent: false, reason: 'missing_from_email' };
   let apiKey = (process.env.RESEND_API_KEY ?? '').trim();
   const keyFile = (process.env.RESEND_API_KEY_FILE ?? '').trim();
   if (!apiKey && keyFile) {
     try {
       apiKey = (await fs.readFile(keyFile, 'utf8')).trim();
-    } catch {
+    } catch (err) {
+      console.error('[mcqcast:mail] failed reading RESEND_API_KEY_FILE:', err instanceof Error ? err.message : String(err));
       return { sent: false, reason: 'missing_api_key_file' };
     }
   }
@@ -192,7 +203,7 @@ async function sendMcqCastEmail(payload: {
   const egressSetting = (process.env.RESEND_EGRESS_ADDRESS ?? '').trim();
   const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     const headers = {
       Authorization: `Bearer ${apiKey}`,
@@ -205,11 +216,22 @@ async function sendMcqCastEmail(payload: {
       text: payload.text,
       html: payload.html,
     });
-    const status = egress
-      ? await postThroughEgress(egress, RESEND_EMAILS_URL, headers, body, controller.signal)
-      : (await fetch(RESEND_EMAILS_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
-    return status >= 200 && status <= 299 ? { sent: true } : { sent: false, reason: `http_${status}` };
-  } catch {
+    let status = 0;
+    let responseText = '';
+    if (egress) {
+      const result = await postThroughEgressWithResponse(egress, RESEND_EMAILS_URL, headers, body, controller.signal);
+      status = result.status;
+      responseText = result.body;
+    } else {
+      const res = await fetch(RESEND_EMAILS_URL, { method: 'POST', headers, body, signal: controller.signal });
+      status = res.status;
+      responseText = await res.text().catch(() => '');
+    }
+    if (status >= 200 && status <= 299) return { sent: true };
+    console.error('[mcqcast:mail] Resend HTTP error:', status, responseText.slice(0, 300));
+    return { sent: false, reason: `http_${status}` };
+  } catch (err) {
+    console.error('[mcqcast:mail] delivery exception:', err instanceof Error ? err.message : String(err));
     return { sent: false, reason: 'delivery_error' };
   } finally {
     clearTimeout(timer);
@@ -217,8 +239,32 @@ async function sendMcqCastEmail(payload: {
 }
 
 type Row = Record<string, unknown>;
+export interface McqTxClient {
+  query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }>;
+  release?: () => void;
+}
+
 export interface McqQueryClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }>;
+  connect?: () => Promise<McqTxClient>;
+}
+
+async function withMcqTx<T>(database: McqQueryClient, fn: (tx: McqTxClient) => Promise<T>): Promise<T> {
+  if (typeof database.connect !== 'function') {
+    return fn(database);
+  }
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release?.();
+  }
 }
 
 const DEFAULT_COMMISSION_PERCENT = MCQ_PLATFORM_COMMISSION_PERCENT;
@@ -263,15 +309,7 @@ function isHttpProtocolUrl(raw: string): boolean {
   }
 }
 
-class HttpError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-    public readonly code: string,
-  ) {
-    super(message);
-  }
-}
+// HttpError is imported from ./pdfMart.js so instanceof HttpError matches across both routers.
 
 const isSchemaMissing = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code));
@@ -448,7 +486,74 @@ function pdfMartDir(): string {
   return path.join(baseDir, 'mcqcast-pdfs');
 }
 
-function mapPdfMartRow(r: Row) {
+const SERVER_PASSAGE_TAG_RE = /^\[\[PASSAGE:([^|\]]+)\|[^\]]*\]\]/;
+
+function shuffleQuestionsPreservingPassages<T extends { questionText: string }>(group: T[]): T[] {
+  if (group.length <= 1) return group;
+  const units: T[][] = [];
+  const passageUnitById = new Map<string, T[]>();
+  for (const item of group) {
+    const match = String(item.questionText || '').match(SERVER_PASSAGE_TAG_RE);
+    if (match?.[1]) {
+      const pid = match[1].trim();
+      let bucket = passageUnitById.get(pid);
+      if (!bucket) {
+        bucket = [];
+        passageUnitById.set(pid, bucket);
+        units.push(bucket);
+      }
+      bucket.push(item);
+    } else {
+      units.push([item]);
+    }
+  }
+  for (let i = units.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [units[i], units[j]] = [units[j], units[i]];
+  }
+  return units.flat();
+}
+
+type PdfMartMeta = {
+  isPrintable: boolean;
+  authorName: string;
+  coverImageUrl: string;
+  batchName: string;
+};
+
+const DEFAULT_PDF_META: PdfMartMeta = {
+  isPrintable: false,
+  authorName: '',
+  coverImageUrl: '',
+  batchName: '',
+};
+
+function parsePdfMetaRow(rawDesc: unknown): PdfMartMeta {
+  try {
+    const parsed = JSON.parse(String(rawDesc ?? '{}')) as Record<string, unknown>;
+    return {
+      isPrintable: Boolean(parsed?.isPrintable),
+      authorName: typeof parsed?.authorName === 'string' ? parsed.authorName.trim().slice(0, 120) : '',
+      coverImageUrl: typeof parsed?.coverImageUrl === 'string' ? parsed.coverImageUrl.trim().slice(0, 450_000) : '',
+      batchName: typeof parsed?.batchName === 'string' ? parsed.batchName.trim().slice(0, 80) : '',
+    };
+  } catch {
+    return { ...DEFAULT_PDF_META };
+  }
+}
+
+function mapPdfMartRow(r: Row, metaOrPrintable: Partial<PdfMartMeta> | boolean = false) {
+  const meta: PdfMartMeta = typeof metaOrPrintable === 'boolean'
+    ? { ...DEFAULT_PDF_META, isPrintable: metaOrPrintable }
+    : {
+        isPrintable: Boolean(metaOrPrintable.isPrintable),
+        authorName: String(metaOrPrintable.authorName ?? ''),
+        coverImageUrl: String(metaOrPrintable.coverImageUrl ?? ''),
+        batchName: String(metaOrPrintable.batchName ?? ''),
+      };
+  const resolvedAllowPrint = typeof r.allow_print === 'boolean' ? Boolean(r.allow_print) || meta.isPrintable : meta.isPrintable;
+  const resolvedAuthor = String(r.author_name || meta.authorName || '');
+  const resolvedCover = String(r.cover_image_url || meta.coverImageUrl || '');
   return {
     id: String(r.id),
     teacherId: String(r.teacher_id),
@@ -463,6 +568,22 @@ function mapPdfMartRow(r: Row) {
     compressedSizeBytes: Number(r.compressed_size_bytes ?? 0),
     compressionRatioPercent: Number(r.compression_ratio_percent ?? 0),
     isActive: Boolean(r.is_active),
+    isPrintable: resolvedAllowPrint,
+    allowPrint: resolvedAllowPrint,
+    allowDownload: Boolean(r.allow_download),
+    authorName: resolvedAuthor,
+    coverImageUrl: resolvedCover,
+    batchName: meta.batchName,
+    examCategory: String(r.exam_category ?? ''),
+    language: String(r.language ?? 'English'),
+    tags: Array.isArray(r.tags_json) ? r.tags_json.map(String) : [],
+    collectionId: r.collection_id ? String(r.collection_id) : null,
+    pageCount: Number(r.page_count ?? 0),
+    previewPageLimit: Number(r.preview_page_limit ?? 3),
+    visibility: String(r.visibility ?? 'public'),
+    studentAccess: String(r.student_access ?? 'all'),
+    viewCount: Number(r.view_count ?? 0),
+    readerCount: Number(r.reader_count ?? 0),
     createdAt: iso(r.created_at) ?? '',
     updatedAt: iso(r.updated_at) ?? '',
   };
@@ -476,9 +597,9 @@ async function compressPdfWithGhostscript(
   // Adaptive quality so 5MB, 10MB, 50MB, 60MB, 100MB+ PDFs shrink dramatically while staying readable.
   const isHuge = originalBytes > 40 * 1024 * 1024;
   const isLarge = originalBytes > 10 * 1024 * 1024;
-  const pdfSetting = isHuge ? '/screen' : '/ebook';
-  const colorDpi = isHuge ? '110' : isLarge ? '125' : '140';
-  const monoDpi = isHuge ? '150' : isLarge ? '180' : '200';
+  const pdfSetting = isHuge ? '/ebook' : '/printer';
+  const colorDpi = isHuge ? '180' : isLarge ? '200' : '240';
+  const monoDpi = isHuge ? '240' : isLarge ? '280' : '300';
 
   const gsArgs = [
     '-sDEVICE=pdfwrite',
@@ -519,6 +640,71 @@ async function compressPdfWithGhostscript(
     await fs.unlink(outputPath).catch(() => undefined);
     await fs.rename(inputPath, outputPath);
     return { finalBytes: originalBytes, savedPercent: 0, engine: 'passthrough' };
+  }
+}
+
+async function getPdfPageCount(pdfPath: string): Promise<number> {
+  try {
+    const escaped = pdfPath.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const { stdout } = await execFileAsync(
+      'gs',
+      ['-q', '-dNODISPLAY', '-dNOSAFER', '-c', `(${escaped}) (r) file runpdfbegin pdfpagecount = quit`],
+      { timeout: 20_000, maxBuffer: 512 * 1024 },
+    );
+    const n = parseInt(String(stdout ?? '').trim(), 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 2000) return n;
+  } catch {
+    // Fallback to raw PDF buffer inspection if Ghostscript is unavailable.
+  }
+  try {
+    const buf = await fs.readFile(pdfPath);
+    const text = buf.toString('latin1');
+    const matches = text.match(/\/Type\s*\/Page[^s]/g);
+    if (matches && matches.length > 0) return Math.min(2000, matches.length);
+  } catch {
+    // ignore
+  }
+  return 1;
+}
+
+async function renderPdfPageJpeg(pdfPath: string, pdfId: string, pageNum: number): Promise<string> {
+  const pageDir = path.join(pdfMartDir(), 'pages', path.basename(pdfId));
+  const outPath = path.join(pageDir, `p-${pageNum}-r240.jpg`);
+  try {
+    const st = await fs.stat(outPath);
+    if (st.size > 0) return outPath;
+  } catch {
+    // cache miss
+  }
+  await fs.mkdir(pageDir, { recursive: true });
+  const tmpPath = path.join(pageDir, `.tmp-p-${pageNum}-${randomUUID().slice(0, 6)}.jpg`);
+  try {
+    await execFileAsync(
+      'gs',
+      [
+        '-dSAFER',
+        '-dBATCH',
+        '-dNOPAUSE',
+        '-dQUIET',
+        '-sDEVICE=jpeg',
+        '-dJPEGQ=92',
+        '-r240',
+        '-dTextAlphaBits=4',
+        '-dGraphicsAlphaBits=4',
+        `-dFirstPage=${pageNum}`,
+        `-dLastPage=${pageNum}`,
+        `-sOutputFile=${tmpPath}`,
+        pdfPath,
+      ],
+      { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 },
+    );
+    const st = await fs.stat(tmpPath);
+    if (st.size <= 0) throw new Error('Empty rendered page');
+    await fs.rename(tmpPath, outPath);
+    return outPath;
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -593,6 +779,7 @@ const endSessionSchema = z.object({
   durationMinutes: z.coerce.number().int().min(0).max(300).optional().default(0),
   marksPerQuestion: z.coerce.number().min(0.25).max(100).optional().default(1),
   negativeMarks: z.coerce.number().min(0).max(100).optional().default(0),
+  failedStart: z.boolean().optional().default(false),
 }).strict();
 
 const testSeriesSettingsSchema = z.object({
@@ -727,10 +914,21 @@ const studentOtpSendSchema = z.object({
   fullName: z.string().trim().max(120).optional().default(''),
 }).strict();
 
+function normalizeStudentPhone(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const digits = String(raw).replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    const ten = digits.slice(2);
+    return /^[6-9]\d{9}$/.test(ten) ? ten : null;
+  }
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
 const studentOtpVerifySchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
   otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email'),
   fullName: z.string().trim().max(120).optional().default(''),
+  phone: z.string().trim().max(20).optional(),
 }).strict();
 
 const studentSetPasswordSchema = z.object({
@@ -739,13 +937,22 @@ const studentSetPasswordSchema = z.object({
 
 const studentRegisterSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  phone: z.string().trim().max(20).optional(),
   fullName: z.string().trim().min(2, 'Enter your name').max(120).optional().default('Student'),
   password: z.string().min(6, 'Password must be at least 6 characters').max(72),
+  selectedChannelHandle: z.string().trim().max(80).optional(),
 }).strict();
 
 const studentLoginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  email: z.string().trim().toLowerCase().max(180).optional(),
+  identifier: z.string().trim().max(180).optional(),
   password: z.string().min(1, 'Password is required').max(72),
+}).strict();
+
+const studentProfilePatchSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your name').max(120).optional(),
+  phone: z.string().trim().max(20).nullable().optional(),
+  selectedChannelHandle: z.string().trim().max(80).nullable().optional(),
 }).strict();
 
 const studentPassOrderSchema = z.object({
@@ -758,6 +965,9 @@ function mapStudentRow(row: Row): McqStudentAccount {
   return {
     id: String(row.id),
     email: String(row.email),
+    phone: row.phone ? String(row.phone) : null,
+    phoneVerified: Boolean(row.phone_verified),
+    selectedChannelHandle: row.selected_channel_handle ? String(row.selected_channel_handle) : null,
     fullName: String(row.full_name ?? 'Student'),
     emailVerified: Boolean(row.email_verified),
     hasPassword: Boolean(row.password_hash && String(row.password_hash).trim().length > 0),
@@ -865,6 +1075,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       paidOutPaise: Number(w.paid_out_paise ?? 0),
       storageQuotaBytes: Number(w.storage_quota_bytes ?? 0),
       storageUsedBytes: Number(w.storage_used_bytes ?? 0),
+      storageReservedBytes: Number(w.storage_reserved_bytes ?? 0),
       totalSessionsCompleted: Number(w.total_sessions_completed ?? 0),
     };
   }
@@ -1009,7 +1220,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.handle = $1 AND c.is_public = true LIMIT 1`, [handle]);
     if (!rows[0]) throw new HttpError(404, 'Channel not found.', 'NOT_FOUND');
     const channel = mapChannelRow(rows[0]);
-    const [sessionsRes, tsRes, notesRes, recordingsRes, mcqMartRes, pdfMartRes] = await Promise.all([
+    const [sessionsRes, tsRes, notesRes, recordingsRes, mcqMartRes, pdfMartRes, brandingRes] = await Promise.all([
       database.query(
         `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY CASE WHEN s.status = 'live' THEN 0 ELSE 1 END, s.updated_at DESC LIMIT 30`,
         [channel.userId],
@@ -1047,9 +1258,28 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         `SELECT * FROM mcq_studio_pdf_mart WHERE teacher_id = $1 AND is_active = true ORDER BY updated_at DESC, created_at DESC LIMIT 60`,
         [channel.userId],
       ),
+      database.query(
+        `SELECT icon_key, name, logo_url, description
+           FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key IN ('__academy_banner__', '__academy_logo__', '__pdf_meta__')`,
+        [channel.userId],
+      ),
     ]);
+    const pubBannerRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_banner__');
+    const pubLogoRow = brandingRes.rows.find((r) => String(r.icon_key) === '__academy_logo__');
+    const pubPdfMetaMap = new Map<string, PdfMartMeta>();
+    for (const r of brandingRes.rows) {
+      if (String(r.icon_key) === '__pdf_meta__') {
+        pubPdfMetaMap.set(String(r.name), parsePdfMetaRow(r.description));
+      }
+    }
+    const enrichedChannel = {
+      ...channel,
+      logoUrl: channel.logoUrl || String(pubLogoRow?.logo_url || pubLogoRow?.description || ''),
+      bannerUrl: String(pubBannerRow?.logo_url || pubBannerRow?.description || ''),
+    };
     response.set('Cache-Control', 'no-store').json({
-      channel,
+      channel: enrichedChannel,
       sessions: sessionsRes.rows.map(mapSessionRow),
       testSeries: tsRes.rows.map(mapTestSeriesRow),
       notes: notesRes.rows.map(mapNoteRow),
@@ -1082,7 +1312,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         createdAt: iso(r.created_at) ?? '',
         updatedAt: iso(r.updated_at) ?? '',
       })),
-      pdfMartItems: pdfMartRes.rows.map(mapPdfMartRow),
+      pdfMartItems: pdfMartRes.rows.map((r) => mapPdfMartRow(r, pubPdfMetaMap.get(String(r.id)) ?? DEFAULT_PDF_META)),
       martFolders: await (async () => {
         const allFolders = await loadTeacherMartFolders(channel.userId);
         const byId = new Map(allFolders.map((f) => [f.id, f]));
@@ -1178,9 +1408,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
     const { rows: qRows } = await database.query(
-      `SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200`,
+      `SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 500`,
       [String(folder.id)],
     );
+    // Never expose correctIndex or explanation before exam submission
     let questions = qRows.map((q, idx) => {
       const options = Array.isArray(q.options_json) ? q.options_json.map((o: unknown) => String(o)) : [];
       const optionImages = Array.isArray(q.option_images_json) ? q.option_images_json.map((o: unknown) => String(o)) : [];
@@ -1191,8 +1422,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         questionImageUrl: String(q.question_image_url ?? ''),
         options,
         optionImages,
-        correctIndex: Number(q.correct_index ?? 0),
-        explanation: String(q.explanation ?? ''),
         points: Number(q.points ?? 1),
         negativeMarks: Number(q.negative_marks ?? 0),
         sectionName: String(q.section_name ?? 'Section A'),
@@ -1209,11 +1438,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
       const shuffledGrouped: typeof questions = [];
       for (const group of sectionGroups.values()) {
-        for (let i = group.length - 1; i > 0; i -= 1) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [group[i], group[j]] = [group[j], group[i]];
-        }
-        shuffledGrouped.push(...group);
+        shuffledGrouped.push(...shuffleQuestionsPreservingPassages(group));
       }
       questions = shuffledGrouped.map((q, idx) => ({ ...q, orderIndex: idx }));
     }
@@ -1267,21 +1492,65 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  // Public Compressed PDF Mart File Stream
+  const resolvePdfActor = async (request: Request) => {
+    const teacher = await loadTeacherFromCookie(request).catch(() => null);
+    if (teacher) return { id: teacher.id, email: teacher.email, displayName: teacher.fullName, isTeacher: true };
+    const student = await loadStudentFromCookie(request).catch(() => null);
+    if (student) return { id: student.id, email: student.email, displayName: student.fullName, isStudent: true };
+    const portalUser = (request as AuthenticatedRequest).user;
+    if (portalUser?.id) return { id: String(portalUser.id), email: String(portalUser.loginId ?? ''), displayName: String(portalUser.name ?? '') };
+    return null;
+  };
+
+  const checkPdfPaidEntitlement = async (actorId: string | undefined, pdfId: string): Promise<boolean> => {
+    if (!actorId) return false;
+    try {
+      const { rows } = await database.query(
+        `SELECT 1 FROM mcq_studio_pdf_purchases WHERE student_id = $1 AND pdf_id = $2 AND status = 'paid' LIMIT 1`,
+        [actorId, pdfId],
+      );
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
+  };
+
+  // Public Compressed PDF Mart File Stream (Server-Side Access & Download Permission Enforced)
   router.get('/public/mcq-studio/pdf-mart/:id/file', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
     const { rows } = await database.query(
-      `SELECT id, teacher_id, title, storage_key, is_active FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
+      `SELECT id, teacher_id, title, storage_key, is_active, default_price_paise,
+              COALESCE(visibility, 'public') AS visibility,
+              COALESCE(preview_page_limit, 3) AS preview_page_limit,
+              COALESCE(allow_download, false) AS allow_download
+         FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
       [id],
     );
     const row = rows[0];
     if (!row || !row.storage_key) throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
-    if (!row.is_active) {
-      const teacher = await loadTeacherFromCookie(request).catch(() => null);
-      if (!teacher || teacher.id !== String(row.teacher_id)) {
-        throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
-      }
+    const actor = await resolvePdfActor(request);
+    const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
+    const access = evaluatePdfAccess({
+      isActive: Boolean(row.is_active),
+      visibility: String(row.visibility ?? 'public'),
+      pricePaise: Number(row.default_price_paise ?? 0),
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      allowDownload: Boolean(row.allow_download),
+      teacherId: String(row.teacher_id),
+      actorId: actor?.id,
+      hasPaidEntitlement: hasPaid,
+    });
+    if (!access.canViewMetadata) {
+      throw new HttpError(404, 'PDF file not found.', 'NOT_FOUND');
+    }
+    const wantsDownload = String(request.query.download ?? '') === '1';
+    const isOwner = Boolean(actor && actor.id === String(row.teacher_id));
+    if (!access.hasFullAccess) {
+      throw new HttpError(403, 'Purchase this publication to access the full PDF.', 'PAYMENT_REQUIRED');
+    }
+    if (wantsDownload && !isOwner) {
+      throw new HttpError(403, 'Book download is disabled in ELTNOY PDF Mart.', 'DOWNLOAD_DISABLED');
     }
     const storageKey = path.basename(String(row.storage_key));
     const filePath = path.join(pdfMartDir(), storageKey);
@@ -1294,9 +1563,187 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const safeName = String(row.title ?? 'notes').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'notes';
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('Content-Length', String(stat.size));
-    response.setHeader('Content-Disposition', `inline; filename="${safeName}.pdf"`);
-    response.setHeader('Cache-Control', row.is_active ? 'public, max-age=3600' : 'private, no-store');
+    response.setHeader('Content-Disposition', `${wantsDownload ? 'attachment' : 'inline'}; filename="${safeName}.pdf"`);
+    response.setHeader('Cache-Control', 'private, no-store');
     const stream = createReadStream(filePath);
+    response.on('close', () => {
+      if (!stream.destroyed) stream.destroy();
+    });
+    stream.on('error', () => {
+      if (!response.headersSent) response.status(404).end();
+      else response.end();
+    });
+    stream.pipe(response);
+  }));
+
+  // Public Flipbook Metadata (page count, entitlement, reading progress, bookmarks, permissions)
+  router.get('/public/mcq-studio/pdf-mart/:id/pages', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    const { rows } = await database.query(
+      `SELECT p.id, p.teacher_id, p.title, p.storage_key, p.is_active, p.default_price_paise,
+              COALESCE(p.visibility, 'public') AS visibility,
+              COALESCE(p.page_count, 0) AS page_count,
+              COALESCE(p.preview_page_limit, 3) AS preview_page_limit,
+              COALESCE(p.allow_download, false) AS allow_download,
+              COALESCE(p.allow_print, false) AS allow_print,
+              COALESCE(c.channel_name, t.full_name, u.display_name, 'ELTNOY Academy') AS academy_name
+         FROM mcq_studio_pdf_mart p
+         LEFT JOIN mcq_studio_channels c ON c.user_id = p.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = p.teacher_id
+         LEFT JOIN users u ON u.id = p.teacher_id
+        WHERE p.id = $1
+        LIMIT 1`,
+      [id],
+    );
+    const row = rows[0];
+    if (!row) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    const actor = await resolvePdfActor(request);
+    const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
+    const access = evaluatePdfAccess({
+      isActive: Boolean(row.is_active),
+      visibility: String(row.visibility ?? 'public'),
+      pricePaise: Number(row.default_price_paise ?? 0),
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      allowDownload: Boolean(row.allow_download),
+      teacherId: String(row.teacher_id),
+      actorId: actor?.id,
+      hasPaidEntitlement: hasPaid,
+    });
+    if (!access.canViewMetadata) {
+      throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    }
+    // Increment real view counter asynchronously
+    database.query(`UPDATE mcq_studio_pdf_mart SET view_count = COALESCE(view_count, 0) + 1 WHERE id = $1`, [id]).catch(() => {});
+
+    const metaRes = await database.query(
+      `SELECT description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2
+        LIMIT 1`,
+      [String(row.teacher_id), id],
+    );
+    const metaPrintable = metaRes.rows[0] ? parsePdfMetaRow(metaRes.rows[0].description).isPrintable : false;
+    const isPrintable = Boolean(row.allow_print) || metaPrintable;
+    let hasStoredPdf = false;
+    let pageCount = Number(row.page_count ?? 0);
+    if (row.storage_key) {
+      const filePath = path.join(pdfMartDir(), path.basename(String(row.storage_key)));
+      try {
+        const st = await fs.stat(filePath);
+        if (st.size > 0) {
+          hasStoredPdf = true;
+          if (pageCount <= 0) {
+            pageCount = await getPdfPageCount(filePath);
+            if (pageCount > 0) {
+              database.query(`UPDATE mcq_studio_pdf_mart SET page_count = $2 WHERE id = $1`, [id, pageCount]).catch(() => {});
+            }
+          }
+        }
+      } catch {
+        hasStoredPdf = false;
+      }
+    }
+    let readingProgress: { currentPage: number; progressPercent: number } | null = null;
+    let bookmarks: Array<{ id: string; pageNumber: number; label: string }> = [];
+    if (actor?.id) {
+      const [prRes, bmRes] = await Promise.all([
+        database.query(`SELECT current_page, progress_percent FROM mcq_studio_pdf_reading_progress WHERE student_id = $1 AND pdf_id = $2 LIMIT 1`, [actor.id, id]).catch(() => ({ rows: [] })),
+        database.query(`SELECT id, page_number, label FROM mcq_studio_pdf_bookmarks WHERE student_id = $1 AND pdf_id = $2 AND is_deleted = false ORDER BY page_number ASC`, [actor.id, id]).catch(() => ({ rows: [] })),
+      ]);
+      if (prRes.rows[0]) {
+        readingProgress = {
+          currentPage: Number(prRes.rows[0].current_page ?? 1),
+          progressPercent: Number(prRes.rows[0].progress_percent ?? 0),
+        };
+      }
+      bookmarks = bmRes.rows.map((b) => ({
+        id: String(b.id),
+        pageNumber: Number(b.page_number ?? 1),
+        label: String(b.label ?? ''),
+      }));
+    }
+    response.set('Cache-Control', 'private, no-store').json({
+      id: String(row.id),
+      title: String(row.title),
+      academyName: String(row.academy_name || 'ELTNOY Academy'),
+      isPrintable,
+      allowPrint: isPrintable,
+      allowDownload: access.canDownload,
+      hasFullAccess: access.hasFullAccess,
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      maxAllowedPage: access.maxAllowedPage,
+      pricePaise: Number(row.default_price_paise ?? 0),
+      hasStoredPdf,
+      pageCount,
+      readingProgress,
+      bookmarks,
+    });
+  }));
+
+  // Public Flipbook Rendered Page Image (Enforces Paid Preview Limit Server-Side)
+  router.get('/public/mcq-studio/pdf-mart/:id/page/:pageNum', publicLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '').trim();
+    const pageNum = parseInt(String(request.params.pageNum ?? ''), 10);
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF not found.', 'NOT_FOUND');
+    if (!Number.isFinite(pageNum) || pageNum < 1 || pageNum > 1000) {
+      throw new HttpError(400, 'Invalid page number.', 'INVALID_PAGE');
+    }
+    const { rows } = await database.query(
+      `SELECT id, teacher_id, storage_key, is_active, default_price_paise,
+              COALESCE(visibility, 'public') AS visibility,
+              COALESCE(preview_page_limit, 3) AS preview_page_limit,
+              COALESCE(allow_download, false) AS allow_download
+         FROM mcq_studio_pdf_mart WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    const row = rows[0];
+    if (!row || !row.storage_key) throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
+    const actor = await resolvePdfActor(request);
+    const hasPaid = await checkPdfPaidEntitlement(actor?.id, id);
+    const access = evaluatePdfAccess({
+      isActive: Boolean(row.is_active),
+      visibility: String(row.visibility ?? 'public'),
+      pricePaise: Number(row.default_price_paise ?? 0),
+      previewPageLimit: Number(row.preview_page_limit ?? 3),
+      allowDownload: Boolean(row.allow_download),
+      teacherId: String(row.teacher_id),
+      actorId: actor?.id,
+      hasPaidEntitlement: hasPaid,
+    });
+    if (!access.canViewMetadata) {
+      throw new HttpError(404, 'PDF page not found.', 'NOT_FOUND');
+    }
+    if (access.maxAllowedPage !== null && pageNum > access.maxAllowedPage) {
+      throw new HttpError(403, 'Sample preview limit reached. Purchase this publication to unlock all pages.', 'PREVIEW_LIMIT_REACHED');
+    }
+    const pdfPath = path.join(pdfMartDir(), path.basename(String(row.storage_key)));
+    try {
+      await fs.stat(pdfPath);
+    } catch {
+      throw new HttpError(404, 'PDF file missing on server.', 'NOT_FOUND');
+    }
+    let imgPath: string;
+    try {
+      const pageDir = path.join(pdfMartDir(), 'pages', path.basename(id));
+      const cachedPath = path.join(pageDir, `p-${pageNum}-r240.jpg`);
+      const hasCached = await fs.stat(cachedPath).then((st) => st.size > 0).catch(() => false);
+      if (!hasCached) {
+        const totalPages = await getPdfPageCount(pdfPath);
+        if (pageNum > totalPages) {
+          throw new HttpError(404, 'PDF page out of range.', 'PAGE_NOT_FOUND');
+        }
+      }
+      imgPath = await renderPdfPageJpeg(pdfPath, id, pageNum);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(503, 'Could not render PDF page.', 'RENDER_FAILED');
+    }
+    const stat = await fs.stat(imgPath);
+    response.setHeader('Content-Type', 'image/jpeg');
+    response.setHeader('Content-Length', String(stat.size));
+    response.setHeader('Content-Disposition', 'inline');
+    response.setHeader('Cache-Control', Boolean(row.is_active) && Number(row.default_price_paise ?? 0) === 0 && String(row.visibility ?? 'public') === 'public' ? 'public, max-age=86400' : 'private, no-store');
+    const stream = createReadStream(imgPath);
     response.on('close', () => {
       if (!stream.destroyed) stream.destroy();
     });
@@ -1399,10 +1846,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     fullStream.pipe(response);
   }));
 
-  // Real-time Server-Sent Events stream for student live view
+  // Real-time Server-Sent Events stream for student live view (capped to prevent FD/memory DoS)
+  const MAX_SSE_PER_SESSION = 500;
+  const MAX_SSE_GLOBAL = 3000;
   router.get('/public/mcq-studio/sessions/:id/stream', publicLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
+    const existingClients = sseSubscribers.get(id);
+    let totalSse = 0;
+    for (const set of sseSubscribers.values()) totalSse += set.size;
+    if ((existingClients && existingClients.size >= MAX_SSE_PER_SESSION) || totalSse >= MAX_SSE_GLOBAL) {
+      throw new HttpError(503, 'Live stream is at full capacity. Please retry in a few seconds.', 'SSE_CAPACITY_EXCEEDED');
+    }
     const detail = await loadSessionDetail(id, false);
 
     response.writeHead(200, {
@@ -1537,6 +1992,50 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
   };
 
+  // Strict Educator/Academy RBAC guard (OWASP API5 / BFLA): blocks student accounts from teacher-only routes
+  const requireMcqTeacher: RequestHandler = (request, response, next) => {
+    requireMcqAuth(request, response, (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      const req = request as McqAuthRequest;
+      if (req.mcqStudent && !req.mcqTeacher) {
+        next(new HttpError(403, 'This action requires an Educator / Academy account.', 'TEACHER_ONLY'));
+        return;
+      }
+      if (req.mcqTeacher && req.mcqTeacher.status === 'rejected') {
+        next(new HttpError(403, 'Your Educator account request was not approved. Please resubmit for verification.', 'TEACHER_NOT_APPROVED'));
+        return;
+      }
+      next();
+    });
+  };
+
+  // Cross-table UTR replay guard (prevents reusing one UPI UTR across pass/recharge/storage/PDF orders)
+  async function assertUtrUniqueInTx(tx: McqTxClient, utrNumber: string): Promise<void> {
+    const normalized = utrNumber.trim();
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`utr:${normalized.toLowerCase()}`]);
+    const dup = await tx.query(
+      `SELECT 1 FROM mcq_studio_student_pass_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       UNION ALL
+       SELECT 1 FROM mcq_studio_recharge_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       UNION ALL
+       SELECT 1 FROM mcq_studio_storage_orders WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       UNION ALL
+       SELECT 1 FROM mcq_studio_pdf_purchases WHERE LOWER(TRIM(utr_number)) = LOWER($1) AND status <> 'rejected'
+       LIMIT 1`,
+      [normalized],
+    );
+    if (dup.rows[0]) {
+      throw new HttpError(
+        409,
+        'This UPI UTR / transaction reference has already been submitted. Please enter a unique payment reference.',
+        'DUPLICATE_UTR',
+      );
+    }
+  }
+
   async function notifyAdminOfTeacherRequest(teacher: McqTeacherAccount, isResubmit = false): Promise<boolean> {
     const adminEmails = await resolveAdminEmails();
     const maskedAadhaar = teacher.aadhaarLast4 ? `XXXX XXXX ${teacher.aadhaarLast4}` : 'Not provided';
@@ -1665,7 +2164,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
     }
     const expectedHash = hashTeacherToken(`${data.email}:${data.otp}`);
-    if (expectedHash !== String(row.otp_hash)) {
+    if (!safeHashEquals(expectedHash, String(row.otp_hash))) {
       await database.query('UPDATE mcq_studio_teacher_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(row.id)]);
       throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
     }
@@ -1758,7 +2257,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({
       teacher,
       emailNotified: false,
-      message: 'Account created & activated instantly! You have 3 FREE demo videos (with MCQBoost watermark). Recharge ₹199 for 30 hrs watermark-free.',
+      message: 'Account created & activated instantly! You have 3 FREE demo videos (with MCQCast watermark). Recharge ₹199 for 30 hrs watermark-free.',
     });
   }));
 
@@ -1849,11 +2348,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const otpHash = hashTeacherToken(`${data.email}:${otp}`);
     const otpId = `mcqso-${randomUUID().slice(0, 12)}`;
     const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
-    await database.query(
-      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
-       VALUES ($1,$2,$3,$4)`,
-      [otpId, data.email, otpHash, expiresAt],
-    );
 
     const greetingName = data.fullName ? ` ${data.fullName}` : '';
     const mailRes = await sendMcqCastEmail({
@@ -1875,6 +2369,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'OTP_DELIVERY_FAILED',
       );
     }
+    await database.query(
+      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, data.email, otpHash, expiresAt],
+    );
     response.json({
       ok: true,
       isExistingStudent: Boolean(existing.rows[0]),
@@ -1900,7 +2399,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
     }
     const expectedHash = hashTeacherToken(`${data.email}:${data.otp}`);
-    if (expectedHash !== String(otpRow.otp_hash)) {
+    if (!safeHashEquals(expectedHash, String(otpRow.otp_hash))) {
       await database.query('UPDATE mcq_studio_student_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(otpRow.id)]);
       throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
     }
@@ -1909,21 +2408,27 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const existingRes = await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
     let studentRow = existingRes.rows[0];
     let isNewStudent = false;
+    const normalizedPhone = normalizeStudentPhone(data.phone);
     if (!studentRow) {
       isNewStudent = true;
       const studentId = `mcqs-${randomUUID().slice(0, 12)}`;
       const fallbackName = data.fullName.trim() || data.email.split('@')[0] || 'Student';
       const inserted = await database.query(
-        `INSERT INTO mcq_studio_students (id, email, full_name, password_hash, email_verified, email_verified_at, free_tests_remaining)
-         VALUES ($1,$2,$3,'',true,NOW(),$4)
+        `INSERT INTO mcq_studio_students (id, email, phone, full_name, password_hash, email_verified, email_verified_at, free_tests_remaining)
+         VALUES ($1,$2,$3,$4,'',true,NOW(),$5)
          RETURNING *`,
-        [studentId, data.email, fallbackName, MCQ_STUDENT_FREE_TESTS],
+        [studentId, data.email, normalizedPhone, fallbackName, MCQ_STUDENT_FREE_TESTS],
       );
       studentRow = inserted.rows[0];
-    } else if (!studentRow.email_verified) {
+    } else if (!studentRow.email_verified || (normalizedPhone && !studentRow.phone)) {
       const updated = await database.query(
-        `UPDATE mcq_studio_students SET email_verified = true, email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = $1 RETURNING *`,
-        [String(studentRow.id)],
+        `UPDATE mcq_studio_students
+            SET email_verified = true,
+                email_verified_at = COALESCE(email_verified_at, NOW()),
+                phone = COALESCE(phone, $2),
+                updated_at = NOW()
+          WHERE id = $1 RETURNING *`,
+        [String(studentRow.id), normalizedPhone],
       );
       studentRow = updated.rows[0] ?? studentRow;
     }
@@ -1963,23 +2468,78 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({
       ok: true,
       student,
-      message: 'Password saved! Next time you can login directly with Email + Password or Email OTP.',
+      message: 'Password saved! Next time you can login directly with Email/Mobile + Password or Email OTP.',
+    });
+  }));
+
+  router.patch('/mcq-studio/student/profile', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+    const mcqStudent = (request as McqAuthRequest).mcqStudent;
+    if (!mcqStudent) {
+      throw new HttpError(403, 'Sign in with your student account first.', 'STUDENT_ONLY');
+    }
+    const data = parseBody(studentProfilePatchSchema, request);
+    let nextPhone: string | null | undefined = undefined;
+    if (data.phone !== undefined) {
+      if (data.phone === null || data.phone === '') {
+        nextPhone = null;
+      } else {
+        const norm = normalizeStudentPhone(data.phone);
+        if (!norm) throw new HttpError(400, 'Enter a valid 10-digit Indian mobile number.', 'INVALID_PHONE');
+        const clash = await database.query(
+          'SELECT id FROM mcq_studio_students WHERE phone = $1 AND id <> $2 LIMIT 1',
+          [norm, mcqStudent.id],
+        );
+        if (clash.rows[0]) throw new HttpError(409, 'This mobile number is already linked to another student account.', 'PHONE_EXISTS');
+        nextPhone = norm;
+      }
+    }
+    const existingRes = await database.query('SELECT * FROM mcq_studio_students WHERE id = $1 LIMIT 1', [mcqStudent.id]);
+    const cur = existingRes.rows[0];
+    if (!cur) throw new HttpError(404, 'Student account not found.', 'NOT_FOUND');
+    const updated = await database.query(
+      `UPDATE mcq_studio_students
+          SET full_name = $2,
+              phone = $3,
+              selected_channel_handle = $4,
+              updated_at = NOW()
+        WHERE id = $1 RETURNING *`,
+      [
+        mcqStudent.id,
+        data.fullName ?? String(cur.full_name ?? 'Student'),
+        nextPhone !== undefined ? nextPhone : (cur.phone ? String(cur.phone) : null),
+        data.selectedChannelHandle !== undefined ? (data.selectedChannelHandle || null) : (cur.selected_channel_handle ? String(cur.selected_channel_handle) : null),
+      ],
+    );
+    response.json({
+      ok: true,
+      student: mapStudentRow(updated.rows[0]),
+      message: 'Student profile updated.',
     });
   }));
 
   router.post('/public/mcq-studio/student/register', writeLimiter, asyncRoute(async (request, response) => {
     const data = parseBody(studentRegisterSchema, request);
+    const normalizedPhone = data.phone ? normalizeStudentPhone(data.phone) : null;
+    if (data.phone && !normalizedPhone) {
+      throw new HttpError(400, 'Enter a valid 10-digit Indian mobile number.', 'INVALID_PHONE');
+    }
     const existing = await database.query('SELECT id FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
     if (existing.rows[0]) {
       throw new HttpError(409, 'A student account with this email already exists. Please sign in instead.', 'EMAIL_EXISTS');
     }
+    if (normalizedPhone) {
+      const phoneClash = await database.query('SELECT id FROM mcq_studio_students WHERE phone = $1 LIMIT 1', [normalizedPhone]);
+      if (phoneClash.rows[0]) {
+        throw new HttpError(409, 'This mobile number is already registered. Please sign in instead.', 'PHONE_EXISTS');
+      }
+    }
     const studentId = `mcqs-${randomUUID().slice(0, 12)}`;
     const passwordHash = await bcrypt.hash(data.password, 10);
     const inserted = await database.query(
-      `INSERT INTO mcq_studio_students (id, email, full_name, password_hash, free_tests_remaining)
-       VALUES ($1,$2,$3,$4,$5)
+      `INSERT INTO mcq_studio_students (id, email, phone, full_name, password_hash, selected_channel_handle, free_tests_remaining)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
        RETURNING *`,
-      [studentId, data.email, data.fullName || 'Student', passwordHash, MCQ_STUDENT_FREE_TESTS],
+      [studentId, data.email, normalizedPhone, data.fullName || 'Student', passwordHash, data.selectedChannelHandle || null, MCQ_STUDENT_FREE_TESTS],
     );
     const student = mapStudentRow(inserted.rows[0]);
     const rawToken = newTeacherToken();
@@ -1992,22 +2552,29 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     setStudentCookie(response, rawToken);
     response.status(201).json({
       student,
-      message: `Student account created! You have ${MCQ_STUDENT_FREE_TESTS} FREE tests. After that, recharge ₹${MCQ_STUDENT_MONTHLY_PASS_INR}/month.`,
+      message: `Student account created! You have ${MCQ_STUDENT_FREE_TESTS} FREE tests. Verify your email from Profile anytime.`,
     });
   }));
 
   router.post('/public/mcq-studio/student/login', writeLimiter, asyncRoute(async (request, response) => {
     const data = parseBody(studentLoginSchema, request);
-    const { rows } = await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
+    const rawId = (data.identifier || data.email || '').trim();
+    if (!rawId) {
+      throw new HttpError(400, 'Enter your email address or 10-digit mobile number.', 'IDENTIFIER_REQUIRED');
+    }
+    const phoneCandidate = normalizeStudentPhone(rawId);
+    const { rows } = phoneCandidate
+      ? await database.query('SELECT * FROM mcq_studio_students WHERE phone = $1 LIMIT 1', [phoneCandidate])
+      : await database.query('SELECT * FROM mcq_studio_students WHERE LOWER(email) = $1 LIMIT 1', [rawId.toLowerCase()]);
     const row = rows[0];
     if (!row) {
-      throw new HttpError(401, 'No student account found for this email. Use Email OTP to sign up instantly.', 'INVALID_CREDENTIALS');
+      throw new HttpError(401, 'No student account found for that email/mobile. Create an account or verify with Email OTP.', 'INVALID_CREDENTIALS');
     }
     if (!row.password_hash || String(row.password_hash).trim().length === 0) {
-      throw new HttpError(400, 'No password set for this email yet. Please sign in using Email OTP and set a password.', 'PASSWORD_NOT_SET');
+      throw new HttpError(400, 'No password set for this account yet. Sign in using Email OTP and set a password.', 'PASSWORD_NOT_SET');
     }
     if (!(await bcrypt.compare(data.password, String(row.password_hash)))) {
-      throw new HttpError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
+      throw new HttpError(401, 'Invalid email/mobile or password.', 'INVALID_CREDENTIALS');
     }
     const student = mapStudentRow(row);
     const rawToken = newTeacherToken();
@@ -2055,12 +2622,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
     const data = parseBody(studentPassOrderSchema, request);
     const orderId = `mcqsp-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_student_pass_orders (id, student_id, amount_paise, days, utr_number, status)
-       VALUES ($1,$2,$3,$4,$5,'pending_verification')
-       RETURNING *`,
-      [orderId, mcqStudent.id, MCQ_STUDENT_MONTHLY_PASS_PAISE, MCQ_STUDENT_PASS_DAYS, data.utrNumber],
-    );
+    const inserted = await withMcqTx(database, async (tx) => {
+      await assertUtrUniqueInTx(tx, data.utrNumber);
+      return tx.query(
+        `INSERT INTO mcq_studio_student_pass_orders (id, student_id, amount_paise, days, utr_number, status)
+         VALUES ($1,$2,$3,$4,$5,'pending_verification')
+         RETURNING *`,
+        [orderId, mcqStudent.id, MCQ_STUDENT_MONTHLY_PASS_PAISE, MCQ_STUDENT_PASS_DAYS, data.utrNumber],
+      );
+    });
     response.status(201).json({
       order: mapStudentPassOrderRow(inserted.rows[0]),
       message: `₹${MCQ_STUDENT_MONTHLY_PASS_INR}/month Student Test Pass request submitted! Unlimited tests activate once Super Admin verifies your UTR.`,
@@ -2071,7 +2641,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // AUTHENTICATED ROUTES (Standalone MCQCast Teacher OR Registered Portal User)
   // -------------------------------------------------------------------------
 
-  router.get('/mcq-studio/wallet', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/wallet', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
     const [ordersRes, storageOrdersRes] = await Promise.all([
@@ -2100,7 +2670,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/channel', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/channel', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.user_id = $1 LIMIT 1`, [user.id]);
     response.set('Cache-Control', 'no-store').json({
@@ -2108,7 +2678,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.put('/mcq-studio/channel', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/channel', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(channelUpsertSchema, request);
 
@@ -2215,7 +2785,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/payouts', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/payouts', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
     const { rows } = await database.query(
@@ -2242,7 +2812,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/payouts', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/payouts', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(payoutRequestSchema, request);
     if (data.payoutMethod === 'upi' && !(data.upiId ?? '').includes('@')) {
@@ -2252,51 +2822,60 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'Enter bank account holder name, account number, and IFSC code.', 'INVALID_BANK');
     }
 
-    const wallet = await ensureWallet(user.id);
-    const { rows: pendingRows } = await database.query(
-      `SELECT COALESCE(SUM(amount_paise), 0)::int AS total FROM mcq_studio_payout_requests WHERE teacher_id = $1 AND status IN ('pending', 'approved')`,
-      [user.id],
-    );
-    const pendingPaise = Number(pendingRows[0]?.total ?? 0);
-    const totalEarningsPaise = wallet.earningsPaise + wallet.wallet2TestPaise;
-    const availablePaise = Math.max(0, totalEarningsPaise - wallet.paidOutPaise - pendingPaise);
     const amountPaise = Math.round(data.amountInr * 100);
-
     if (amountPaise < MCQ_MIN_PAYOUT_PAISE) {
       throw new HttpError(400, `Minimum payout is ₹${MCQ_MIN_PAYOUT_INR}.`, 'BELOW_MIN_PAYOUT');
     }
-    if (amountPaise > availablePaise) {
-      throw new HttpError(
-        409,
-        `Insufficient withdrawable balance (₹${(availablePaise / 100).toFixed(2)} available; ₹${MCQ_MIN_PAYOUT_INR} minimum required).`,
-        'INSUFFICIENT_BALANCE',
-      );
-    }
 
+    await ensureWallet(user.id);
     const payoutId = `mcqp-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_payout_requests (
-         id, teacher_id, amount_paise, payout_method, upi_id, bank_account_holder, bank_account_number, bank_ifsc, status
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-       RETURNING *`,
-      [
-        payoutId,
-        user.id,
-        amountPaise,
-        data.payoutMethod,
-        data.upiId || null,
-        data.bankAccountHolder || null,
-        data.bankAccountNumber || null,
-        data.bankIfsc ? data.bankIfsc.toUpperCase() : null,
-      ],
-    );
+    // Lock wallet row inside a transaction so concurrent payout requests cannot over-withdraw
+    const insertedRow = await withMcqTx(database, async (tx) => {
+      const { rows: walletRows } = await tx.query(
+        'SELECT earnings_paise, wallet2_test_paise, paid_out_paise FROM mcq_studio_wallets WHERE user_id = $1 FOR UPDATE',
+        [user.id],
+      );
+      const w = walletRows[0];
+      const { rows: pendingRows } = await tx.query(
+        `SELECT COALESCE(SUM(amount_paise), 0)::int AS total FROM mcq_studio_payout_requests WHERE teacher_id = $1 AND status IN ('pending', 'approved')`,
+        [user.id],
+      );
+      const pendingPaise = Number(pendingRows[0]?.total ?? 0);
+      const totalEarningsPaise = Number(w?.earnings_paise ?? 0) + Number(w?.wallet2_test_paise ?? 0);
+      const paidOutPaise = Number(w?.paid_out_paise ?? 0);
+      const availablePaise = Math.max(0, totalEarningsPaise - paidOutPaise - pendingPaise);
+      if (amountPaise > availablePaise) {
+        throw new HttpError(
+          409,
+          `Insufficient withdrawable balance (₹${(availablePaise / 100).toFixed(2)} available; ₹${MCQ_MIN_PAYOUT_INR} minimum required).`,
+          'INSUFFICIENT_BALANCE',
+        );
+      }
+      const inserted = await tx.query(
+        `INSERT INTO mcq_studio_payout_requests (
+           id, teacher_id, amount_paise, payout_method, upi_id, bank_account_holder, bank_account_number, bank_ifsc, status
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+         RETURNING *`,
+        [
+          payoutId,
+          user.id,
+          amountPaise,
+          data.payoutMethod,
+          data.upiId || null,
+          data.bankAccountHolder || null,
+          data.bankAccountNumber || null,
+          data.bankIfsc ? data.bankIfsc.toUpperCase() : null,
+        ],
+      );
+      return inserted.rows[0];
+    });
     response.status(201).json({
-      payout: mapPayoutRow(inserted.rows[0]),
+      payout: mapPayoutRow(insertedRow),
       message: 'Payout request submitted. Amount will be transferred after verification.',
     });
   }));
 
-  router.get('/mcq-studio/my-sessions', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/my-sessions', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY s.updated_at DESC LIMIT 50`,
@@ -2307,7 +2886,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/sessions/:id/teacher', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/sessions/:id/teacher', requireMcqTeacher, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2318,7 +2897,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.set('Cache-Control', 'no-store').json({ session: detail });
   }));
 
-  router.post('/mcq-studio/sessions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(createSessionSchema, request);
     const sessionId = `mcq-${randomUUID().slice(0, 12)}`;
@@ -2366,7 +2945,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ session: detail });
   }));
 
-  router.put('/mcq-studio/sessions/:id/questions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/sessions/:id/questions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2395,7 +2974,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: detail });
   }));
 
-  router.post('/mcq-studio/sessions/:id/start', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/start', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2416,48 +2995,73 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'Add at least 1 MCQ before starting the live session.', 'NO_QUESTIONS');
     }
 
-    const wallet = await ensureWallet(user.id);
-    let isFreeTrial = false;
-    let maxDurationMinutes = MCQ_FREE_TRIAL_MINUTES;
-
-    if (wallet.freeTrialsRemaining > 0) {
-      isFreeTrial = true;
-      maxDurationMinutes = wallet.freeTrialMinutes;
-      await database.query(
-        'UPDATE mcq_studio_wallets SET free_trials_remaining = free_trials_remaining - 1, updated_at = NOW() WHERE user_id = $1 AND free_trials_remaining > 0',
+    await ensureWallet(user.id);
+    const alreadyLive = await withMcqTx(database, async (tx) => {
+      const { rows: lockedSessRows } = await tx.query(
+        'SELECT status FROM mcq_studio_sessions WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (String(lockedSessRows[0]?.status ?? '') === 'live') {
+        return true;
+      }
+      const { rows: walletRows } = await tx.query(
+        'SELECT free_trials_remaining, free_trial_minutes, credits_seconds FROM mcq_studio_wallets WHERE user_id = $1 FOR UPDATE',
         [user.id],
       );
-    } else if (wallet.creditsSeconds >= 600) {
-      isFreeTrial = false;
-      maxDurationMinutes = Math.min(Math.floor(wallet.creditsSeconds / 60), 180);
-    } else {
-      throw new HttpError(
-        402,
-        'Your 3 free trial videos (30 min each) are used up. Recharge ₹199 for 108,000 sec (30 hrs) to go live.',
-        'CREDITS_REQUIRED',
-      );
-    }
+      const w = walletRows[0];
+      const freeRemaining = Number(w?.free_trials_remaining ?? 0);
+      const freeTrialMin = Number(w?.free_trial_minutes ?? MCQ_FREE_TRIAL_MINUTES);
+      const creditsSec = Number(w?.credits_seconds ?? 0);
 
-    await database.query(
-      `UPDATE mcq_studio_sessions
-          SET status = 'live',
-              is_free_trial = $2,
-              max_duration_minutes = $3,
-              current_question_index = 0,
-              revealed_option_index = NULL,
-              show_explanation = FALSE,
-              started_at = NOW(),
-              updated_at = NOW()
-        WHERE id = $1`,
-      [id, isFreeTrial, maxDurationMinutes],
-    );
+      let isFreeTrial = false;
+      let maxDurationMinutes = MCQ_FREE_TRIAL_MINUTES;
+      if (freeRemaining > 0) {
+        const dec = await tx.query(
+          'UPDATE mcq_studio_wallets SET free_trials_remaining = free_trials_remaining - 1, updated_at = NOW() WHERE user_id = $1 AND free_trials_remaining > 0 RETURNING user_id',
+          [user.id],
+        );
+        if (!dec.rows[0]) {
+          throw new HttpError(402, 'Your 3 free trial videos (30 min each) are used up. Recharge ₹199 for 108,000 sec (30 hrs) to go live.', 'CREDITS_REQUIRED');
+        }
+        isFreeTrial = true;
+        maxDurationMinutes = freeTrialMin;
+      } else if (creditsSec >= 600) {
+        isFreeTrial = false;
+        maxDurationMinutes = Math.min(Math.floor(creditsSec / 60), 180);
+      } else {
+        throw new HttpError(
+          402,
+          'Your 3 free trial videos (30 min each) are used up. Recharge ₹199 for 108,000 sec (30 hrs) to go live.',
+          'CREDITS_REQUIRED',
+        );
+      }
+
+      await tx.query(
+        `UPDATE mcq_studio_sessions
+            SET status = 'live',
+                is_free_trial = $2,
+                max_duration_minutes = $3,
+                current_question_index = 0,
+                revealed_option_index = NULL,
+                show_explanation = FALSE,
+                started_at = NOW(),
+                updated_at = NOW()
+          WHERE id = $1 AND status <> 'live'`,
+        [id, isFreeTrial, maxDurationMinutes],
+      );
+      return false;
+    });
+    if (alreadyLive) {
+      response.json({ session: await loadSessionDetail(id, true) });
+      return;
+    }
 
     const publicSnap = await loadSessionDetail(id, false);
     broadcastSessionEvent(id, { type: 'snapshot', session: publicSnap });
     response.json({ session: await loadSessionDetail(id, true), wallet: await ensureWallet(user.id) });
   }));
 
-  router.post('/mcq-studio/sessions/:id/control', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/control', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2478,11 +3082,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     let nextTimer = Number(sess.timer_seconds ?? 30);
 
     if (data.action === 'goto' && data.questionIndex !== undefined) {
-      nextIdx = data.questionIndex;
+      const qCountRes = await database.query(
+        'SELECT count(*)::int AS n FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true',
+        [id],
+      );
+      const maxIdx = Math.max(0, Number(qCountRes.rows[0]?.n ?? 1) - 1);
+      nextIdx = Math.max(0, Math.min(maxIdx, Math.floor(data.questionIndex)));
       nextRevealed = null;
       nextExplain = false;
     } else if (data.action === 'select_option' && data.optionIndex !== undefined) {
-      nextRevealed = data.optionIndex;
+      nextRevealed = Math.max(0, Math.floor(data.optionIndex));
     } else if (data.action === 'clear_selection') {
       nextRevealed = null;
     } else if (data.action === 'toggle_explanation') {
@@ -2513,7 +3122,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: await loadSessionDetail(id, true) });
   }));
 
-  router.post('/mcq-studio/sessions/:id/end', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/end', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2526,36 +3135,92 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(403, 'Only the session teacher can end this live class.', 'FORBIDDEN');
     }
 
+    // Idempotency guard: prevent double wallet deduction & duplicate test series on repeat end calls
+    if (String(sess.status) === 'ended') {
+      response.json({
+        session: await loadSessionDetail(id, true),
+        message: 'Session was already ended.',
+      });
+      return;
+    }
+
     const qCountRes = await database.query('SELECT count(*)::int AS n FROM mcq_studio_questions WHERE session_id = $1 AND is_active = true', [id]);
     const questionCount = Number(qCountRes.rows[0]?.n ?? 0);
 
-    await database.query(
-      `UPDATE mcq_studio_sessions
-          SET status = 'ended',
-              ended_at = NOW(),
-              show_explanation = TRUE,
-              updated_at = NOW()
-        WHERE id = $1`,
-      [id],
-    );
+    // Atomically transition to 'ended' (or 'cancelled' on failedStart within 60s with automatic refund) and deduct wallet seconds at most once
+    const endOutcome = await withMcqTx(database, async (tx) => {
+      const elapsedSec = sess.started_at
+        ? Math.max(0, Math.ceil((Date.now() - new Date(String(sess.started_at)).getTime()) / 1000))
+        : 0;
+      const eligibleForRefund = Boolean(data.failedStart) && elapsedSec <= 60;
+      const nextStatus = eligibleForRefund ? 'cancelled' : 'ended';
 
-    // Deduct exact elapsed seconds for paid (non-free-trial) sessions
-    if (!sess.is_free_trial && sess.started_at) {
-      const elapsedSec = Math.max(1, Math.ceil((Date.now() - new Date(String(sess.started_at)).getTime()) / 1000));
-      await database.query(
-        `UPDATE mcq_studio_wallets
-            SET credits_seconds = GREATEST(0, credits_seconds - $2),
-                credits_minutes = GREATEST(0, FLOOR(GREATEST(0, credits_seconds - $2) / 60)::int),
-                total_sessions_completed = total_sessions_completed + 1,
+      const upd = await tx.query(
+        `UPDATE mcq_studio_sessions
+            SET status = $2,
+                ended_at = NOW(),
+                cancelled_at = CASE WHEN $2 = 'cancelled' THEN NOW() ELSE cancelled_at END,
+                show_explanation = CASE WHEN $2 = 'ended' THEN TRUE ELSE show_explanation END,
                 updated_at = NOW()
-          WHERE user_id = $1`,
-        [String(sess.teacher_id), elapsedSec],
+          WHERE id = $1 AND status NOT IN ('ended', 'cancelled')
+          RETURNING id`,
+        [id, nextStatus],
       );
-    } else {
-      await database.query(
+      if (!upd.rows[0]) {
+        return { endedNow: false, refunded: false, deductedSeconds: 0 };
+      }
+
+      if (eligibleForRefund) {
+        if (sess.is_free_trial) {
+          await tx.query(
+            `UPDATE mcq_studio_wallets
+                SET free_trials_remaining = LEAST($2, free_trials_remaining + 1),
+                    updated_at = NOW()
+              WHERE user_id = $1`,
+            [String(sess.teacher_id), MCQ_FREE_TRIAL_VIDEOS],
+          );
+        }
+        return { endedNow: true, refunded: true, deductedSeconds: 0 };
+      }
+
+      if (!sess.is_free_trial && sess.started_at) {
+        const billableSec = Math.max(1, elapsedSec);
+        await tx.query(
+          `UPDATE mcq_studio_wallets
+              SET credits_seconds = GREATEST(0, credits_seconds - $2),
+                  credits_minutes = GREATEST(0, FLOOR(GREATEST(0, credits_seconds - $2) / 60)::int),
+                  total_sessions_completed = total_sessions_completed + 1,
+                  updated_at = NOW()
+            WHERE user_id = $1`,
+          [String(sess.teacher_id), billableSec],
+        );
+        return { endedNow: true, refunded: false, deductedSeconds: billableSec };
+      }
+
+      await tx.query(
         'UPDATE mcq_studio_wallets SET total_sessions_completed = total_sessions_completed + 1, updated_at = NOW() WHERE user_id = $1',
         [String(sess.teacher_id)],
       );
+      return { endedNow: true, refunded: false, deductedSeconds: 0 };
+    });
+    if (!endOutcome.endedNow) {
+      response.json({
+        session: await loadSessionDetail(id, true),
+        message: 'Session was already ended.',
+      });
+      return;
+    }
+    if (endOutcome.refunded) {
+      const publicSnap = await loadSessionDetail(id, false);
+      broadcastSessionEvent(id, { type: 'snapshot', session: publicSnap });
+      response.json({
+        session: await loadSessionDetail(id, true),
+        wallet: await ensureWallet(user.id),
+        refunded: true,
+        deductedSeconds: 0,
+        message: 'Failed broadcast aborted within 60s; streaming credit/trial was refunded.',
+      });
+      return;
     }
 
     // Automatically generate a Test Series from this session's MCQs (10% platform commission)
@@ -2597,7 +3262,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: endedPublic, message: 'Session ended and Test Series auto-generated!' });
   }));
 
-  router.post('/mcq-studio/sessions/:id/notes', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/notes', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2621,7 +3286,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ note: mapNoteRow(inserted.rows[0]) });
   }));
 
-  router.post('/mcq-studio/recharge', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/recharge', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(rechargeSchema, request);
     const pack = MCQ_RECHARGE_PACKS.find((p) => p.code === data.packCode);
@@ -2629,12 +3294,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     await ensureWallet(user.id);
     const orderId = `mcqr-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_recharge_orders (id, teacher_id, pack_code, hours, minutes, amount_paise, utr_number, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
-       RETURNING *`,
-      [orderId, user.id, pack.code, pack.hours, pack.minutes, pack.amountPaise, data.utrNumber],
-    );
+    const inserted = await withMcqTx(database, async (tx) => {
+      await assertUtrUniqueInTx(tx, data.utrNumber);
+      return tx.query(
+        `INSERT INTO mcq_studio_recharge_orders (id, teacher_id, pack_code, hours, minutes, amount_paise, utr_number, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
+         RETURNING *`,
+        [orderId, user.id, pack.code, pack.hours, pack.minutes, pack.amountPaise, data.utrNumber],
+      );
+    });
 
     response.status(201).json({
       order: {
@@ -2788,7 +3456,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
   router.post(
     '/mcq-studio/import-spreadsheet',
-    requireMcqAuth,
+    requireMcqTeacher,
     writeLimiter,
     express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '5mb' }),
     asyncRoute(async (request, response) => {
@@ -2854,7 +3522,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }),
   );
 
-  router.patch('/mcq-studio/test-series/:id/settings', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/test-series/:id/settings', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -2961,7 +3629,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       requiresPass
         ? Promise.resolve({ rows: [] as Row[] })
         : database.query(
-            'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 200',
+            'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 500',
             [String(folder.id)],
           ),
       database
@@ -2996,11 +3664,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
       const shuffledGrouped: typeof bankQuestions = [];
       for (const group of sectionGroups.values()) {
-        for (let i = group.length - 1; i > 0; i -= 1) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [group[i], group[j]] = [group[j], group[i]];
-        }
-        shuffledGrouped.push(...group);
+        shuffledGrouped.push(...shuffleQuestionsPreservingPassages(group));
       }
       bankQuestions = shuffledGrouped.map((q, idx) => ({ ...q, orderIndex: idx }));
     }
@@ -3177,53 +3841,59 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const timeTakenSeconds = Number(data.timeTakenSeconds ?? 0);
 
     if (mcqStudent && tsTeacherId) {
-      // Deduplicate Wallet 2 academy share: credit at most once per (student, test_series) per 30 days
+      // Atomically deduplicate Wallet 2 academy share + record ledger inside a single transaction
       if (isPaidAttempt) {
-        const priorCredit = await database.query(
-          `SELECT id FROM mcq_studio_student_test_ledger
-            WHERE student_id = $1 AND test_series_id = $2 AND academy_share_paise > 0
-              AND created_at > NOW() - INTERVAL '30 days'
-            LIMIT 1`,
-          [mcqStudent.id, resolvedTestId],
-        );
-        if (!priorCredit.rows[0]) {
-          academyShareCreditedPaise = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
-          await ensureWallet(tsTeacherId);
-          await database.query(
-            `UPDATE mcq_studio_wallets
-                SET wallet2_test_paise = wallet2_test_paise + $2,
-                    updated_at = NOW()
-              WHERE user_id = $1`,
-            [tsTeacherId, academyShareCreditedPaise],
-          );
-        }
+        await ensureWallet(tsTeacherId);
       }
-
-      await database.query(
-        `INSERT INTO mcq_studio_student_test_ledger (
-           id, student_id, student_name, test_series_id, teacher_id,
-           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
-           marks_obtained, max_marks, correct_count, wrong_count, skipped_count
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-        [
-          `mcql-${randomUUID().slice(0, 12)}`,
-          mcqStudent.id,
-          mcqStudent.fullName || 'Student',
-          resolvedTestId,
-          tsTeacherId,
-          !isPaidAttempt,
-          academyShareCreditedPaise,
-          score,
-          total,
-          percentage,
-          timeTakenSeconds,
-          marksObtained,
-          maxMarks,
-          correctCount,
-          wrongCount,
-          skippedCount,
-        ],
-      );
+      academyShareCreditedPaise = await withMcqTx(database, async (tx) => {
+        let credited = 0;
+        if (isPaidAttempt) {
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`w2_share:${mcqStudent.id}:${resolvedTestId}`]);
+          const priorCredit = await tx.query(
+            `SELECT id FROM mcq_studio_student_test_ledger
+              WHERE student_id = $1 AND test_series_id = $2 AND academy_share_paise > 0
+                AND created_at > NOW() - INTERVAL '30 days'
+              LIMIT 1`,
+            [mcqStudent.id, resolvedTestId],
+          );
+          if (!priorCredit.rows[0]) {
+            credited = MCQ_STUDENT_ACADEMY_SHARE_PER_TEST_PAISE;
+            await tx.query(
+              `UPDATE mcq_studio_wallets
+                  SET wallet2_test_paise = wallet2_test_paise + $2,
+                      updated_at = NOW()
+                WHERE user_id = $1`,
+              [tsTeacherId, credited],
+            );
+          }
+        }
+        await tx.query(
+          `INSERT INTO mcq_studio_student_test_ledger (
+             id, student_id, student_name, test_series_id, teacher_id,
+             is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
+             marks_obtained, max_marks, correct_count, wrong_count, skipped_count
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          [
+            `mcql-${randomUUID().slice(0, 12)}`,
+            mcqStudent.id,
+            mcqStudent.fullName || 'Student',
+            resolvedTestId,
+            tsTeacherId,
+            !isPaidAttempt,
+            credited,
+            score,
+            total,
+            percentage,
+            timeTakenSeconds,
+            marksObtained,
+            maxMarks,
+            correctCount,
+            wrongCount,
+            skippedCount,
+          ],
+        );
+        return credited;
+      });
     }
 
     const lb = await fetchTestLeaderboard(resolvedTestId, mcqStudent?.id).catch(() => ({
@@ -3263,7 +3933,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // CLOUD VIDEO STORAGE & COMPRESSED RECORDINGS
   // -------------------------------------------------------------------------
 
-  router.post('/mcq-studio/storage/order', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/storage/order', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(storageOrderSchema, request);
     const pack = MCQ_STORAGE_PACKS.find((p) => p.code === data.packCode);
@@ -3271,12 +3941,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     await ensureWallet(user.id);
     const orderId = `mcqs-${randomUUID().slice(0, 12)}`;
-    const inserted = await database.query(
-      `INSERT INTO mcq_studio_storage_orders (id, teacher_id, pack_code, gb, bytes, amount_paise, utr_number, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
-       RETURNING *`,
-      [orderId, user.id, pack.code, pack.gb, pack.bytes, pack.amountPaise, data.utrNumber],
-    );
+    const inserted = await withMcqTx(database, async (tx) => {
+      await assertUtrUniqueInTx(tx, data.utrNumber);
+      return tx.query(
+        `INSERT INTO mcq_studio_storage_orders (id, teacher_id, pack_code, gb, bytes, amount_paise, utr_number, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending_verification')
+         RETURNING *`,
+        [orderId, user.id, pack.code, pack.gb, pack.bytes, pack.amountPaise, data.utrNumber],
+      );
+    });
 
     response.status(201).json({
       order: mapStorageOrderRow(inserted.rows[0]),
@@ -3284,7 +3957,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/recordings', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/recordings', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 60`,
@@ -3297,7 +3970,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
   router.post(
     '/mcq-studio/recordings',
-    requireMcqAuth,
+    requireMcqTeacher,
     writeLimiter,
     express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '180mb' }),
     asyncRoute(async (request, response) => {
@@ -3405,7 +4078,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }),
   );
 
-  router.patch('/mcq-studio/recordings/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/recordings/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -3814,12 +4487,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }).strict();
 
   const bankQuestionItemSchema = z.object({
-    questionText: z.string().trim().min(1, 'Enter question text').max(2000),
+    questionText: z.string().trim().min(1, 'Enter question text').max(10_000),
     questionImageUrl: z.string().trim().max(350_000).optional().default(''),
     options: z.array(z.string().trim().max(600)).min(2).max(6),
     optionImages: z.array(z.string().trim().max(350_000)).max(6).optional().default([]),
     correctIndex: z.coerce.number().int().min(0).max(5),
-    explanation: z.string().trim().max(2000).optional().default(''),
+    explanation: z.string().trim().max(4000).optional().default(''),
     difficulty: z.string().trim().max(30).optional().default('Medium'),
     points: z.coerce.number().int().min(1).max(20).optional().default(1),
     negativeMarks: z.coerce.number().min(0).max(20).optional().default(0),
@@ -3887,21 +4560,48 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   const pdfMartCreateSchema = z.object({
     title: z.string().trim().min(2, 'Enter a PDF title').max(160),
     subject: z.string().trim().min(1).max(80).optional().default('General'),
-    description: z.string().trim().max(600).optional().default(''),
+    description: z.string().trim().max(1200).optional().default(''),
     fileUrl: z.string().trim().min(4, 'Enter a valid PDF or Drive URL').max(1200),
     priceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
+    isActive: z.boolean().optional().default(true),
+    isPrintable: z.boolean().optional().default(false),
+    allowPrint: z.boolean().optional(),
+    allowDownload: z.boolean().optional().default(false),
+    authorName: z.string().trim().max(120).optional().default(''),
+    coverImageUrl: z.string().trim().max(600_000).optional().default(''),
+    batchName: z.string().trim().max(80).optional().default(''),
+    examCategory: z.string().trim().max(80).optional().default(''),
+    language: z.string().trim().max(40).optional().default('English'),
+    tags: z.array(z.string().trim().max(40)).max(15).optional().default([]),
+    collectionId: z.string().trim().max(80).nullable().optional(),
+    previewPageLimit: z.coerce.number().int().min(0).max(50).optional().default(3),
+    visibility: z.enum(['public', 'unlisted', 'students_only', 'private']).optional().default('public'),
+    studentAccess: z.enum(['all', 'enrolled', 'purchasers']).optional().default('all'),
   }).strict();
 
   const pdfMartUpdateSchema = z.object({
     title: z.string().trim().min(2).max(160).optional(),
     subject: z.string().trim().min(1).max(80).optional(),
-    description: z.string().trim().max(600).optional(),
+    description: z.string().trim().max(1200).optional(),
     fileUrl: z.string().trim().min(4).max(1200).optional(),
     priceInr: z.coerce.number().min(0).max(50_000).optional(),
     isActive: z.boolean().optional(),
+    isPrintable: z.boolean().optional(),
+    allowPrint: z.boolean().optional(),
+    allowDownload: z.boolean().optional(),
+    authorName: z.string().trim().max(120).optional(),
+    coverImageUrl: z.string().trim().max(600_000).optional(),
+    batchName: z.string().trim().max(80).optional(),
+    examCategory: z.string().trim().max(80).optional(),
+    language: z.string().trim().max(40).optional(),
+    tags: z.array(z.string().trim().max(40)).max(15).optional(),
+    collectionId: z.string().trim().max(80).nullable().optional(),
+    previewPageLimit: z.coerce.number().int().min(0).max(50).optional(),
+    visibility: z.enum(['public', 'unlisted', 'students_only', 'private']).optional(),
+    studentAccess: z.enum(['all', 'enrolled', 'purchasers']).optional(),
   }).strict();
 
-  router.get('/mcq-studio/question-bank', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/question-bank', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const folderId = typeof request.query.folderId === 'string' ? request.query.folderId.trim() : '';
 
@@ -3950,7 +4650,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return d.toISOString();
   };
 
-  router.post('/mcq-studio/question-bank/folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/folders', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(questionFolderSchema, request);
     const id = `mcqf-${randomUUID().slice(0, 12)}`;
@@ -3996,7 +4696,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.patch('/mcq-studio/question-bank/folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/question-bank/folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
@@ -4080,7 +4780,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.delete('/mcq-studio/question-bank/folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/question-bank/folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
@@ -4092,7 +4792,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id });
   }));
 
-  router.post('/mcq-studio/question-bank/folders/:id/questions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/folders/:id/questions', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const folderId = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(folderId)) throw new HttpError(404, 'Folder not found.', 'NOT_FOUND');
@@ -4139,7 +4839,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.delete('/mcq-studio/question-bank/questions/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/question-bank/questions/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
@@ -4151,7 +4851,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id });
   }));
 
-  router.patch('/mcq-studio/question-bank/questions/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/question-bank/questions/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Question not found.', 'NOT_FOUND');
@@ -4274,7 +4974,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ report: mapQuestionReport(rows[0]) });
   }));
 
-  router.get('/mcq-studio/question-reports', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/question-reports', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT *
@@ -4287,7 +4987,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ reports: rows.map((r) => mapQuestionReport(r)) });
   }));
 
-  router.patch('/mcq-studio/question-reports/:id/resolve', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/question-reports/:id/resolve', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Report not found.', 'NOT_FOUND');
@@ -4303,39 +5003,162 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= PDF MART (REUSABLE PAID/FREE PDF NOTES LIBRARY + AUTO-COMPRESSOR, 90/10 SPLIT) =================
-  router.get('/mcq-studio/pdf-mart', requireMcqAuth, asyncRoute(async (request, response) => {
-    const user = userOf(request);
-    const { rows } = await database.query(
-      `SELECT * FROM mcq_studio_pdf_mart
-        WHERE teacher_id = $1
-        ORDER BY updated_at DESC, created_at DESC
-        LIMIT 200`,
-      [user.id],
+  const loadPdfMetaMap = async (teacherId: string): Promise<Map<string, PdfMartMeta>> => {
+    const metaRes = await database.query(
+      `SELECT name, description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__'`,
+      [teacherId],
     );
+    const map = new Map<string, PdfMartMeta>();
+    for (const r of metaRes.rows) {
+      map.set(String(r.name), parsePdfMetaRow(r.description));
+    }
+    return map;
+  };
+
+  const upsertPdfMeta = async (
+    teacherId: string,
+    pdfId: string,
+    patch: Partial<PdfMartMeta>,
+  ): Promise<PdfMartMeta> => {
+    const existing = await database.query(
+      `SELECT id, description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2
+        LIMIT 1`,
+      [teacherId, pdfId],
+    );
+    const cur = existing.rows[0] ? parsePdfMetaRow(existing.rows[0].description) : { ...DEFAULT_PDF_META };
+    const next: PdfMartMeta = {
+      isPrintable: patch.isPrintable !== undefined ? Boolean(patch.isPrintable) : cur.isPrintable,
+      authorName: patch.authorName !== undefined ? String(patch.authorName).trim().slice(0, 120) : cur.authorName,
+      coverImageUrl: patch.coverImageUrl !== undefined ? String(patch.coverImageUrl).trim().slice(0, 450_000) : cur.coverImageUrl,
+      batchName: patch.batchName !== undefined ? String(patch.batchName).trim().slice(0, 80) : cur.batchName,
+    };
+    const payload = JSON.stringify(next);
+    if (existing.rows[0]) {
+      await database.query(
+        'UPDATE mcq_studio_mart_folders SET description = $1, updated_at = now() WHERE id = $2',
+        [payload, String(existing.rows[0].id)],
+      );
+    } else {
+      const rowId = `mcqmf-pdf-${randomUUID().slice(0, 10)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (
+           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+         ) VALUES ($1,$2,NULL,$3,$4,'__pdf_meta__','',false,0,false,0,false)`,
+        [rowId, teacherId, pdfId, payload],
+      );
+    }
+    return next;
+  };
+
+  // Register PDF Mart V2 static & student routes BEFORE /:id parameterized routes
+  registerPdfMartV2Routes({
+    router,
+    database,
+    publicLimiter,
+    writeLimiter,
+    requireMcqAuth,
+    requireMcqTeacher,
+    asyncRoute,
+    userOf,
+    resolveActorFromCookies: resolvePdfActor,
+    pdfMartDir,
+    compressPdfWithGhostscript: async (inPath, outPath, origBytes) => {
+      const res = await compressPdfWithGhostscript(inPath, outPath, origBytes);
+      return res.engine !== 'passthrough';
+    },
+    getPdfPageCount,
+    renderPdfPageJpeg,
+  });
+
+  // Register Self-Hosted LMS Live Classroom routes (Batches, Enrollments, MediaMTX Tokens, Attendance, Polls, Chat)
+  registerMcqLiveLmsRoutes({
+    router,
+    database,
+    publicLimiter,
+    writeLimiter,
+    requireMcqAuth,
+    requireMcqTeacher,
+    asyncRoute,
+    userOf,
+    resolveActorFromCookies: resolvePdfActor,
+    broadcastSessionEvent,
+  });
+
+  // Register Enhanced Recordings & Cloud Vault routes (Library, Reservations, Batches, Publish, Playback, Progress, Analytics, Trash/Restore)
+  registerMcqRecordingsRoutes({
+    router,
+    database,
+    publicLimiter,
+    writeLimiter,
+    requireMcqAuth,
+    requireMcqTeacher,
+    asyncRoute,
+    userOf,
+    resolveActorFromCookies: resolvePdfActor,
+    recordingsDir,
+    ensureWallet,
+    maxCloudVideoBytes: MAX_CLOUD_VIDEO_BYTES,
+  });
+
+  router.get('/mcq-studio/pdf-mart', requireMcqTeacher, asyncRoute(async (request, response) => {
+    const user = userOf(request);
+    const [pdfRes, metaMap] = await Promise.all([
+      database.query(
+        `SELECT p.*,
+                (SELECT COUNT(DISTINCT rp.student_id)::int FROM mcq_studio_pdf_reading_progress rp WHERE rp.pdf_id = p.id) AS reader_count
+           FROM mcq_studio_pdf_mart p
+          WHERE p.teacher_id = $1
+          ORDER BY p.updated_at DESC, p.created_at DESC
+          LIMIT 200`,
+        [user.id],
+      ).catch(() =>
+        database.query(
+          `SELECT * FROM mcq_studio_pdf_mart WHERE teacher_id = $1 ORDER BY updated_at DESC, created_at DESC LIMIT 200`,
+          [user.id],
+        ),
+      ),
+      loadPdfMetaMap(user.id),
+    ]);
     response.set('Cache-Control', 'no-store').json({
-      items: rows.map(mapPdfMartRow),
+      items: pdfRes.rows.map((r) => mapPdfMartRow(r, metaMap.get(String(r.id)) ?? DEFAULT_PDF_META)),
     });
   }));
 
-  router.post('/mcq-studio/pdf-mart', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(pdfMartCreateSchema, request);
     const id = `mcqp-${randomUUID().slice(0, 12)}`;
     const pricePaise = Math.round(data.priceInr * 100);
+    const allowPrint = data.allowPrint ?? Boolean(data.isPrintable);
     const { rows } = await database.query(
       `INSERT INTO mcq_studio_pdf_mart (
-         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         id, teacher_id, title, subject, description, file_url, default_price_paise, platform_commission_percent, is_active,
+         author_name, exam_category, language, tags_json, collection_id, cover_image_url,
+         preview_page_limit, allow_download, allow_print, visibility, student_access
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20)
        RETURNING *`,
-      [id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT],
+      [
+        id, user.id, data.title, data.subject, data.description, data.fileUrl, pricePaise, DEFAULT_COMMISSION_PERCENT, data.isActive !== false,
+        data.authorName || '', data.examCategory || '', data.language || 'English', JSON.stringify(data.tags ?? []), data.collectionId ?? null, data.coverImageUrl || '',
+        data.previewPageLimit ?? 3, Boolean(data.allowDownload), allowPrint, data.visibility || 'public', data.studentAccess || 'all',
+      ],
     );
+    const meta = await upsertPdfMeta(user.id, id, {
+      isPrintable: allowPrint,
+      authorName: data.authorName || '',
+      coverImageUrl: data.coverImageUrl || '',
+      batchName: data.batchName || '',
+    });
     response.status(201).json({
-      item: mapPdfMartRow(rows[0]),
+      item: mapPdfMartRow(rows[0], meta),
     });
   }));
 
   // Direct PDF Upload with Streaming to Disk + Automatic Ghostscript Compression (supports 5MB, 10MB, 50MB, 60MB, 100MB+ up to 150MB)
-  router.post('/mcq-studio/pdf-mart/upload', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/pdf-mart/upload', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const safeDecodePdfHeader = (val: unknown, fallback: string): string => {
       const raw = String(val ?? fallback);
@@ -4345,14 +5168,32 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         return raw;
       }
     };
-    const rawTitle = safeDecodePdfHeader(request.headers['x-pdf-title'], '').trim().slice(0, 160);
+    const qTitle = typeof request.query.title === 'string' ? request.query.title : undefined;
+    const qSubject = typeof request.query.subject === 'string' ? request.query.subject : undefined;
+    const qDesc = typeof request.query.description === 'string' ? request.query.description : undefined;
+    const qPrice = typeof request.query.priceInr === 'string' ? request.query.priceInr : undefined;
+    const qPrintable = typeof request.query.isPrintable === 'string' ? request.query.isPrintable : undefined;
+    const qAuthor = typeof request.query.authorName === 'string' ? request.query.authorName : undefined;
+    const qBatch = typeof request.query.batchName === 'string' ? request.query.batchName : undefined;
+    const qActive = typeof request.query.isActive === 'string' ? request.query.isActive : undefined;
+    const hdrOrQuery = (hdr: unknown, q: string | undefined): string => {
+      const h = typeof hdr === 'string' ? hdr.trim() : '';
+      return h || (q ?? '');
+    };
+    const rawTitle = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-title'], qTitle), '').trim().slice(0, 160);
     if (rawTitle.length < 2) {
       throw new HttpError(400, 'Enter a valid PDF title (min 2 chars).', 'INVALID_TITLE');
     }
-    const rawSubject = safeDecodePdfHeader(request.headers['x-pdf-subject'], 'General').trim().slice(0, 80) || 'General';
-    const rawDesc = safeDecodePdfHeader(request.headers['x-pdf-description'], '').trim().slice(0, 500);
-    const priceInr = Math.max(0, Math.min(50_000, Number(request.headers['x-pdf-price-inr'] ?? 0) || 0));
+    const rawSubject = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-subject'], qSubject), 'General').trim().slice(0, 80) || 'General';
+    const rawDesc = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-description'], qDesc), '').trim().slice(0, 500);
+    const rawAuthor = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-author'], qAuthor), '').trim().slice(0, 120);
+    const rawBatch = safeDecodePdfHeader(hdrOrQuery(request.headers['x-pdf-batch'], qBatch), '').trim().slice(0, 80);
+    const priceInr = Math.max(0, Math.min(50_000, Number(hdrOrQuery(request.headers['x-pdf-price-inr'] || request.headers['x-pdf-price'], qPrice) || 0) || 0));
     const pricePaise = Math.round(priceInr * 100);
+    const rawPrintable = (hdrOrQuery(request.headers['x-pdf-printable'], qPrintable) || 'false').trim().toLowerCase();
+    const isPrintable = rawPrintable === 'true' || rawPrintable === '1';
+    const rawActive = (hdrOrQuery(request.headers['x-pdf-active'], qActive) || 'true').trim().toLowerCase();
+    const isActiveUpload = rawActive !== 'false' && rawActive !== '0';
 
     const dir = pdfMartDir();
     await fs.mkdir(dir, { recursive: true });
@@ -4415,13 +5256,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
 
       const comp = await compressPdfWithGhostscript(tmpInputPath, finalOutputPath, receivedBytes);
+      const pageCount = await getPdfPageCount(finalOutputPath).catch(() => 0);
       const fileUrl = `/api/public/mcq-studio/pdf-mart/${encodeURIComponent(id)}/file`;
 
       const { rows } = await database.query(
         `INSERT INTO mcq_studio_pdf_mart (
            id, teacher_id, title, subject, description, file_url, default_price_paise,
-           platform_commission_percent, storage_key, original_size_bytes, compressed_size_bytes, compression_ratio_percent
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           platform_commission_percent, storage_key, original_size_bytes, compressed_size_bytes, compression_ratio_percent,
+           author_name, page_count, allow_print
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
          RETURNING *`,
         [
           id,
@@ -4436,15 +5279,33 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           receivedBytes,
           comp.finalBytes,
           comp.savedPercent,
+          rawAuthor,
+          pageCount,
+          isPrintable,
         ],
       );
 
+      if (!isActiveUpload) {
+        await database.query('UPDATE mcq_studio_pdf_mart SET is_active = false WHERE id = $1 AND teacher_id = $2', [id, user.id]);
+        if (rows[0]) rows[0].is_active = false;
+      }
+      const meta = await upsertPdfMeta(user.id, id, {
+        isPrintable,
+        authorName: rawAuthor,
+        batchName: rawBatch,
+      });
+      // Pre-warm Page 1 cover thumbnail asynchronously
+      renderPdfPageJpeg(finalOutputPath, id, 1).catch(() => {});
+
       response.status(201).json({
-        item: mapPdfMartRow(rows[0]),
+        item: mapPdfMartRow(rows[0], meta),
         compression: {
           originalBytes: receivedBytes,
           compressedBytes: comp.finalBytes,
+          originalSizeBytes: receivedBytes,
+          compressedSizeBytes: comp.finalBytes,
           savedPercent: comp.savedPercent,
+          pageCount,
           engine: comp.engine,
         },
       });
@@ -4456,7 +5317,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }
   }));
 
-  router.patch('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/pdf-mart/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
@@ -4467,6 +5328,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     );
     const cur = existing.rows[0];
     if (!cur) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    const nextAllowPrint = typeof data.allowPrint === 'boolean'
+      ? data.allowPrint
+      : typeof data.isPrintable === 'boolean'
+        ? data.isPrintable
+        : Boolean(cur.allow_print);
 
     const { rows } = await database.query(
       `UPDATE mcq_studio_pdf_mart
@@ -4476,6 +5342,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               file_url = $5,
               default_price_paise = $6,
               is_active = $7,
+              author_name = $9,
+              exam_category = $10,
+              language = $11,
+              tags_json = $12::jsonb,
+              collection_id = $13,
+              cover_image_url = $14,
+              preview_page_limit = $15,
+              allow_download = $16,
+              allow_print = $17,
+              visibility = $18,
+              student_access = $19,
               updated_at = NOW()
         WHERE id = $1 AND teacher_id = $8
         RETURNING *`,
@@ -4488,14 +5365,43 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         typeof data.priceInr === 'number' ? Math.round(data.priceInr * 100) : Number(cur.default_price_paise ?? 0),
         typeof data.isActive === 'boolean' ? data.isActive : Boolean(cur.is_active),
         user.id,
+        data.authorName !== undefined ? data.authorName : String(cur.author_name ?? ''),
+        data.examCategory !== undefined ? data.examCategory : String(cur.exam_category ?? ''),
+        data.language !== undefined ? data.language : String(cur.language ?? 'English'),
+        JSON.stringify(data.tags !== undefined ? data.tags : (Array.isArray(cur.tags_json) ? cur.tags_json : [])),
+        data.collectionId !== undefined ? data.collectionId : (cur.collection_id ? String(cur.collection_id) : null),
+        data.coverImageUrl !== undefined ? data.coverImageUrl : String(cur.cover_image_url ?? ''),
+        typeof data.previewPageLimit === 'number' ? data.previewPageLimit : Number(cur.preview_page_limit ?? 3),
+        typeof data.allowDownload === 'boolean' ? data.allowDownload : Boolean(cur.allow_download),
+        nextAllowPrint,
+        data.visibility !== undefined ? data.visibility : String(cur.visibility ?? 'public'),
+        data.studentAccess !== undefined ? data.studentAccess : String(cur.student_access ?? 'all'),
       ],
     );
+    let pdfMeta: PdfMartMeta;
+    if (
+      typeof data.isPrintable === 'boolean' ||
+      typeof data.allowPrint === 'boolean' ||
+      data.authorName !== undefined ||
+      data.coverImageUrl !== undefined ||
+      data.batchName !== undefined
+    ) {
+      pdfMeta = await upsertPdfMeta(user.id, id, {
+        isPrintable: nextAllowPrint,
+        ...(data.authorName !== undefined ? { authorName: data.authorName } : {}),
+        ...(data.coverImageUrl !== undefined ? { coverImageUrl: data.coverImageUrl } : {}),
+        ...(data.batchName !== undefined ? { batchName: data.batchName } : {}),
+      });
+    } else {
+      const metaMap = await loadPdfMetaMap(user.id);
+      pdfMeta = metaMap.get(id) ?? { ...DEFAULT_PDF_META };
+    }
     response.json({
-      item: mapPdfMartRow(rows[0]),
+      item: mapPdfMartRow(rows[0], pdfMeta),
     });
   }));
 
-  router.delete('/mcq-studio/pdf-mart/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/pdf-mart/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
@@ -4504,10 +5410,16 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       [id, user.id],
     );
     if (!del.rows[0]) throw new HttpError(404, 'PDF item not found.', 'NOT_FOUND');
+    await database.query(
+      `DELETE FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__pdf_meta__' AND name = $2`,
+      [user.id, id],
+    );
     if (del.rows[0].storage_key) {
       const filePath = path.join(pdfMartDir(), path.basename(String(del.rows[0].storage_key)));
       await fs.unlink(filePath).catch(() => undefined);
     }
+    await fs.rm(path.join(pdfMartDir(), 'pages', path.basename(id)), { recursive: true, force: true }).catch(() => undefined);
     response.json({ ok: true, id });
   }));
 
@@ -4580,7 +5492,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/question-bank/import-pyq/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/import-pyq/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const sourceId = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(sourceId)) throw new HttpError(404, 'PYQ bank not found.', 'NOT_FOUND');
@@ -4660,7 +5572,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // ================= EXAM ANALYTICS (PRIVATE & PUBLIC STUDENT REPORTS) =================
-  router.get('/mcq-studio/exam-analytics', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/exam-analytics', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT l.id,
@@ -4773,13 +5685,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     };
   };
 
-  router.get('/mcq-studio/taxonomy', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/taxonomy', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = await loadTeacherTaxonomy(user.id);
     response.set('Cache-Control', 'no-store').json(data);
   }));
 
-  router.post('/mcq-studio/taxonomy', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/taxonomy', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(taxonomyInputSchema, request);
     const id = `mcqt-${randomUUID().slice(0, 12)}`;
@@ -4793,7 +5705,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json(updated);
   }));
 
-  router.delete('/mcq-studio/taxonomy', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/taxonomy', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(taxonomyInputSchema, request);
     await database.query(
@@ -4817,6 +5729,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     b2cPriceInr: z.coerce.number().min(0).max(50_000).optional().default(0),
     sellB2b: z.boolean().optional().default(false),
     b2bPriceInr: z.coerce.number().min(0).max(200_000).optional().default(0),
+    b2bSharePercent: z.coerce.number().min(0).max(90).optional(),
+    b2bDemoTestIds: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    validityDays: z.coerce.number().int().min(0).max(3650).optional(),
+    freeDemoDays: z.coerce.number().int().min(0).max(90).optional(),
     isPublished: z.boolean().optional().default(false),
   }).strict();
 
@@ -4829,6 +5745,10 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     b2cPriceInr: z.coerce.number().min(0).max(50_000).optional(),
     sellB2b: z.boolean().optional(),
     b2bPriceInr: z.coerce.number().min(0).max(200_000).optional(),
+    b2bSharePercent: z.coerce.number().min(0).max(90).optional(),
+    b2bDemoTestIds: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    validityDays: z.coerce.number().int().min(0).max(3650).optional(),
+    freeDemoDays: z.coerce.number().int().min(0).max(90).optional(),
     isPublished: z.boolean().optional(),
   }).strict();
 
@@ -4836,8 +5756,105 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     testIds: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
   }).strict();
 
+  type MartFolderB2bMeta = {
+    b2bSharePercent: number;
+    b2bDemoTestIds: string[];
+    validityDays: number;
+    freeDemoDays: number;
+    minFloorPricePaise: number;
+    isImportedB2b: boolean;
+    sourceCreatorId?: string;
+    sourceFolderId?: string;
+  };
+  const DEFAULT_B2B_META: MartFolderB2bMeta = {
+    b2bSharePercent: 40,
+    b2bDemoTestIds: [],
+    validityDays: 0,
+    freeDemoDays: 0,
+    minFloorPricePaise: 0,
+    isImportedB2b: false,
+  };
+  const parseB2bMetaRow = (raw: unknown): MartFolderB2bMeta => {
+    try {
+      const parsed = JSON.parse(String(raw ?? '{}')) as Record<string, unknown>;
+      const pct = Number(parsed.b2bSharePercent);
+      const demoIds = Array.isArray(parsed.b2bDemoTestIds)
+        ? parsed.b2bDemoTestIds.map((x) => String(x)).filter(Boolean).slice(0, 50)
+        : [];
+      const validity = Number(parsed.validityDays);
+      const freeDemo = Number(parsed.freeDemoDays);
+      const minFloor = Number(parsed.minFloorPricePaise);
+      return {
+        b2bSharePercent: Number.isFinite(pct) ? Math.max(0, Math.min(90, Math.round(pct))) : 40,
+        b2bDemoTestIds: demoIds,
+        validityDays: Number.isFinite(validity) ? Math.max(0, Math.min(3650, Math.round(validity))) : 0,
+        freeDemoDays: Number.isFinite(freeDemo) ? Math.max(0, Math.min(90, Math.round(freeDemo))) : 0,
+        minFloorPricePaise: Number.isFinite(minFloor) ? Math.max(0, Math.round(minFloor)) : 0,
+        isImportedB2b: Boolean(parsed.isImportedB2b),
+        ...(typeof parsed.sourceCreatorId === 'string' && parsed.sourceCreatorId ? { sourceCreatorId: parsed.sourceCreatorId } : {}),
+        ...(typeof parsed.sourceFolderId === 'string' && parsed.sourceFolderId ? { sourceFolderId: parsed.sourceFolderId } : {}),
+      };
+    } catch {
+      return { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
+    }
+  };
+
+  const upsertMartFolderB2bMeta = async (
+    teacherId: string,
+    folderId: string,
+    patch: Partial<MartFolderB2bMeta>,
+  ) => {
+    const existing = await database.query(
+      `SELECT id, description FROM mcq_studio_mart_folders
+        WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+        LIMIT 1`,
+      [teacherId, folderId],
+    );
+    const cur = existing.rows[0] ? parseB2bMetaRow(existing.rows[0].description) : { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
+    const next: MartFolderB2bMeta = {
+      b2bSharePercent: patch.b2bSharePercent !== undefined
+        ? Math.max(0, Math.min(90, Math.round(patch.b2bSharePercent)))
+        : cur.b2bSharePercent,
+      b2bDemoTestIds: patch.b2bDemoTestIds !== undefined
+        ? Array.from(new Set(patch.b2bDemoTestIds.map((x) => String(x).trim()).filter(Boolean))).slice(0, 50)
+        : cur.b2bDemoTestIds,
+      validityDays: patch.validityDays !== undefined
+        ? Math.max(0, Math.min(3650, Math.round(patch.validityDays)))
+        : cur.validityDays,
+      freeDemoDays: patch.freeDemoDays !== undefined
+        ? Math.max(0, Math.min(90, Math.round(patch.freeDemoDays)))
+        : cur.freeDemoDays,
+      minFloorPricePaise: patch.minFloorPricePaise !== undefined
+        ? Math.max(0, Math.round(patch.minFloorPricePaise))
+        : cur.minFloorPricePaise,
+      isImportedB2b: patch.isImportedB2b !== undefined ? Boolean(patch.isImportedB2b) : cur.isImportedB2b,
+      ...(patch.sourceCreatorId !== undefined
+        ? (patch.sourceCreatorId ? { sourceCreatorId: patch.sourceCreatorId } : {})
+        : (cur.sourceCreatorId ? { sourceCreatorId: cur.sourceCreatorId } : {})),
+      ...(patch.sourceFolderId !== undefined
+        ? (patch.sourceFolderId ? { sourceFolderId: patch.sourceFolderId } : {})
+        : (cur.sourceFolderId ? { sourceFolderId: cur.sourceFolderId } : {})),
+    };
+    const payload = JSON.stringify(next);
+    if (existing.rows[0]) {
+      await database.query(
+        'UPDATE mcq_studio_mart_folders SET description = $1, updated_at = now() WHERE id = $2',
+        [payload, String(existing.rows[0].id)],
+      );
+    } else {
+      const rowId = `mcqmf-b2b-${randomUUID().slice(0, 10)}`;
+      await database.query(
+        `INSERT INTO mcq_studio_mart_folders (
+           id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+           sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+         ) VALUES ($1,$2,NULL,$3,$4,'__b2b_meta__','',false,0,false,0,false)`,
+        [rowId, teacherId, folderId, payload],
+      );
+    }
+  };
+
   const loadTeacherMartFolders = async (teacherId: string) => {
-    const [foldersRes, linksRes] = await Promise.all([
+    const [foldersRes, linksRes, b2bMetaRes] = await Promise.all([
       database.query(
         `SELECT * FROM mcq_studio_mart_folders
           WHERE teacher_id = $1
@@ -4856,7 +5873,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           ORDER BY l.sort_order ASC, l.created_at ASC`,
         [teacherId],
       ),
+      database.query(
+        `SELECT name, description FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__b2b_meta__'`,
+        [teacherId],
+      ),
     ]);
+
+    const b2bMetaByFolder = new Map<string, MartFolderB2bMeta>();
+    for (const row of b2bMetaRes.rows) {
+      b2bMetaByFolder.set(String(row.name), parseB2bMetaRow(row.description));
+    }
 
     const testsByFolder = new Map<string, Array<Record<string, unknown>>>();
     for (const row of linksRes.rows) {
@@ -4880,6 +5907,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return foldersRes.rows.map((r) => {
       const id = String(r.id);
       const tests = testsByFolder.get(id) ?? [];
+      const b2bMeta = b2bMetaByFolder.get(id) ?? { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
       return {
         id,
         teacherId: String(r.teacher_id),
@@ -4892,6 +5920,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         b2cPricePaise: Number(r.b2c_price_paise ?? 0),
         sellB2b: Boolean(r.sell_b2b),
         b2bPricePaise: Number(r.b2b_price_paise ?? 0),
+        b2bSharePercent: b2bMeta.b2bSharePercent,
+        b2bDemoTestIds: b2bMeta.b2bDemoTestIds,
+        validityDays: b2bMeta.validityDays,
+        freeDemoDays: b2bMeta.freeDemoDays,
+        minFloorPricePaise: b2bMeta.minFloorPricePaise,
+        isImportedB2b: b2bMeta.isImportedB2b,
         isPublished: Boolean(r.is_published),
         sortOrder: Number(r.sort_order ?? 0),
         testIds: tests.map((t) => String(t.id)),
@@ -4935,13 +5969,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     return { bannerUrl, logoUrl };
   };
 
-  router.get('/mcq-studio/academy-branding', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/academy-branding', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const branding = await loadAcademyBranding(user.id);
     response.set('Cache-Control', 'no-store').json(branding);
   }));
 
-  router.put('/mcq-studio/academy-branding', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/academy-branding', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(academyBrandingSchema, request);
 
@@ -4993,13 +6027,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, ...branding });
   }));
 
-  router.get('/mcq-studio/mart-folders', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/mart-folders', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const folders = await loadTeacherMartFolders(user.id);
     response.set('Cache-Control', 'no-store').json({ folders });
   }));
 
-  router.post('/mcq-studio/mart-folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/mart-folders', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(martFolderCreateSchema, request);
     let parentId: string | null = data.parentFolderId || null;
@@ -5031,22 +6065,53 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.isPublished,
       ],
     );
+    if (
+      data.b2bSharePercent !== undefined ||
+      data.b2bDemoTestIds !== undefined ||
+      data.validityDays !== undefined ||
+      data.freeDemoDays !== undefined
+    ) {
+      await upsertMartFolderB2bMeta(user.id, id, {
+        b2bSharePercent: data.b2bSharePercent,
+        b2bDemoTestIds: data.b2bDemoTestIds,
+        validityDays: data.validityDays,
+        freeDemoDays: data.freeDemoDays,
+      });
+    }
     const folders = await loadTeacherMartFolders(user.id);
     const folder = folders.find((f) => f.id === id) ?? null;
     response.status(201).json({ folder, folders });
   }));
 
-  router.patch('/mcq-studio/mart-folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/mart-folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
     const data = parseBody(martFolderUpdateSchema, request);
-    const existing = await database.query(
-      'SELECT * FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
-      [id, user.id],
-    );
+    const [existing, metaRes] = await Promise.all([
+      database.query(
+        'SELECT * FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+        [id, user.id],
+      ),
+      database.query(
+        `SELECT description FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+          LIMIT 1`,
+        [user.id, id],
+      ),
+    ]);
     const cur = existing.rows[0];
     if (!cur) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
+    const curMeta = metaRes.rows[0] ? parseB2bMetaRow(metaRes.rows[0].description) : { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
+
+    const nextB2cPaise = data.b2cPriceInr !== undefined ? Math.round(data.b2cPriceInr * 100) : Number(cur.b2c_price_paise ?? 0);
+    if (curMeta.isImportedB2b && curMeta.minFloorPricePaise > 0 && nextB2cPaise < curMeta.minFloorPricePaise) {
+      throw new HttpError(
+        400,
+        `Minimum price locked at ₹${Math.round(curMeta.minFloorPricePaise / 100)} by original creator — you can increase it, not lower it.`,
+        'FLOOR_PRICE_LOCKED',
+      );
+    }
 
     await database.query(
       `UPDATE mcq_studio_mart_folders
@@ -5067,20 +6132,36 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         data.iconKey ?? cur.icon_key,
         data.logoUrl !== undefined ? data.logoUrl : cur.logo_url,
         data.sellB2c !== undefined ? data.sellB2c : cur.sell_b2c,
-        data.b2cPriceInr !== undefined ? Math.round(data.b2cPriceInr * 100) : Number(cur.b2c_price_paise ?? 0),
-        data.sellB2b !== undefined ? data.sellB2b : cur.sell_b2b,
+        nextB2cPaise,
+        curMeta.isImportedB2b ? false : (data.sellB2b !== undefined ? data.sellB2b : cur.sell_b2b),
         data.b2bPriceInr !== undefined ? Math.round(data.b2bPriceInr * 100) : Number(cur.b2b_price_paise ?? 0),
         data.isPublished !== undefined ? data.isPublished : cur.is_published,
         id,
         user.id,
       ],
     );
+    if (
+      !curMeta.isImportedB2b &&
+      (
+        data.b2bSharePercent !== undefined ||
+        data.b2bDemoTestIds !== undefined ||
+        data.validityDays !== undefined ||
+        data.freeDemoDays !== undefined
+      )
+    ) {
+      await upsertMartFolderB2bMeta(user.id, id, {
+        b2bSharePercent: data.b2bSharePercent,
+        b2bDemoTestIds: data.b2bDemoTestIds,
+        validityDays: data.validityDays,
+        freeDemoDays: data.freeDemoDays,
+      });
+    }
     const folders = await loadTeacherMartFolders(user.id);
     const folder = folders.find((f) => f.id === id) ?? null;
     response.json({ folder, folders });
   }));
 
-  router.delete('/mcq-studio/mart-folders/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/mart-folders/:id', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
@@ -5093,7 +6174,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, id, folders });
   }));
 
-  router.post('/mcq-studio/mart-folders/:id/tests', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/mart-folders/:id/tests', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Mart folder not found.', 'NOT_FOUND');
@@ -5161,7 +6242,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ folders, erasedTestIds: ownedIds, syncedFolderCount: targetFolderIds.length });
   }));
 
-  router.post('/mcq-studio/mart-folders/:id/import-folders', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/mart-folders/:id/import-folders', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const targetId = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(targetId)) throw new HttpError(404, 'Target folder not found.', 'NOT_FOUND');
@@ -5285,7 +6366,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ folders, importedFolderCount, importedTestCount });
   }));
 
-  router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.delete('/mcq-studio/mart-folders/:id/tests/:testId', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '');
     const testId = String(request.params.testId ?? '');
@@ -5334,9 +6415,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ ok: true, folders, syncedFolderCount: 1 });
   }));
 
-  // ================= CREATE MCQ BY AI (GEMINI + SMART NOTES-TO-MCQ FALLBACK) =================
-  router.post('/mcq-studio/ai/generate-mcqs', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  // ================= CREATE MCQ BY AI (CHATGPT / OPENAI + GEMINI) =================
+  router.post('/mcq-studio/ai/generate-mcqs', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
+    const rawSourceMode = String(body.sourceMode ?? 'topic').trim().toLowerCase();
+    const sourceMode: 'topic' | 'image' | 'pdf' =
+      rawSourceMode === 'image' ? 'image' : rawSourceMode === 'pdf' ? 'pdf' : 'topic';
     const topic = String(body.topic ?? '').trim().slice(0, 300);
     const subject = String(body.subject ?? 'General').trim().slice(0, 120);
     const course = String(body.course ?? 'Competitive Exam').trim().slice(0, 120);
@@ -5344,10 +6428,34 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const difficulty = ['Easy', 'Medium', 'Hard', 'Mixed'].includes(String(body.difficulty))
       ? String(body.difficulty)
       : 'Medium';
-    const notesText = String(body.notesText ?? '').trim().slice(0, 12000);
-    const count = Math.max(1, Math.min(30, Math.floor(Number(body.count) || 10)));
+    const ALLOWED_QUESTION_TYPES = [
+      'Standard Conceptual MCQ',
+      'Numerical / Problem Solving',
+      'Assertion & Reason',
+      'Statement-Based (I & II)',
+      'Fill in the Blank',
+      'Previous Year (PYQ) Style',
+      'Mixed Exam Pattern',
+    ] as const;
+    const rawQuestionType = String(body.questionType ?? '').trim();
+    const questionType = (ALLOWED_QUESTION_TYPES as readonly string[]).includes(rawQuestionType)
+      ? rawQuestionType
+      : 'Standard Conceptual MCQ';
+    const notesText = String(body.notesText ?? '').trim().slice(0, 24000);
+    const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+    const pdfDataUrl = typeof body.pdfDataUrl === 'string' ? body.pdfDataUrl.trim() : '';
+    const pdfFileName = String(body.pdfFileName ?? 'study-material.pdf').trim().slice(0, 120) || 'study-material.pdf';
+    const count = Math.max(1, Math.min(200, Math.floor(Number(body.count) || 10)));
 
-    if (!topic && !notesText) {
+    if (sourceMode === 'image') {
+      if (!/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(imageDataUrl)) {
+        throw new HttpError(400, 'Please upload a valid question paper image (JPG/PNG/WebP).', 'VALIDATION_ERROR');
+      }
+    } else if (sourceMode === 'pdf') {
+      if (!/^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/i.test(pdfDataUrl)) {
+        throw new HttpError(400, 'Please upload a valid PDF document.', 'VALIDATION_ERROR');
+      }
+    } else if (!topic && !notesText) {
       throw new HttpError(400, 'Please enter a topic/syllabus prompt or paste study notes.', 'VALIDATION_ERROR');
     }
 
@@ -5359,134 +6467,565 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       difficulty: 'Easy' | 'Medium' | 'Hard';
     };
 
-    const sanitizeItems = (raw: unknown): AiMcqItem[] => {
+    const stripOptionPrefix = (value: string): string =>
+      value.replace(/^\s*(?:option\s*)?(?:\(?[A-Da-d1-4]\)|[A-Da-d1-4][.):-])\s+/i, '').trim();
+
+    const parseCorrectIndex = (r: Record<string, unknown>, opts: string[]): number => {
+      const raw = r.correctIndex ?? r.correct_index ?? r.correctOption ?? r.answer;
+      if (typeof raw === 'number' && Number.isInteger(raw)) {
+        if (raw >= 0 && raw < 4) return raw;
+        if (raw >= 1 && raw <= 4) return raw - 1;
+      }
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (/^[0-3]$/.test(trimmed)) return Number(trimmed);
+        if (/^[1-4]$/.test(trimmed)) return Number(trimmed) - 1;
+        const letterMatch = trimmed.match(/^(?:option\s*)?\(?([A-Da-d])\)?[.)]?$/i);
+        if (letterMatch) {
+          return letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+        }
+        const matchedOpt = opts.findIndex((o) => o.toLowerCase() === trimmed.toLowerCase());
+        if (matchedOpt >= 0) return matchedOpt;
+      }
+      return 0;
+    };
+
+    const sanitizeItems = (raw: unknown, maxLimit: number): AiMcqItem[] => {
       if (!Array.isArray(raw)) return [];
       const out: AiMcqItem[] = [];
       for (const entry of raw) {
         if (!entry || typeof entry !== 'object') continue;
         const r = entry as Record<string, unknown>;
         const qText = String(r.questionText ?? r.question ?? '').trim();
-        const optsRaw = Array.isArray(r.options) ? r.options.map((o) => String(o ?? '').trim()).filter(Boolean) : [];
+        const optsRaw = Array.isArray(r.options)
+          ? r.options.map((o) => stripOptionPrefix(String(o ?? '').trim())).filter(Boolean)
+          : [];
         if (!qText || optsRaw.length < 4) continue;
-        const idx = Number(r.correctIndex);
-        const safeIdx = Number.isInteger(idx) && idx >= 0 && idx < 4 ? idx : 0;
-        const diffRaw = String(r.difficulty ?? 'Medium');
+        const fourOpts: [string, string, string, string] = [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]];
+        const safeIdx = parseCorrectIndex(r, fourOpts);
+        const diffRaw = String(r.difficulty ?? (difficulty === 'Mixed' ? 'Medium' : difficulty));
         const safeDiff: 'Easy' | 'Medium' | 'Hard' =
-          diffRaw === 'Easy' || diffRaw === 'Hard' ? diffRaw : 'Medium';
+          difficulty === 'Easy' || difficulty === 'Medium' || difficulty === 'Hard'
+            ? difficulty
+            : diffRaw === 'Easy' || diffRaw === 'Hard'
+              ? diffRaw
+              : 'Medium';
         out.push({
           questionText: qText,
-          options: [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]],
+          options: fourOpts,
           correctIndex: safeIdx,
           explanation: String(r.explanation ?? '').trim(),
           difficulty: safeDiff,
         });
       }
-      return out.slice(0, count);
+      return out.slice(0, maxLimit);
     };
 
-    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-    if (geminiKey) {
-      try {
-        const promptText = [
-          `Generate exactly ${count} high-quality exam-level Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
-          `Course/Exam: ${course}`,
-          `Subject: ${subject}`,
-          topic ? `Topic / Instructions: ${topic}` : '',
-          `Difficulty: ${difficulty}`,
-          `Language: ${language}`,
-          notesText ? `Reference Study Notes:\n${notesText}` : '',
-          `Return ONLY a valid JSON array (no markdown fences) where each element has:`,
-          `{"questionText":"...","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"...","difficulty":"Easy|Medium|Hard"}`,
+    const questionTypeRule: Record<string, string> = {
+      'Standard Conceptual MCQ':
+        'Create direct, authentic single-best-answer exam MCQs testing real concepts, facts, or applications with 4 plausible distractors.',
+      'Numerical / Problem Solving':
+        'Create real solvable numerical, formula-based, or logical calculation problems with concrete values and exact numerical/unit options. Show the step-by-step calculation in the explanation.',
+      'Assertion & Reason':
+        'Format every questionText as "Assertion (A): <statement>\\nReason (R): <statement>" with standard 4 Assertion-Reason options (both true & R explains A / both true & R does not explain A / A true & R false / A false & R true), written in the requested language.',
+      'Statement-Based (I & II)':
+        'Format every questionText with two numbered statements ("Statement I: ...\\nStatement II: ...\\nWhich of the above statements is/are correct?") and 4 options (Only I / Only II / Both I and II / Neither I nor II), written in the requested language.',
+      'Fill in the Blank':
+        'Format every questionText as a complete exam sentence, rule, or formula with a single "______" blank and 4 concise fill-in options.',
+      'Previous Year (PYQ) Style':
+        'Create authentic Indian competitive exam PYQ-style questions focusing on frequently tested articles, dates, formulas, exceptions, chronology, or tricky exam traps.',
+      'Mixed Exam Pattern':
+        'Create a realistic exam mix combining conceptual, factual, application/numerical, and statement-based MCQs appropriate for the subject and exam.',
+    };
+
+    const difficultyRule: Record<string, string> = {
+      Easy: 'STRICTLY EASY difficulty: direct foundational concepts, definitions, and single-step recall suitable for beginners. Mark every question difficulty as "Easy".',
+      Medium: 'STRICTLY MEDIUM difficulty: standard competitive-exam conceptual understanding and application questions. Mark every question difficulty as "Medium".',
+      Hard: 'STRICTLY HARD difficulty: analytical, tricky, multi-step, exception-based, or high-order competitive-exam questions. Mark every question difficulty as "Hard".',
+      Mixed: 'MIXED difficulty: balanced distribution of Easy, Medium, and Hard questions.',
+    };
+
+    const languageRule =
+      language.toLowerCase() === 'hindi'
+        ? 'Write questionText, all 4 options, and explanation strictly in natural, exam-grade Devanagari Hindi (numbers, chemical/math symbols, and standard abbreviations allowed).'
+        : language.toLowerCase() === 'bilingual'
+          ? 'Write each questionText and each option bilingually as "English text / हिंदी अनुवाद" so both English and Hindi medium students can read it clearly.'
+          : 'Write questionText, all 4 options, and explanation in clear, standard Indian exam English.';
+
+    const buildPrompt = (batchCount: number, batchIdx: number, totalBatches: number): string => {
+      if (sourceMode === 'image') {
+        return [
+          'You are given an uploaded photo/photocopy/scan of a question paper or study sheet.',
+          'TASK: Extract ONLY the exact questions that are actually visible inside the uploaded image.',
+          'CRITICAL RULES:',
+          '- Extract ONLY the questions present in the image — do NOT invent, fabricate, or add extra questions that are not printed/written in the image.',
+          '- If the image contains 3 questions, return exactly 3. If it contains 15 questions, return exactly 15.',
+          '- Preserve the exact question wording and 4 options from the image (if an option is slightly cut off or the image only shows short-answer questions, form 4 clean plausible options faithfully around the printed question).',
+          '- Identify the factually correct option (correctIndex 0-3) and write a concise explanation.',
+          `Course/Exam context: ${course} | Subject: ${subject}`,
+          topic ? `Teacher hint / focus: ${topic}` : '',
+          `Language Rule: ${languageRule}`,
+          '- Do NOT prefix options with "A.", "B.", "(a)", or "1)" — return clean option text only.',
+          '- Return ONLY a valid JSON object with key "questions":',
+          '{"questions":[{"questionText":"...","options":["...","...","...","..."],"correctIndex":1,"explanation":"...","difficulty":"Easy|Medium|Hard"}]}',
         ]
           .filter(Boolean)
           .join('\n');
+      }
 
-        const apiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: promptText }] }],
-              generationConfig: {
-                temperature: 0.4,
-                responseMimeType: 'application/json',
-              },
-            }),
-          },
-        );
+      const batchNote =
+        totalBatches > 1
+          ? `Batch ${batchIdx + 1} of ${totalBatches}: Generate ${batchCount} completely UNIQUE, non-overlapping questions covering distinct sections/concepts (Part ${batchIdx + 1} of ${totalBatches}) so there is zero duplication with other batches.`
+          : '';
 
-        if (apiRes.ok) {
-          const data = (await apiRes.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-          const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
-          const parsed = JSON.parse(cleaned);
-          const items = sanitizeItems(parsed);
-          if (items.length > 0) {
-            response.json({ source: 'gemini', questions: items });
-            return;
+      return [
+        sourceMode === 'pdf'
+          ? `Generate exactly ${batchCount} real, exam-ready Multiple Choice Questions (MCQs) strictly based on the attached PDF document ("${pdfFileName}").`
+          : `Generate exactly ${batchCount} real, exam-ready Multiple Choice Questions (MCQs) for Indian competitive / academic exams.`,
+        `Course/Exam: ${course}`,
+        `Subject: ${subject}`,
+        topic ? `Topic / Syllabus Prompt: ${topic}` : '',
+        `Question Type / Pattern: ${questionType}`,
+        `Pattern Rule: ${questionTypeRule[questionType] || questionTypeRule['Standard Conceptual MCQ']}`,
+        `Difficulty: ${difficulty}`,
+        `Difficulty Rule: ${difficultyRule[difficulty] || difficultyRule.Medium}`,
+        `Language: ${language}`,
+        `Language Rule: ${languageRule}`,
+        batchNote,
+        notesText ? `Reference Study Notes (base the questions strictly on these notes):\n${notesText}` : '',
+        `Strict Quality Rules:`,
+        `- Every question must test genuine subject knowledge (real facts, formulas, dates, grammar, calculations, or concepts from ${subject}${topic ? ` — ${topic}` : ''}).`,
+        `- NEVER write generic meta/placeholder questions like "Which of the following statements best describes key concept #1..." or placeholder options like "Primary verified principle...".`,
+        `- Do NOT prefix options with "A.", "B.", "(a)", or "1)" — return clean option text only.`,
+        `- Distribute correctIndex evenly across 0, 1, 2, and 3 (do NOT make 0 the answer for every question).`,
+        `- Return ONLY a valid JSON object with key "questions" containing an array of ${batchCount} objects:`,
+        `{"questions":[{"questionText":"...","options":["...","...","...","..."],"correctIndex":2,"explanation":"...","difficulty":"Easy|Medium|Hard"}]}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    };
+
+    const egressSetting = (process.env.RESEND_EGRESS_ADDRESS ?? '').trim();
+    const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+
+    const postAiJson = async (
+      url: URL,
+      headers: Record<string, string>,
+      payload: unknown,
+      timeoutMs = 90_000,
+    ): Promise<{ status: number; body: string }> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const bodyStr = JSON.stringify(payload);
+      try {
+        if (egress) {
+          return await postThroughEgressWithResponse(egress, url, headers, bodyStr, controller.signal);
+        }
+        const res = await fetch(url, {
+          method: 'POST',
+          headers,
+          body: bodyStr,
+          signal: controller.signal,
+        });
+        return { status: res.status, body: await res.text().catch(() => '') };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const extractBalancedJsonObjects = (text: string): unknown[] => {
+      const results: unknown[] = [];
+      let depth = 0;
+      let start = -1;
+      let inString = false;
+      let escaped = false;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (inString) {
+          if (escaped) {
+            escaped = false;
+          } else if (ch === '\\') {
+            escaped = true;
+          } else if (ch === '"') {
+            inString = false;
+          }
+          continue;
+        }
+        if (ch === '"') {
+          inString = true;
+          continue;
+        }
+        if (ch === '{') {
+          if (depth === 0) start = i;
+          depth += 1;
+        } else if (ch === '}') {
+          if (depth > 0) {
+            depth -= 1;
+            if (depth === 0 && start >= 0) {
+              const candidate = text.slice(start, i + 1);
+              try {
+                const obj = JSON.parse(candidate) as Record<string, unknown>;
+                if (obj && typeof obj === 'object' && Array.isArray(obj.options)) {
+                  results.push(obj);
+                }
+              } catch {
+                // ignore malformed object fragment
+              }
+              start = -1;
+            }
           }
         }
+      }
+      return results;
+    };
+
+    const parseAiJsonItems = (rawText: string, maxLimit: number): AiMcqItem[] => {
+      const cleaned = rawText
+        .replace(/^\uFEFF/, '')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+      if (!cleaned) return [];
+
+      const tryExtractFromParsed = (parsed: unknown): AiMcqItem[] => {
+        if (Array.isArray(parsed)) return sanitizeItems(parsed, maxLimit);
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as Record<string, unknown>;
+          if (Array.isArray(obj.questions)) return sanitizeItems(obj.questions, maxLimit);
+          if (Array.isArray(obj.mcqs)) return sanitizeItems(obj.mcqs, maxLimit);
+          if (Array.isArray(obj.items)) return sanitizeItems(obj.items, maxLimit);
+        }
+        return [];
+      };
+
+      try {
+        const items = tryExtractFromParsed(JSON.parse(cleaned));
+        if (items.length > 0) return items;
       } catch {
-        // Fall through cleanly to smart local generator
+        // fall through to recovery parsers
+      }
+
+      // Recovery 1: extract outermost {...} or [...] block if model added surrounding prose
+      const firstBrace = cleaned.indexOf('{');
+      const lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace >= 0 && lastBrace > firstBrace) {
+        try {
+          const items = tryExtractFromParsed(JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)));
+          if (items.length > 0) return items;
+        } catch {
+          // continue to truncated-array recovery
+        }
+      }
+      const firstBracket = cleaned.indexOf('[');
+      const lastBracket = cleaned.lastIndexOf(']');
+      if (firstBracket >= 0 && lastBracket > firstBracket) {
+        try {
+          const items = tryExtractFromParsed(JSON.parse(cleaned.slice(firstBracket, lastBracket + 1)));
+          if (items.length > 0) return items;
+        } catch {
+          // continue to truncated-array recovery
+        }
+      }
+
+      // Recovery 2: salvage complete MCQ objects from truncated JSON output
+      const arrayStart = cleaned.indexOf('[');
+      if (arrayStart >= 0) {
+        const salvaged = extractBalancedJsonObjects(cleaned.slice(arrayStart + 1));
+        if (salvaged.length > 0) {
+          return sanitizeItems(salvaged, maxLimit);
+        }
+      }
+
+      return [];
+    };
+
+    const extractProviderError = (provider: string, status: number, bodyText: string): string => {
+      try {
+        const parsed = JSON.parse(bodyText) as { error?: { message?: string; code?: string } };
+        const msg = parsed.error?.message || parsed.error?.code;
+        if (msg) return `${provider} HTTP ${status}: ${msg.slice(0, 180)}`;
+      } catch {
+        // ignore non-JSON error body
+      }
+      return `${provider} HTTP ${status}`;
+    };
+
+    const parseDataUrlParts = (dataUrl: string): { mimeType: string; base64: string } | null => {
+      const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/i);
+      if (!match) return null;
+      return { mimeType: match[1], base64: match[2] };
+    };
+
+    // Build batch plan: image mode = 1 extraction call; topic/pdf mode = chunks of max 15 MCQs for fast, reliable JSON
+    const BATCH_SIZE = 15;
+    const batchSizes: number[] = [];
+    if (sourceMode === 'image') {
+      batchSizes.push(200);
+    } else {
+      let remaining = count;
+      while (remaining > 0) {
+        const nextSize = Math.min(BATCH_SIZE, remaining);
+        batchSizes.push(nextSize);
+        remaining -= nextSize;
       }
     }
 
-    // Smart Notes-to-MCQ / Topic fallback (works even if GEMINI_API_KEY is not configured yet)
+    const aiErrors: string[] = [];
+    const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+    const openaiModel = (process.env.OPENAI_MCQ_MODEL || 'gpt-4o-mini').trim();
+    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    const geminiModels = Array.from(
+      new Set(
+        [
+          (process.env.GEMINI_MCQ_MODEL || '').trim(),
+          (process.env.GEMINI_AI_MENTOR_MODEL || '').trim(),
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
+          'gemini-2.5-flash',
+          'gemini-2.5-flash-lite',
+        ].filter(Boolean),
+      ),
+    );
+    let usedGeminiModel = geminiModels[0] || 'gemini-3.5-flash-lite';
+
+    const runOpenAiBatch = async (batchCount: number, batchIdx: number, totalBatches: number): Promise<AiMcqItem[]> => {
+      const batchPrompt = buildPrompt(batchCount, batchIdx, totalBatches);
+      let userContent: unknown = batchPrompt;
+      if (sourceMode === 'image') {
+        userContent = [
+          { type: 'text', text: batchPrompt },
+          { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } },
+        ];
+      } else if (sourceMode === 'pdf') {
+        userContent = [
+          { type: 'file', file: { filename: pdfFileName, file_data: pdfDataUrl } },
+          { type: 'text', text: batchPrompt },
+        ];
+      }
+      const isReasoningModel = /^(?:o1|o3|o4|gpt-5)/i.test(openaiModel);
+      const openaiPayload: Record<string, unknown> = {
+        model: openaiModel,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a senior Indian exam paper setter (SSC, UPSC, NEET, JEE, MPPSC, Banking, Board Exams) for MCQCast. Generate or extract authentic, factually accurate, exam-grade MCQs strictly following the requested Source, Question Type, Subject, Topic, Difficulty, and Language. Never output meta or placeholder questions. Always respond with valid JSON {"questions":[...]}.',
+          },
+          { role: 'user', content: userContent },
+        ],
+      };
+      if (isReasoningModel) {
+        openaiPayload.max_completion_tokens = 8192;
+      } else {
+        openaiPayload.temperature = sourceMode === 'image' ? 0.15 : 0.45;
+        openaiPayload.max_tokens = 8192;
+      }
+      const openaiRes = await postAiJson(
+        new URL('https://api.openai.com/v1/chat/completions'),
+        {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openaiKey}`,
+        },
+        openaiPayload,
+      );
+      if (openaiRes.status >= 200 && openaiRes.status <= 299) {
+        try {
+          const data = JSON.parse(openaiRes.body) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const rawText = data.choices?.[0]?.message?.content ?? '';
+          return parseAiJsonItems(rawText, batchCount);
+        } catch {
+          aiErrors.push('OpenAI returned malformed JSON response');
+          return [];
+        }
+      }
+      const detail = extractProviderError('OpenAI', openaiRes.status, openaiRes.body);
+      aiErrors.push(detail);
+      console.error('[mcqcast:ai] OpenAI HTTP error:', openaiRes.status, openaiRes.body.slice(0, 300));
+      return [];
+    };
+
+    const runGeminiBatch = async (batchCount: number, batchIdx: number, totalBatches: number): Promise<AiMcqItem[]> => {
+      const batchPrompt = buildPrompt(batchCount, batchIdx, totalBatches);
+      const parts: Array<Record<string, unknown>> = [];
+      if (sourceMode === 'image') {
+        const parsed = parseDataUrlParts(imageDataUrl);
+        if (parsed) {
+          parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+        }
+      } else if (sourceMode === 'pdf') {
+        const parsed = parseDataUrlParts(pdfDataUrl);
+        if (parsed) {
+          parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+        }
+      }
+      parts.push({ text: batchPrompt });
+
+      for (const model of geminiModels) {
+        const generationConfig: Record<string, unknown> = {
+          temperature: sourceMode === 'image' ? 0.15 : 0.45,
+          maxOutputTokens: 8192,
+          responseMimeType: 'application/json',
+        };
+        if (/^gemini-2\.5/i.test(model)) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        const geminiRes = await postAiJson(
+          new URL(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`),
+          {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
+          },
+          {
+            contents: [{ role: 'user', parts }],
+            generationConfig,
+          },
+        );
+        if (geminiRes.status >= 200 && geminiRes.status <= 299) {
+          try {
+            const data = JSON.parse(geminiRes.body) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+            };
+            const rawText = (data.candidates?.[0]?.content?.parts ?? [])
+              .filter((p) => !p.thought && typeof p.text === 'string')
+              .map((p) => p.text ?? '')
+              .join('\n')
+              .trim();
+            const items = parseAiJsonItems(rawText, batchCount);
+            if (items.length > 0) {
+              usedGeminiModel = model;
+              return items;
+            }
+            aiErrors.push(`Gemini(${model}) returned 0 parseable MCQs`);
+          } catch {
+            aiErrors.push(`Gemini(${model}) returned malformed JSON response`);
+          }
+          continue;
+        }
+        const detail = extractProviderError(`Gemini(${model})`, geminiRes.status, geminiRes.body);
+        aiErrors.push(detail);
+        console.error(`[mcqcast:ai] Gemini(${model}) HTTP error:`, geminiRes.status, geminiRes.body.slice(0, 300));
+        // If API key itself is invalid (401/403), don't waste time trying other models
+        if (geminiRes.status === 401 || geminiRes.status === 403) break;
+      }
+      return [];
+    };
+
+    const runBatchedProvider = async (
+      runner: (batchCount: number, batchIdx: number, totalBatches: number) => Promise<AiMcqItem[]>,
+      label: string,
+    ): Promise<AiMcqItem[]> => {
+      const collected: AiMcqItem[] = [];
+      const seen = new Set<string>();
+      const total = batchSizes.length;
+      const concurrency = 2;
+      for (let i = 0; i < total; i += concurrency) {
+        const slice = batchSizes.slice(i, i + concurrency);
+        const results = await Promise.all(
+          slice.map(async (sz, offset) => {
+            try {
+              return await runner(sz, i + offset, total);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              aiErrors.push(`${label} error: ${msg}`);
+              console.error(`[mcqcast:ai] ${label} batch failed:`, msg);
+              return [];
+            }
+          }),
+        );
+        for (const batchItems of results) {
+          for (const item of batchItems) {
+            const key = item.questionText.toLowerCase().replace(/\s+/g, ' ').trim();
+            if (!seen.has(key)) {
+              seen.add(key);
+              collected.push(item);
+            }
+          }
+        }
+        // If first wave completely failed, break early so fallback provider can run
+        if (i === 0 && collected.length === 0) break;
+      }
+      return sourceMode === 'image' ? collected : collected.slice(0, count);
+    };
+
+    // 1. Primary: Gemini API (GEMINI_API_KEY — native topic, image & PDF support)
+    if (geminiKey) {
+      const items = await runBatchedProvider(runGeminiBatch, 'Gemini');
+      if (items.length > 0) {
+        response.json({ source: 'gemini', model: usedGeminiModel, sourceMode, questions: items });
+        return;
+      }
+      if (aiErrors.length === 0) aiErrors.push('Gemini returned 0 valid MCQs');
+    }
+
+    // 2. Secondary: ChatGPT / OpenAI API (OPENAI_API_KEY)
+    if (openaiKey) {
+      const items = await runBatchedProvider(runOpenAiBatch, 'OpenAI');
+      if (items.length > 0) {
+        response.json({ source: 'openai', model: openaiModel, sourceMode, questions: items });
+        return;
+      }
+      if (aiErrors.length === 0) aiErrors.push('OpenAI returned 0 valid MCQs');
+    }
+
+    // Never silently return fake placeholder MCQs when an AI key is configured and failed
+    if (openaiKey || geminiKey) {
+      throw new HttpError(
+        502,
+        `AI MCQ generation failed (${aiErrors.join(' | ') || 'provider error'}). Please verify OPENAI_API_KEY / GEMINI_API_KEY, billing/quota, and egress proxy on the server.`,
+        'AI_GENERATION_FAILED',
+      );
+    }
+
+    // Without any AI key configured, only allow Notes-to-MCQ extraction if real study notes were pasted
     const sentences = notesText
       .split(/(?<=[.!?।])\s+|\n+/)
       .map((s) => s.trim())
       .filter((s) => s.length >= 24 && s.length <= 260);
 
+    if (sentences.length === 0) {
+      throw new HttpError(
+        503,
+        'AI API key is not configured on the server yet. Add OPENAI_API_KEY or GEMINI_API_KEY in server env and restart the API container.',
+        'AI_NOT_CONFIGURED',
+      );
+    }
+
     const fallback: AiMcqItem[] = [];
     const safeDiff: 'Easy' | 'Medium' | 'Hard' =
       difficulty === 'Easy' || difficulty === 'Hard' ? difficulty : 'Medium';
 
-    for (let i = 0; i < count; i += 1) {
-      if (sentences[i]) {
-        const fact = sentences[i];
-        const words = fact.split(/\s+/).filter((w) => w.length > 4);
-        const keyTerm = (words[Math.floor(words.length / 2)] || subject).replace(/[^a-zA-Z0-9\u0900-\u097F-]/g, '');
-        const blanked = keyTerm ? fact.replace(keyTerm, '______') : fact;
-        fallback.push({
-          questionText: `Based on ${subject}${topic ? ` (${topic})` : ''}, complete the statement: "${blanked}"`,
-          options: [
-            keyTerm || `${subject} Core Concept`,
-            `Alternative ${subject} Factor`,
-            `Secondary ${course} Rule`,
-            'None of the above',
-          ],
-          correctIndex: 0,
-          explanation: `Reference note: ${fact}`,
-          difficulty: safeDiff,
-        });
-      } else {
-        const label = topic || subject;
-        fallback.push({
-          questionText: `Q${i + 1}. [${course} · ${subject}] Which of the following statements best describes key concept #${i + 1} of "${label}"?`,
-          options: [
-            `Primary verified principle of ${label}`,
-            `Unrelated exception outside ${subject}`,
-            `Contradictory assumption about ${label}`,
-            'None of the above',
-          ],
-          correctIndex: 0,
-          explanation: `Review "${label}" under ${subject} (${course}) and refine options as needed.`,
-          difficulty: safeDiff,
-        });
-      }
+    const usableCount = Math.min(count, sentences.length);
+    for (let i = 0; i < usableCount; i += 1) {
+      const fact = sentences[i];
+      const words = fact.split(/\s+/).filter((w) => w.length > 4);
+      const keyTerm = (words[Math.floor(words.length / 2)] || subject).replace(/[^a-zA-Z0-9\u0900-\u097F-]/g, '');
+      const blanked = keyTerm ? fact.replace(keyTerm, '______') : fact;
+      fallback.push({
+        questionText: `Based on ${subject}${topic ? ` (${topic})` : ''}, complete the statement: "${blanked}"`,
+        options: [
+          keyTerm || `${subject} Core Concept`,
+          `Alternative ${subject} Factor`,
+          `Secondary ${course} Rule`,
+          'None of the above',
+        ],
+        correctIndex: 0,
+        explanation: `Reference note: ${fact}`,
+        difficulty: safeDiff,
+      });
     }
 
     response.json({
       source: 'smart_local',
+      sourceMode,
       questions: fallback,
     });
   }));
 
   // ================= MCQ UNIVERSE MELA (B2B CREATOR MARKETPLACE) =================
-  router.get('/mcq-studio/universe-mela', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/universe-mela', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
 
     // 1) Published B2B Course/Batch Folders
@@ -5567,6 +7106,50 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       }
     }
 
+    // Load B2B partnership metadata (share % + creator-marked demo tests) for published B2B folders
+    const b2bMetaMap = new Map<string, MartFolderB2bMeta>();
+    const subfolderCountByRoot = new Map<string, number>();
+    if (folderIds.length > 0) {
+      const sellerIds = Array.from(new Set(folderRows.map((r) => String(r.teacher_id))));
+      const [metaRes, subCountRes] = await Promise.all([
+        database.query(
+          `SELECT name, description FROM mcq_studio_mart_folders
+            WHERE teacher_id = ANY($1::text[]) AND icon_key = '__b2b_meta__'`,
+          [sellerIds],
+        ),
+        database.query(
+          `SELECT id, parent_folder_id FROM mcq_studio_mart_folders
+            WHERE teacher_id = ANY($1::text[]) AND LEFT(COALESCE(icon_key, ''), 2) <> '__'`,
+          [sellerIds],
+        ),
+      ]);
+      for (const mr of metaRes.rows) {
+        b2bMetaMap.set(String(mr.name), parseB2bMetaRow(mr.description));
+      }
+      const childrenMap = new Map<string, string[]>();
+      for (const s of subCountRes.rows) {
+        if (s.parent_folder_id) {
+          const p = String(s.parent_folder_id);
+          const arr = childrenMap.get(p) ?? [];
+          arr.push(String(s.id));
+          childrenMap.set(p, arr);
+        }
+      }
+      for (const rootId of folderIds) {
+        let count = 0;
+        const stack = [...(childrenMap.get(rootId) ?? [])];
+        const seen = new Set<string>();
+        while (stack.length > 0) {
+          const cur = stack.pop()!;
+          if (seen.has(cur)) continue;
+          seen.add(cur);
+          count += 1;
+          for (const ch of childrenMap.get(cur) ?? []) stack.push(ch);
+        }
+        subfolderCountByRoot.set(rootId, count);
+      }
+    }
+
     // 2) Published B2B Individual Tests / PYQs
     const { rows: testRows } = await database.query(
       `SELECT f.*,
@@ -5596,6 +7179,9 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           const id = String(r.id);
           const tests = folderTestsMap.get(id) ?? [];
           const totalQuestions = tests.reduce((sum, t) => sum + t.questionCount, 0);
+          const meta = b2bMetaMap.get(id) ?? { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
+          const demoIdSet = new Set(meta.b2bDemoTestIds);
+          const demoTests = tests.filter((t) => demoIdSet.has(t.id));
           return {
             sourceType: 'folder' as const,
             id,
@@ -5603,10 +7189,18 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             description: String(r.description ?? ''),
             subject: tests[0]?.subject || 'Multi-Subject Pack',
             examLevel: tests[0]?.examLevel || 'Course Batch',
+            b2cPricePaise: Number(r.b2c_price_paise ?? 0),
+            minFloorPricePaise: Number(r.b2c_price_paise ?? 0),
             b2bPricePaise: Number(r.b2b_price_paise ?? 0),
+            b2bSharePercent: meta.b2bSharePercent,
+            validityDays: meta.validityDays,
+            freeDemoDays: meta.freeDemoDays,
+            subfolderCount: subfolderCountByRoot.get(id) ?? 0,
+            demoTestIds: meta.b2bDemoTestIds,
+            demoTestCount: demoTests.length,
             testCount: tests.length,
             questionCount: totalQuestions,
-            sampleTests: tests.slice(0, 5),
+            sampleTests: tests.slice(0, 5).map((t) => ({ ...t, isDemo: demoIdSet.has(t.id) })),
             academyName: String(r.academy_name ?? 'Academy'),
             academyLogoUrl: String(r.academy_logo_url ?? ''),
             channelHandle: String(r.channel_handle ?? ''),
@@ -5623,7 +7217,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         description: String(r.description ?? ''),
         subject: String(r.subject ?? 'General'),
         examLevel: String(r.exam_level ?? 'Competitive Exam'),
+        b2cPricePaise: Number(r.price_paise ?? 0),
+        minFloorPricePaise: Number(r.price_paise ?? 0),
         b2bPricePaise: Number(r.price_paise ?? 0),
+        b2bSharePercent: Number(r.b2b_share_percent ?? 40),
+        validityDays: 0,
+        freeDemoDays: 0,
+        subfolderCount: 0,
+        demoTestIds: [String(r.id)],
+        demoTestCount: 1,
         testCount: 1,
         questionCount: Number(r.question_count ?? 0),
         sampleTests: [
@@ -5633,6 +7235,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
             subject: String(r.subject ?? 'General'),
             examLevel: String(r.exam_level ?? ''),
             questionCount: Number(r.question_count ?? 0),
+            isDemo: true,
           },
         ],
         academyName: String(r.academy_name ?? 'Academy'),
@@ -5647,11 +7250,252 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.set('Cache-Control', 'no-store').json({ items });
   }));
 
-  router.post('/mcq-studio/universe-mela/purchase-import', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  // View Test Series details (folder structure, test counts, and creator-marked B2B Demo Test preview)
+  router.get('/mcq-studio/universe-mela/:sourceType/:sourceId/preview', requireMcqTeacher, asyncRoute(async (request, response) => {
+    const sourceType = request.params.sourceType === 'folder' ? 'folder' : request.params.sourceType === 'test' ? 'test' : null;
+    const sourceId = String(request.params.sourceId ?? '').trim();
+    const requestedDemoTestId = typeof request.query.demoTestId === 'string' ? request.query.demoTestId.trim() : '';
+    if (!sourceType || !UUID_OR_ID.test(sourceId)) {
+      throw new HttpError(400, 'Invalid B2B test series preview request.', 'VALIDATION_ERROR');
+    }
+
+    if (sourceType === 'folder') {
+      const { rows } = await database.query(
+        `SELECT f.*,
+                COALESCE(ch.channel_name, t.full_name, 'Creator Academy') AS academy_name,
+                COALESCE(ch.logo_url, t.logo_url, '') AS academy_logo_url,
+                COALESCE(t.full_name, 'Educator') AS teacher_name
+           FROM mcq_studio_mart_folders f
+           LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+           LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+          WHERE f.id = $1 AND f.is_published = true AND f.sell_b2b = true
+          LIMIT 1`,
+        [sourceId],
+      );
+      const root = rows[0];
+      if (!root) throw new HttpError(404, 'B2B test series not found.', 'NOT_FOUND');
+      const sellerId = String(root.teacher_id);
+      const [allFoldersRes, metaRes] = await Promise.all([
+        database.query(
+          `SELECT id, parent_folder_id, name, description, sort_order
+             FROM mcq_studio_mart_folders
+            WHERE teacher_id = $1 AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
+            ORDER BY sort_order ASC, created_at ASC`,
+          [sellerId],
+        ),
+        database.query(
+          `SELECT description FROM mcq_studio_mart_folders
+            WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+            LIMIT 1`,
+          [sellerId, sourceId],
+        ),
+      ]);
+      const meta = metaRes.rows[0] ? parseB2bMetaRow(metaRes.rows[0].description) : { ...DEFAULT_B2B_META, b2bDemoTestIds: [] };
+      const demoIdSet = new Set(meta.b2bDemoTestIds);
+      const byParent = new Map<string, Array<{ id: string; parentFolderId: string | null; name: string; description: string }>>();
+      const folderById = new Map<string, { id: string; parentFolderId: string | null; name: string; description: string }>();
+      for (const r of allFoldersRes.rows) {
+        const item = {
+          id: String(r.id),
+          parentFolderId: r.parent_folder_id ? String(r.parent_folder_id) : null,
+          name: String(r.name),
+          description: String(r.description ?? ''),
+        };
+        folderById.set(item.id, item);
+        if (item.parentFolderId) {
+          const list = byParent.get(item.parentFolderId) ?? [];
+          list.push(item);
+          byParent.set(item.parentFolderId, list);
+        }
+      }
+      const treeIds: string[] = [];
+      const orderedNodes: Array<{ id: string; parentFolderId: string | null; name: string; description: string; depth: number }> = [];
+      const walk = (fid: string, depth: number, visited: Set<string>) => {
+        if (visited.has(fid)) return;
+        visited.add(fid);
+        const node = folderById.get(fid);
+        if (!node) return;
+        treeIds.push(fid);
+        orderedNodes.push({ ...node, depth });
+        for (const ch of byParent.get(fid) ?? []) walk(ch.id, depth + 1, visited);
+      };
+      walk(sourceId, 0, new Set());
+
+      const { rows: linkRows } = await database.query(
+        `SELECT l.mart_folder_id, qf.id, qf.name, qf.subject, qf.exam_level, qf.duration_minutes, qf.language,
+                COALESCE(cnt.q_count, 0)::int AS question_count
+           FROM mcq_studio_mart_folder_tests l
+           JOIN mcq_studio_question_folders qf ON qf.id = l.test_folder_id
+           LEFT JOIN (
+             SELECT folder_id, COUNT(*)::int AS q_count
+               FROM mcq_studio_bank_questions
+              GROUP BY folder_id
+           ) cnt ON cnt.folder_id = qf.id
+          WHERE l.mart_folder_id = ANY($1::text[])
+          ORDER BY l.sort_order ASC, l.created_at ASC`,
+        [treeIds],
+      );
+      const testsByFolder = new Map<string, Array<{ id: string; name: string; subject: string; examLevel: string; language: string; durationMinutes: number; questionCount: number; isDemo: boolean }>>();
+      const validDemoTestIds = new Set<string>();
+      for (const lr of linkRows) {
+        const fid = String(lr.mart_folder_id);
+        const tid = String(lr.id);
+        const isDemo = demoIdSet.has(tid);
+        if (isDemo) validDemoTestIds.add(tid);
+        const list = testsByFolder.get(fid) ?? [];
+        list.push({
+          id: tid,
+          name: String(lr.name),
+          subject: String(lr.subject ?? 'General'),
+          examLevel: String(lr.exam_level ?? ''),
+          language: String(lr.language ?? 'English'),
+          durationMinutes: Number(lr.duration_minutes ?? 30),
+          questionCount: Number(lr.question_count ?? 0),
+          isDemo,
+        });
+        testsByFolder.set(fid, list);
+      }
+
+      let demoPreview: { testId: string; testName: string; questions: Array<Record<string, unknown>> } | null = null;
+      const targetDemoId = requestedDemoTestId && validDemoTestIds.has(requestedDemoTestId)
+        ? requestedDemoTestId
+        : Array.from(validDemoTestIds)[0] ?? '';
+      if (targetDemoId) {
+        const [tRes, qRes] = await Promise.all([
+          database.query('SELECT id, name FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1', [targetDemoId]),
+          database.query(
+            `SELECT id, question_text, question_image_url, options_json, correct_index, explanation, difficulty, section_name
+               FROM mcq_studio_bank_questions
+              WHERE folder_id = $1
+              ORDER BY created_at ASC
+              LIMIT 25`,
+            [targetDemoId],
+          ),
+        ]);
+        if (tRes.rows[0]) {
+          demoPreview = {
+            testId: String(tRes.rows[0].id),
+            testName: String(tRes.rows[0].name),
+            questions: qRes.rows.map((q) => ({
+              id: String(q.id),
+              questionText: String(q.question_text ?? ''),
+              questionImageUrl: String(q.question_image_url ?? ''),
+              options: Array.isArray(q.options_json) ? q.options_json.map(String) : [],
+              correctIndex: Number(q.correct_index ?? 0),
+              explanation: String(q.explanation ?? ''),
+              difficulty: String(q.difficulty ?? 'Medium'),
+              sectionName: String(q.section_name ?? 'Section A'),
+            })),
+          };
+        }
+      }
+
+      response.set('Cache-Control', 'no-store').json({
+        sourceType: 'folder',
+        id: sourceId,
+        title: String(root.name),
+        description: String(root.description ?? ''),
+        academyName: String(root.academy_name ?? 'Academy'),
+        academyLogoUrl: String(root.academy_logo_url ?? ''),
+        teacherName: String(root.teacher_name ?? 'Educator'),
+        b2cPricePaise: Number(root.b2c_price_paise ?? 0),
+        minFloorPricePaise: Number(root.b2c_price_paise ?? 0),
+        b2bPricePaise: Number(root.b2b_price_paise ?? 0),
+        b2bSharePercent: meta.b2bSharePercent,
+        validityDays: meta.validityDays,
+        freeDemoDays: meta.freeDemoDays,
+        folders: orderedNodes.map((n) => ({
+          ...n,
+          tests: testsByFolder.get(n.id) ?? [],
+        })),
+        demoPreview,
+      });
+      return;
+    }
+
+    // Individual B2B Test preview (first 5 sample questions)
+    const { rows: tRows } = await database.query(
+      `SELECT f.*,
+              COALESCE(cnt.q_count, 0)::int AS question_count,
+              COALESCE(ch.channel_name, t.full_name, 'Creator Academy') AS academy_name,
+              COALESCE(ch.logo_url, t.logo_url, '') AS academy_logo_url,
+              COALESCE(t.full_name, 'Educator') AS teacher_name
+         FROM mcq_studio_question_folders f
+         LEFT JOIN (SELECT folder_id, COUNT(*)::int AS q_count FROM mcq_studio_bank_questions GROUP BY folder_id) cnt ON cnt.folder_id = f.id
+         LEFT JOIN mcq_studio_channels ch ON ch.user_id = f.teacher_id
+         LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+        WHERE f.id = $1 AND f.is_published = true AND (f.distribution_mode = 'b2b' OR f.allow_pyq_purchase = true)
+        LIMIT 1`,
+      [sourceId],
+    );
+    const testRow = tRows[0];
+    if (!testRow) throw new HttpError(404, 'B2B test not found.', 'NOT_FOUND');
+    const { rows: qRows } = await database.query(
+      `SELECT id, question_text, question_image_url, options_json, correct_index, explanation, difficulty, section_name
+         FROM mcq_studio_bank_questions
+        WHERE folder_id = $1
+        ORDER BY created_at ASC
+        LIMIT 5`,
+      [sourceId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      sourceType: 'test',
+      id: sourceId,
+      title: String(testRow.name),
+      description: String(testRow.description ?? ''),
+      academyName: String(testRow.academy_name ?? 'Academy'),
+      academyLogoUrl: String(testRow.academy_logo_url ?? ''),
+      teacherName: String(testRow.teacher_name ?? 'Educator'),
+      b2cPricePaise: Number(testRow.price_paise ?? 0),
+      minFloorPricePaise: Number(testRow.price_paise ?? 0),
+      b2bPricePaise: Number(testRow.price_paise ?? 0),
+      b2bSharePercent: Number(testRow.b2b_share_percent ?? 40),
+      validityDays: 0,
+      freeDemoDays: 0,
+      folders: [
+        {
+          id: sourceId,
+          parentFolderId: null,
+          name: String(testRow.name),
+          description: String(testRow.description ?? ''),
+          depth: 0,
+          tests: [
+            {
+              id: sourceId,
+              name: String(testRow.name),
+              subject: String(testRow.subject ?? 'General'),
+              examLevel: String(testRow.exam_level ?? ''),
+              language: String(testRow.language ?? 'English'),
+              durationMinutes: Number(testRow.duration_minutes ?? 30),
+              questionCount: Number(testRow.question_count ?? 0),
+              isDemo: true,
+            },
+          ],
+        },
+      ],
+      demoPreview: {
+        testId: sourceId,
+        testName: String(testRow.name),
+        questions: qRows.map((q) => ({
+          id: String(q.id),
+          questionText: String(q.question_text ?? ''),
+          questionImageUrl: String(q.question_image_url ?? ''),
+          options: Array.isArray(q.options_json) ? q.options_json.map(String) : [],
+          correctIndex: Number(q.correct_index ?? 0),
+          explanation: String(q.explanation ?? ''),
+          difficulty: String(q.difficulty ?? 'Medium'),
+          sectionName: String(q.section_name ?? 'Section A'),
+        })),
+      },
+    });
+  }));
+
+  router.post('/mcq-studio/universe-mela/purchase-import', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const body = (request.body ?? {}) as Record<string, unknown>;
     const sourceType = body.sourceType === 'folder' ? 'folder' : body.sourceType === 'test' ? 'test' : null;
     const sourceId = String(body.sourceId ?? '').trim();
+    const importMode = body.importMode === 'upfront' ? 'upfront' : 'partnership';
     const targetFolderId = typeof body.targetFolderId === 'string' && body.targetFolderId.trim()
       ? body.targetFolderId.trim()
       : null;
@@ -5672,6 +7516,8 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
     let sellerId = '';
     let pricePaise = 0;
+    let sourceFloorPricePaise = 0;
+    let sourceFolderRow: Record<string, unknown> | null = null;
     let sourceTestIds: string[] = [];
 
     if (sourceType === 'folder') {
@@ -5681,9 +7527,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       );
       const srcFolder = rows[0];
       if (!srcFolder) throw new HttpError(404, 'B2B folder not available.', 'NOT_FOUND');
+      sourceFolderRow = srcFolder;
       sellerId = String(srcFolder.teacher_id);
       if (sellerId === user.id) throw new HttpError(400, 'You already own this folder.', 'VALIDATION_ERROR');
       pricePaise = Math.max(0, Number(srcFolder.b2b_price_paise ?? 0));
+      sourceFloorPricePaise = Math.max(0, Number(srcFolder.b2c_price_paise ?? 0));
 
       // Collect all tests in folder + nested sub-folders
       const { rows: allSellerFolders } = await database.query(
@@ -5733,152 +7581,233 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(400, 'No tests found inside this B2B pack.', 'VALIDATION_ERROR');
     }
 
-    // Wallet settlement for paid B2B packs (uses buyer's wallet2_test_paise earnings balance)
-    if (pricePaise > 0) {
-      await ensureWallet(user.id);
-      const { rows: debitRows } = await database.query(
-        `UPDATE mcq_studio_wallets
-            SET wallet2_test_paise = wallet2_test_paise - $2,
-                updated_at = NOW()
-          WHERE user_id = $1 AND wallet2_test_paise >= $2
-          RETURNING *`,
-        [user.id, pricePaise],
+    // Resolve creator's B2B Partnership Split %, Validity Days, and Free Demo Days
+    let creatorSharePercent = 40;
+    let sourceValidityDays = 0;
+    let sourceFreeDemoDays = 0;
+    if (sourceType === 'folder') {
+      const metaRes = await database.query(
+        `SELECT description FROM mcq_studio_mart_folders
+          WHERE teacher_id = $1 AND icon_key = '__b2b_meta__' AND name = $2
+          LIMIT 1`,
+        [sellerId, sourceId],
       );
-      if (!debitRows[0]) {
-        throw new HttpError(
-          402,
-          `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Add balance or choose a Free B2B pack.`,
-          'INSUFFICIENT_BALANCE',
-        );
+      if (metaRes.rows[0]) {
+        const srcMeta = parseB2bMetaRow(metaRes.rows[0].description);
+        creatorSharePercent = srcMeta.b2bSharePercent;
+        sourceValidityDays = srcMeta.validityDays;
+        sourceFreeDemoDays = srcMeta.freeDemoDays;
       }
-      const sellerSharePaise = Math.round(pricePaise * 0.85);
-      await ensureWallet(sellerId);
-      await database.query(
-        `UPDATE mcq_studio_wallets
-            SET wallet2_test_paise = wallet2_test_paise + $2,
-                updated_at = NOW()
-          WHERE user_id = $1`,
-        [sellerId, sellerSharePaise],
+    } else {
+      const pctRes = await database.query(
+        'SELECT b2b_share_percent, price_paise FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+        [sourceId],
       );
+      if (pctRes.rows[0]) {
+        creatorSharePercent = Math.max(0, Math.min(90, Number(pctRes.rows[0].b2b_share_percent ?? 40)));
+        sourceFloorPricePaise = Math.max(0, Number(pctRes.rows[0].price_paise ?? 0));
+      }
     }
 
-    // Clone all source tests + questions into buyer's Test List
+    // Ensure wallets exist before entering atomic transaction (avoids lock contention on INSERT)
+    if (importMode === 'upfront' && pricePaise > 0) {
+      await ensureWallet(user.id);
+      await ensureWallet(sellerId);
+    }
+
     const importedTests: Array<ReturnType<typeof mapBankFolder>> = [];
     const importedQuestions: Array<ReturnType<typeof mapBankQuestion>> = [];
     const importedTestIds: string[] = [];
+    let destFolderId = targetFolderId;
 
-    for (const srcTid of sourceTestIds.slice(0, 30)) {
-      const { rows: tRows } = await database.query(
-        'SELECT * FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
-        [srcTid],
-      );
-      const src = tRows[0];
-      if (!src) continue;
-      const { rows: qRows } = await database.query(
-        'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 300',
-        [srcTid],
-      );
-      const newTid = `mcqf-${randomUUID().slice(0, 12)}`;
-      const newSlug = `${String(src.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${randomUUID().slice(0, 6)}`;
-      const { rows: insertedT } = await database.query(
-        `INSERT INTO mcq_studio_question_folders (
-           id, teacher_id, name, subject, chapter_name, exam_level, language,
-           visibility, is_free, price_paise, category, share_slug,
-           shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
-           target_question_count, duration_minutes, distribution_mode
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private')
-         RETURNING *`,
-        [
-          newTid,
-          user.id,
-          `${String(src.name)} (B2B)`,
-          String(src.subject ?? 'General'),
-          String(src.chapter_name ?? ''),
-          String(src.exam_level ?? 'Competitive Exam'),
-          String(src.language ?? 'English'),
-          src.category === 'mock_test' || src.category === 'pyq' ? String(src.category) : 'bank',
-          newSlug,
-          String(src.description ?? ''),
-          Number(src.target_question_count ?? Math.max(1, qRows.length)),
-          Number(src.duration_minutes ?? Math.max(1, qRows.length)),
-        ],
-      );
-      let qCount = 0;
-      for (const q of qRows) {
-        const qId = `mcqb-${randomUUID().slice(0, 12)}`;
-        const { rows: insQ } = await database.query(
-          `INSERT INTO mcq_studio_bank_questions (
-             id, folder_id, teacher_id, question_text, question_image_url,
-             options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
-           ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
-           RETURNING *`,
-          [
-            qId,
-            newTid,
-            user.id,
-            String(q.question_text),
-            String(q.question_image_url ?? ''),
-            JSON.stringify(Array.isArray(q.options_json) ? q.options_json : []),
-            JSON.stringify(Array.isArray(q.option_images_json) ? q.option_images_json : []),
-            Number(q.correct_index ?? 0),
-            String(q.explanation ?? ''),
-            String(q.difficulty ?? 'Medium'),
-            Number(q.points ?? 1),
-            Number(q.negative_marks ?? 0),
-            String(q.section_name ?? 'Section A'),
-          ],
+    // Run upfront wallet settlement + test/question cloning atomically so any failure rolls back cleanly
+    await withMcqTx(database, async (tx) => {
+      if (importMode === 'upfront' && pricePaise > 0) {
+        const { rows: debitRows } = await tx.query(
+          `UPDATE mcq_studio_wallets
+              SET wallet2_test_paise = wallet2_test_paise - $2,
+                  updated_at = NOW()
+            WHERE user_id = $1 AND wallet2_test_paise >= $2
+            RETURNING *`,
+          [user.id, pricePaise],
         );
-        if (insQ[0]) {
-          importedQuestions.push(mapBankQuestion(insQ[0]));
-          qCount += 1;
-        }
-      }
-      if (insertedT[0]) {
-        importedTests.push(mapBankFolder({ ...insertedT[0], question_count: qCount }));
-        importedTestIds.push(newTid);
-      }
-    }
-
-    // Attach imported tests to the chosen Course Folder AND auto-sync across same-name/category folders
-    if (targetFolderId && importedTestIds.length > 0) {
-      const targetFolderRes = await database.query(
-        'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
-        [targetFolderId, user.id],
-      );
-      const tf = targetFolderRes.rows[0];
-      let syncFolderIds: string[] = [targetFolderId];
-      if (tf && String(tf.icon_key ?? '') === 'folder:sync') {
-        const matchingRes = await database.query(
-          `SELECT id
-             FROM mcq_studio_mart_folders
-            WHERE teacher_id = $1
-              AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
-              AND (
-                id = $2
-                OR (
-                  icon_key = 'folder:sync'
-                  AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
-                  AND (
-                    COALESCE(TRIM(description), '') = ''
-                    OR COALESCE(TRIM($4::text), '') = ''
-                    OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
-                  )
-                )
-              )`,
-          [user.id, targetFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
-        );
-        syncFolderIds = matchingRes.rows.map((r) => String(r.id));
-      }
-      for (const fid of syncFolderIds) {
-        for (const tid of importedTestIds) {
-          await database.query(
-            `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
-            [`mcqmft-${randomUUID().slice(0, 12)}`, fid, tid, user.id],
+        if (!debitRows[0]) {
+          throw new HttpError(
+            402,
+            `Insufficient MCQ Wallet balance (need ₹${(pricePaise / 100).toFixed(0)}). Choose Partnership Split Import (₹0 upfront) or recharge wallet.`,
+            'INSUFFICIENT_BALANCE',
           );
         }
+        const sellerSharePaise = Math.round(pricePaise * 0.85);
+        await tx.query(
+          `UPDATE mcq_studio_wallets
+              SET wallet2_test_paise = wallet2_test_paise + $2,
+                  updated_at = NOW()
+            WHERE user_id = $1`,
+          [sellerId, sellerSharePaise],
+        );
       }
+
+      // Clone all source tests + questions into buyer's Test List
+      for (const srcTid of sourceTestIds.slice(0, 30)) {
+        const { rows: tRows } = await tx.query(
+          'SELECT * FROM mcq_studio_question_folders WHERE id = $1 LIMIT 1',
+          [srcTid],
+        );
+        const src = tRows[0];
+        if (!src) continue;
+        const { rows: qRows } = await tx.query(
+          'SELECT * FROM mcq_studio_bank_questions WHERE folder_id = $1 ORDER BY created_at ASC LIMIT 300',
+          [srcTid],
+        );
+        const newTid = `mcqf-${randomUUID().slice(0, 12)}`;
+        const newSlug = `${String(src.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${randomUUID().slice(0, 6)}`;
+        const partnerLabel = importMode === 'partnership'
+          ? `Partner ${100 - creatorSharePercent}/${creatorSharePercent}`
+          : 'B2B';
+        const { rows: insertedT } = await tx.query(
+          `INSERT INTO mcq_studio_question_folders (
+             id, teacher_id, name, subject, chapter_name, exam_level, language,
+             visibility, is_free, price_paise, category, share_slug,
+             shuffle_questions, shuffle_options, is_published, allow_pyq_purchase, description,
+             target_question_count, duration_minutes, distribution_mode, b2b_share_percent
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,'private',true,0,$8,$9,true,true,false,false,$10,$11,$12,'private',$13)
+           RETURNING *`,
+          [
+            newTid,
+            user.id,
+            `${String(src.name)} (${partnerLabel})`,
+            String(src.subject ?? 'General'),
+            String(src.chapter_name ?? ''),
+            String(src.exam_level ?? 'Competitive Exam'),
+            String(src.language ?? 'English'),
+            src.category === 'mock_test' || src.category === 'pyq' ? String(src.category) : 'bank',
+            newSlug,
+            String(src.description ?? ''),
+            Number(src.target_question_count ?? Math.max(1, qRows.length)),
+            Number(src.duration_minutes ?? Math.max(1, qRows.length)),
+            importMode === 'partnership' ? creatorSharePercent : 0,
+          ],
+        );
+        let qCount = 0;
+        for (const q of qRows) {
+          const qId = `mcqb-${randomUUID().slice(0, 12)}`;
+          const { rows: insQ } = await tx.query(
+            `INSERT INTO mcq_studio_bank_questions (
+               id, folder_id, teacher_id, question_text, question_image_url,
+               options_json, option_images_json, correct_index, explanation, difficulty, points, negative_marks, section_name
+             ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13)
+             RETURNING *`,
+            [
+              qId,
+              newTid,
+              user.id,
+              String(q.question_text),
+              String(q.question_image_url ?? ''),
+              JSON.stringify(Array.isArray(q.options_json) ? q.options_json : []),
+              JSON.stringify(Array.isArray(q.option_images_json) ? q.option_images_json : []),
+              Number(q.correct_index ?? 0),
+              String(q.explanation ?? ''),
+              String(q.difficulty ?? 'Medium'),
+              Number(q.points ?? 1),
+              Number(q.negative_marks ?? 0),
+              String(q.section_name ?? 'Section A'),
+            ],
+          );
+          if (insQ[0]) {
+            importedQuestions.push(mapBankQuestion(insQ[0]));
+            qCount += 1;
+          }
+        }
+        if (insertedT[0]) {
+          importedTests.push(mapBankFolder({ ...insertedT[0], question_count: qCount }));
+          importedTestIds.push(newTid);
+        }
+      }
+
+      // Resolve or auto-create destination Course Folder so creator floor price, validity, demo days & split % stay locked
+      if (!destFolderId && sourceType === 'folder' && sourceFolderRow && importedTestIds.length > 0) {
+        destFolderId = `mcqmf-${randomUUID().slice(0, 12)}`;
+        await tx.query(
+          `INSERT INTO mcq_studio_mart_folders (
+             id, teacher_id, parent_folder_id, name, description, icon_key, logo_url,
+             sell_b2c, b2c_price_paise, sell_b2b, b2b_price_paise, is_published
+           ) VALUES ($1,$2,NULL,$3,$4,$5,$6,true,$7,false,0,false)`,
+          [
+            destFolderId,
+            user.id,
+            String(sourceFolderRow.name ?? 'Partner Course Pack'),
+            String(sourceFolderRow.description ?? ''),
+            String(sourceFolderRow.icon_key ?? 'folder'),
+            String(sourceFolderRow.logo_url ?? ''),
+            sourceFloorPricePaise,
+          ],
+        );
+      }
+
+      // Attach imported tests to destination Course Folder + enforce floor price & creator-locked metadata
+      if (destFolderId && importedTestIds.length > 0) {
+        if (importMode === 'partnership' && sourceFloorPricePaise > 0) {
+          await tx.query(
+            `UPDATE mcq_studio_mart_folders
+                SET b2c_price_paise = GREATEST(COALESCE(b2c_price_paise, 0), $1),
+                    sell_b2b = false,
+                    updated_at = now()
+              WHERE id = $2 AND teacher_id = $3`,
+            [sourceFloorPricePaise, destFolderId, user.id],
+          );
+        }
+        const targetFolderRes = await tx.query(
+          'SELECT id, name, description, icon_key FROM mcq_studio_mart_folders WHERE id = $1 AND teacher_id = $2 LIMIT 1',
+          [destFolderId, user.id],
+        );
+        const tf = targetFolderRes.rows[0];
+        let syncFolderIds: string[] = [destFolderId];
+        if (tf && String(tf.icon_key ?? '') === 'folder:sync') {
+          const matchingRes = await tx.query(
+            `SELECT id
+               FROM mcq_studio_mart_folders
+              WHERE teacher_id = $1
+                AND LEFT(COALESCE(icon_key, ''), 2) <> '__'
+                AND (
+                  id = $2
+                  OR (
+                    icon_key = 'folder:sync'
+                    AND LOWER(TRIM(name)) = LOWER(TRIM($3::text))
+                    AND (
+                      COALESCE(TRIM(description), '') = ''
+                      OR COALESCE(TRIM($4::text), '') = ''
+                      OR LOWER(TRIM(description)) = LOWER(TRIM($4::text))
+                    )
+                  )
+                )`,
+            [user.id, destFolderId, String(tf.name ?? ''), String(tf.description ?? '')],
+          );
+          syncFolderIds = matchingRes.rows.map((r) => String(r.id));
+        }
+        for (const fid of syncFolderIds) {
+          for (const tid of importedTestIds) {
+            await tx.query(
+              `INSERT INTO mcq_studio_mart_folder_tests (id, mart_folder_id, test_folder_id, teacher_id)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (mart_folder_id, test_folder_id) DO NOTHING`,
+              [`mcqmft-${randomUUID().slice(0, 12)}`, fid, tid, user.id],
+            );
+          }
+        }
+      }
+    });
+
+    if (destFolderId && importedTestIds.length > 0 && importMode === 'partnership') {
+      await upsertMartFolderB2bMeta(user.id, destFolderId, {
+        b2bSharePercent: creatorSharePercent,
+        validityDays: sourceValidityDays,
+        freeDemoDays: sourceFreeDemoDays,
+        minFloorPricePaise: sourceFloorPricePaise,
+        isImportedB2b: true,
+        sourceCreatorId: sellerId,
+        sourceFolderId: sourceId,
+      });
     }
 
     const folders = await loadTeacherMartFolders(user.id);
@@ -5890,6 +7819,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       importedQuestions,
       folders,
       wallet,
+      targetFolderId: destFolderId,
     });
   }));
 
@@ -5935,7 +7865,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     expiresAt: z.string().trim().max(80).nullable().optional(),
   });
 
-  router.post('/mcq-studio/question-bank/folders/:id/private-link', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/question-bank/folders/:id/private-link', requireMcqTeacher, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const id = String(request.params.id ?? '').trim();
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test not found.', 'NOT_FOUND');
@@ -6145,11 +8075,6 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const otpHash = hashTeacherToken(`${normalizedEmail}:${otp}`);
     const otpId = `mcqpo-${randomUUID().slice(0, 12)}`;
     const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
-    await database.query(
-      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
-       VALUES ($1,$2,$3,$4)`,
-      [otpId, normalizedEmail, otpHash, expiresAt],
-    );
 
     const greetingName = data.studentName ? ` ${data.studentName}` : '';
     const testTitle = String(folder.name || 'Private Test');
@@ -6172,6 +8097,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         'OTP_DELIVERY_FAILED',
       );
     }
+    await database.query(
+      `INSERT INTO mcq_studio_student_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, normalizedEmail, otpHash, expiresAt],
+    );
     response.json({
       ok: true,
       expiresInSeconds: Math.round(MCQ_OTP_TTL_MS / 1000),
@@ -6199,7 +8129,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
     }
     const expectedHash = hashTeacherToken(`${normalizedEmail}:${data.otp}`);
-    if (expectedHash !== String(otpRow.otp_hash)) {
+    if (!safeHashEquals(expectedHash, String(otpRow.otp_hash))) {
       await database.query('UPDATE mcq_studio_student_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(otpRow.id)]);
       throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
     }
@@ -6217,7 +8147,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     studentName: z.string().trim().min(1, 'Student name is required.').max(120),
     studentClass: z.string().trim().max(80).optional().default(''),
     studentEmail: z.string().trim().email('Valid student email ID is required.').max(160),
-    studentRollOrPhone: z.string().trim().max(60).optional().default(''),
+    studentRollOrPhone: z.string().trim().max(120).optional().default(''),
     answers: z.record(z.string(), z.number().int().min(0).max(10)).default({}),
     timeTakenSeconds: z.number().int().min(0).max(86400).optional().default(0),
   });
@@ -6351,31 +8281,48 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const revenuePaise = isFreeTest ? 0 : Math.max(0, Number(folder.price_paise ?? 0));
     const attemptId = `mcql-${randomUUID().slice(0, 12)}`;
 
-    await database.query(
-      `INSERT INTO mcq_studio_student_test_ledger (
-         id, student_id, student_name, test_series_id, teacher_id,
-         is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
-         marks_obtained, max_marks, correct_count, wrong_count, skipped_count
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-      [
-        attemptId,
-        emailStudentId,
-        displayStudentName,
-        resolvedTestId,
-        teacherId,
-        isFreeTest,
-        revenuePaise,
-        score,
-        total,
-        percentage,
-        timeTakenSeconds,
-        marksObtained,
-        maxMarks,
-        correctCount,
-        wrongCount,
-        skippedCount,
-      ],
-    );
+    // Atomically lock (test_series_id, email) so concurrent auto/manual submits cannot create duplicate attempts
+    await withMcqTx(database, async (tx) => {
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`priv_attempt:${resolvedTestId}:${emailStudentId}`]);
+      const { rows: lockedDup } = await tx.query(
+        `SELECT id FROM mcq_studio_student_test_ledger
+          WHERE test_series_id = $1 AND LOWER(student_id) = LOWER($2)
+          LIMIT 1`,
+        [resolvedTestId, emailStudentId],
+      );
+      if (lockedDup[0]) {
+        throw new HttpError(
+          409,
+          'This test has already been submitted with this email ID. You cannot attempt it again.',
+          'ALREADY_ATTEMPTED',
+        );
+      }
+      await tx.query(
+        `INSERT INTO mcq_studio_student_test_ledger (
+           id, student_id, student_name, test_series_id, teacher_id,
+           is_free_trial, academy_share_paise, score, total_questions, percentage, time_taken_seconds,
+           marks_obtained, max_marks, correct_count, wrong_count, skipped_count
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [
+          attemptId,
+          emailStudentId,
+          displayStudentName,
+          resolvedTestId,
+          teacherId,
+          isFreeTest,
+          revenuePaise,
+          score,
+          total,
+          percentage,
+          timeTakenSeconds,
+          marksObtained,
+          maxMarks,
+          correctCount,
+          wrongCount,
+          skippedCount,
+        ],
+      );
+    });
 
     response.set('Cache-Control', 'no-store').json({
       attemptId,
@@ -6396,7 +8343,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // Teacher Private Test History, Free vs Paid Breakdown, Day/Month Revenue & Student Report Cards
-  router.get('/mcq-studio/private-test-history', requireMcqAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/private-test-history', requireMcqTeacher, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows: folderRows } = await database.query(
       `SELECT f.id, f.name, f.subject, f.exam_level, f.share_slug, f.is_free, f.price_paise,

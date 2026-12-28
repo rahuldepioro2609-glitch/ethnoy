@@ -24,7 +24,7 @@ const exitCode = await runDeployment({
   temporaryRoot: tmpdir(),
   nodeExecutable: process.execPath,
   runDocker: (dockerPath, dockerArguments, environment) => {
-    const child = spawnSync(dockerPath, dockerArguments, { cwd: repositoryRoot, env: environment, stdio: 'inherit', shell: false });
+    const child = spawnSync(dockerPath, dockerArguments, { cwd: repositoryRoot, env: environment as NodeJS.ProcessEnv, stdio: 'inherit', shell: false });
     return { status: child.status, errorCode: child.error ? String((child.error as NodeJS.ErrnoException).code ?? 'unknown') : undefined };
   },
   log: (line) => console.log(line),
