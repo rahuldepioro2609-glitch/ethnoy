@@ -126,6 +126,15 @@ import {
   updatePlacementDriveStatus,
 } from './placementDrivesService.js';
 import {
+  archiveLearnerTask,
+  createLearnerTask,
+  createLearnerTaskSchema,
+  LearnerTaskError,
+  listLearnerTasks,
+  updateLearnerTask,
+  updateLearnerTaskSchema,
+} from './learnerTasksService.js';
+import {
   getOrCreateBalaTalentProfile,
   listBalaTalentConsents,
   recordBalaTalentConsent,
@@ -2526,6 +2535,88 @@ export function createBalaTalentRouter(): express.Router {
         response.status(201).json({ slot });
       } catch (error) {
         if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 5: Learner Tasks Checklist (Exam surface, zero DELETE, soft-archive)
+  // ---------------------------------------------------------------------------
+  const handleLearnerTaskError = (response: Response, error: unknown): boolean => {
+    if (error instanceof LearnerTaskError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/balatalent/me/tasks',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const tasks = await listLearnerTasks(request.user!.id);
+      response.json({ tasks });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/tasks',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createLearnerTaskSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const task = await createLearnerTask(request.user!.id, parsed.data, auditActor(request));
+        response.status(201).json({ task });
+      } catch (error) {
+        if (!handleLearnerTaskError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/balatalent/me/tasks/:taskId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateLearnerTaskSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const task = await updateLearnerTask(
+          request.user!.id,
+          String(request.params.taskId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ task });
+      } catch (error) {
+        if (!handleLearnerTaskError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/tasks/:taskId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const task = await archiveLearnerTask(
+          request.user!.id,
+          String(request.params.taskId),
+          auditActor(request),
+        );
+        response.json({ task });
+      } catch (error) {
+        if (!handleLearnerTaskError(response, error)) throw error;
       }
     }),
   );

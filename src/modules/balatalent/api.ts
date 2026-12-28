@@ -208,6 +208,10 @@ export function formatBalaTalentError(error: unknown): string {
         return 'This placement drive could not be found in your scope.';
       case 'interview_slot_not_found':
         return 'This interview slot could not be found.';
+      case 'learner_task_not_found':
+        return 'This task could not be found for your account.';
+      case 'learner_task_limit_reached':
+        return error.message || 'You have reached the active task limit (50). Archive completed tasks to add more.';
       default:
         if (error.status === 401) {
           return 'Your Student session has expired. Please sign in again to continue.';
@@ -1441,6 +1445,86 @@ export function cancelBookedInterviewSlot(
 ): Promise<{ slot: BalaTalentInterviewSlot }> {
   return apiRequest<{ slot: BalaTalentInterviewSlot }>(
     `/api/balatalent/me/interview-slots/${encodeURIComponent(slotId)}/cancel`,
+    { method: 'POST' },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5: DB-Backed Learner Tasks Checklist Client
+// ---------------------------------------------------------------------------
+
+export const TASK_TARGET_TABS = [
+  'learning',
+  'coding',
+  'assessments',
+  'mentor',
+  'jobs',
+  'resume',
+  'portfolio',
+  'analytics',
+  'profile',
+] as const;
+export type TaskTargetTab = (typeof TASK_TARGET_TABS)[number];
+
+export interface BalaTalentLearnerTask {
+  id: string;
+  userId: string;
+  title: string;
+  targetTab: TaskTargetTab | null;
+  completed: boolean;
+  completedAt: string | null;
+  dueDate: string | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateLearnerTaskPayload {
+  title: string;
+  targetTab?: TaskTargetTab | null;
+  dueDate?: string | null;
+  position?: number;
+}
+
+export interface UpdateLearnerTaskPayload {
+  title?: string;
+  targetTab?: TaskTargetTab | null;
+  dueDate?: string | null;
+  completed?: boolean;
+  position?: number;
+}
+
+export function fetchLearnerTasks(): Promise<{ tasks: BalaTalentLearnerTask[] }> {
+  return apiRequest<{ tasks: BalaTalentLearnerTask[] }>('/api/balatalent/me/tasks');
+}
+
+export function createLearnerTask(
+  payload: CreateLearnerTaskPayload,
+): Promise<{ task: BalaTalentLearnerTask }> {
+  return apiRequest<{ task: BalaTalentLearnerTask }>('/api/balatalent/me/tasks', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateLearnerTask(
+  taskId: string,
+  payload: UpdateLearnerTaskPayload,
+): Promise<{ task: BalaTalentLearnerTask }> {
+  return apiRequest<{ task: BalaTalentLearnerTask }>(
+    `/api/balatalent/me/tasks/${encodeURIComponent(taskId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function archiveLearnerTask(
+  taskId: string,
+): Promise<{ task: BalaTalentLearnerTask }> {
+  return apiRequest<{ task: BalaTalentLearnerTask }>(
+    `/api/balatalent/me/tasks/${encodeURIComponent(taskId)}/archive`,
     { method: 'POST' },
   );
 }

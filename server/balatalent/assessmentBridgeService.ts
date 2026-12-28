@@ -406,7 +406,7 @@ export async function claimSkillVerificationFromAttempt(
         assessment_slug: assessment.slug,
         exam_code: assessment.exam_code,
         score_pct: verification.scorePct,
-        passed: true,
+        qualified: true,
       },
     });
 

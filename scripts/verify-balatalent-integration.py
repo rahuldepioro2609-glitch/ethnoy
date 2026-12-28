@@ -273,7 +273,7 @@ def main() -> int:
     # 6. Accessibility (WCAG-oriented static checks) across all TSX views
     # ------------------------------------------------------------------
     tsx_files = sorted((ROOT / "src/modules/balatalent").glob("*.tsx"))
-    check("a11y", "discovered 21 BalaTalent TSX components", len(tsx_files) == 21, f"found {len(tsx_files)}")
+    check("a11y", "discovered 23 BalaTalent TSX components", len(tsx_files) == 23, f"found {len(tsx_files)}")
 
     for path in tsx_files:
         txt = path.read_text(encoding="utf-8")
@@ -294,9 +294,9 @@ def main() -> int:
     # Tab/Tabpanel ARIA ID pairing on Workspace and Authoring Console
     for fname in ["BalaTalentWorkspace.tsx", "BalaTalentAuthoringConsole.tsx"]:
         txt = read(f"src/modules/balatalent/{fname}")
-        tab_ids = re.findall(r'id="(bt-(?:author-)?tab-[a-z]+)"', txt)
-        panel_ids = re.findall(r'id="(bt-(?:author-)?panel-[a-z]+)"', txt)
-        aria_controls = re.findall(r'aria-controls="(bt-(?:author-)?panel-[a-z]+)"', txt)
+        tab_ids = re.findall(r'(?:\bid=|\btabId:\s*)"(bt-(?:author-)?tab-[a-z]+)"', txt)
+        panel_ids = re.findall(r'\bid="(bt-(?:author-)?panel-[a-z]+)"', txt)
+        aria_controls = re.findall(r'(?:\baria-controls=|\bpanelId:\s*)"(bt-(?:author-)?panel-[a-z]+)"', txt)
         aria_labelledby = re.findall(r'aria-labelledby="(bt-(?:author-)?tab-[a-z]+)"', txt)
         check(
             "a11y",
@@ -410,6 +410,41 @@ def main() -> int:
         "server/balatalent/placementDrives.test.ts",
     ]:
         check("hygiene", f"unit test file present: {test_rel}", (ROOT / test_rel).is_file())
+
+    # ------------------------------------------------------------------
+    # 8. Phase 5: DB-Backed Learner Tasks & AI Mentor Quick-Prompt Prefill
+    # ------------------------------------------------------------------
+    check("database", "migration wired in migrate.ts: balatalentLearnerTasksMigration.sql", "balatalentLearnerTasksMigration.sql" in migrate_ts)
+    task_grant = re.search(r"\('balatalent_learner_tasks',\s*'([^']*)'", grants_sql)
+    task_privs = task_grant.group(1) if task_grant else ""
+    check(
+        "database",
+        "least-privilege grant (zero DELETE): balatalent_learner_tasks",
+        bool(task_grant) and "SELECT" in task_privs and "DELETE" not in task_privs.upper(),
+        f"privs={task_privs!r}" if task_grant else "grant row missing",
+    )
+    for contract in [
+        "balatalent.learner_task_created",
+        "balatalent.learner_task_updated",
+        "balatalent.learner_task_archived",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+    for method, surface_path, router_path in [
+        ("GET", "/api/balatalent/me/tasks", "/balatalent/me/tasks"),
+        ("POST", "/api/balatalent/me/tasks", "/balatalent/me/tasks"),
+        ("PATCH", "/api/balatalent/me/tasks/:taskId", "/balatalent/me/tasks/:taskId"),
+        ("POST", "/api/balatalent/me/tasks/:taskId/archive", "/balatalent/me/tasks/:taskId/archive"),
+    ]:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+    check("hygiene", "unit test file present: server/balatalent/learnerTasks.test.ts", (ROOT / "server/balatalent/learnerTasks.test.ts").is_file())
+    check("contracts", "CareerMentorPanel supports initialPrompt prefill", "initialPrompt" in read("src/modules/balatalent/CareerMentorPanel.tsx"))
 
     # Summary output
     passed = [c for c in CHECKS if c[2]]

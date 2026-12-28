@@ -104,6 +104,8 @@ export const MIGRATION_FILES = [
   'balatalentPlacementDrivesMigration.sql',
   // BalaTalent.ai direct Google/Gmail sign-in & sign-up session verification method.
   'balatalentGoogleAuthMigration.sql',
+  // BalaTalent.ai Phase 5 DB-backed learner tasks checklist (1 table).
+  'balatalentLearnerTasksMigration.sql',
   // Enterprise White-Label LMS Student Portal (16 additive soft-delete tables).
   'whiteLabelLmsMigration.sql',
   'databaseGrantsMigration.sql',

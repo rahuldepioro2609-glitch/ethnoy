@@ -287,7 +287,7 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'balatalent.skill_assessment_created': { category: 'publishing', resourceType: 'balatalent_skill_assessment', retention: 'governance', metadata: { assessment_slug: 'string', exam_code: 'string', scope: 'string' }, required: ['assessment_slug', 'exam_code', 'scope'] },
   'balatalent.skill_assessment_updated': { category: 'publishing', resourceType: 'balatalent_skill_assessment', retention: 'governance', metadata: { assessment_slug: 'string', changed_fields: 'string[]' }, required: ['assessment_slug', 'changed_fields'] },
   'balatalent.skill_assessment_status_changed': { category: 'publishing', resourceType: 'balatalent_skill_assessment', retention: 'governance', metadata: { assessment_slug: 'string', previous_status: 'string', new_status: 'string' }, required: ['assessment_slug', 'new_status'] },
-  'balatalent.skill_verification_claimed': { category: 'exam', resourceType: 'balatalent_skill_verification', retention: 'governance', metadata: { assessment_slug: 'string', exam_code: 'string', score_pct: 'integer', passed: 'boolean' }, required: ['assessment_slug', 'exam_code', 'score_pct', 'passed'] },
+  'balatalent.skill_verification_claimed': { category: 'exam', resourceType: 'balatalent_skill_verification', retention: 'governance', metadata: { assessment_slug: 'string', exam_code: 'string', score_pct: 'integer', qualified: 'boolean' }, required: ['assessment_slug', 'exam_code', 'score_pct', 'qualified'] },
   // BalaTalent.ai Phase 018 verified skill portfolio & public credential verification (never records URLs, codes, or PII).
   'balatalent.portfolio_project_created': { category: 'operations', resourceType: 'balatalent_portfolio_project', retention: 'operational', metadata: { project_slug: 'string', is_featured: 'boolean' }, required: ['project_slug'] },
   'balatalent.portfolio_project_updated': { category: 'operations', resourceType: 'balatalent_portfolio_project', retention: 'operational', metadata: { project_slug: 'string', changed_fields: 'string[]' }, required: ['project_slug', 'changed_fields'] },
@@ -313,6 +313,9 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'balatalent.interview_slot_created': { category: 'operations', resourceType: 'balatalent_interview_slot', retention: 'operational', metadata: { drive_id: 'string' }, required: ['drive_id'] },
   'balatalent.interview_slot_booked': { category: 'operations', resourceType: 'balatalent_interview_slot', retention: 'operational', metadata: { drive_id: 'string' }, required: ['drive_id'] },
   'balatalent.interview_slot_cancelled': { category: 'operations', resourceType: 'balatalent_interview_slot', retention: 'operational', metadata: { drive_id: 'string', released_to_open: 'boolean' }, required: ['drive_id', 'released_to_open'] },
+  'balatalent.learner_task_created': { category: 'operations', resourceType: 'balatalent_learner_task', retention: 'operational', metadata: { has_target_tab: 'boolean', has_due_date: 'boolean' } },
+  'balatalent.learner_task_updated': { category: 'operations', resourceType: 'balatalent_learner_task', retention: 'operational', metadata: { completed: 'boolean' } },
+  'balatalent.learner_task_archived': { category: 'operations', resourceType: 'balatalent_learner_task', retention: 'operational', metadata: { was_completed: 'boolean' } },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

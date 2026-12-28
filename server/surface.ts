@@ -1665,6 +1665,10 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/balatalent/notifications/broadcasts'),
   superAdmin('POST', '/api/admin/balatalent/notifications/broadcasts/:broadcastId/status'),
   // BalaTalent.ai Phase 051 structured resume builder & mock interview prep (Exam surface, Candidate).
+  exam('GET', '/api/balatalent/me/tasks'),
+  exam('POST', '/api/balatalent/me/tasks'),
+  exam('PATCH', '/api/balatalent/me/tasks/:taskId'),
+  exam('POST', '/api/balatalent/me/tasks/:taskId/archive'),
   exam('GET', '/api/balatalent/me/resume'),
   exam('PUT', '/api/balatalent/me/resume'),
   exam('GET', '/api/balatalent/me/resume/export'),

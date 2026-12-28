@@ -30,6 +30,8 @@ import {
 
 export interface CareerMentorPanelProps {
   ageBand: AgeBand;
+  initialPrompt?: string | null;
+  onInitialPromptConsumed?: () => void;
 }
 
 const MENTOR_MODE_LABELS: Record<MentorMode, string> = {
@@ -64,7 +66,7 @@ function formatAgeGuardrailLabel(ageBand: AgeBand): string {
     : 'Youth-Safe Learning Mode (No Recruitment)';
 }
 
-export function CareerMentorPanel({ ageBand }: CareerMentorPanelProps) {
+export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsumed }: CareerMentorPanelProps) {
   const [providerStatus, setProviderStatus] = useState<BalaTalentMentorProviderStatus | null>(null);
   const [sessions, setSessions] = useState<BalaTalentMentorSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
@@ -128,6 +130,14 @@ export function CareerMentorPanel({ ageBand }: CareerMentorPanelProps) {
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
+
+  useEffect(() => {
+    const trimmed = initialPrompt?.trim();
+    if (!trimmed) return;
+    setDraftMessage(trimmed);
+    setNewTitle((prev) => (prev.trim() ? prev : trimmed.slice(0, 160)));
+    onInitialPromptConsumed?.();
+  }, [initialPrompt, onInitialPromptConsumed]);
 
   useEffect(() => {
     if (!selectedSessionId) {
