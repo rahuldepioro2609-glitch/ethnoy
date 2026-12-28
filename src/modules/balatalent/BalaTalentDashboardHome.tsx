@@ -1,22 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowRight,
-  Award,
+  ArrowUpRight,
   BookOpen,
+  Bookmark,
   Bot,
   Briefcase,
-  CalendarClock,
-  CheckCircle2,
   ClipboardCheck,
   Code2,
-  FileText,
   Flame,
   Lock,
-  Mic,
-  Play,
+  Share2,
   ShieldCheck,
-  Sparkles,
-  Trophy,
 } from 'lucide-react';
 import type {
   BalaTalentCapabilities,
@@ -48,14 +42,21 @@ export interface BalaTalentDashboardHomeProps {
   jobs: BalaTalentJobPostingWithMyApplication[];
   drives: BalaTalentPlacementDrive[];
   loading: boolean;
+  filterQuery: string;
+  filterSort: 'recommended' | 'newest' | 'oldest';
+  filterTrack: string;
+  filterWorkMode: string;
+  onAskMentor: (prompt: string) => void;
   onNavigateTab: (tab: string) => void;
 }
 
-type RecTab = 'courses' | 'practice' | 'jobs' | 'internships' | 'assessments';
+type FeedFilterTab = 'all' | 'jobs' | 'paths' | 'code' | 'assessments';
 
-function getFirstName(name: string): string {
-  const first = name.trim().split(/\s+/)[0];
-  return first || 'Learner';
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'BT';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function clampPct(value: number): number {
@@ -70,7 +71,7 @@ function toDayKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
+export function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
   const activeDays = new Set<string>();
   for (const sub of submissions) {
     const dt = new Date(sub.submittedAt || sub.createdAt);
@@ -78,7 +79,6 @@ function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
       activeDays.add(toDayKey(dt));
     }
   }
-
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   let currentStreak = 0;
@@ -90,7 +90,6 @@ function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
     currentStreak += 1;
     cursor.setDate(cursor.getDate() - 1);
   }
-
   const sorted = Array.from(activeDays).sort();
   let longestStreak = 0;
   let run = 0;
@@ -105,60 +104,23 @@ function computeCodingStreak(submissions: BalaTalentCodeSubmission[]) {
     if (run > longestStreak) longestStreak = run;
     prevMs = ms;
   }
-
-  const dayOfWeek = today.getDay();
-  const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  const monday = new Date(today);
-  monday.setDate(today.getDate() + diffToMon);
-  const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const week = labels.map((label, idx) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + idx);
-    return {
-      label,
-      active: activeDays.has(toDayKey(d)),
-    };
-  });
-
-  return { currentStreak, longestStreak, week, totalActiveDays: activeDays.size };
+  return { currentStreak, longestStreak, totalActiveDays: activeDays.size };
 }
 
-function CircularProgressRing({ value }: { value: number }) {
-  const pct = clampPct(value);
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (pct / 100) * circumference;
-  return (
-    <div className="relative grid h-28 w-28 shrink-0 place-items-center">
-      <svg className="h-28 w-28 -rotate-90" viewBox="0 0 108 108" aria-hidden="true">
-        <circle
-          cx="54"
-          cy="54"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="8"
-          className="text-zinc-200 dark:text-[#2A2D36]"
-        />
-        <circle
-          cx="54"
-          cy="54"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="text-zinc-950 transition-all duration-500 dark:text-white"
-        />
-      </svg>
-      <div className="absolute text-center">
-        <p className="text-xl font-black text-zinc-950 dark:text-white">{pct}%</p>
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Overall</p>
-      </div>
-    </div>
-  );
+interface FeedCardItem {
+  id: string;
+  kind: 'job' | 'path' | 'code' | 'assessment';
+  title: string;
+  org: string;
+  summary: string;
+  badges: string[];
+  tags: string[];
+  verified: boolean;
+  meta: string;
+  createdAtMs: number;
+  ctaLabel: string;
+  tab: string;
+  mentorPrompt: string;
 }
 
 export function BalaTalentDashboardHome({
@@ -172,676 +134,373 @@ export function BalaTalentDashboardHome({
   submissions,
   assessments,
   verifications,
-  credentialTokens,
   jobs,
-  drives,
   loading,
+  filterQuery,
+  filterSort,
+  filterTrack,
+  filterWorkMode,
+  onAskMentor,
   onNavigateTab,
 }: BalaTalentDashboardHomeProps) {
-  const [recTab, setRecTab] = useState<RecTab>('courses');
-  const firstName = getFirstName(userName);
+  const [feedTab, setFeedTab] = useState<FeedFilterTab>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const recruitmentActive = Boolean(capabilities?.recruitmentActive);
 
-  const setupChecks = useMemo(() => {
-    const items = [
-      Boolean(profile?.headline.trim()),
-      profile?.ageBand !== undefined && profile.ageBand !== 'unknown',
-      enrollments.length > 0,
-      submissions.length > 0,
-      verifications.length > 0 || (analytics?.portfolio.activeProjects ?? 0) > 0,
-    ];
-    const done = items.filter(Boolean).length;
-    return { done, total: items.length, pct: Math.round((done / items.length) * 100) };
-  }, [profile, enrollments.length, submissions.length, verifications.length, analytics?.portfolio.activeProjects]);
-
-  const learningPct = useMemo(() => {
-    if (analytics?.learning.averageProgressPct !== null && analytics?.learning.averageProgressPct !== undefined) {
-      return clampPct(analytics.learning.averageProgressPct);
+  const enrolledMap = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of enrollments) {
+      m.set(e.pathId, clampPct(e.progressPct));
     }
-    if (enrollments.length === 0) return 0;
-    const sum = enrollments.reduce((acc, e) => acc + e.progressPct, 0);
-    return clampPct(sum / enrollments.length);
-  }, [analytics?.learning.averageProgressPct, enrollments]);
-
-  const codingPct = useMemo(() => {
-    if (challenges.length === 0) return 0;
-    const solvedIds = new Set(
-      submissions.filter((s) => s.status === 'passed').map((s) => s.challengeId),
-    );
-    return clampPct((solvedIds.size / challenges.length) * 100);
-  }, [challenges.length, submissions]);
-
-  const assessmentPct = useMemo(() => {
-    if (assessments.length === 0) return 0;
-    const verifiedCount = verifications.filter((v) => v.status === 'verified').length;
-    return clampPct((verifiedCount / assessments.length) * 100);
-  }, [assessments.length, verifications]);
-
-  const projectsPct = useMemo(() => {
-    const activeProjects = analytics?.portfolio.activeProjects ?? 0;
-    return clampPct((activeProjects / 3) * 100);
-  }, [analytics?.portfolio.activeProjects]);
-
-  const overallPct = clampPct((learningPct + codingPct + assessmentPct + projectsPct) / 4);
-
-  const activeEnrollment = useMemo(() => {
-    const sorted = [...enrollments].sort((a, b) =>
-      Date.parse(b.lastActivityAt || b.updatedAt) - Date.parse(a.lastActivityAt || a.updatedAt),
-    );
-    return sorted[0] ?? null;
+    return m;
   }, [enrollments]);
+
+  const feedItems = useMemo<FeedCardItem[]>(() => {
+    const items: FeedCardItem[] = [];
+
+    if (recruitmentActive) {
+      for (const j of jobs) {
+        items.push({
+          id: `job-${j.id}`,
+          kind: 'job',
+          title: j.title,
+          org: j.organizationName,
+          summary: j.description || `${j.jobType.replace(/_/g, ' ')} opportunity at ${j.organizationName}.`,
+          badges: [
+            j.workMode,
+            j.jobType.replace(/_/g, ' '),
+            ...(j.location ? [j.location] : []),
+          ],
+          tags: [j.jobType.replace(/_/g, ' '), j.workMode],
+          verified: true,
+          meta: j.myApplicationStatus ? `Applied · ${j.myApplicationStatus.replace(/_/g, ' ')}` : 'Live opportunity',
+          createdAtMs: Date.parse(j.publishedAt || j.updatedAt || j.createdAt) || 0,
+          ctaLabel: 'Apply',
+          tab: 'jobs',
+          mentorPrompt: `Help me prepare for the ${j.title} role at ${j.organizationName}. What skills and interview topics should I focus on?`,
+        });
+      }
+    }
+
+    for (const p of paths) {
+      const pct = enrolledMap.get(p.id);
+      items.push({
+        id: `path-${p.id}`,
+        kind: 'path',
+        title: p.title,
+        org: 'BalaTalent Learning Track',
+        summary: p.summary || `Structured ${p.difficulty} learning track (${p.estimatedHours} hours).`,
+        badges: [p.track.replace(/_/g, ' '), p.difficulty, `${p.estimatedHours} hrs`],
+        tags: [p.track.replace(/_/g, ' '), p.difficulty],
+        verified: true,
+        meta: pct !== undefined ? `Enrolled · ${pct}% complete` : 'Published track',
+        createdAtMs: Date.parse(p.publishedAt || p.updatedAt || p.createdAt) || 0,
+        ctaLabel: pct !== undefined ? 'Continue' : 'Start Path',
+        tab: 'learning',
+        mentorPrompt: `Create a study plan to finish the "${p.title}" (${p.difficulty}) learning path.`,
+      });
+    }
+
+    for (const c of challenges) {
+      const passed = submissions.some((s) => s.challengeId === c.id && s.status === 'passed');
+      items.push({
+        id: `code-${c.id}`,
+        kind: 'code',
+        title: c.title,
+        org: 'BalaTalent Coding Lab',
+        summary: c.statement || `Hands-on ${c.difficulty} coding challenge.`,
+        badges: [c.difficulty, ...c.allowedLanguages.slice(0, 2)],
+        tags: c.allowedLanguages,
+        verified: true,
+        meta: passed ? 'Solved' : 'Practice challenge',
+        createdAtMs: Date.parse(c.publishedAt || c.updatedAt || c.createdAt) || 0,
+        ctaLabel: passed ? 'Review' : 'Solve',
+        tab: 'coding',
+        mentorPrompt: `Give me a structured hint and approach for the coding challenge "${c.title}" (${c.difficulty}).`,
+      });
+    }
+
+    for (const a of assessments) {
+      const verified = verifications.some((v) => v.assessmentId === a.id && v.status === 'verified');
+      items.push({
+        id: `assessment-${a.id}`,
+        kind: 'assessment',
+        title: a.title,
+        org: a.skillName || 'Verified Skill Assessment',
+        summary: a.description || `CBT assessment (${a.examCode}) with a ${a.passingPercentage}% passing threshold.`,
+        badges: [a.examCode, `Pass ${a.passingPercentage}%`, ...(a.skillName ? [a.skillName] : [])],
+        tags: [a.examCode, ...(a.skillName ? [a.skillName] : [])],
+        verified: true,
+        meta: verified ? 'Verified badge earned' : 'Live assessment',
+        createdAtMs: Date.parse(a.publishedAt || a.updatedAt || a.createdAt) || 0,
+        ctaLabel: verified ? 'View Badge' : 'Take Test',
+        tab: 'assessments',
+        mentorPrompt: `Help me prepare for the "${a.title}" (${a.examCode}) skill assessment. Passing target is ${a.passingPercentage}%.`,
+      });
+    }
+
+    return items;
+  }, [recruitmentActive, jobs, paths, challenges, submissions, assessments, verifications, enrolledMap]);
+
+  const filteredItems = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    let list = feedItems.filter((item) => {
+      if (feedTab === 'jobs' && item.kind !== 'job') return false;
+      if (feedTab === 'paths' && item.kind !== 'path') return false;
+      if (feedTab === 'code' && item.kind !== 'code') return false;
+      if (feedTab === 'assessments' && item.kind !== 'assessment') return false;
+      if (filterTrack !== 'all') {
+        const hay = [...item.badges, ...item.tags, item.title].join(' ').toLowerCase();
+        if (!hay.includes(filterTrack.toLowerCase())) return false;
+      }
+      if (filterWorkMode !== 'all') {
+        const hay = item.badges.join(' ').toLowerCase();
+        if (!hay.includes(filterWorkMode.toLowerCase())) return false;
+      }
+      if (q) {
+        const hay = `${item.title} ${item.org} ${item.summary} ${item.badges.join(' ')} ${item.tags.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filterSort === 'newest') {
+      list = [...list].sort((a, b) => b.createdAtMs - a.createdAtMs);
+    } else if (filterSort === 'oldest') {
+      list = [...list].sort((a, b) => a.createdAtMs - b.createdAtMs);
+    }
+    return list;
+  }, [feedItems, feedTab, filterQuery, filterSort, filterTrack, filterWorkMode]);
+
+  const handleShare = (item: FeedCardItem) => {
+    try {
+      void navigator.clipboard?.writeText(`${item.title} — ${item.org} (BalaTalent.ai)`);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 1500);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const streak = useMemo(() => computeCodingStreak(submissions), [submissions]);
 
-  const activeTokens = useMemo(
-    () => credentialTokens.filter((t) => t.status === 'active'),
-    [credentialTokens],
-  );
-  const verifiedBadges = useMemo(
-    () => verifications.filter((v) => v.status === 'verified'),
-    [verifications],
-  );
-
-  const quickCards = [
-    {
-      id: 'learning',
-      title: 'Learning Paths',
-      subtitle: `${paths.length} structured ${paths.length === 1 ? 'track' : 'tracks'}`,
-      icon: BookOpen,
-    },
-    {
-      id: 'coding',
-      title: 'Coding Practice',
-      subtitle: `${challenges.length} live ${challenges.length === 1 ? 'problem' : 'problems'}`,
-      icon: Code2,
-    },
-    {
-      id: 'mentor',
-      title: 'AI Mentor',
-      subtitle: 'Live guidance',
-      icon: Bot,
-    },
-    {
-      id: 'jobs',
-      title: 'Jobs & Internships',
-      subtitle: recruitmentActive ? `${jobs.length} open ${jobs.length === 1 ? 'role' : 'roles'}` : '18+ opt-in required',
-      icon: Briefcase,
-    },
-    {
-      id: 'resume',
-      title: 'Resume Builder',
-      subtitle: 'Structured JSON export',
-      icon: FileText,
-    },
-    {
-      id: 'interviews',
-      title: 'Interview Studio',
-      subtitle: 'Rubric-guided prep',
-      icon: Mic,
-    },
-  ];
-
-  const internships = useMemo(
-    () => jobs.filter((j) => j.jobType === 'internship' || j.jobType === 'apprenticeship'),
-    [jobs],
-  );
-
   return (
     <div className="space-y-4">
-      {/* CLEAN MONOCHROME HERO CARD */}
-      <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 dark:border-[#2A2D36] dark:bg-[#16181D]">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-[11px] font-semibold text-zinc-700 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              {recruitmentActive ? '18+ Career Mode Active' : 'Youth-Safe Learning Mode'}
-            </div>
-            <h1 className="mt-3 text-2xl font-black tracking-tight text-zinc-950 sm:text-3xl dark:text-white">
-              Welcome back, {firstName}
-            </h1>
-            <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-              Continue learning, practice coding, and build verified skills with BalaTalent.ai.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('learning')}
-                className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-              >
-                {activeEnrollment ? 'Resume Learning' : 'Browse Learning Paths'}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('mentor')}
-                className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-xs font-bold text-zinc-900 transition hover:bg-zinc-50 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-100 dark:hover:bg-[#262933]"
-              >
-                <Sparkles className="h-3.5 w-3.5" /> Ask AI Mentor
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs font-semibold text-zinc-700 sm:min-w-[230px] dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-300">
-            {['Learn', 'Practice', 'Build', recruitmentActive ? 'Get Hired' : 'Career Prep'].map((item) => (
-              <div key={item} className="flex items-center gap-2">
-                <CheckCircle2 className="h-3.5 w-3.5 text-zinc-950 dark:text-white" />
-                <span>{item}</span>
-              </div>
-            ))}
-          </div>
+      {/* Top Feed Summary Row (exact SkillMeet "Showing X out of Y" + green badge) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#656D76] dark:text-[#8B949E]">
+          <span>
+            Showing <strong className="text-[#1F2328] dark:text-[#F0F6FC]">{filteredItems.length}</strong> out of{' '}
+            <strong className="text-[#1F2328] dark:text-[#F0F6FC]">{feedItems.length}</strong> live items
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+            ✦ Skill-matched
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#D0D7DE] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#1F2328] dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#F0F6FC]">
+            <Flame className="h-3 w-3 text-[#0284C7] dark:text-[#38BDF8]" /> {streak.currentStreak}d streak
+          </span>
         </div>
-      </section>
 
-      {/* COMPACT SETUP PROGRESS BAR */}
-      {setupChecks.pct < 100 && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-zinc-950 dark:text-white">
-                Workspace Setup ({setupChecks.done}/{setupChecks.total} steps complete)
-              </span>
-              <span className="font-bold text-zinc-700 dark:text-zinc-300">{setupChecks.pct}%</span>
-            </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
-              <div
-                className="h-full rounded-full bg-zinc-950 transition-all duration-300 dark:bg-white"
-                style={{ width: `${setupChecks.pct}%` }}
-              />
-            </div>
+        {/* Feed category pills */}
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ['all', 'All'],
+              ['jobs', 'Jobs'],
+              ['paths', 'Paths'],
+              ['code', 'Code'],
+              ['assessments', 'Tests'],
+            ] as Array<[FeedFilterTab, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFeedTab(id)}
+              className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                feedTab === id
+                  ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                  : 'border-[#D0D7DE] bg-white text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#8B949E] dark:hover:text-[#F0F6FC]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Compact learner profile / youth-safety strip (SkillMeet feedback card slot) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D0D7DE] bg-white px-4 py-3 dark:border-[#2D333B] dark:bg-[#161B22]">
+        <div className="flex items-center gap-2.5 text-xs">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />
+          <span className="text-[#1F2328] dark:text-[#F0F6FC]">
+            <strong>{userName.split(/\s+/)[0] || 'Learner'}</strong> ·{' '}
+            {recruitmentActive ? '18+ Adult Career Mode' : 'Youth-Safe Learning Mode'}
+            {analytics ? ` · ${enrollments.length} enrolled · ${verifications.filter((v) => v.status === 'verified').length} verified` : ''}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigateTab('profile')}
+          className="rounded-full border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-1 text-[11px] font-semibold text-[#1F2328] hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#F0F6FC]"
+        >
+          {profile?.ageBand === 'unknown' ? 'Verify Age & Goals' : 'Privacy Settings'}
+        </button>
+      </div>
+
+      {/* Adult-only gate notice when browsing Jobs tab */}
+      {feedTab === 'jobs' && !recruitmentActive && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 shrink-0" />
+            <span>
+              Job postings require a verified 18+ Adult Learner profile with recruitment opt-in enabled.
+            </span>
           </div>
           <button
             type="button"
             onClick={() => onNavigateTab('profile')}
-            className="shrink-0 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white dark:hover:bg-[#262933]"
+            className="rounded-lg bg-[#2EB4F0] px-3 py-1.5 text-[11px] font-bold text-[#07111A] hover:bg-[#49C2F7]"
           >
-            Complete Profile
+            Open Privacy Settings
           </button>
         </section>
       )}
 
-      {/* 6 QUICK-ACCESS MODULE CARDS */}
-      <section aria-label="Quick access modules" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {quickCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => onNavigateTab(card.id)}
-              className="group flex flex-col items-start rounded-2xl border border-zinc-200 bg-white p-3.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#16181D] dark:hover:border-zinc-500"
-            >
-              <span className="grid h-8 w-8 place-items-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-100">
-                <Icon className="h-4 w-4" />
-              </span>
-              <span className="mt-2.5 text-xs font-bold text-zinc-950 dark:text-white">{card.title}</span>
-              <span className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{card.subtitle}</span>
-            </button>
-          );
-        })}
-      </section>
-
-      {/* MIDDLE ROW: LEARNING PROGRESS + CONTINUE LEARNING + UPCOMING */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">My Learning Progress</h2>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('analytics')}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              Details <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-          <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row">
-            <CircularProgressRing value={overallPct} />
-            <div className="w-full space-y-2.5 text-xs">
-              {[
-                { label: 'Learning', pct: learningPct },
-                { label: 'Coding', pct: codingPct },
-                { label: 'Assessments', pct: assessmentPct },
-                { label: 'Projects (of 3)', pct: projectsPct },
-              ].map((bar) => (
-                <div key={bar.label}>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">{bar.label}</span>
-                    <span className="font-bold text-zinc-950 dark:text-white">{bar.pct}%</span>
-                  </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
-                    <div
-                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
-                      style={{ width: `${bar.pct}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-4 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Continue Learning</h2>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('learning')}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              All <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-          {loading && !activeEnrollment ? (
-            <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">Loading your active learning path…</p>
-          ) : activeEnrollment ? (
-            <div className="mt-4 flex flex-1 flex-col justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  {activeEnrollment.path.track.replace(/_/g, ' ')}
-                </p>
-                <h3 className="mt-1 text-sm font-bold text-zinc-950 dark:text-white">
-                  {activeEnrollment.path.title}
-                </h3>
-                <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {activeEnrollment.path.difficulty} · {activeEnrollment.path.estimatedHours} hrs
-                </p>
-                <div className="mt-3 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
-                    <div
-                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
-                      style={{ width: `${clampPct(activeEnrollment.progressPct)}%` }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-bold text-zinc-950 dark:text-white">
-                    {clampPct(activeEnrollment.progressPct)}%
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('learning')}
-                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-950 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-              >
-                <Play className="h-3.5 w-3.5" /> Continue
-              </button>
-            </div>
-          ) : (
-            <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-5 text-center dark:border-[#2A2D36] dark:bg-[#0D0E12]">
-              <BookOpen className="h-6 w-6 text-zinc-400 dark:text-zinc-500" />
-              <p className="mt-2 text-xs font-semibold text-zinc-900 dark:text-zinc-200">No active enrollments yet</p>
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                Pick a published track to start tracking real progress.
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('learning')}
-                className="mt-3 rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-              >
-                Explore Paths
-              </button>
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-3 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Upcoming</h2>
-          <div className="mt-3 space-y-2">
-            {drives.slice(0, 2).map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => onNavigateTab('drives')}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-              >
-                <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-700 dark:text-zinc-300" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{d.title}</p>
-                  <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">{d.organizationName}</p>
-                </div>
-              </button>
-            ))}
-            {assessments.slice(0, drives.length > 0 ? 1 : 2).map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => onNavigateTab('assessments')}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-              >
-                <ClipboardCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-700 dark:text-zinc-300" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{a.title}</p>
-                  <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">
-                    Pass target: {a.passingPercentage}%
-                  </p>
-                </div>
-              </button>
-            ))}
-            {recruitmentActive && jobs.slice(0, 1).map((j) => (
-              <button
-                key={j.id}
-                type="button"
-                onClick={() => onNavigateTab('jobs')}
-                className="flex w-full items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-              >
-                <Briefcase className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-700 dark:text-zinc-300" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{j.title}</p>
-                  <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">{j.organizationName}</p>
-                </div>
-              </button>
-            ))}
-            {drives.length === 0 && assessments.length === 0 && (!recruitmentActive || jobs.length === 0) && (
-              <p className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-3 text-center text-[11px] text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-400">
-                No upcoming drives or assessments published yet.
-              </p>
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* LOWER ROW: SKILL PATHS + CODING STREAK + BADGES */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">
-              My Skill Paths <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">({enrollments.length})</span>
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('learning')}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              View All <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-          {enrollments.length === 0 ? (
-            <p className="mt-4 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-400">
-              Enroll in a learning path to track progress here.
-            </p>
-          ) : (
-            <div className="mt-3 space-y-2.5">
-              {enrollments.slice(0, 3).map((en) => (
-                <button
-                  key={en.id}
-                  type="button"
-                  onClick={() => onNavigateTab('learning')}
-                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-zinc-950 dark:text-white">{en.path.title}</span>
-                    <span className="text-[11px] font-bold text-zinc-950 dark:text-white">
-                      {clampPct(en.progressPct)}%
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
-                    {en.path.difficulty} · {en.path.estimatedHours} hrs
-                  </p>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-[#2A2D36]">
-                    <div
-                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
-                      style={{ width: `${clampPct(en.progressPct)}%` }}
-                    />
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-3 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <div className="flex items-center gap-2">
-            <Flame className="h-4 w-4 text-zinc-900 dark:text-white" />
-            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Coding Streak</h2>
-          </div>
-          <p className="mt-2 text-2xl font-black text-zinc-950 dark:text-white">
-            {streak.currentStreak} <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">days</span>
-          </p>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-            Longest: {streak.longestStreak} · Active: {streak.totalActiveDays}
-          </p>
-          <div className="mt-4 grid grid-cols-7 gap-1 text-center">
-            {streak.week.map((day) => (
-              <div key={day.label} className="flex flex-col items-center gap-1">
-                <span
-                  className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold ${
-                    day.active
-                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                      : 'border border-zinc-200 bg-zinc-50 text-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-500'
-                  }`}
-                  title={day.active ? `${day.label}: submission recorded` : `${day.label}: no submission`}
-                >
-                  {day.active ? '✓' : '·'}
-                </span>
-                <span className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">{day.label}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-4 dark:border-[#2A2D36] dark:bg-[#16181D]">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Badges &amp; Certificates</h2>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('certificates')}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              All <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-          {verifiedBadges.length === 0 && activeTokens.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center dark:border-[#2A2D36] dark:bg-[#0D0E12]">
-              <Trophy className="mx-auto h-5 w-5 text-zinc-400 dark:text-zinc-500" />
-              <p className="mt-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-200">No verified badges yet</p>
-              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                Complete a skill assessment to earn your first verified badge.
-              </p>
-            </div>
-          ) : (
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
-              {verifiedBadges.slice(0, 3).map((b) => (
-                <div
-                  key={b.id}
-                  className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-center dark:border-[#2A2D36] dark:bg-[#1E2028]"
-                >
-                  <Award className="mx-auto h-4 w-4 text-zinc-900 dark:text-white" />
-                  <p className="mt-1 truncate text-[11px] font-bold text-zinc-950 dark:text-white">
-                    {b.skillName || b.assessmentTitle || b.examCode}
-                  </p>
-                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400">{b.scorePct}% verified</p>
-                </div>
-              ))}
-              {activeTokens.slice(0, 1).map((tok) => (
-                <div
-                  key={tok.id}
-                  className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-center dark:border-[#2A2D36] dark:bg-[#1E2028]"
-                >
-                  <ShieldCheck className="mx-auto h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <p className="mt-1 truncate text-[11px] font-bold text-zinc-950 dark:text-white">{tok.label}</p>
-                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400">Public link active</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* RECOMMENDED FOR YOU — SKILLMEET CLEAN FEED CARDS */}
-      <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#2A2D36] dark:bg-[#16181D]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-zinc-950 dark:text-white">Recommended for You</h2>
-          <div className="flex flex-wrap gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 p-1 dark:border-[#2A2D36] dark:bg-[#0D0E12]">
-            {(
-              [
-                ['courses', 'Courses'],
-                ['practice', 'Practice'],
-                ['jobs', 'Jobs'],
-                ['internships', 'Internships'],
-                ['assessments', 'Assessments'],
-              ] as Array<[RecTab, string]>
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setRecTab(id)}
-                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                  recTab === id
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+      {/* STACKED SKILLMEET FEED CARDS */}
+      {loading && feedItems.length === 0 ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-40 animate-pulse rounded-2xl border border-[#D0D7DE] bg-white dark:border-[#2D333B] dark:bg-[#161B22]"
+            />
+          ))}
         </div>
-
-        <div className="mt-4">
-          {recTab === 'courses' && (
-            paths.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
-                No published learning paths available yet.
-              </p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {paths.slice(0, 4).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => onNavigateTab('learning')}
-                    className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-600 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
-                          {p.track.replace(/_/g, ' ')}
-                        </span>
-                        <span className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
-                          {p.estimatedHours} hrs
-                        </span>
-                      </div>
-                      <h3 className="mt-2.5 text-sm font-bold text-zinc-950 dark:text-white">{p.title}</h3>
-                      <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">{p.difficulty}</p>
-                    </div>
-                    <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-900 dark:text-white">
-                      Open Path <ArrowRight className="h-3 w-3" />
+      ) : filteredItems.length === 0 ? (
+        <section className="rounded-2xl border border-dashed border-[#D0D7DE] bg-white p-10 text-center dark:border-[#2D333B] dark:bg-[#161B22]">
+          <Briefcase className="mx-auto h-7 w-7 text-[#8B949E]" />
+          <h2 className="mt-3 text-sm font-bold text-[#1F2328] dark:text-[#F0F6FC]">
+            No matching items found
+          </h2>
+          <p className="mt-1 text-xs text-[#656D76] dark:text-[#8B949E]">
+            Try clearing your search or track filters in the left rail to see all live BalaTalent content.
+          </p>
+        </section>
+      ) : (
+        <div className="space-y-3">
+          {filteredItems.map((item) => {
+            const KindIcon =
+              item.kind === 'job'
+                ? Briefcase
+                : item.kind === 'path'
+                  ? BookOpen
+                  : item.kind === 'code'
+                    ? Code2
+                    : ClipboardCheck;
+            return (
+              <article
+                key={item.id}
+                className="rounded-2xl border border-[#D0D7DE] bg-white p-5 transition hover:border-[#38BDF8]/60 dark:border-[#2D333B] dark:bg-[#161B22] dark:hover:border-[#38BDF8]/60"
+              >
+                {/* Card Header */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] text-xs font-black text-[#1F2328] dark:border-[#2D333B] dark:bg-white dark:text-[#0E1217]">
+                      {item.kind === 'job' ? getInitials(item.org) : <KindIcon className="h-5 w-5" />}
                     </span>
-                  </button>
-                ))}
-              </div>
-            )
-          )}
-
-          {recTab === 'practice' && (
-            challenges.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
-                No published coding challenges available yet.
-              </p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {challenges.slice(0, 4).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => onNavigateTab('coding')}
-                    className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-                  >
-                    <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
-                      {c.difficulty}
-                    </span>
-                    <h3 className="mt-2 text-sm font-bold text-zinc-950 dark:text-white">{c.title}</h3>
-                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {c.allowedLanguages.join(' · ')}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            )
-          )}
-
-          {(recTab === 'jobs' || recTab === 'internships') && (
-            !recruitmentActive ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-zinc-300">
-                <div className="flex items-center gap-2">
-                  <Lock className="h-4 w-4 shrink-0 text-zinc-500" />
-                  <span>
-                    Jobs and internships require a verified 18+ Adult Learner profile with recruitment opt-in enabled.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('profile')}
-                  className="rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-                >
-                  Open Privacy Settings
-                </button>
-              </div>
-            ) : (recTab === 'jobs' ? jobs : internships).length === 0 ? (
-              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
-                No published {recTab} available right now.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {(recTab === 'jobs' ? jobs : internships).slice(0, 4).map((j) => (
-                  <button
-                    key={j.id}
-                    type="button"
-                    onClick={() => onNavigateTab('jobs')}
-                    className="flex w-full flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 sm:flex-row sm:items-center dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-bold text-zinc-950 dark:text-white">{j.title}</h3>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                          ✓ Verified source
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{j.organizationName}</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
-                          {j.workMode}
-                        </span>
-                        <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
-                          {j.jobType.replace(/_/g, ' ')}
-                        </span>
+                    <div className="min-w-0">
+                      <h3 className="truncate text-[15px] font-bold text-[#1F2328] dark:text-[#F0F6FC]">
+                        {item.title}
+                      </h3>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#656D76] dark:text-[#8B949E]">
+                        <span className="truncate">{item.org}</span>
+                        {item.verified && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            ✓ Verified source
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <span className="inline-flex shrink-0 items-center justify-center rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-zinc-950">
-                      View Role ↗
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )
-          )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 text-[#8B949E]">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab(item.tab)}
+                      aria-label={`Bookmark ${item.title}`}
+                      className="grid h-7 w-7 place-items-center rounded-lg hover:bg-black/5 hover:text-[#1F2328] dark:hover:bg-white/10 dark:hover:text-white"
+                    >
+                      <Bookmark className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShare(item)}
+                      aria-label={`Share ${item.title}`}
+                      className="grid h-7 w-7 place-items-center rounded-lg hover:bg-black/5 hover:text-[#1F2328] dark:hover:bg-white/10 dark:hover:text-white"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                    </button>
+                    {copiedId === item.id && (
+                      <span className="text-[10px] font-semibold text-emerald-500">Copied</span>
+                    )}
+                  </div>
+                </div>
 
-          {recTab === 'assessments' && (
-            assessments.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:text-zinc-400">
-                No published skill assessments available yet.
-              </p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {assessments.slice(0, 4).map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => onNavigateTab('assessments')}
-                    className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left transition hover:border-zinc-400 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:hover:border-zinc-500"
-                  >
-                    <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-700 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300">
-                      {a.examCode}
+                {/* Metadata pills */}
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {item.badges.map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded-full border border-[#D0D7DE] bg-[#F6F8FA] px-2.5 py-0.5 text-[11px] font-medium text-[#1F2328] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#C9D1D9]"
+                    >
+                      {badge}
                     </span>
-                    <h3 className="mt-2 text-sm font-bold text-zinc-950 dark:text-white">{a.title}</h3>
-                    <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Pass target: {a.passingPercentage}%
-                    </p>
-                  </button>
-                ))}
-              </div>
-            )
-          )}
+                  ))}
+                </div>
+
+                {/* Summary */}
+                <p className="mt-3 line-clamp-2 text-xs leading-5 text-[#656D76] dark:text-[#8B949E]">
+                  {item.summary}
+                </p>
+
+                {/* Skill tags (SkillMeet cyan/sky chips) */}
+                {item.tags.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {item.tags.slice(0, 5).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#0284C7] dark:text-[#38BDF8]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Card Footer Actions (SkillMeet "Prepare with Locus" + Sky "Apply ↗") */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#D0D7DE]/70 pt-3 dark:border-[#2D333B]">
+                  <span className="text-[11px] text-[#656D76] dark:text-[#8B949E]">{item.meta}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onAskMentor(item.mentorPrompt)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-1.5 text-xs font-semibold text-[#1F2328] transition hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#F0F6FC]"
+                    >
+                      <Bot className="h-3.5 w-3.5" /> Prepare with AI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab(item.tab)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#2EB4F0] px-3.5 py-1.5 text-xs font-bold text-[#07111A] transition hover:bg-[#49C2F7]"
+                    >
+                      {item.ctaLabel} <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
-      </section>
+      )}
     </div>
   );
 }

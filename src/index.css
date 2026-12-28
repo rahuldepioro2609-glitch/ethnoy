@@ -166,6 +166,147 @@
   }
 }
 
+/* BalaTalent.ai Monochrome White / Black Theme Scope (isolated from rest of Eltnoy) */
+.bt-mono-theme {
+  --color-brand-50: #FAFAFA;
+  --color-brand-100: #F4F4F5;
+  --color-brand-200: #E4E4E7;
+  --color-brand-300: #D4D4D8;
+  --color-brand-400: #A1A1AA;
+  --color-brand-500: #52525B;
+  --color-brand-600: #27272A;
+  --color-brand-700: #18181B;
+  --color-brand-800: #09090B;
+  --color-brand-900: #09090B;
+  --color-brand-950: #09090B;
+  --color-slate-50: #FAFAFA;
+  --color-slate-100: #F4F4F5;
+  --color-slate-200: #E4E4E7;
+  --color-slate-300: #D4D4D8;
+  --color-slate-400: #A1A1AA;
+  --color-slate-500: #71717A;
+  --color-slate-600: #52525B;
+  --color-slate-700: #3F3F46;
+  --color-slate-800: #27272A;
+  --color-slate-900: #18181B;
+  --color-slate-950: #09090B;
+  --color-eltnoy-navy-950: #09090B;
+  --color-eltnoy-navy-900: #18181B;
+  --color-eltnoy-navy-800: #18181B;
+  --color-eltnoy-surface: #FFFFFF;
+  --color-eltnoy-surface-muted: #F7F7F8;
+  --color-eltnoy-surface-subtle: #F4F4F5;
+  --color-eltnoy-border: #E4E4E7;
+  --color-eltnoy-ink: #09090B;
+  --color-eltnoy-ink-muted: #52525B;
+  --color-eltnoy-ink-subtle: #71717A;
+  --color-eltnoy-teal-600: #27272A;
+  --color-eltnoy-teal-700: #18181B;
+  --color-eltnoy-teal-soft: #F4F4F5;
+  --color-eltnoy-info: #18181B;
+  --color-eltnoy-info-soft: #F4F4F5;
+}
+
+.bt-mono-theme.dark .bt-mono-panels {
+  color: #F4F4F5;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-white {
+  background-color: #16181D;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-slate-50,
+.bt-mono-theme.dark .bt-mono-panels .bg-slate-50\/70,
+.bt-mono-theme.dark .bt-mono-panels .bg-slate-100,
+.bt-mono-theme.dark .bt-mono-panels .bg-brand-50,
+.bt-mono-theme.dark .bt-mono-panels .bg-brand-100,
+.bt-mono-theme.dark .bt-mono-panels .bg-eltnoy-surface-muted,
+.bt-mono-theme.dark .bt-mono-panels .bg-eltnoy-surface-subtle {
+  background-color: #1E2028;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .border-slate-100,
+.bt-mono-theme.dark .bt-mono-panels .border-slate-200,
+.bt-mono-theme.dark .bt-mono-panels .border-slate-300,
+.bt-mono-theme.dark .bt-mono-panels .border-brand-100,
+.bt-mono-theme.dark .bt-mono-panels .border-brand-200,
+.bt-mono-theme.dark .bt-mono-panels .border-eltnoy-border {
+  border-color: #2A2D36;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .text-slate-900,
+.bt-mono-theme.dark .bt-mono-panels .text-slate-800,
+.bt-mono-theme.dark .bt-mono-panels .text-eltnoy-navy-800,
+.bt-mono-theme.dark .bt-mono-panels .text-eltnoy-navy-900,
+.bt-mono-theme.dark .bt-mono-panels .text-eltnoy-ink,
+.bt-mono-theme.dark .bt-mono-panels .text-brand-700,
+.bt-mono-theme.dark .bt-mono-panels .text-brand-800,
+.bt-mono-theme.dark .bt-mono-panels .text-brand-900 {
+  color: #FFFFFF;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .text-slate-700,
+.bt-mono-theme.dark .bt-mono-panels .text-slate-600,
+.bt-mono-theme.dark .bt-mono-panels .text-brand-600 {
+  color: #D4D4D8;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .text-slate-500,
+.bt-mono-theme.dark .bt-mono-panels .text-slate-400 {
+  color: #A1A1AA;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-brand-700,
+.bt-mono-theme.dark .bt-mono-panels .bg-brand-600,
+.bt-mono-theme.dark .bt-mono-panels .bg-eltnoy-navy-800,
+.bt-mono-theme.dark .bt-mono-panels .bg-eltnoy-navy-900,
+.bt-mono-theme.dark .bt-mono-panels .bg-slate-900 {
+  background-color: #FFFFFF;
+  color: #09090B;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-brand-700:hover,
+.bt-mono-theme.dark .bt-mono-panels .bg-brand-600:hover,
+.bt-mono-theme.dark .bt-mono-panels .bg-eltnoy-navy-800:hover,
+.bt-mono-theme.dark .bt-mono-panels .bg-eltnoy-navy-900:hover {
+  background-color: #E4E4E7;
+  color: #09090B;
+}
+
+.bt-mono-theme.dark .bt-mono-panels input,
+.bt-mono-theme.dark .bt-mono-panels select,
+.bt-mono-theme.dark .bt-mono-panels textarea {
+  background-color: #0D0E12;
+  border-color: #2A2D36;
+  color: #FFFFFF;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .hover\:bg-slate-50:hover,
+.bt-mono-theme.dark .bt-mono-panels .hover\:bg-slate-100:hover,
+.bt-mono-theme.dark .bt-mono-panels .hover\:bg-brand-50:hover {
+  background-color: #262933;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-amber-50,
+.bt-mono-theme.dark .bt-mono-panels .bg-amber-50\/70 {
+  background-color: rgba(120, 53, 15, 0.28);
+  border-color: rgba(180, 83, 9, 0.45);
+  color: #FDE68A;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.3);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #A7F3D0;
+}
+
+.bt-mono-theme.dark .bt-mono-panels .bg-red-50,
+.bt-mono-theme.dark .bt-mono-panels .bg-rose-50 {
+  background-color: rgba(127, 29, 29, 0.3);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #FECACA;
+}
+
 @keyframes portal-news-marquee {
   from {
     transform: translateX(0);

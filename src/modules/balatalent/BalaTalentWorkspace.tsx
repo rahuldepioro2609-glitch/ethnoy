@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Trophy,
   X,
 } from 'lucide-react';
 import type { PortalRole } from '../../components/RolePortal';
@@ -73,7 +74,7 @@ import {
   type ProfileVisibility,
 } from './api';
 import { BalaTalentAuthGate } from './BalaTalentAuthGate';
-import { BalaTalentDashboardHome } from './BalaTalentDashboardHome';
+import { BalaTalentDashboardHome, computeCodingStreak } from './BalaTalentDashboardHome';
 import { BalaTalentRightSidebar } from './BalaTalentRightSidebar';
 import { CareerMentorPanel } from './CareerMentorPanel';
 import { CareerOnboardingModal } from './CareerOnboardingModal';
@@ -162,32 +163,19 @@ const NAV_ITEMS: Array<{
   panelId: string;
   adultBadge?: boolean;
 }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, tabId: "bt-tab-dashboard", panelId: "bt-panel-dashboard" },
-  { id: 'learning', label: 'Learning Paths', icon: BookOpen, tabId: "bt-tab-learning", panelId: "bt-panel-learning" },
-  { id: 'coding', label: 'Coding Practice', icon: Code2, tabId: "bt-tab-coding", panelId: "bt-panel-coding" },
-  { id: 'assessments', label: 'Skill Assessments', icon: ClipboardCheck, tabId: "bt-tab-assessments", panelId: "bt-panel-assessments" },
-  { id: 'mentor', label: 'AI Career Mentor', icon: Bot, tabId: "bt-tab-mentor", panelId: "bt-panel-mentor" },
-  { id: 'jobs', label: 'Jobs & Placements', icon: Briefcase, tabId: "bt-tab-jobs", panelId: "bt-panel-jobs", adultBadge: true },
-  { id: 'resume', label: 'Resume & Portfolio', icon: FileText, tabId: "bt-tab-resume", panelId: "bt-panel-resume" },
-  { id: 'drives', label: 'Recruitment Drives', icon: CalendarClock, tabId: "bt-tab-drives", panelId: "bt-panel-drives", adultBadge: true },
-  { id: 'interviews', label: 'Interview Practice', icon: Mic, tabId: "bt-tab-interviews", panelId: "bt-panel-interviews" },
+  { id: 'dashboard', label: 'Find Jobs & Feed', icon: LayoutDashboard, tabId: "bt-tab-dashboard", panelId: "bt-panel-dashboard" },
+  { id: 'learning', label: 'Paths', icon: BookOpen, tabId: "bt-tab-learning", panelId: "bt-panel-learning" },
+  { id: 'coding', label: 'Code', icon: Code2, tabId: "bt-tab-coding", panelId: "bt-panel-coding" },
+  { id: 'assessments', label: 'Tests', icon: ClipboardCheck, tabId: "bt-tab-assessments", panelId: "bt-panel-assessments" },
+  { id: 'mentor', label: 'AI Mentor', icon: Bot, tabId: "bt-tab-mentor", panelId: "bt-panel-mentor" },
+  { id: 'jobs', label: 'Jobs', icon: Briefcase, tabId: "bt-tab-jobs", panelId: "bt-panel-jobs", adultBadge: true },
+  { id: 'resume', label: 'Resume', icon: FileText, tabId: "bt-tab-resume", panelId: "bt-panel-resume" },
+  { id: 'drives', label: 'Drives', icon: CalendarClock, tabId: "bt-tab-drives", panelId: "bt-panel-drives", adultBadge: true },
+  { id: 'interviews', label: 'Interviews', icon: Mic, tabId: "bt-tab-interviews", panelId: "bt-panel-interviews" },
   { id: 'certificates', label: 'Certificates', icon: Award, tabId: "bt-tab-certificates", panelId: "bt-panel-certificates" },
-  { id: 'analytics', label: 'My Progress', icon: BarChart3, tabId: "bt-tab-analytics", panelId: "bt-panel-analytics" },
-  { id: 'profile', label: 'Profile & Settings', icon: Settings, tabId: "bt-tab-profile", panelId: "bt-panel-profile" },
-  { id: 'help', label: 'Help & Support', icon: HelpCircle, tabId: "bt-tab-help", panelId: "bt-panel-help" },
-];
-
-const QUICK_PILL_TABS: Array<{
-  id: WorkspaceTab;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'jobs', label: 'Jobs', icon: Briefcase },
-  { id: 'learning', label: 'Paths', icon: BookOpen },
-  { id: 'coding', label: 'Code', icon: Code2 },
-  { id: 'mentor', label: 'AI Mentor', icon: Bot },
-  { id: 'drives', label: 'Drives', icon: CalendarClock },
+  { id: 'analytics', label: 'Progress', icon: BarChart3, tabId: "bt-tab-analytics", panelId: "bt-panel-analytics" },
+  { id: 'profile', label: 'Profile', icon: Settings, tabId: "bt-tab-profile", panelId: "bt-panel-profile" },
+  { id: 'help', label: 'Help', icon: HelpCircle, tabId: "bt-tab-help", panelId: "bt-panel-help" },
 ];
 
 export function BalaTalentWorkspace({
@@ -197,12 +185,13 @@ export function BalaTalentWorkspace({
 }: BalaTalentWorkspaceProps) {
   const isCandidate = loggedInUser?.role === 'candidate';
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [filterSort, setFilterSort] = useState<'recommended' | 'newest' | 'oldest'>('recommended');
+  const [filterTrack, setFilterTrack] = useState('all');
+  const [filterWorkMode, setFilterWorkMode] = useState('all');
   const [mentorPrefillPrompt, setMentorPrefillPrompt] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -379,46 +368,49 @@ export function BalaTalentWorkspace({
     setMobileMenuOpen(false);
   }, []);
 
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    const results: Array<{ id: string; title: string; type: string; tab: WorkspaceTab }> = [];
+  const availableTracks = useMemo(() => {
+    const set = new Set<string>();
     for (const p of paths) {
-      if (p.title.toLowerCase().includes(q) || p.track.toLowerCase().includes(q)) {
-        results.push({ id: `p-${p.id}`, title: p.title, type: 'Course', tab: 'learning' });
-      }
+      set.add(p.track.replace(/_/g, ' '));
+    }
+    for (const a of assessments) {
+      if (a.skillName) set.add(a.skillName);
     }
     for (const c of challenges) {
-      if (c.title.toLowerCase().includes(q) || c.difficulty.toLowerCase().includes(q)) {
-        results.push({ id: `c-${c.id}`, title: c.title, type: 'Coding', tab: 'coding' });
+      for (const l of c.allowedLanguages) set.add(l);
+    }
+    return Array.from(set).slice(0, 8);
+  }, [paths, assessments, challenges]);
+
+  const trendingSkills = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of challenges) {
+      for (const lang of c.allowedLanguages) {
+        counts.set(lang, (counts.get(lang) ?? 0) + 1);
       }
     }
     for (const a of assessments) {
-      if (a.title.toLowerCase().includes(q) || (a.skillName || '').toLowerCase().includes(q)) {
-        results.push({ id: `a-${a.id}`, title: a.title, type: 'Assessment', tab: 'assessments' });
-      }
+      if (a.skillName) counts.set(a.skillName, (counts.get(a.skillName) ?? 0) + 1);
     }
-    if (capabilities?.recruitmentActive) {
-      for (const j of jobs) {
-        if (j.title.toLowerCase().includes(q) || j.organizationName.toLowerCase().includes(q)) {
-          results.push({ id: `j-${j.id}`, title: `${j.title} — ${j.organizationName}`, type: 'Job', tab: 'jobs' });
-        }
-      }
+    for (const p of paths) {
+      const label = p.track.replace(/_/g, ' ');
+      counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    return results.slice(0, 8);
-  }, [searchQuery, paths, challenges, assessments, jobs, capabilities?.recruitmentActive]);
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name)
+      .slice(0, 12);
+  }, [challenges, assessments, paths]);
 
   const liveStats = useMemo(() => {
-    const solvedIds = new Set(
-      submissions.filter((s) => s.status === 'passed').map((s) => s.challengeId),
-    );
-    const verifiedSkillsCount = verifications.filter((v) => v.status === 'verified').length;
+    const streak = computeCodingStreak(submissions);
     return {
-      enrolledCount: enrollments.length,
-      solvedCount: solvedIds.size,
-      verifiedSkillsCount,
+      pathsLive: paths.length,
+      problemsLive: challenges.length,
+      currentStreak: streak.currentStreak,
+      maxStreak: streak.longestStreak,
     };
-  }, [enrollments.length, submissions, verifications]);
+  }, [paths.length, challenges.length, submissions]);
 
   const isSelectedAdult = ageBand === 'adult_18_plus';
   const requiresGuardianFields = consentType === 'guardian_learning' || consentType === 'guardian_internship';
@@ -504,7 +496,7 @@ export function BalaTalentWorkspace({
 
   if (authLoading) {
     return (
-      <main className="grid min-h-screen place-items-center bg-[#0D0E12] p-8 text-zinc-300" role="status">
+      <main className="grid min-h-screen place-items-center bg-[#0E1217] p-8 text-[#C9D1D9]" role="status">
         <p className="text-sm font-semibold">Checking your BalaTalent.ai session…</p>
       </main>
     );
@@ -520,95 +512,64 @@ export function BalaTalentWorkspace({
     );
   }
 
+  const pillNavItems = NAV_ITEMS.slice(0, 7);
+
   return (
-    <div className={darkMode ? 'dark' : ''}>
-      <div className="min-h-screen bg-[#F7F7F8] text-zinc-950 transition-colors dark:bg-[#0D0E12] dark:text-zinc-100">
-        {/* GLOBAL HEADER (SkillMeet minimalist white/black bar) */}
-        <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-xs dark:border-[#2A2D36] dark:bg-[#111318]/95">
-          <div className="flex h-16 items-center justify-between gap-3 px-3 sm:px-5">
-            <div className="flex items-center gap-2.5">
+    <div className={darkMode ? 'bt-mono-theme dark' : 'bt-mono-theme'}>
+      <div className="min-h-screen bg-[#F6F8FA] text-[#1F2328] transition-colors dark:bg-[#0E1217] dark:text-[#F0F6FC]">
+        {/* TOP HEADER BAR (Exact SkillMeet layout) */}
+        <header className="sticky top-0 z-30 border-b border-[#D0D7DE] bg-white dark:border-[#2D333B] dark:bg-[#161B22]">
+          <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-5">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((v) => !v)}
                 aria-label="Toggle navigation menu"
-                className="grid h-9 w-9 place-items-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 lg:hidden dark:border-[#2A2D36] dark:text-zinc-300 dark:hover:bg-[#1E2028]"
+                className="grid h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 lg:hidden dark:text-[#C9D1D9] dark:hover:bg-white/10"
               >
                 {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
               <button
                 type="button"
                 onClick={() => navigateTab('dashboard')}
-                className="flex items-center gap-2.5 text-left"
+                className="flex items-center gap-1.5 text-left"
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-zinc-950 text-white dark:bg-white dark:text-zinc-950">
-                  <Sparkles className="h-4 w-4" />
+                <span className="text-base font-black tracking-tight text-[#1F2328] dark:text-white">
+                  balatalent
+                  <span className="text-[#0284C7] dark:text-[#38BDF8]">.ai</span>
                 </span>
-                <div className="leading-tight">
-                  <p className="text-sm font-black tracking-tight text-zinc-950 dark:text-white">
-                    BalaTalent.ai
-                  </p>
-                  <p className="hidden text-[10px] font-medium text-zinc-500 sm:block dark:text-zinc-400">
-                    A Product by Eltnoy Technology
-                  </p>
-                </div>
               </button>
             </div>
 
-            <div className="relative hidden max-w-lg flex-1 md:block">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+            <div className="relative hidden max-w-xl flex-1 md:block">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#656D76] dark:text-[#8B949E]" />
               <input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onFocus={() => setSearchFocused(true)}
-                onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-                placeholder="Search skills, coding problems, jobs, courses…"
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                }}
+                placeholder="Search paths, coding problems, jobs, assessments…"
                 aria-label="Global workspace search"
-                className="w-full rounded-full border border-zinc-200 bg-zinc-100 py-2 pl-10 pr-4 text-xs text-zinc-950 placeholder:text-zinc-500 focus:border-zinc-500 focus:bg-white focus:outline-none dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white dark:placeholder:text-zinc-400 dark:focus:border-zinc-500 dark:focus:bg-[#16181D]"
+                className="w-full rounded-full border border-[#D0D7DE] bg-[#F6F8FA] py-1.5 pl-10 pr-4 text-xs text-[#1F2328] placeholder:text-[#656D76] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#21262D] dark:text-[#F0F6FC] dark:placeholder:text-[#8B949E]"
               />
-              {searchFocused && searchQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 top-11 z-40 rounded-xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-[#2A2D36] dark:bg-[#16181D]">
-                  {searchResults.length === 0 ? (
-                    <p className="px-3 py-2 text-xs text-zinc-500 dark:text-zinc-400">
-                      No matching courses, problems, or assessments found.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {searchResults.map((res) => (
-                        <li key={res.id}>
-                          <button
-                            type="button"
-                            onMouseDown={() => {
-                              navigateTab(res.tab);
-                              setSearchQuery('');
-                            }}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs hover:bg-zinc-100 dark:hover:bg-[#1E2028]"
-                          >
-                            <span className="truncate font-semibold text-zinc-950 dark:text-white">{res.title}</span>
-                            <span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-300">
-                              {res.type}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              {/* Pill Theme Switch (Light White / Dark Black) */}
+            <div className="flex items-center gap-2.5">
+              {/* Sky-blue Pill Moon/Sun Toggle Switch (SkillMeet style) */}
               <button
                 type="button"
                 role="switch"
                 aria-checked={darkMode}
                 onClick={() => setDarkMode((d) => !d)}
-                aria-label={darkMode ? 'Switch to white light theme' : 'Switch to black dark theme'}
-                className="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-zinc-300 bg-zinc-200 p-0.5 transition dark:border-[#2A2D36] dark:bg-zinc-800"
+                aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full p-0.5 transition ${
+                  darkMode ? 'bg-[#2EB4F0]' : 'bg-[#D0D7DE]'
+                }`}
               >
                 <span
-                  className={`grid h-6.5 w-6.5 place-items-center rounded-full bg-white text-zinc-900 shadow-xs transition-transform dark:bg-zinc-950 dark:text-white ${
+                  className={`grid h-6 w-6 place-items-center rounded-full bg-white text-[#1F2328] shadow-xs transition-transform ${
                     darkMode ? 'translate-x-6' : 'translate-x-0'
                   }`}
                 >
@@ -616,79 +577,154 @@ export function BalaTalentWorkspace({
                 </span>
               </button>
 
-              <NotificationsBell scope="learner" onNavigateTab={navigateTab} />
+              <div className="bt-mono-panels">
+                <NotificationsBell scope="learner" onNavigateTab={navigateTab} />
+              </div>
+            </div>
+          </div>
 
+          {/* SECONDARY FLOATING PILL NAV BAR (Exact SkillMeet center pill capsule) */}
+          <div className="border-t border-[#D0D7DE]/70 bg-[#F6F8FA] px-3 py-2 dark:border-[#2D333B]/70 dark:bg-[#0E1217] sm:px-5">
+            <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setRightSidebarOpen((v) => !v)}
-                aria-label="Toggle right sidebar"
-                title={rightSidebarOpen ? 'Hide side widgets' : 'Show side widgets'}
-                className="hidden h-9 w-9 place-items-center rounded-full border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 xl:grid dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-300 dark:hover:bg-[#1E2028]"
+                onClick={() => setSidebarOpen((v) => !v)}
+                aria-label="Toggle filter sidebar"
+                title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#D0D7DE] bg-white text-[#656D76] hover:text-[#1F2328] lg:grid dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#8B949E] dark:hover:text-white"
               >
-                {rightSidebarOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+                {sidebarOpen ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
 
-              <div className="relative">
+              <nav
+                role="tablist"
+                aria-label="BalaTalent workspace sections"
+                className="mx-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[#D0D7DE] bg-white p-1 dark:border-[#2D333B] dark:bg-[#161B22]"
+              >
+                {pillNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id || (item.id === 'resume' && activeTab === 'portfolio');
+                  return (
+                    <button
+                      key={item.id}
+                      id={item.tabId}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls={item.panelId}
+                      onClick={() => navigateTab(item.id)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'border border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                          : 'border border-transparent text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/5 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+                {/* Remaining hidden tab stubs so every panel has a matching tab ARIA id */}
+                {NAV_ITEMS.slice(7).map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      id={item.tabId}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls={item.panelId}
+                      onClick={() => navigateTab(item.id)}
+                      className={`hidden shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition xl:inline-flex ${
+                        active
+                          ? 'border border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                          : 'border border-transparent text-[#656D76] hover:text-[#1F2328] dark:text-[#8B949E] dark:hover:text-white'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setProfileMenuOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-1 pr-2.5 text-left transition hover:bg-zinc-100 dark:border-[#2A2D36] dark:bg-[#16181D] dark:hover:bg-[#1E2028]"
+                  onClick={() => navigateTab('analytics')}
+                  aria-label="My Progress"
+                  title="My Progress"
+                  className="hidden h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] sm:grid dark:text-[#C9D1D9] dark:hover:bg-white/10"
                 >
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-zinc-950 text-[11px] font-black text-white dark:bg-white dark:text-zinc-950">
-                    {getInitials(loggedInUser.name)}
-                  </span>
-                  <div className="hidden leading-tight sm:block">
-                    <p className="max-w-[110px] truncate text-xs font-bold text-zinc-950 dark:text-white">
-                      {loggedInUser.name}
-                    </p>
-                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400">Learner</p>
-                  </div>
-                  <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+                  <BarChart3 className="h-4 w-4" />
                 </button>
-                {profileMenuOpen && (
-                  <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl dark:border-[#2A2D36] dark:bg-[#16181D]">
-                    <div className="border-b border-zinc-200 px-3 py-2 dark:border-[#2A2D36]">
-                      <p className="truncate text-xs font-bold text-zinc-950 dark:text-white">{loggedInUser.name}</p>
-                      <p className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">{loggedInUser.id}</p>
+                <button
+                  type="button"
+                  onClick={() => navigateTab('certificates')}
+                  aria-label="Badges and Certificates"
+                  title="Certificates"
+                  className="hidden h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] sm:grid dark:text-[#C9D1D9] dark:hover:bg-white/10"
+                >
+                  <Trophy className="h-4 w-4" />
+                </button>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setProfileMenuOpen((v) => !v)}
+                    aria-label="Account menu"
+                    className="flex items-center gap-1.5 rounded-full border border-[#D0D7DE] bg-white p-0.5 pr-2 transition hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#161B22]"
+                  >
+                    <span className="grid h-7 w-7 place-items-center rounded-full bg-[#2EB4F0] text-[11px] font-black text-[#07111A]">
+                      {getInitials(loggedInUser.name)}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-[#8B949E]" />
+                  </button>
+                  {profileMenuOpen && (
+                    <div className="absolute right-0 top-10 z-40 w-56 rounded-xl border border-[#D0D7DE] bg-white p-1.5 shadow-xl dark:border-[#2D333B] dark:bg-[#161B22]">
+                      <div className="border-b border-[#D0D7DE] px-3 py-2 dark:border-[#2D333B]">
+                        <p className="truncate text-xs font-bold text-[#1F2328] dark:text-white">{loggedInUser.name}</p>
+                        <p className="truncate text-[10px] text-[#656D76] dark:text-[#8B949E]">{loggedInUser.id}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigateTab('profile')}
+                        className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      >
+                        <Settings className="h-3.5 w-3.5" /> My Profile
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTab('help')}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" /> Help &amp; Support
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onHome}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      >
+                        <Home className="h-3.5 w-3.5" /> Portal Home
+                      </button>
+                      <div className="my-1 border-t border-[#D0D7DE] dark:border-[#2D333B]" />
+                      <button
+                        type="button"
+                        onClick={() => void handleSignOut()}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                      >
+                        <LogOut className="h-3.5 w-3.5" /> Sign Out
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => navigateTab('profile')}
-                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#1E2028]"
-                    >
-                      <Settings className="h-3.5 w-3.5" /> Profile &amp; Settings
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTab('help')}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#1E2028]"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" /> Help &amp; Support
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onHome}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#1E2028]"
-                    >
-                      <Home className="h-3.5 w-3.5" /> Portal Home
-                    </button>
-                    <div className="my-1 border-t border-zinc-200 dark:border-[#2A2D36]" />
-                    <button
-                      type="button"
-                      onClick={() => void handleSignOut()}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      <LogOut className="h-3.5 w-3.5" /> Sign Out
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </header>
 
         {/* 3-COLUMN WORKSPACE SHELL */}
-        <div className="flex min-h-[calc(100vh-4rem)]">
+        <div className="flex min-h-[calc(100vh-7rem)]">
           {mobileMenuOpen && (
             <div
               className="fixed inset-0 z-30 bg-black/50 lg:hidden"
@@ -697,126 +733,190 @@ export function BalaTalentWorkspace({
             />
           )}
 
-          {/* LEFT COLLAPSIBLE SIDEBAR */}
-          <aside
-            aria-label="BalaTalent navigation sidebar"
-            className={`fixed bottom-0 left-0 top-16 z-40 flex flex-col border-r border-zinc-200 bg-white transition-all lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] dark:border-[#2A2D36] dark:bg-[#111318] ${
-              mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-            } ${sidebarCollapsed ? 'lg:w-[72px]' : 'w-60'}`}
-          >
-            <nav
-              role="tablist"
-              aria-orientation="vertical"
-              aria-label="BalaTalent workspace sections"
-              className="flex-1 space-y-1 overflow-y-auto p-3"
+          {/* LEFT FILTER RAIL (Exact SkillMeet left sidebar) */}
+          {(sidebarOpen || mobileMenuOpen) && (
+            <aside
+              aria-label="BalaTalent filter sidebar"
+              className={`fixed bottom-0 left-0 top-14 z-40 w-64 shrink-0 overflow-y-auto border-r border-[#D0D7DE] bg-white p-4 lg:sticky lg:top-[7.2rem] lg:h-[calc(100vh-7.2rem)] dark:border-[#2D333B] dark:bg-[#11151B] ${
+                mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+              }`}
             >
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id || (item.id === 'resume' && activeTab === 'portfolio');
-                const locked = item.adultBadge && !capabilities?.recruitmentActive;
-                return (
-                  <button
-                    key={item.id}
-                    id={item.tabId}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-controls={item.panelId}
-                    title={sidebarCollapsed ? item.label : undefined}
-                    onClick={() => navigateTab(item.id)}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#1E2028] dark:hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {!sidebarCollapsed && (
-                      <>
-                        <span className="flex-1 truncate text-left">{item.label}</span>
-                        {locked && (
-                          <Lock
-                            className={`h-3 w-3 shrink-0 ${active ? 'text-zinc-400 dark:text-zinc-600' : 'text-zinc-400 dark:text-zinc-500'}`}
-                            aria-label="18+ opt-in required"
-                          />
-                        )}
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="space-y-2 border-t border-zinc-200 p-3 dark:border-[#2A2D36]">
-              {!sidebarCollapsed && (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-center dark:border-[#2A2D36] dark:bg-[#16181D]">
-                  <ShieldCheck className="mx-auto h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <p className="mt-1.5 text-[11px] font-bold text-zinc-950 dark:text-white">
-                    {capabilities?.recruitmentActive ? '18+ Opt-In Active' : 'Youth-Safe Mode'}
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
-                    Privacy enforced server-side
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => navigateTab('profile')}
-                    className="mt-2 w-full rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-                  >
-                    Manage Privacy
-                  </button>
+              <div className="space-y-5">
+                {/* SEARCH */}
+                <div>
+                  <label htmlFor="bt-left-search" className="block text-[10px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                    Search
+                  </label>
+                  <input
+                    id="bt-left-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                    }}
+                    placeholder="Title, skill, track…"
+                    className="mt-2 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs text-[#1F2328] placeholder:text-[#656D76] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#F0F6FC] dark:placeholder:text-[#8B949E]"
+                  />
                 </div>
-              )}
 
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed((c) => !c)}
-                className="hidden w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 py-1.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-100 lg:flex dark:border-[#2A2D36] dark:text-zinc-400 dark:hover:bg-[#1E2028]"
-              >
-                {sidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <><ChevronLeft className="h-3.5 w-3.5" /> Collapse</>}
-              </button>
-            </div>
-          </aside>
+                {/* SORT BY */}
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                    Sort By
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['newest', 'Newest'],
+                        ['oldest', 'Oldest'],
+                        ['recommended', 'Recommended'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setFilterSort(id);
+                          if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                        }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          filterSort === id
+                            ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                            : 'border-[#D0D7DE] bg-transparent text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          {/* CENTER MAIN CONTENT AREA */}
-          <main className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
-            {/* FLOATING PILL BAR (SkillMeet center nav style) */}
-            <div className="mb-4 flex items-center justify-center">
-              <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-zinc-200 bg-white p-1 shadow-xs dark:border-[#2A2D36] dark:bg-[#16181D]">
-                {QUICK_PILL_TABS.map((pill) => {
-                  const Icon = pill.icon;
-                  const active = activeTab === pill.id;
-                  return (
+                {/* DOMAIN / TRACK */}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                      Domain &amp; Skills
+                    </p>
+                    {filterTrack !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setFilterTrack('all')}
+                        className="text-[10px] font-semibold text-[#0284C7] dark:text-[#38BDF8]"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                     <button
-                      key={pill.id}
                       type="button"
-                      onClick={() => navigateTab(pill.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                          : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#1E2028] dark:hover:text-white'
+                      onClick={() => {
+                        setFilterTrack('all');
+                        if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                      }}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        filterTrack === 'all'
+                          ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                          : 'border-[#D0D7DE] text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{pill.label}</span>
+                      All
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                    {availableTracks.map((track) => (
+                      <button
+                        key={track}
+                        type="button"
+                        onClick={() => {
+                          setFilterTrack(track);
+                          if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                        }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          filterTrack === track
+                            ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                            : 'border-[#D0D7DE] text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
+                        }`}
+                      >
+                        {track}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
+                {/* WORK MODE */}
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                    Work Mode
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {['all', 'remote', 'hybrid', 'onsite'].map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          setFilterWorkMode(mode);
+                          if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                        }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize transition ${
+                          filterWorkMode === mode
+                            ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                            : 'border-[#D0D7DE] text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
+                        }`}
+                      >
+                        {mode === 'all' ? 'All' : mode === 'onsite' ? 'On-site' : mode}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Quick workspace links */}
+                <div className="border-t border-[#D0D7DE] pt-4 dark:border-[#2D333B]">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+                    Workspace
+                  </p>
+                  <div className="mt-2 space-y-1">
+                    {NAV_ITEMS.slice(7).map((item) => {
+                      const Icon = item.icon;
+                      const active = activeTab === item.id;
+                      const locked = item.adultBadge && !capabilities?.recruitmentActive;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => navigateTab(item.id)}
+                          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                            active
+                              ? 'bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                              : 'text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/5 dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          <span className="flex-1 text-left">{item.label}</span>
+                          {locked && <Lock className="h-3 w-3 text-[#8B949E]" aria-label="18+ opt-in required" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </aside>
+          )}
+
+          {/* CENTER MAIN FEED */}
+          <main className="min-w-0 flex-1 p-4 sm:p-5">
             {loadError && (
               <div
                 role="alert"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-sm text-red-900 dark:text-red-200"
               >
                 <div className="flex items-center gap-2">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
                   <span>{loadError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => void loadWorkspace()}
-                  className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800"
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
                 >
                   Retry
                 </button>
@@ -828,15 +928,15 @@ export function BalaTalentWorkspace({
                 <button
                   type="button"
                   onClick={() => navigateTab('dashboard')}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline dark:text-[#38BDF8]"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" /> Back to Dashboard
+                  <ChevronLeft className="h-3.5 w-3.5" /> Back to Feed
                 </button>
                 <button
                   type="button"
                   onClick={() => void loadWorkspace()}
                   disabled={loading}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 disabled:opacity-50 dark:border-[#2A2D36] dark:bg-[#16181D] dark:text-zinc-200 dark:hover:bg-[#1E2028]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D0D7DE] bg-white px-3 py-1.5 text-xs font-semibold text-[#1F2328] hover:border-[#38BDF8] disabled:opacity-50 dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#F0F6FC]"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
                 </button>
@@ -860,28 +960,33 @@ export function BalaTalentWorkspace({
                   jobs={jobs}
                   drives={drives}
                   loading={loading}
+                  filterQuery={searchQuery}
+                  filterSort={filterSort}
+                  filterTrack={filterTrack}
+                  filterWorkMode={filterWorkMode}
+                  onAskMentor={handleAskMentor}
                   onNavigateTab={navigateTab}
                 />
               </div>
             )}
 
             {activeTab === 'learning' && (
-              <div id="bt-panel-learning" role="tabpanel" aria-labelledby="bt-tab-learning">
+              <div id="bt-panel-learning" role="tabpanel" aria-labelledby="bt-tab-learning" className="bt-mono-panels">
                 <LearningPathsPanel />
               </div>
             )}
             {activeTab === 'coding' && (
-              <div id="bt-panel-coding" role="tabpanel" aria-labelledby="bt-tab-coding">
+              <div id="bt-panel-coding" role="tabpanel" aria-labelledby="bt-tab-coding" className="bt-mono-panels">
                 <CodingPracticePanel />
               </div>
             )}
             {activeTab === 'assessments' && (
-              <div id="bt-panel-assessments" role="tabpanel" aria-labelledby="bt-tab-assessments">
+              <div id="bt-panel-assessments" role="tabpanel" aria-labelledby="bt-tab-assessments" className="bt-mono-panels">
                 <SkillAssessmentsPanel />
               </div>
             )}
             {activeTab === 'mentor' && (
-              <div id="bt-panel-mentor" role="tabpanel" aria-labelledby="bt-tab-mentor">
+              <div id="bt-panel-mentor" role="tabpanel" aria-labelledby="bt-tab-mentor" className="bt-mono-panels">
                 <CareerMentorPanel
                   ageBand={profile?.ageBand ?? 'unknown'}
                   initialPrompt={mentorPrefillPrompt}
@@ -890,7 +995,7 @@ export function BalaTalentWorkspace({
               </div>
             )}
             {activeTab === 'jobs' && (
-              <div id="bt-panel-jobs" role="tabpanel" aria-labelledby="bt-tab-jobs">
+              <div id="bt-panel-jobs" role="tabpanel" aria-labelledby="bt-tab-jobs" className="bt-mono-panels">
                 <JobBoardPanel
                   capabilities={capabilities}
                   onOpenProfileSettings={() => navigateTab('profile')}
@@ -898,20 +1003,20 @@ export function BalaTalentWorkspace({
               </div>
             )}
             {activeTab === 'drives' && (
-              <div id="bt-panel-drives" role="tabpanel" aria-labelledby="bt-tab-drives">
+              <div id="bt-panel-drives" role="tabpanel" aria-labelledby="bt-tab-drives" className="bt-mono-panels">
                 {!capabilities?.recruitmentActive ? (
-                  <section className="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-[#2A2D36] dark:bg-[#16181D]">
+                  <section className="rounded-2xl border border-[#D0D7DE] bg-white p-6 dark:border-[#2D333B] dark:bg-[#161B22]">
                     <div className="flex items-start gap-3">
-                      <Lock className="mt-0.5 h-5 w-5 text-zinc-500" />
+                      <Lock className="mt-0.5 h-5 w-5 text-[#8B949E]" />
                       <div>
-                        <h2 className="text-base font-black text-zinc-950 dark:text-white">Recruitment Drives (18+ Only)</h2>
-                        <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
+                        <h2 className="text-base font-black text-[#1F2328] dark:text-white">Recruitment Drives (18+ Only)</h2>
+                        <p className="mt-1 text-xs leading-5 text-[#656D76] dark:text-[#8B949E]">
                           Placement drives and interview slot booking require a verified 18+ Adult Learner profile with recruitment opt-in enabled.
                         </p>
                         <button
                           type="button"
                           onClick={() => navigateTab('profile')}
-                          className="mt-3 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                          className="mt-3 rounded-lg bg-[#2EB4F0] px-4 py-2 text-xs font-bold text-[#07111A] hover:bg-[#49C2F7]"
                         >
                           Configure Age &amp; Consent
                         </button>
@@ -924,12 +1029,12 @@ export function BalaTalentWorkspace({
               </div>
             )}
             {activeTab === 'resume' && (
-              <div id="bt-panel-resume" role="tabpanel" aria-labelledby="bt-tab-resume">
+              <div id="bt-panel-resume" role="tabpanel" aria-labelledby="bt-tab-resume" className="bt-mono-panels">
                 <ResumeInterviewPanel />
               </div>
             )}
             {activeTab === 'portfolio' && (
-              <div id="bt-panel-resume" role="tabpanel" aria-labelledby="bt-tab-resume">
+              <div id="bt-panel-resume" role="tabpanel" aria-labelledby="bt-tab-resume" className="bt-mono-panels">
                 <PortfolioPanel
                   profile={profile}
                   capabilities={capabilities}
@@ -938,12 +1043,12 @@ export function BalaTalentWorkspace({
               </div>
             )}
             {activeTab === 'interviews' && (
-              <div id="bt-panel-interviews" role="tabpanel" aria-labelledby="bt-tab-interviews">
+              <div id="bt-panel-interviews" role="tabpanel" aria-labelledby="bt-tab-interviews" className="bt-mono-panels">
                 <ResumeInterviewPanel />
               </div>
             )}
             {activeTab === 'certificates' && (
-              <div id="bt-panel-certificates" role="tabpanel" aria-labelledby="bt-tab-certificates">
+              <div id="bt-panel-certificates" role="tabpanel" aria-labelledby="bt-tab-certificates" className="bt-mono-panels">
                 <PortfolioPanel
                   profile={profile}
                   capabilities={capabilities}
@@ -952,7 +1057,7 @@ export function BalaTalentWorkspace({
               </div>
             )}
             {activeTab === 'analytics' && (
-              <div id="bt-panel-analytics" role="tabpanel" aria-labelledby="bt-tab-analytics">
+              <div id="bt-panel-analytics" role="tabpanel" aria-labelledby="bt-tab-analytics" className="bt-mono-panels">
                 <LearnerAnalyticsPanel onOpenProfileSettings={() => navigateTab('profile')} />
               </div>
             )}
@@ -962,25 +1067,25 @@ export function BalaTalentWorkspace({
                 id="bt-panel-help"
                 role="tabpanel"
                 aria-labelledby="bt-tab-help"
-                className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-[#2A2D36] dark:bg-[#16181D]"
+                className="space-y-4 rounded-2xl border border-[#D0D7DE] bg-white p-6 dark:border-[#2D333B] dark:bg-[#161B22]"
               >
-                <div className="flex items-center gap-2.5 border-b border-zinc-200 pb-4 dark:border-[#2A2D36]">
-                  <HelpCircle className="h-5 w-5 text-zinc-900 dark:text-white" />
+                <div className="flex items-center gap-2.5 border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
+                  <HelpCircle className="h-5 w-5 text-[#38BDF8]" />
                   <div>
-                    <h2 className="text-base font-black text-zinc-950 dark:text-white">Help &amp; Support</h2>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">BalaTalent.ai — A Product by Eltnoy Technology</p>
+                    <h2 className="text-base font-black text-[#1F2328] dark:text-white">Help &amp; Support</h2>
+                    <p className="text-xs text-[#656D76] dark:text-[#8B949E]">BalaTalent.ai — A Product by Eltnoy Technology</p>
                   </div>
                 </div>
                 <div className="grid gap-4 text-xs sm:grid-cols-2">
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
-                    <h3 className="font-bold text-zinc-950 dark:text-white">Youth-Safety &amp; Privacy</h3>
-                    <p className="mt-1.5 leading-5 text-zinc-600 dark:text-zinc-400">
+                  <div className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-4 dark:border-[#2D333B] dark:bg-[#1C2128]">
+                    <h3 className="font-bold text-[#1F2328] dark:text-white">Youth-Safety &amp; Privacy</h3>
+                    <p className="mt-1.5 leading-5 text-[#656D76] dark:text-[#8B949E]">
                       Learners under 18 or with unverified age stay in Private Learning Mode automatically. Learning paths, coding practice, assessments, and the AI study coach remain unlocked.
                     </p>
                   </div>
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
-                    <h3 className="font-bold text-zinc-950 dark:text-white">Need Technical Help?</h3>
-                    <p className="mt-1.5 leading-5 text-zinc-600 dark:text-zinc-400">
+                  <div className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-4 dark:border-[#2D333B] dark:bg-[#1C2128]">
+                    <h3 className="font-bold text-[#1F2328] dark:text-white">Need Technical Help?</h3>
+                    <p className="mt-1.5 leading-5 text-[#656D76] dark:text-[#8B949E]">
                       Use the AI Career Mentor for instant study guidance, or reach Eltnoy Technology support at <strong>support@eltnoy.com</strong> for account or credential questions.
                     </p>
                   </div>
@@ -992,14 +1097,14 @@ export function BalaTalentWorkspace({
               <div id="bt-panel-profile" role="tabpanel" aria-labelledby="bt-tab-profile" className="grid gap-6 lg:grid-cols-12">
                 <section
                   aria-labelledby="profile-form-heading"
-                  className="rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-7 dark:border-[#2A2D36] dark:bg-[#16181D]"
+                  className="rounded-2xl border border-[#D0D7DE] bg-white p-6 lg:col-span-7 dark:border-[#2D333B] dark:bg-[#161B22]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-4 dark:border-[#2A2D36]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
                     <div>
-                      <h2 id="profile-form-heading" className="text-base font-black text-zinc-950 dark:text-white">
+                      <h2 id="profile-form-heading" className="text-base font-black text-[#1F2328] dark:text-white">
                         Learner Profile &amp; Youth-Safety Settings
                       </h2>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="text-xs text-[#656D76] dark:text-[#8B949E]">
                         Enforced server-side and at the database constraint layer.
                       </p>
                     </div>
@@ -1007,12 +1112,12 @@ export function BalaTalentWorkspace({
                       <button
                         type="button"
                         onClick={() => setOnboardingOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1 text-[11px] font-bold text-zinc-900 hover:bg-zinc-100 dark:border-[#2A2D36] dark:bg-[#1E2028] dark:text-white"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-2.5 py-1 text-[11px] font-bold text-[#0284C7] hover:bg-[#38BDF8]/20 dark:text-[#38BDF8]"
                       >
                         <Sparkles className="h-3 w-3" /> Run Onboarding Quiz
                       </button>
                       {profile && (
-                        <span className="rounded-md bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 dark:bg-[#1E2028] dark:text-zinc-300">
+                        <span className="rounded-md bg-[#F6F8FA] px-2.5 py-1 text-[11px] font-semibold text-[#656D76] dark:bg-[#1C2128] dark:text-[#C9D1D9]">
                           Guardian consent: {profile.guardianConsentStatus.replace('_', ' ')}
                         </span>
                       )}
@@ -1025,14 +1130,14 @@ export function BalaTalentWorkspace({
                       aria-live="assertive"
                       className={`mt-4 flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                         profileStatus.kind === 'success'
-                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
-                          : 'border-red-300 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200'
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                          : 'border-red-500/40 bg-red-500/10 text-red-900 dark:text-red-200'
                       }`}
                     >
                       {profileStatus.kind === 'success' ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
                       ) : (
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
                       )}
                       <span>{profileStatus.message}</span>
                     </div>
@@ -1041,14 +1146,14 @@ export function BalaTalentWorkspace({
                   <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-5 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label htmlFor="bt-age-band" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-age-band" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Age Band
                         </label>
                         <select
                           id="bt-age-band"
                           value={ageBand}
                           onChange={(e) => handleAgeBandChange(e.target.value as AgeBand)}
-                          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                          className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                         >
                           {AGE_BANDS.map((band) => (
                             <option key={band} value={band}>
@@ -1059,7 +1164,7 @@ export function BalaTalentWorkspace({
                       </div>
 
                       <div>
-                        <label htmlFor="bt-dob" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-dob" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Date of Birth
                         </label>
                         <input
@@ -1067,9 +1172,9 @@ export function BalaTalentWorkspace({
                           type="date"
                           value={dateOfBirth}
                           onChange={(e) => setDateOfBirth(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                          className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                         />
-                        <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <p className="mt-1 text-[11px] text-[#656D76] dark:text-[#8B949E]">
                           Verified server-side against your Age Band.
                         </p>
                       </div>
@@ -1077,10 +1182,10 @@ export function BalaTalentWorkspace({
 
                     <div>
                       <div className="flex items-center justify-between">
-                        <label htmlFor="bt-headline" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-headline" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Learner Headline
                         </label>
-                        <span className="text-[11px] text-zinc-400">{headline.length}/200</span>
+                        <span className="text-[11px] text-[#8B949E]">{headline.length}/200</span>
                       </div>
                       <input
                         id="bt-headline"
@@ -1089,16 +1194,16 @@ export function BalaTalentWorkspace({
                         value={headline}
                         onChange={(e) => setHeadline(e.target.value)}
                         placeholder="e.g., B.Tech Computer Science Student • Python & Data Structures"
-                        className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                       />
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between">
-                        <label htmlFor="bt-bio" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-bio" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Learning Goals &amp; Bio
                         </label>
-                        <span className="text-[11px] text-zinc-400">{bio.length}/2000</span>
+                        <span className="text-[11px] text-[#8B949E]">{bio.length}/2000</span>
                       </div>
                       <textarea
                         id="bt-bio"
@@ -1107,20 +1212,20 @@ export function BalaTalentWorkspace({
                         value={bio}
                         onChange={(e) => setBio(e.target.value)}
                         placeholder="Share the skills, exams, or coding tracks you are focusing on…"
-                        className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                        className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-sm text-[#1F2328] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                       />
                     </div>
 
-                    <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#2A2D36] dark:bg-[#1E2028]">
-                      <div className="flex items-center gap-2 text-xs font-bold text-zinc-950 dark:text-white">
-                        <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <div className="space-y-3 rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-4 dark:border-[#2D333B] dark:bg-[#1C2128]">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#1F2328] dark:text-white">
+                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
                         <span>Privacy &amp; Recruitment Controls</span>
                       </div>
 
                       {!isSelectedAdult && (
                         <p
                           id="bt-youth-lock-note"
-                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-900 dark:text-amber-200"
                         >
                           <strong>Youth-Safety Lock Active:</strong> Because your age band is{' '}
                           <strong>{AGE_BAND_LABELS[ageBand]}</strong>, your profile visibility is locked to{' '}
@@ -1130,7 +1235,7 @@ export function BalaTalentWorkspace({
                       )}
 
                       <div>
-                        <label htmlFor="bt-visibility" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-visibility" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Profile Visibility
                         </label>
                         <select
@@ -1139,7 +1244,7 @@ export function BalaTalentWorkspace({
                           disabled={!isSelectedAdult}
                           aria-describedby={!isSelectedAdult ? 'bt-youth-lock-note' : undefined}
                           onChange={(e) => setProfileVisibility(e.target.value as ProfileVisibility)}
-                          className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white dark:disabled:bg-zinc-900"
+                          className="mt-1.5 w-full rounded-lg border border-[#D0D7DE] bg-white px-3 py-2 text-sm text-[#1F2328] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                         >
                           {PROFILE_VISIBILITIES.map((vis) => (
                             <option key={vis} value={vis}>
@@ -1149,17 +1254,17 @@ export function BalaTalentWorkspace({
                         </select>
                       </div>
 
-                      <label className="flex items-start gap-2.5 text-xs text-zinc-700 dark:text-zinc-300">
+                      <label className="flex items-start gap-2.5 text-xs text-[#656D76] dark:text-[#C9D1D9]">
                         <input
                           type="checkbox"
                           checked={isSelectedAdult ? recruitmentEnabled : false}
                           disabled={!isSelectedAdult}
                           aria-describedby={!isSelectedAdult ? 'bt-youth-lock-note' : undefined}
                           onChange={(e) => setRecruitmentEnabled(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 disabled:cursor-not-allowed"
+                          className="mt-0.5 h-4 w-4 rounded border-[#D0D7DE] text-[#2EB4F0] focus:ring-[#38BDF8] disabled:cursor-not-allowed"
                         />
                         <span>
-                          <strong className="block text-zinc-900 dark:text-white">
+                          <strong className="block text-[#1F2328] dark:text-white">
                             Opt in to Recruitment &amp; Employer Discovery (18+ only)
                           </strong>
                           Allow verified placement cells and employers to match your profile once adult eligibility is confirmed.
@@ -1171,7 +1276,7 @@ export function BalaTalentWorkspace({
                       <button
                         type="submit"
                         disabled={savingProfile || loading}
-                        className="inline-flex items-center gap-2 rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-bold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#2EB4F0] px-5 py-2.5 text-sm font-bold text-[#07111A] hover:bg-[#49C2F7] disabled:opacity-50"
                       >
                         {savingProfile ? 'Saving…' : 'Save Learner Profile'}
                       </button>
@@ -1181,16 +1286,16 @@ export function BalaTalentWorkspace({
 
                 <section
                   aria-labelledby="consent-ledger-heading"
-                  className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-6 lg:col-span-5 dark:border-[#2A2D36] dark:bg-[#16181D]"
+                  className="flex flex-col rounded-2xl border border-[#D0D7DE] bg-white p-6 lg:col-span-5 dark:border-[#2D333B] dark:bg-[#161B22]"
                 >
-                  <div className="border-b border-zinc-200 pb-4 dark:border-[#2A2D36]">
+                  <div className="border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
                     <div className="flex items-center gap-2">
-                      <FileCheck2 className="h-4 w-4 text-zinc-900 dark:text-white" />
-                      <h2 id="consent-ledger-heading" className="text-base font-black text-zinc-950 dark:text-white">
+                      <FileCheck2 className="h-4 w-4 text-[#38BDF8]" />
+                      <h2 id="consent-ledger-heading" className="text-base font-black text-[#1F2328] dark:text-white">
                         Consent Ledger (Append-Only)
                       </h2>
                     </div>
-                    <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    <p className="mt-1 text-xs text-[#656D76] dark:text-[#8B949E]">
                       Every consent grant or revocation is permanently appended for auditability.
                     </p>
                   </div>
@@ -1201,29 +1306,29 @@ export function BalaTalentWorkspace({
                       aria-live="assertive"
                       className={`mt-4 flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                         consentStatus.kind === 'success'
-                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
-                          : 'border-red-300 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200'
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                          : 'border-red-500/40 bg-red-500/10 text-red-900 dark:text-red-200'
                       }`}
                     >
                       {consentStatus.kind === 'success' ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
                       ) : (
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
                       )}
                       <span>{consentStatus.message}</span>
                     </div>
                   )}
 
-                  <form onSubmit={(e) => void handleRecordConsent(e)} className="mt-4 space-y-3 border-b border-zinc-200 pb-5 dark:border-[#2A2D36]">
+                  <form onSubmit={(e) => void handleRecordConsent(e)} className="mt-4 space-y-3 border-b border-[#D0D7DE] pb-5 dark:border-[#2D333B]">
                     <div>
-                      <label htmlFor="bt-consent-type" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                      <label htmlFor="bt-consent-type" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                         Consent Type
                       </label>
                       <select
                         id="bt-consent-type"
                         value={consentType}
                         onChange={(e) => setConsentType(e.target.value as ConsentType)}
-                        className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-900 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                        className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs font-medium text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                       >
                         {CONSENT_TYPES.map((ct) => (
                           <option key={ct} value={ct}>
@@ -1235,14 +1340,14 @@ export function BalaTalentWorkspace({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label htmlFor="bt-consent-decision" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-consent-decision" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Decision
                         </label>
                         <select
                           id="bt-consent-decision"
                           value={decision}
                           onChange={(e) => setDecision(e.target.value as ConsentDecision)}
-                          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-900 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                          className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs font-medium text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                         >
                           {CONSENT_DECISIONS.map((d) => (
                             <option key={d} value={d}>
@@ -1253,7 +1358,7 @@ export function BalaTalentWorkspace({
                       </div>
 
                       <div>
-                        <label htmlFor="bt-policy-version" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                        <label htmlFor="bt-policy-version" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                           Policy Version
                         </label>
                         <input
@@ -1262,15 +1367,15 @@ export function BalaTalentWorkspace({
                           maxLength={64}
                           value={policyVersion}
                           onChange={(e) => setPolicyVersion(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-white"
+                          className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-2 text-xs text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-white"
                         />
                       </div>
                     </div>
 
                     {requiresGuardianFields && (
-                      <div className="grid gap-3 rounded-xl border border-amber-300 bg-amber-50/70 p-3 sm:grid-cols-2 dark:border-amber-900/50 dark:bg-amber-950/30">
+                      <div className="grid gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 sm:grid-cols-2">
                         <div>
-                          <label htmlFor="bt-guardian-name" className="block text-[11px] font-bold text-amber-950 dark:text-amber-200">
+                          <label htmlFor="bt-guardian-name" className="block text-[11px] font-bold text-amber-900 dark:text-amber-200">
                             Guardian Full Name
                           </label>
                           <input
@@ -1282,11 +1387,11 @@ export function BalaTalentWorkspace({
                             value={guardianName}
                             onChange={(e) => setGuardianName(e.target.value)}
                             placeholder="Parent / Guardian name"
-                            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 dark:border-amber-800 dark:bg-[#0D0E12] dark:text-white"
+                            className="mt-1 w-full rounded-lg border border-amber-500/40 bg-white px-2.5 py-1.5 text-xs text-[#1F2328] dark:bg-[#0E1217] dark:text-white"
                           />
                         </div>
                         <div>
-                          <label htmlFor="bt-guardian-contact" className="block text-[11px] font-bold text-amber-950 dark:text-amber-200">
+                          <label htmlFor="bt-guardian-contact" className="block text-[11px] font-bold text-amber-900 dark:text-amber-200">
                             Guardian Email or Phone
                           </label>
                           <input
@@ -1298,7 +1403,7 @@ export function BalaTalentWorkspace({
                             value={guardianContact}
                             onChange={(e) => setGuardianContact(e.target.value)}
                             placeholder="Email or mobile number"
-                            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 dark:border-amber-800 dark:bg-[#0D0E12] dark:text-white"
+                            className="mt-1 w-full rounded-lg border border-amber-500/40 bg-white px-2.5 py-1.5 text-xs text-[#1F2328] dark:bg-[#0E1217] dark:text-white"
                           />
                         </div>
                       </div>
@@ -1307,20 +1412,20 @@ export function BalaTalentWorkspace({
                     <button
                       type="submit"
                       disabled={savingConsent || loading}
-                      className="w-full rounded-lg bg-zinc-950 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                      className="w-full rounded-lg bg-[#2EB4F0] px-4 py-2 text-xs font-bold text-[#07111A] hover:bg-[#49C2F7] disabled:opacity-50"
                     >
                       {savingConsent ? 'Recording…' : 'Append Consent Record'}
                     </button>
                   </form>
 
                   <div className="mt-4 flex-1 space-y-2.5">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
                       Recorded Entries ({consents.length})
                     </h3>
                     {loading && consents.length === 0 ? (
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">Loading consent ledger…</p>
+                      <p className="text-xs text-[#656D76] dark:text-[#8B949E]">Loading consent ledger…</p>
                     ) : consents.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center text-xs text-zinc-500 dark:border-[#2A2D36] dark:bg-[#0D0E12] dark:text-zinc-400">
+                      <p className="rounded-xl border border-dashed border-[#D0D7DE] bg-[#F6F8FA] p-4 text-center text-xs text-[#656D76] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-[#8B949E]">
                         No consent records recorded yet.
                       </p>
                     ) : (
@@ -1328,10 +1433,10 @@ export function BalaTalentWorkspace({
                         {consents.map((item) => (
                           <li
                             key={item.id}
-                            className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-[#2A2D36] dark:bg-[#1E2028]"
+                            className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] p-3 text-xs dark:border-[#2D333B] dark:bg-[#1C2128]"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-zinc-950 dark:text-white">
+                              <span className="font-bold text-[#1F2328] dark:text-white">
                                 {CONSENT_TYPE_LABELS[item.consentType]}
                               </span>
                               <span
@@ -1346,12 +1451,12 @@ export function BalaTalentWorkspace({
                                 {CONSENT_DECISION_LABELS[item.decision]}
                               </span>
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#656D76] dark:text-[#8B949E]">
                               <span>Policy: {item.policyVersion}</span>
                               <span>{formatTimestamp(item.createdAt)}</span>
                             </div>
                             {(item.guardianName || item.guardianContact) && (
-                              <p className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-300">
+                              <p className="mt-1 text-[11px] text-[#656D76] dark:text-[#C9D1D9]">
                                 Guardian: {item.guardianName ?? '—'}
                                 {item.guardianContact ? ` (${item.guardianContact})` : ''}
                               </p>
@@ -1366,37 +1471,42 @@ export function BalaTalentWorkspace({
             )}
           </main>
 
-          {/* RIGHT COLLAPSIBLE SIDEBAR */}
-          {rightSidebarOpen && (
-            <div className="hidden w-[290px] shrink-0 border-l border-zinc-200 bg-[#F7F7F8] p-4 xl:block dark:border-[#2A2D36] dark:bg-[#0D0E12]">
-              <div className="sticky top-20">
-                <BalaTalentRightSidebar
-                  notifications={notifications}
-                  liveStats={liveStats}
-                  onAskMentor={handleAskMentor}
-                  onNavigateTab={navigateTab}
-                />
-              </div>
+          {/* RIGHT SIDEBAR (Exact SkillMeet widgets) */}
+          <div className="hidden w-[290px] shrink-0 border-l border-[#D0D7DE] bg-[#F6F8FA] p-4 xl:block dark:border-[#2D333B] dark:bg-[#0E1217]">
+            <div className="sticky top-[7.7rem]">
+              <BalaTalentRightSidebar
+                notifications={notifications}
+                liveStats={liveStats}
+                trendingSkills={trendingSkills}
+                onAskMentor={handleAskMentor}
+                onSelectSkill={(skill) => {
+                  setFilterTrack(skill);
+                  setActiveTab('dashboard');
+                }}
+                onNavigateTab={navigateTab}
+              />
             </div>
-          )}
+          </div>
         </div>
 
-        <CareerOnboardingModal
-          open={onboardingOpen}
-          defaultName={loggedInUser.name}
-          initialAgeBand={profile?.ageBand ?? 'unknown'}
-          onClose={() => {
-            setOnboardingOpen(false);
-            setOnboardingDismissed(true);
-          }}
-          onCompleted={(nextProfile, nextCaps) => {
-            setProfile(nextProfile);
-            setCapabilities(nextCaps);
-            syncFormFromProfile(nextProfile);
-            setOnboardingOpen(false);
-            setOnboardingDismissed(true);
-          }}
-        />
+        <div className="bt-mono-panels">
+          <CareerOnboardingModal
+            open={onboardingOpen}
+            defaultName={loggedInUser.name}
+            initialAgeBand={profile?.ageBand ?? 'unknown'}
+            onClose={() => {
+              setOnboardingOpen(false);
+              setOnboardingDismissed(true);
+            }}
+            onCompleted={(nextProfile, nextCaps) => {
+              setProfile(nextProfile);
+              setCapabilities(nextCaps);
+              syncFormFromProfile(nextProfile);
+              setOnboardingOpen(false);
+              setOnboardingDismissed(true);
+            }}
+          />
+        </div>
       </div>
     </div>
   );
