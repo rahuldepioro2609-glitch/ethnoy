@@ -5,6 +5,7 @@
 // challenge id. NO portal session exists until a code is verified server-side. Codes are sent only
 // through a configured provider and are never returned, logged or audited.
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import express, { type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -63,6 +64,7 @@ import {
 export const VERIFICATION_COOKIE = 'elt_verification';
 export const VERIFICATION_COOKIE_PATH = '/api/auth/verification';
 export const OAUTH_STATE_COOKIE = 'elt_oauth_state';
+export const OAUTH_TARGET_COOKIE = 'elt_oauth_target';
 export const OAUTH_COOKIE_PATH = '/api/auth/google';
 export const ACCOUNT_CHALLENGES_PER_HOUR = 5;
 
@@ -771,8 +773,12 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     const services = verificationServices();
     return services.google && channelAvailable(services, 'sms') ? services.google : null;
   };
-  async function beginGoogle(response: Response, intent: 'login' | 'link', userId: string | null) {
-    const google = googleReady();
+  const googleBalatalentReady = () => {
+    const services = verificationServices();
+    return services.google ?? null;
+  };
+  async function beginGoogle(response: Response, intent: 'login' | 'link', userId: string | null, target: 'exam' | 'balatalent' = 'exam') {
+    const google = target === 'balatalent' ? googleBalatalentReady() : googleReady();
     if (!google) {
       googleUnavailable(response);
       return;
@@ -783,28 +789,42 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     await store.createOAuthState({ stateHash: challengeId(state), nonce, codeVerifier: pkce.verifier, intent, userId, expiresAt: new Date(now().getTime() + 10 * 60 * 1000) });
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     response.append('Set-Cookie', `${OAUTH_STATE_COOKIE}=${state}; Path=${OAUTH_COOKIE_PATH}; Max-Age=600; HttpOnly; SameSite=Lax${secure}`);
+    if (target === 'balatalent') {
+      response.append('Set-Cookie', `${OAUTH_TARGET_COOKIE}=balatalent; Path=${OAUTH_COOKIE_PATH}; Max-Age=600; HttpOnly; SameSite=Lax${secure}`);
+    } else {
+      response.append('Set-Cookie', `${OAUTH_TARGET_COOKIE}=; Path=${OAUTH_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+    }
     response.set('Cache-Control', 'no-store');
-    response.redirect(302, buildAuthorizationUrl(google, { state, nonce, codeChallenge: pkce.challenge }));
+    response.redirect(302, buildAuthorizationUrl(google, { state, nonce, codeChallenge: pkce.challenge, includeProfile: target === 'balatalent' }));
   }
 
-  router.get('/auth/google/start', oauthLimiter, flowRoute(async (_request, response) => beginGoogle(response, 'login', null)));
+  router.get('/auth/google/start', oauthLimiter, flowRoute(async (_request, response) => beginGoogle(response, 'login', null, 'exam')));
+
+  // BalaTalent.ai direct Gmail Sign-In & Sign-Up (auto-creates/signs in candidate learner account;
+  // main Exam portal /auth/google/start flow remains strictly unchanged).
+  router.get('/auth/google/balatalent/start', oauthLimiter, flowRoute(async (_request, response) => beginGoogle(response, 'login', null, 'balatalent')));
 
   // Linking proves ownership of the Student account: it needs a VERIFIED Student session
   // (password + mobile OTP; enforced by requireAuth's AUTH-1 gate).
-  router.get('/auth/google/link', requireAuth, requireRoles('candidate'), flowRoute(async (request, response) => beginGoogle(response, 'link', (request as AuthenticatedRequest).user!.id)));
+  router.get('/auth/google/link', requireAuth, requireRoles('candidate'), flowRoute(async (request, response) => beginGoogle(response, 'link', (request as AuthenticatedRequest).user!.id, 'exam')));
 
   router.get('/auth/google/callback', oauthLimiter, flowRoute(async (request, response) => {
-    const google = googleReady();
+    const oauthTarget = readCookie(request, OAUTH_TARGET_COOKIE) === 'balatalent' ? 'balatalent' : 'exam';
+    const google = oauthTarget === 'balatalent' ? googleBalatalentReady() : googleReady();
     if (!google) {
       googleUnavailable(response);
       return;
     }
-    const fail = (reason: string) => response.redirect(302, `/login/candidate?google=${reason}`);
+    const fail = (reason: string) => response.redirect(
+      302,
+      oauthTarget === 'balatalent' ? `/balatalent/app?google=${reason}` : `/login/candidate?google=${reason}`,
+    );
     const queryState = typeof request.query.state === 'string' ? request.query.state : '';
     const code = typeof request.query.code === 'string' ? request.query.code : '';
     const cookieState = readCookie(request, OAUTH_STATE_COOKIE) ?? '';
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     response.append('Set-Cookie', `${OAUTH_STATE_COOKIE}=; Path=${OAUTH_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+    response.append('Set-Cookie', `${OAUTH_TARGET_COOKIE}=; Path=${OAUTH_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
     if (!queryState || !code || cookieState.length !== queryState.length || !timingSafeEqual(Buffer.from(cookieState), Buffer.from(queryState))) {
       fail('failed');
       return;
@@ -836,7 +856,93 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
       response.redirect(302, `/dashboard/candidate?google=${result}`);
       return;
     }
-    // Sign-in: only an ALREADY linked Student account; never link or create by email.
+
+    // BalaTalent.ai direct Gmail Sign-In / Sign-Up
+    if (oauthTarget === 'balatalent') {
+      const issuedAt = now();
+      const existingUserId = await store.findUserIdByGoogleSub(identity.sub);
+      let candidateUserId = existingUserId;
+
+      if (candidateUserId) {
+        const existingUser = await store.findPortalUser(candidateUserId);
+        if (!existingUser || existingUser.role !== 'candidate' || existingUser.accountStatus !== 'approved') {
+          await store.recordEvent({ action: 'google.balatalent_refused', userId: candidateUserId, details: { reason: 'account_not_eligible' } });
+          fail('failed');
+          return;
+        }
+      } else {
+        // Auto-create a BalaTalent Student account for this verified Gmail identity.
+        const newUserId = randomUUID();
+        const loginId = `BTG-${createHash('sha256').update(`balatalent-google:${identity.sub}`).digest('hex').slice(0, 20).toUpperCase()}`;
+        const randomPasswordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
+        const rawFallbackName = identity.email.split('@')[0]?.replace(/[._-]+/g, ' ').trim() || 'Learner';
+        const displayName = (identity.name || rawFallbackName).slice(0, 120);
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+             VALUES ($1, $2, $3, 'candidate', $4, $5, 'approved')`,
+            [newUserId, loginId, displayName, randomPasswordHash, identity.email],
+          );
+          await client.query(
+            `INSERT INTO google_identities (id, user_id, google_sub, email, linked_at)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [randomUUID(), newUserId, identity.sub, identity.email, issuedAt],
+          );
+          await client.query(
+            `INSERT INTO account_contacts (id, user_id, channel, destination, verified_at)
+             VALUES ($1, $2, 'email', $3, $4)
+             ON CONFLICT (user_id, channel) DO NOTHING`,
+            [randomUUID(), newUserId, identity.email, issuedAt],
+          );
+          await client.query(
+            `INSERT INTO balatalent_profiles (id, user_id)
+             VALUES ($1, $2)
+             ON CONFLICT (user_id) DO NOTHING`,
+            [randomUUID(), newUserId],
+          );
+          await client.query('COMMIT');
+          candidateUserId = newUserId;
+          await store.recordEvent({ action: 'google.balatalent_signup', userId: newUserId, details: { method: 'google_oauth' } });
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
+
+      const token = newSessionToken();
+      const tokenHash = hashSessionToken(token);
+      const expiresAt = new Date(issuedAt.getTime() + SESSION_TTL_MS);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+           VALUES ($1, $2, $3)`,
+          [tokenHash, candidateUserId, expiresAt],
+        );
+        await client.query(
+          `INSERT INTO auth_session_verifications (token_hash, method, verified_at)
+           VALUES ($1, 'google_oauth', $2)`,
+          [tokenHash, issuedAt],
+        );
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+      await store.recordEvent({ action: 'google.balatalent_signin', userId: candidateUserId, details: { method: 'google_oauth' } });
+      setSessionCookie(response, token);
+      response.redirect(302, '/balatalent/app?auth=google_success');
+      return;
+    }
+
+    // Main Exam portal sign-in: only an ALREADY linked Student account; never link or create by email.
     const userId = await store.findUserIdByGoogleSub(identity.sub);
     const user = userId ? await store.findPortalUser(userId) : null;
     if (!user || user.role !== 'candidate' || user.accountStatus !== 'approved') {

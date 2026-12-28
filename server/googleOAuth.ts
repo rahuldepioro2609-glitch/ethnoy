@@ -31,12 +31,12 @@ export function randomUrlToken(bytes = 32): string {
   return base64url(randomBytes(bytes));
 }
 
-export function buildAuthorizationUrl(config: GoogleOAuthConfig, input: { state: string; nonce: string; codeChallenge: string }): string {
+export function buildAuthorizationUrl(config: GoogleOAuthConfig, input: { state: string; nonce: string; codeChallenge: string; includeProfile?: boolean }): string {
   const url = new URL(GOOGLE_AUTHORIZATION_ENDPOINT);
   url.searchParams.set('client_id', config.clientId);
   url.searchParams.set('redirect_uri', config.redirectUri);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', 'openid email');
+  url.searchParams.set('scope', input.includeProfile ? 'openid email profile' : 'openid email');
   url.searchParams.set('state', input.state);
   url.searchParams.set('nonce', input.nonce);
   url.searchParams.set('code_challenge', input.codeChallenge);
@@ -79,7 +79,7 @@ export function createGoogleKeySource(fetchImpl: FetchLike, now: () => number = 
   };
 }
 
-export interface VerifiedGoogleIdentity { sub: string; email: string }
+export interface VerifiedGoogleIdentity { sub: string; email: string; name?: string }
 
 /**
  * Verifies a Google ID token: RS256 signature with a published Google key (by kid), issuer,
@@ -118,5 +118,8 @@ export async function verifyGoogleIdToken(
   if (claims.email_verified !== true) throw new GoogleTokenError('email not verified');
   if (typeof claims.sub !== 'string' || !/^[0-9]{1,64}$/.test(claims.sub)) throw new GoogleTokenError('missing subject');
   if (typeof claims.email !== 'string' || claims.email.length > 254) throw new GoogleTokenError('missing email');
-  return { sub: claims.sub, email: claims.email.toLowerCase() };
+  const name = typeof claims.name === 'string' && claims.name.trim().length > 0
+    ? claims.name.trim().slice(0, 120)
+    : undefined;
+  return { sub: claims.sub, email: claims.email.toLowerCase(), ...(name ? { name } : {}) };
 }

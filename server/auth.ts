@@ -244,7 +244,7 @@ const SESSION_WITH_VERIFICATION_SQL = `SELECT u.id, u.login_id, u.display_name, 
  * therefore makes every Student session without SMS evidence sign in again.
  */
 export function acceptedStudentSessionMethods(mode: MobileVerificationMode = mobileVerificationMode()): string[] {
-  return mode === 'off' ? ['sms_otp', 'email_otp', 'password'] : ['sms_otp'];
+  return mode === 'off' ? ['sms_otp', 'email_otp', 'password', 'google_oauth'] : ['sms_otp', 'google_oauth'];
 }
 
 const SESSION_LEGACY_SQL = `SELECT u.id, u.login_id, u.display_name, u.role, u.account_status, u.is_super_admin,

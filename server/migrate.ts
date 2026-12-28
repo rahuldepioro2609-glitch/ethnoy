@@ -102,6 +102,8 @@ export const MIGRATION_FILES = [
   'balatalentResumeInterviewMigration.sql',
   // BalaTalent.ai Phase 054 placement-cell drives & interview slot scheduling (2 tables).
   'balatalentPlacementDrivesMigration.sql',
+  // BalaTalent.ai direct Google/Gmail sign-in & sign-up session verification method.
+  'balatalentGoogleAuthMigration.sql',
   // Enterprise White-Label LMS Student Portal (16 additive soft-delete tables).
   'whiteLabelLmsMigration.sql',
   'databaseGrantsMigration.sql',
