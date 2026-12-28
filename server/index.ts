@@ -4491,42 +4491,107 @@ const resolvePortalSessionUser = async (req: Request): Promise<{ id: string; log
   }
 };
 
+const resolveMcqStudentSession = async (req: Request): Promise<{
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  selectedChannelHandle: string | null;
+} | null> => {
+  const rawToken = readCookieValue(req, 'mcq_student_session');
+  if (!rawToken || rawToken.length < 32 || rawToken.length > 128) return null;
+  try {
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const { rows } = await pool.query(
+      `SELECT st.id, st.full_name, st.email, st.phone, st.selected_channel_handle
+         FROM mcq_studio_student_sessions s
+         JOIN mcq_studio_students st ON st.id = s.student_id
+        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
+        LIMIT 1`,
+      [tokenHash],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      fullName: String(row.full_name || 'Student'),
+      email: String(row.email || ''),
+      phone: row.phone ? String(row.phone) : null,
+      selectedChannelHandle: row.selected_channel_handle ? String(row.selected_channel_handle).trim().toLowerCase() : null,
+    };
+  } catch {
+    return null;
+  }
+};
+
 app.use(createWhiteLabelLmsRouter(pool, {
   resolveStudentContext: async (req: Request): Promise<WhiteLabelAuthContext | null> => {
-    const user = await resolvePortalSessionUser(req);
-    if (!user || user.role !== 'candidate') return null;
-    let instituteId: string | null = null;
-    let studentCode = user.loginId;
-    let classLabel = '';
-    let batchLabel = '';
     const requestedSlug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
-    if (requestedSlug) {
-      const slugRes = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1', [requestedSlug]).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
-      if (slugRes.rows[0]?.institute_id) instituteId = String(slugRes.rows[0].institute_id);
+    const user = await resolvePortalSessionUser(req);
+    if (user && user.role === 'candidate') {
+      let instituteId: string | null = null;
+      let studentCode = user.loginId;
+      let classLabel = '';
+      const batchLabel = '';
+      if (requestedSlug) {
+        const slugRes = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1', [requestedSlug]).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+        if (slugRes.rows[0]?.institute_id) instituteId = String(slugRes.rows[0].institute_id);
+      }
+      if (!instituteId) {
+        const acctRes = await pool.query(
+          `SELECT institute_id, roll_or_emp_code, class_or_dept FROM school_app_accounts WHERE lower(login_id) = lower($1) AND role = 'student' LIMIT 1`,
+          [user.loginId],
+        ).catch(() => ({ rows: [] as Array<{ institute_id: string; roll_or_emp_code?: string; class_or_dept?: string }> }));
+        if (acctRes.rows[0]?.institute_id) {
+          instituteId = String(acctRes.rows[0].institute_id);
+          if (acctRes.rows[0].roll_or_emp_code) studentCode = String(acctRes.rows[0].roll_or_emp_code);
+          if (acctRes.rows[0].class_or_dept) classLabel = String(acctRes.rows[0].class_or_dept);
+        }
+      }
+      if (!instituteId) {
+        const firstBrand = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1').catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+        if (firstBrand.rows[0]?.institute_id) instituteId = String(firstBrand.rows[0].institute_id);
+      }
+      if (!instituteId) return null;
+      return {
+        instituteId,
+        studentUserId: user.id,
+        studentName: user.name,
+        studentCode,
+        classLabel,
+        batchLabel,
+        photoUrl: null,
+      };
     }
-    if (!instituteId) {
-      const acctRes = await pool.query(
-        `SELECT institute_id, roll_or_emp_code, class_or_dept FROM school_app_accounts WHERE lower(login_id) = lower($1) AND role = 'student' LIMIT 1`,
-        [user.loginId],
-      ).catch(() => ({ rows: [] as Array<{ institute_id: string; roll_or_emp_code?: string; class_or_dept?: string }> }));
-      if (acctRes.rows[0]?.institute_id) {
-        instituteId = String(acctRes.rows[0].institute_id);
-        if (acctRes.rows[0].roll_or_emp_code) studentCode = String(acctRes.rows[0].roll_or_emp_code);
-        if (acctRes.rows[0].class_or_dept) classLabel = String(acctRes.rows[0].class_or_dept);
+
+    const mcqStudent = await resolveMcqStudentSession(req);
+    if (!mcqStudent) return null;
+    let instituteId: string | null = null;
+    const slugCandidates = [requestedSlug, mcqStudent.selectedChannelHandle || ''].filter(Boolean);
+    for (const slugCandidate of slugCandidates) {
+      const slugRes = await pool.query(
+        'SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1',
+        [slugCandidate],
+      ).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+      if (slugRes.rows[0]?.institute_id) {
+        instituteId = String(slugRes.rows[0].institute_id);
+        break;
       }
     }
     if (!instituteId) {
-      const firstBrand = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1').catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+      const firstBrand = await pool.query(
+        'SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1',
+      ).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
       if (firstBrand.rows[0]?.institute_id) instituteId = String(firstBrand.rows[0].institute_id);
     }
     if (!instituteId) return null;
     return {
       instituteId,
-      studentUserId: user.id,
-      studentName: user.name,
-      studentCode,
-      classLabel,
-      batchLabel,
+      studentUserId: mcqStudent.id,
+      studentName: mcqStudent.fullName,
+      studentCode: mcqStudent.email || mcqStudent.phone || mcqStudent.id,
+      classLabel: '',
+      batchLabel: '',
       photoUrl: null,
     };
   },
@@ -4764,6 +4829,27 @@ if (existsSync(builtClient)) {
     );
     if (isEltnoyNoindexPath) {
       response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    const isWhiteLabelPortalPath = /^\/portal(?:\/[a-z0-9-]+)?\/?$/i.test(request.path);
+    if (isWhiteLabelPortalPath) {
+      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      const portalBaseHtml = readIndexHtml();
+      if (portalBaseHtml) {
+        const sanitizedHtml = portalBaseHtml
+          .replace(/<script\b[^>]*quge5\.com[^>]*><\/script>\s*/gi, '')
+          .replace(/<meta\b[^>]*name=["']monetag["'][^>]*\/?>\s*/gi, '')
+          .replace(/<link\b[^>]*eltnoy-logo\.png[^>]*\/?>\s*/gi, '')
+          .replace(/<title>[^<]*<\/title>/i, '<title>Student Portal</title>')
+          .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, '<meta name="description" content="Student Learning Portal" />')
+          .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, '<meta property="og:title" content="Student Portal" />')
+          .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, '<meta property="og:description" content="Student Learning Portal" />');
+        response.setHeader('Content-Type', 'text/html; charset=utf-8');
+        response.send(sanitizedHtml);
+        return;
+      }
+      response.sendFile(builtIndexPath);
+      return;
     }
     const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
     const baseHtml = resolvedSlug ? readIndexHtml() : null;

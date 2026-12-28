@@ -850,11 +850,22 @@ export default function App() {
 
   const portalMatch = pathname.match(/^\/portal(?:\/([a-z0-9-]+))?\/?$/i);
   if (portalMatch) {
+    const portalSlug = portalMatch[1] ? decodeURIComponent(portalMatch[1]).toLowerCase() : undefined;
     return (
       <Suspense fallback={RouteLoadingFallback}>
         <WhiteLabelStudentPortal
-          instituteSlug={portalMatch[1] ? decodeURIComponent(portalMatch[1]).toLowerCase() : undefined}
+          instituteSlug={portalSlug}
           onLogout={() => void handleLogout(false)}
+          onOpenExternalModule={(moduleKey) => {
+            const channelQuery = portalSlug ? `&channel=${encodeURIComponent(portalSlug)}` : '';
+            if (moduleKey === 'live-mcq') {
+              navigate(`/mcq-studio?tab=live-classroom${channelQuery}`);
+            } else if (moduleKey === 'test-series') {
+              navigate(`/mcq-studio?tab=student-dashboard${channelQuery}`);
+            } else if (moduleKey === 'study-material' || moduleKey === 'digital-library') {
+              navigate(portalSlug ? `/mcq-studio/channel/${encodeURIComponent(portalSlug)}` : '/mcq-studio?tab=explore');
+            }
+          }}
         />
       </Suspense>
     );

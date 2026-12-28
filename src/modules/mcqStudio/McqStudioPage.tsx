@@ -5758,6 +5758,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 passOrders={studentPassOrders}
                 onRefreshPassOrders={loadStudentPassOrders}
                 onNotify={notify}
+                onOpenWhiteLabelPortal={(slug) => {
+                  const target = slug ? `/portal/${encodeURIComponent(slug)}` : '/portal';
+                  if (onNavigate) onNavigate(target);
+                  else window.location.assign(target);
+                }}
               />
             )}
 
