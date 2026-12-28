@@ -527,17 +527,32 @@ export function BalaTalentWorkspace({
   }
 
   const pillNavItems = NAV_ITEMS.slice(0, 7);
+  const isFeedView = activeTab === 'dashboard';
 
   return (
     <div className={darkMode ? 'bt-mono-theme dark' : 'bt-mono-theme'}>
       <div className="min-h-screen bg-[#F6F8FA] text-[#1F2328] transition-colors dark:bg-[#0E1217] dark:text-[#F0F6FC]">
+        {(hamburgerOpen || profileMenuOpen) && (
+          <div
+            className="fixed inset-0 z-30"
+            onClick={() => {
+              setHamburgerOpen(false);
+              setProfileMenuOpen(false);
+            }}
+            aria-hidden="true"
+          />
+        )}
+
         {/* TOP HEADER BAR (Exact SkillMeet layout) */}
-        <header className="sticky top-0 z-30 border-b border-[#D0D7DE] bg-white dark:border-[#2D333B] dark:bg-[#161B22]">
+        <header className="sticky top-0 z-40 border-b border-[#D0D7DE] bg-white dark:border-[#2D333B] dark:bg-[#161B22]">
           <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-5">
-            <div className="relative flex items-center gap-2.5">
+            <div className="relative flex shrink-0 items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setHamburgerOpen((v) => !v)}
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setHamburgerOpen((v) => !v);
+                }}
                 aria-label="Open main menu"
                 aria-expanded={hamburgerOpen}
                 className="grid h-8 w-8 place-items-center rounded-lg text-[#656D76] hover:bg-black/5 hover:text-[#1F2328] dark:text-[#C9D1D9] dark:hover:bg-white/10 dark:hover:text-white"
@@ -682,7 +697,7 @@ export function BalaTalentWorkspace({
               />
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-2.5">
               {/* Sky-blue Pill Moon/Sun Toggle Switch (SkillMeet style) */}
               <button
                 type="button"
@@ -690,13 +705,13 @@ export function BalaTalentWorkspace({
                 aria-checked={darkMode}
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full p-0.5 transition ${
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${
                   darkMode ? 'bg-[#2EB4F0]' : 'bg-[#D0D7DE]'
                 }`}
               >
                 <span
                   className={`grid h-6 w-6 place-items-center rounded-full bg-white text-[#1F2328] shadow-xs transition-transform ${
-                    darkMode ? 'translate-x-6' : 'translate-x-0'
+                    darkMode ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 >
                   {darkMode ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
@@ -712,20 +727,36 @@ export function BalaTalentWorkspace({
           {/* SECONDARY FLOATING PILL NAV BAR (Exact SkillMeet center pill capsule) */}
           <div className="border-t border-[#D0D7DE]/70 bg-[#F6F8FA] px-3 py-2 dark:border-[#2D333B]/70 dark:bg-[#0E1217] sm:px-5">
             <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen((v) => !v)}
-                aria-label="Toggle filter sidebar"
-                title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#D0D7DE] bg-white text-[#656D76] hover:text-[#1F2328] lg:grid dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#8B949E] dark:hover:text-white"
-              >
-                {sidebarOpen ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {isFeedView ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setMobileMenuOpen((v) => !v)}
+                      aria-label="Toggle filters"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D0D7DE] bg-white px-2.5 text-xs font-semibold text-[#1F2328] lg:hidden dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#F0F6FC]"
+                    >
+                      Filters
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarOpen((v) => !v)}
+                      aria-label="Toggle filter sidebar"
+                      title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                      className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#D0D7DE] bg-white text-[#656D76] hover:text-[#1F2328] lg:grid dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#8B949E] dark:hover:text-white"
+                    >
+                      {sidebarOpen ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    </button>
+                  </>
+                ) : (
+                  <span className="hidden h-8 w-8 shrink-0 lg:block" aria-hidden="true" />
+                )}
+              </div>
 
               <nav
                 role="tablist"
                 aria-label="BalaTalent workspace sections"
-                className="mx-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[#D0D7DE] bg-white p-1 dark:border-[#2D333B] dark:bg-[#161B22]"
+                className="mx-auto flex min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[#D0D7DE] bg-white p-1 dark:border-[#2D333B] dark:bg-[#161B22]"
               >
                 {pillNavItems.map((item) => {
                   const Icon = item.icon;
@@ -750,7 +781,7 @@ export function BalaTalentWorkspace({
                     </button>
                   );
                 })}
-                {/* Remaining hidden tab stubs so every panel has a matching tab ARIA id */}
+                {/* Remaining screen-reader tab stubs so every panel keeps its ARIA tab/panel pairing without crowding the pill bar */}
                 {NAV_ITEMS.slice(7).map((item) => {
                   const active = activeTab === item.id;
                   return (
@@ -762,11 +793,7 @@ export function BalaTalentWorkspace({
                       aria-selected={active}
                       aria-controls={item.panelId}
                       onClick={() => navigateTab(item.id)}
-                      className={`hidden shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition xl:inline-flex ${
-                        active
-                          ? 'border border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
-                          : 'border border-transparent text-[#656D76] hover:text-[#1F2328] dark:text-[#8B949E] dark:hover:text-white'
-                      }`}
+                      className="sr-only"
                     >
                       <span>{item.label}</span>
                     </button>
@@ -818,7 +845,10 @@ export function BalaTalentWorkspace({
                 <div className="relative">
                   <button
                     type="button"
-                    onClick={() => setProfileMenuOpen((v) => !v)}
+                    onClick={() => {
+                      setHamburgerOpen(false);
+                      setProfileMenuOpen((v) => !v);
+                    }}
                     aria-label="Account menu"
                     className="flex items-center gap-1.5 rounded-full border border-[#D0D7DE] bg-white p-0.5 pr-2 transition hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#161B22]"
                   >
@@ -828,7 +858,7 @@ export function BalaTalentWorkspace({
                     <ChevronDown className="h-3.5 w-3.5 text-[#8B949E]" />
                   </button>
                   {profileMenuOpen && (
-                    <div className="absolute right-0 top-10 z-40 w-56 rounded-xl border border-[#D0D7DE] bg-white p-1.5 shadow-xl dark:border-[#2D333B] dark:bg-[#161B22]">
+                    <div className="absolute right-0 top-10 z-50 w-56 rounded-xl border border-[#D0D7DE] bg-white p-1.5 shadow-xl dark:border-[#2D333B] dark:bg-[#161B22]">
                       <div className="border-b border-[#D0D7DE] px-3 py-2 dark:border-[#2D333B]">
                         <p className="truncate text-xs font-bold text-[#1F2328] dark:text-white">{loggedInUser.name}</p>
                         <p className="truncate text-[10px] text-[#656D76] dark:text-[#8B949E]">{loggedInUser.id}</p>
@@ -870,21 +900,21 @@ export function BalaTalentWorkspace({
           </div>
         </header>
 
-        {/* 3-COLUMN WORKSPACE SHELL */}
-        <div className="flex min-h-[calc(100vh-7rem)]">
-          {mobileMenuOpen && (
+        {/* WORKSPACE SHELL (3-column on Feed, full centered width on all other tabs) */}
+        <div className="flex min-h-[calc(100vh-6.75rem)]">
+          {isFeedView && mobileMenuOpen && (
             <div
-              className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+              className="fixed inset-0 z-40 bg-black/50 lg:hidden"
               onClick={() => setMobileMenuOpen(false)}
               aria-hidden="true"
             />
           )}
 
-          {/* LEFT FILTER RAIL (Exact SkillMeet left sidebar) */}
-          {(sidebarOpen || mobileMenuOpen) && (
+          {/* LEFT FILTER RAIL (Feed tab only, matching SkillMeet) */}
+          {isFeedView && (sidebarOpen || mobileMenuOpen) && (
             <aside
               aria-label="BalaTalent filter sidebar"
-              className={`fixed bottom-0 left-0 top-14 z-40 w-64 shrink-0 overflow-y-auto border-r border-[#D0D7DE] bg-white p-4 lg:sticky lg:top-[7.2rem] lg:h-[calc(100vh-7.2rem)] dark:border-[#2D333B] dark:bg-[#11151B] ${
+              className={`fixed bottom-0 left-0 top-14 z-50 w-64 shrink-0 overflow-y-auto border-r border-[#D0D7DE] bg-white p-4 transition-transform lg:sticky lg:top-[6.75rem] lg:z-20 lg:h-[calc(100vh-6.75rem)] dark:border-[#2D333B] dark:bg-[#11151B] ${
                 mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
               }`}
             >
@@ -1049,8 +1079,8 @@ export function BalaTalentWorkspace({
             </aside>
           )}
 
-          {/* CENTER MAIN FEED */}
-          <main className="min-w-0 flex-1 p-4 sm:p-5">
+          {/* CENTER MAIN CONTENT */}
+          <main className={isFeedView ? 'min-w-0 flex-1 p-4 sm:p-5' : 'mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 sm:p-6'}>
             {loadError && (
               <div
                 role="alert"
@@ -1667,22 +1697,24 @@ export function BalaTalentWorkspace({
             )}
           </main>
 
-          {/* RIGHT SIDEBAR (Exact SkillMeet widgets) */}
-          <div className="hidden w-[290px] shrink-0 border-l border-[#D0D7DE] bg-[#F6F8FA] p-4 xl:block dark:border-[#2D333B] dark:bg-[#0E1217]">
-            <div className="sticky top-[7.7rem]">
-              <BalaTalentRightSidebar
-                notifications={notifications}
-                liveStats={liveStats}
-                trendingSkills={trendingSkills}
-                onAskMentor={handleAskMentor}
-                onSelectSkill={(skill) => {
-                  setFilterTrack(skill);
-                  setActiveTab('dashboard');
-                }}
-                onNavigateTab={navigateTab}
-              />
+          {/* RIGHT SIDEBAR (Feed tab only, matching SkillMeet) */}
+          {isFeedView && (
+            <div className="hidden w-[290px] shrink-0 border-l border-[#D0D7DE] bg-[#F6F8FA] p-4 xl:block dark:border-[#2D333B] dark:bg-[#0E1217]">
+              <div className="sticky top-[6.75rem] max-h-[calc(100vh-7.75rem)] overflow-y-auto pr-1">
+                <BalaTalentRightSidebar
+                  notifications={notifications}
+                  liveStats={liveStats}
+                  trendingSkills={trendingSkills}
+                  onAskMentor={handleAskMentor}
+                  onSelectSkill={(skill) => {
+                    setFilterTrack(skill);
+                    setActiveTab('dashboard');
+                  }}
+                  onNavigateTab={navigateTab}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="bt-mono-panels">

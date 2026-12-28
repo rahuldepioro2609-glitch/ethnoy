@@ -281,7 +281,7 @@ export function BalaTalentProfileOverview({
       </aside>
 
       {/* CENTER COLUMN: ABOUT + CODING ACTIVITY HEATMAP + PORTFOLIO CTA + STATS + SKILLS */}
-      <div className="space-y-4 lg:col-span-6">
+      <div className="min-w-0 space-y-4 lg:col-span-6">
         {/* ABOUT */}
         <section className="rounded-2xl border border-[#D0D7DE] bg-white p-5 dark:border-[#2D333B] dark:bg-[#161B22]">
           <div className="flex items-center justify-between gap-2">
@@ -379,7 +379,7 @@ export function BalaTalentProfileOverview({
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
             Your Stats
           </h3>
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
             {[
               { value: enrollments.length, label: 'Paths', sub: 'enrolled' },
               { value: jobsAppliedCount, label: 'Jobs', sub: 'applied' },
