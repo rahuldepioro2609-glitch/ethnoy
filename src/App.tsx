@@ -29,6 +29,7 @@ const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPorta
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const McqStudioPage = lazy(() => import('./modules/mcqStudio/McqStudioPage').then((m) => ({ default: m.McqStudioPage })));
 const WhiteLabelStudentPortal = lazy(() => import('./modules/whiteLabelLms/WhiteLabelStudentPortal').then((m) => ({ default: m.WhiteLabelStudentPortal })));
+const PortalBrandingAdminView = lazy(() => import('./modules/whiteLabelLms/PortalBrandingAdminView').then((m) => ({ default: m.PortalBrandingAdminView })));
 const BalaTalentWorkspace = lazy(() => import('./modules/balatalent/BalaTalentWorkspace').then((m) => ({ default: m.BalaTalentWorkspace })));
 const BalaTalentAuthoringConsole = lazy(() => import('./modules/balatalent/BalaTalentAuthoringConsole').then((m) => ({ default: m.BalaTalentAuthoringConsole })));
 const PublicCredentialVerifyView = lazy(() => import('./modules/balatalent/PublicCredentialVerifyView').then((m) => ({ default: m.PublicCredentialVerifyView })));
@@ -856,6 +857,58 @@ export default function App() {
           onLogout={() => void handleLogout(false)}
         />
       </Suspense>
+    );
+  }
+
+  if (/^\/portal-admin\/?$/i.test(pathname)) {
+    if (authLoading) {
+      return <main className="min-h-screen bg-[#F5F7FC] p-10 text-center text-sm text-slate-600">Checking session...</main>;
+    }
+    if (!loggedInUser || loggedInUser.accountRole !== 'center') {
+      return (
+        <main className="grid min-h-screen place-items-center bg-[#F5F7FC] p-6">
+          <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+            <h1 className="text-lg font-bold text-slate-900">Institute Admin Sign-In Required</h1>
+            <p className="mt-2 text-sm text-slate-600">
+              Sign in with your institution admin account to manage white-label student portal branding and banners.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate('/login/center')}
+                className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Institute Login
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/', { replace: true })}
+                className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Home
+              </button>
+            </div>
+          </section>
+        </main>
+      );
+    }
+    return (
+      <main className="min-h-screen bg-[#F5F7FC] p-4 sm:p-6">
+        <div className="mx-auto max-w-[1400px] space-y-4">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard/center')}
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              ← Back to Institute Dashboard
+            </button>
+          </div>
+          <Suspense fallback={RouteLoadingFallback}>
+            <PortalBrandingAdminView />
+          </Suspense>
+        </div>
+      </main>
     );
   }
 

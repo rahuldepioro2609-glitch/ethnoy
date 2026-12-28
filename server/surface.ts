@@ -1702,7 +1702,7 @@ export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Obj
   marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/portal', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam', '/balatalent/verify']),
   exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio', '/portal', '/balatalent/app', '/balatalent/verify']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
-  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio', '/portal', '/balatalent/center-authoring']),
+  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio', '/portal', '/portal-admin', '/balatalent/center-authoring']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff', '/balatalent/admin-authoring']),
 });
 
