@@ -495,14 +495,14 @@ export type ReviewableJobApplicationStatus = (typeof REVIEWABLE_JOB_APPLICATION_
 export interface BalaTalentExternalConnectorStatus {
   enabled: boolean;
   connectors: readonly ('jooble' | 'adzuna' | 'greenhouse' | 'lever' | 'ashby')[];
-  activeConnectors?: readonly ('adzuna')[];
+  activeConnectors?: readonly ('adzuna' | 'jooble')[];
   country?: string;
-  reason: 'external_connectors_disabled_by_policy' | 'adzuna_live';
+  reason: 'external_connectors_disabled_by_policy' | 'adzuna_live' | 'jooble_live' | 'external_live';
 }
 
 export interface BalaTalentExternalJobListing {
   id: string;
-  source: 'adzuna';
+  source: 'adzuna' | 'jooble';
   title: string;
   organizationName: string;
   location: string;

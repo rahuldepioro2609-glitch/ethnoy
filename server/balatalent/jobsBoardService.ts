@@ -5,7 +5,11 @@ import {
   runAuditedTransaction,
 } from '../audit.js';
 import { pool } from '../db.js';
-import { getThroughEgressWithResponse, parseEgressAddress } from '../egressTransport.js';
+import {
+  getThroughEgressWithResponse,
+  parseEgressAddress,
+  postThroughEgressWithResponse,
+} from '../egressTransport.js';
 import type { AuthoringScope } from './authoringService.js';
 import { getOrCreateBalaTalentProfile } from './profileService.js';
 import type {
@@ -37,16 +41,18 @@ export class JobsBoardError extends Error {
 }
 
 const ADZUNA_HOST = 'api.adzuna.com';
-const ADZUNA_CACHE_TTL_MS = 30 * 60 * 1000;
-const ADZUNA_CACHE_MAX_ENTRIES = 50;
-const ADZUNA_TIMEOUT_MS = 8_000;
+const JOOBLE_HOST = 'jooble.org';
+const EXTERNAL_CACHE_TTL_MS = 30 * 60 * 1000;
+const EXTERNAL_CACHE_MAX_ENTRIES = 50;
+const EXTERNAL_TIMEOUT_MS = 8_000;
 
-interface AdzunaCacheEntry {
+interface ExternalJobsCacheEntry {
   expiresAt: number;
   jobs: BalaTalentExternalJobListing[];
 }
 
-const adzunaCache = new Map<string, AdzunaCacheEntry>();
+const adzunaCache = new Map<string, ExternalJobsCacheEntry>();
+const joobleCache = new Map<string, ExternalJobsCacheEntry>();
 
 function getAdzunaConfig(env: NodeJS.ProcessEnv = process.env): {
   appId: string;
@@ -59,6 +65,16 @@ function getAdzunaConfig(env: NodeJS.ProcessEnv = process.env): {
   const rawCountry = (env.ADZUNA_COUNTRY?.trim() || 'in').toLowerCase();
   const country = /^[a-z]{2}$/.test(rawCountry) ? rawCountry : 'in';
   return { appId, appKey, country };
+}
+
+function getJoobleConfig(env: NodeJS.ProcessEnv = process.env): {
+  apiKey: string;
+  defaultLocation: string;
+} | null {
+  const apiKey = env.JOOBLE_API_KEY?.trim() ?? '';
+  if (!apiKey) return null;
+  const defaultLocation = env.JOOBLE_DEFAULT_LOCATION?.trim() || 'India';
+  return { apiKey, defaultLocation };
 }
 
 function resolveEgressAddress(env: NodeJS.ProcessEnv = process.env): string {
@@ -120,13 +136,24 @@ export function getExternalConnectorsStatus(
   env: NodeJS.ProcessEnv = process.env,
 ): BalaTalentExternalConnectorStatus {
   const adzuna = getAdzunaConfig(env);
-  if (adzuna) {
+  const jooble = getJoobleConfig(env);
+  const active: ('adzuna' | 'jooble')[] = [];
+  if (jooble) active.push('jooble');
+  if (adzuna) active.push('adzuna');
+
+  if (active.length > 0) {
+    const reason =
+      jooble && adzuna
+        ? ('external_live' as const)
+        : jooble
+          ? ('jooble_live' as const)
+          : ('adzuna_live' as const);
     return Object.freeze({
       enabled: true,
       connectors: Object.freeze(['jooble', 'adzuna', 'greenhouse', 'lever', 'ashby'] as const),
-      activeConnectors: Object.freeze(['adzuna'] as const),
-      country: adzuna.country,
-      reason: 'adzuna_live' as const,
+      activeConnectors: Object.freeze(active),
+      country: adzuna?.country ?? 'in',
+      reason,
     });
   }
   return Object.freeze({
@@ -187,7 +214,7 @@ export async function fetchAdzunaExternalJobs(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ADZUNA_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS);
   const headers: Record<string, string> = { Accept: 'application/json' };
 
   let statusCode = 0;
@@ -265,13 +292,188 @@ export async function fetchAdzunaExternalJobs(
     });
   }
 
-  if (adzunaCache.size >= ADZUNA_CACHE_MAX_ENTRIES) {
+  if (adzunaCache.size >= EXTERNAL_CACHE_MAX_ENTRIES) {
     const oldestKey = adzunaCache.keys().next().value;
     if (oldestKey) adzunaCache.delete(oldestKey);
   }
-  adzunaCache.set(cacheKey, { expiresAt: now + ADZUNA_CACHE_TTL_MS, jobs });
+  adzunaCache.set(cacheKey, { expiresAt: now + EXTERNAL_CACHE_TTL_MS, jobs });
 
   return { jobs, cached: false, error: null };
+}
+
+interface JoobleRawJob {
+  id?: string | number;
+  title?: string;
+  location?: string;
+  snippet?: string;
+  salary?: string;
+  source?: string;
+  type?: string;
+  link?: string;
+  company?: string;
+  updated?: string;
+}
+
+export async function fetchJoobleExternalJobs(
+  options: { query?: string; location?: string; resultsPerPage?: number } = {},
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ jobs: BalaTalentExternalJobListing[]; cached: boolean; error: string | null }> {
+  const config = getJoobleConfig(env);
+  if (!config) {
+    return { jobs: [], cached: false, error: null };
+  }
+
+  const query = (options.query ?? '').trim();
+  const location = (options.location ?? '').trim() || config.defaultLocation;
+  const resultsPerPage = Math.min(Math.max(Math.floor(options.resultsPerPage ?? 12), 1), 20);
+  const cacheKey = `${query.toLowerCase()}|${location.toLowerCase()}|${resultsPerPage}`;
+
+  const now = Date.now();
+  const existing = joobleCache.get(cacheKey);
+  if (existing && existing.expiresAt > now) {
+    return { jobs: existing.jobs, cached: true, error: null };
+  }
+
+  const url = new URL(`https://${JOOBLE_HOST}/api/${encodeURIComponent(config.apiKey)}`);
+  const payload = JSON.stringify({
+    keywords: query,
+    location,
+    page: '1',
+    ResultOnPage: String(resultsPerPage),
+  });
+
+  const rawEgress = resolveEgressAddress(env);
+  const egress = rawEgress ? parseEgressAddress(rawEgress) : null;
+  if (rawEgress && !egress) {
+    return { jobs: [], cached: false, error: 'Jooble egress proxy configuration is invalid.' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS);
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+
+  let statusCode = 0;
+  let responseBody = '';
+  try {
+    if (egress) {
+      const res = await postThroughEgressWithResponse(egress, url, headers, payload, controller.signal);
+      statusCode = res.status;
+      responseBody = res.body;
+    } else {
+      const res = await fetch(url, { method: 'POST', headers, body: payload, signal: controller.signal });
+      statusCode = res.status;
+      responseBody = await res.text();
+    }
+  } catch (err) {
+    const isAbort = err instanceof Error && (err.name === 'AbortError' || err.message === 'aborted');
+    return {
+      jobs: [],
+      cached: false,
+      error: isAbort
+        ? 'Live Jooble job search timed out. Try refreshing shortly.'
+        : 'Could not reach the live Jooble jobs service right now.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (statusCode === 429) {
+    return {
+      jobs: [],
+      cached: false,
+      error: 'Jooble API daily request limit reached. Try again later.',
+    };
+  }
+  if (statusCode === 401 || statusCode === 403) {
+    return {
+      jobs: [],
+      cached: false,
+      error: 'Jooble API key was rejected by upstream. Verify JOOBLE_API_KEY.',
+    };
+  }
+  if (statusCode < 200 || statusCode >= 300) {
+    return {
+      jobs: [],
+      cached: false,
+      error: `Jooble jobs service returned HTTP ${statusCode}.`,
+    };
+  }
+
+  let parsed: { jobs?: JoobleRawJob[] };
+  try {
+    parsed = JSON.parse(responseBody) as { jobs?: JoobleRawJob[] };
+  } catch {
+    return { jobs: [], cached: false, error: 'Received an unexpected response from Jooble.' };
+  }
+
+  const rawList = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+  const jobs: BalaTalentExternalJobListing[] = [];
+  for (const item of rawList) {
+    const redirectUrl = sanitizeExternalUrl(item.link);
+    const title = typeof item.title === 'string' ? stripHtml(item.title) : '';
+    if (!redirectUrl || !title) continue;
+    jobs.push({
+      id: `jooble_${String(item.id ?? randomUUID())}`,
+      source: 'jooble',
+      title,
+      organizationName: (typeof item.company === 'string' && item.company.trim()) ? item.company.trim() : 'Hiring Organization',
+      location: (typeof item.location === 'string' && item.location.trim()) ? item.location.trim() : location,
+      description: typeof item.snippet === 'string' ? stripHtml(item.snippet).slice(0, 600) : '',
+      salaryLabel: typeof item.salary === 'string' ? item.salary.trim() : '',
+      jobTypeLabel: (typeof item.type === 'string' && item.type.trim()) ? item.type.trim() : 'Full Time',
+      categoryLabel: (typeof item.source === 'string' && item.source.trim()) ? `via ${item.source.trim()}` : 'Jooble',
+      redirectUrl,
+      createdAt: typeof item.updated === 'string' && item.updated ? item.updated : null,
+    });
+  }
+
+  if (joobleCache.size >= EXTERNAL_CACHE_MAX_ENTRIES) {
+    const oldestKey = joobleCache.keys().next().value;
+    if (oldestKey) joobleCache.delete(oldestKey);
+  }
+  joobleCache.set(cacheKey, { expiresAt: now + EXTERNAL_CACHE_TTL_MS, jobs });
+
+  return { jobs, cached: false, error: null };
+}
+
+export async function fetchExternalJobs(
+  options: { query?: string; location?: string; resultsPerPage?: number } = {},
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ jobs: BalaTalentExternalJobListing[]; cached: boolean; error: string | null }> {
+  const hasJooble = Boolean(getJoobleConfig(env));
+  const hasAdzuna = Boolean(getAdzunaConfig(env));
+  if (!hasJooble && !hasAdzuna) {
+    return { jobs: [], cached: false, error: null };
+  }
+
+  const tasks: Array<Promise<{ jobs: BalaTalentExternalJobListing[]; cached: boolean; error: string | null }>> = [];
+  if (hasJooble) tasks.push(fetchJoobleExternalJobs(options, env));
+  if (hasAdzuna) tasks.push(fetchAdzunaExternalJobs(options, env));
+
+  const results = await Promise.all(tasks);
+  const seenUrls = new Set<string>();
+  const merged: BalaTalentExternalJobListing[] = [];
+  const errors: string[] = [];
+  let allCached = true;
+
+  for (const res of results) {
+    if (!res.cached) allCached = false;
+    if (res.error) errors.push(res.error);
+    for (const job of res.jobs) {
+      if (seenUrls.has(job.redirectUrl)) continue;
+      seenUrls.add(job.redirectUrl);
+      merged.push(job);
+    }
+  }
+
+  return {
+    jobs: merged,
+    cached: allCached && merged.length > 0,
+    error: errors.length > 0 ? errors.join(' ') : null,
+  };
 }
 
 const VALID_POSTING_TRANSITIONS: Readonly<Record<JobPostingStatus, readonly JobPostingStatus[]>> = Object.freeze({
@@ -453,7 +655,7 @@ export async function listPublishedJobPostings(
       values,
     ),
     shouldFetchExternal
-      ? fetchAdzunaExternalJobs({
+      ? fetchExternalJobs({
           query: filters.q,
           location: filters.location,
           resultsPerPage: 12,

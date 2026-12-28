@@ -366,14 +366,20 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
       </div>
 
       {/* ADR-004 External Connectors Policy Notice */}
-      <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-black/20 dark:border-white/25 bg-black dark:bg-white/10 px-4 py-3 text-xs text-black dark:text-neutral-200">
+      <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-neutral-300 dark:border-white/25 bg-neutral-100 dark:bg-white/10 px-4 py-3 text-xs text-black dark:text-neutral-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-black dark:text-white" />
-        {externalConnectors?.enabled && externalConnectors.reason === 'adzuna_live' ? (
+        {externalConnectors?.enabled && (externalConnectors.activeConnectors?.length ?? 0) > 0 ? (
           <p className="leading-5">
-            <strong>Internal Verified Placement Board + Live Adzuna Jobs (18+ Only):</strong> Showing published
-            institution/platform postings alongside live{' '}
+            <strong>
+              Internal Verified Placement Board + Live{' '}
+              {(externalConnectors.activeConnectors ?? [])
+                .map((c) => (c === 'jooble' ? 'Jooble' : 'Adzuna'))
+                .join(' & ')}{' '}
+              Jobs (18+ Only):
+            </strong>{' '}
+            Showing published institution/platform postings alongside live{' '}
             <code className="rounded bg-black/5 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
-              adzuna ({(externalConnectors.country ?? 'in').toUpperCase()})
+              {(externalConnectors.activeConnectors ?? []).join(', ')} ({(externalConnectors.country ?? 'in').toUpperCase()})
             </code>{' '}
             listings (cached 30 min to conserve API quota). Other external connectors remain disabled by policy.
           </p>
@@ -777,18 +783,22 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
         </section>
       </div>
 
-      {/* Live External Jobs (Adzuna API, 18+ Gated & Cached 30m) */}
+      {/* Live External Jobs (Jooble / Adzuna API, 18+ Gated & Cached 30m) */}
       {externalConnectors?.enabled && (
         <section
-          aria-labelledby="bt-adzuna-jobs-heading"
+          aria-labelledby="bt-external-jobs-heading"
           className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-800">
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <Globe className="h-4 w-4 text-black dark:text-white" />
-                <h2 id="bt-adzuna-jobs-heading" className="text-sm font-black text-black dark:text-white">
-                  Live Jobs via Adzuna ({externalJobs.length})
+                <h2 id="bt-external-jobs-heading" className="text-sm font-black text-black dark:text-white">
+                  Live Jobs via{' '}
+                  {(externalConnectors.activeConnectors ?? ['adzuna'])
+                    .map((c) => (c === 'jooble' ? 'Jooble' : 'Adzuna'))
+                    .join(' & ')}{' '}
+                  ({externalJobs.length})
                 </h2>
                 <span className="rounded-full border border-black/25 bg-black/5 px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:border-white/30 dark:bg-white/10 dark:text-white">
                   {(externalConnectors.country ?? 'in').toUpperCase()} Live
@@ -800,7 +810,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                 )}
               </div>
               <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                Click Search Live Jobs to query Adzuna for a specific role or city (results are cached for 30 minutes).
+                Click Search Live Jobs to query active job boards for a specific role or city (results are cached for 30 minutes).
               </p>
             </div>
 
@@ -816,7 +826,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
             >
               <input
                 type="text"
-                aria-label="City or location for Adzuna search"
+                aria-label="City or location for live job search"
                 value={externalLocation}
                 onChange={(e) => setExternalLocation(e.target.value)}
                 placeholder="City (e.g. Indore, Bengaluru)"
@@ -845,73 +855,76 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
 
           {externalJobs.length === 0 && !externalError ? (
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              No live Adzuna listings returned for this query yet. Try entering a role in Search Jobs above and clicking Search Live Jobs.
+              No live external listings returned for this query yet. Try entering a role in Search Jobs above and clicking Search Live Jobs.
             </p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {externalJobs.map((job) => (
-                <article
-                  key={job.id}
-                  className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50 p-4 transition hover:border-black/60 dark:hover:border-white/60 dark:border-neutral-800 dark:bg-[#141414]"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-black text-black dark:text-white">{job.title}</h3>
-                        <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                          <Building2 className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{job.organizationName}</span>
-                        </p>
+              {externalJobs.map((job) => {
+                const sourceLabel = job.source === 'jooble' ? 'Jooble' : 'Adzuna';
+                return (
+                  <article
+                    key={job.id}
+                    className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-neutral-50 p-4 transition hover:border-black/60 dark:hover:border-white/60 dark:border-neutral-800 dark:bg-[#141414]"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black text-black dark:text-white">{job.title}</h3>
+                          <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                            <Building2 className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{job.organizationName}</span>
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-black/25 dark:border-white/30 bg-black/5 dark:bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:text-white">
+                          {sourceLabel}
+                        </span>
                       </div>
-                      <span className="shrink-0 rounded-full border border-black/25 dark:border-white/30 bg-black dark:bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:text-white">
-                        Adzuna
-                      </span>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
-                      <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-black dark:bg-[#0A0A0A] dark:text-neutral-200">
-                        {job.jobTypeLabel}
-                      </span>
-                      {job.categoryLabel && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
                         <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-black dark:bg-[#0A0A0A] dark:text-neutral-200">
-                          {job.categoryLabel}
+                          {job.jobTypeLabel}
                         </span>
+                        {job.categoryLabel && (
+                          <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-black dark:bg-[#0A0A0A] dark:text-neutral-200">
+                            {job.categoryLabel}
+                          </span>
+                        )}
+                        {job.location && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3 w-3" />
+                            {job.location}
+                          </span>
+                        )}
+                      </div>
+
+                      {job.salaryLabel && (
+                        <p className="text-xs font-bold text-black dark:text-white">{job.salaryLabel}</p>
                       )}
-                      {job.location && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3 w-3" />
-                          {job.location}
-                        </span>
+
+                      {job.description && (
+                        <p className="line-clamp-3 text-xs leading-5 text-neutral-600 dark:text-neutral-400">
+                          {job.description}
+                        </p>
                       )}
                     </div>
 
-                    {job.salaryLabel && (
-                      <p className="text-xs font-bold text-black dark:text-white">{job.salaryLabel}</p>
-                    )}
-
-                    {job.description && (
-                      <p className="line-clamp-3 text-xs leading-5 text-neutral-600 dark:text-neutral-400">
-                        {job.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                    <span className="text-[11px] text-neutral-600 dark:text-neutral-400">
-                      {job.createdAt ? `Posted ${formatDate(job.createdAt)}` : 'Live listing'}
-                    </span>
-                    <a
-                      href={job.redirectUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-black dark:bg-white px-3 py-1.5 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200"
-                    >
-                      Apply on Adzuna
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
-                </article>
-              ))}
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                      <span className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                        {job.createdAt ? `Posted ${formatDate(job.createdAt)}` : 'Live listing'}
+                      </span>
+                      <a
+                        href={job.redirectUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-black dark:bg-white px-3 py-1.5 text-xs font-bold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200"
+                      >
+                        Apply on {sourceLabel}
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
