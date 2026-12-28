@@ -203,6 +203,7 @@ export interface McqWallet {
   paidOutPaise: number;
   storageQuotaBytes: number;
   storageUsedBytes: number;
+  storageReservedBytes?: number;
   totalSessionsCompleted: number;
 }
 
@@ -239,16 +240,58 @@ export interface McqRecordingItem {
   teacherName: string;
   sessionId: string | null;
   title: string;
+  description?: string;
   subject: string;
+  courseName?: string;
+  chapterName?: string;
+  sourceType?: 'upload' | 'browser_record' | 'live_session' | 'youtube_link';
+  externalProvider?: string | null;
+  externalVideoId?: string | null;
+  thumbnailUrl?: string | null;
   mimeType: string;
   sizeBytes: number;
   originalSizeBytes: number;
   durationSeconds: number;
+  durationMs?: number;
   compressionPreset: string;
+  mediaState?: 'uploading' | 'processing' | 'ready' | 'failed';
+  publicationState?: 'draft' | 'scheduled' | 'published';
+  visibility?: 'private' | 'batches' | 'public';
   isPublic: boolean;
+  publishAt?: string | null;
+  publishedAt?: string | null;
+  version?: number;
   status: 'active' | 'archived';
+  deletedAt?: string | null;
+  purgeAfter?: string | null;
+  batchIds?: string[];
+  batchTitles?: string[];
   streamUrl: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface McqRecordingBatchOption {
+  id: string;
+  title: string;
+  subject: string;
+  status: string;
+}
+
+export interface McqRecordingStorageState {
+  hasCloudPlan: boolean;
+  quotaBytes: number;
+  usedBytes: number;
+  reservedBytes: number;
+  remainingBytes: number;
+  maxFileBytes: number;
+  allowedMimeTypes: string[];
+  canUpload: boolean;
+  isLocalOnly: boolean;
+  planExpiredWithVideos: boolean;
+  activeCount: number;
+  trashCount: number;
+  trashRetentionDays: number;
 }
 
 export interface McqChannelProfile {

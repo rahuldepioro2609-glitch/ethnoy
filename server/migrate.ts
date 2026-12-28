@@ -76,6 +76,7 @@ export const MIGRATION_FILES = [
   'orgPasswordResetMigration.sql',
   'platformStaffIdCardsMigration.sql',
   'mcqStudioMigration.sql',
+  'mcqRecordingsMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

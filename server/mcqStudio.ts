@@ -22,6 +22,7 @@ import { pool } from './db.js';
 import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 import { evaluatePdfAccess, HttpError, registerPdfMartV2Routes } from './pdfMart.js';
 import { registerMcqLiveLmsRoutes } from './mcqLiveLms.js';
+import { registerMcqRecordingsRoutes } from './mcqRecordings.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
@@ -1051,6 +1052,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       paidOutPaise: Number(w.paid_out_paise ?? 0),
       storageQuotaBytes: Number(w.storage_quota_bytes ?? 0),
       storageUsedBytes: Number(w.storage_used_bytes ?? 0),
+      storageReservedBytes: Number(w.storage_reserved_bytes ?? 0),
       totalSessionsCompleted: Number(w.total_sessions_completed ?? 0),
     };
   }
@@ -4992,6 +4994,22 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     userOf,
     resolveActorFromCookies: resolvePdfActor,
     broadcastSessionEvent,
+  });
+
+  // Register Enhanced Recordings & Cloud Vault routes (Library, Reservations, Batches, Publish, Playback, Progress, Analytics, Trash/Restore)
+  registerMcqRecordingsRoutes({
+    router,
+    database,
+    publicLimiter,
+    writeLimiter,
+    requireMcqAuth,
+    requireMcqTeacher,
+    asyncRoute,
+    userOf,
+    resolveActorFromCookies: resolvePdfActor,
+    recordingsDir,
+    ensureWallet,
+    maxCloudVideoBytes: MAX_CLOUD_VIDEO_BYTES,
   });
 
   router.get('/mcq-studio/pdf-mart', requireMcqTeacher, asyncRoute(async (request, response) => {

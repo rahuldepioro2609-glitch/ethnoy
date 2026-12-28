@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpDown,
+  BarChart3,
   Bookmark,
   BookmarkPlus,
-  Flag,
-  Keyboard,
-  Maximize2,
   Check,
   Clock,
   Cloud,
@@ -14,13 +13,19 @@ import {
   Download,
   Edit3,
   Film,
+  FolderPlus,
   Globe,
   HardDrive,
+  Layers,
   LayoutGrid,
+  Link2,
   List,
   Lock,
+  Maximize2,
   Mic,
   MicOff,
+  Monitor,
+  MoreVertical,
   Pause,
   PictureInPicture2,
   Play,
@@ -29,7 +34,6 @@ import {
   RotateCw,
   Search,
   Share2,
-  SlidersHorizontal,
   Square,
   Trash2,
   Upload,
@@ -38,7 +42,9 @@ import {
 } from 'lucide-react';
 import {
   MCQ_STORAGE_PACKS,
+  type McqRecordingBatchOption,
   type McqRecordingItem,
+  type McqRecordingStorageState,
   type McqStorageOrder,
   type McqStoragePack,
   type McqTeacherAccount,
@@ -46,6 +52,11 @@ import {
 } from './types';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { buildUpiUri } from '../../utils/subscription';
+import {
+  CloudLockedIllustration,
+  FirstVisitStudioIllustration,
+  RecordingThumbPlaceholder,
+} from './recordings/RecordingsIllustrations';
 
 export interface StagedLocalRecording {
   blob: Blob;
@@ -63,139 +74,22 @@ interface QualityPreset {
   hint: string;
   videoBps: number;
   audioBps: number;
-  mbPerHourEst: number;
 }
 
 const QUALITY_PRESETS: readonly QualityPreset[] = [
-  {
-    id: 'saver-350k',
-    label: 'Data Saver',
-    hint: '350 kbps · ~160 MB/hr',
-    videoBps: 350_000,
-    audioBps: 48_000,
-    mbPerHourEst: 160,
-  },
-  {
-    id: 'hd-650k',
-    label: 'Standard HD',
-    hint: '650 kbps · ~290 MB/hr',
-    videoBps: 650_000,
-    audioBps: 64_000,
-    mbPerHourEst: 290,
-  },
-  {
-    id: 'crisp-1200k',
-    label: 'Crisp 1080p',
-    hint: '1.2 Mbps · ~540 MB/hr',
-    videoBps: 1_200_000,
-    audioBps: 96_000,
-    mbPerHourEst: 540,
-  },
+  { id: 'saver-350k', label: 'Data Saver', hint: '350 kbps · ~160 MB/hr', videoBps: 350_000, audioBps: 48_000 },
+  { id: 'hd-650k', label: 'Standard HD', hint: '650 kbps · ~290 MB/hr', videoBps: 650_000, audioBps: 64_000 },
+  { id: 'crisp-1200k', label: 'Crisp 1080p', hint: '1.2 Mbps · ~540 MB/hr', videoBps: 1_200_000, audioBps: 96_000 },
 ];
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
-
-const QUICK_SUBJECTS = [
-  'Mathematics',
-  'General Science',
-  'General Studies',
-  'Reasoning',
-  'English',
-  'Hindi',
-  'SSC / Railway',
-  'CTET / TET',
-  'NEET / JEE',
-];
-
-const MAX_UPLOAD_BYTES = 180 * 1024 * 1024;
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds || 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const rem = s % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-  }
-  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
-
-function formatDateShort(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-  } catch {
-    return '';
-  }
-}
-
-function formatInrFromPaise(paise: number): string {
-  return `₹${(Math.round(paise) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-}
-
-function pickBestMimeType(): { mimeType: string; codecTag: string } {
-  if (typeof MediaRecorder === 'undefined') {
-    return { mimeType: 'video/webm', codecTag: 'webm' };
-  }
-  const candidates: Array<{ mimeType: string; codecTag: string }> = [
-    { mimeType: 'video/webm;codecs=vp9,opus', codecTag: 'vp9' },
-    { mimeType: 'video/webm;codecs=vp8,opus', codecTag: 'vp8' },
-    { mimeType: 'video/webm', codecTag: 'webm' },
-    { mimeType: 'video/mp4', codecTag: 'mp4' },
-  ];
-  for (const c of candidates) {
-    try {
-      if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
-    } catch {
-      // ignore browser capability check error
-    }
-  }
-  return { mimeType: '', codecTag: 'auto' };
-}
-
-function probeVideoDuration(file: Blob): Promise<number> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const url = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    const done = (secs: number) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      URL.revokeObjectURL(url);
-      resolve(Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0);
-    };
-    const timer = window.setTimeout(() => done(0), 4000);
-    video.onloadedmetadata = () => done(video.duration);
-    video.onerror = () => done(0);
-    video.src = url;
-  });
-}
-
-function toAbsoluteUrl(url: string): string {
-  if (!url) return '';
-  if (/^https?:\/\//i.test(url)) return url;
-  if (typeof window !== 'undefined') {
-    return `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
-  }
-  return url;
-}
+const MAX_VIDEO_BYTES = 180 * 1024 * 1024;
+const WATCH_PROGRESS_KEY = 'eltnoy_mcq_rec_progress_v1';
+const BOOKMARKS_KEY = 'eltnoy_mcq_rec_bookmarks_v1';
 
 interface WatchProgressEntry {
-  time: number;
-  duration: number;
+  positionSec: number;
+  durationSec: number;
   updatedAt: number;
 }
 
@@ -205,15 +99,90 @@ interface RecordingBookmark {
   label: string;
 }
 
-const WATCH_PROGRESS_KEY = 'mcqcast_watch_progress_v1';
-const BOOKMARKS_KEY = 'mcqcast_rec_bookmarks_v1';
+interface RecordingAnalyticsData {
+  recordingId: string;
+  source: string;
+  externalMetricsNote: string | null;
+  uniqueViewers: number;
+  totalWatchSeconds: number;
+  completedViewers: number;
+  avgWatchSeconds: number;
+  avgCompletionPercent: number;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+function formatDateShort(isoStr: string): string {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function formatInrFromPaise(paise: number): string {
+  return `₹${Math.round((paise || 0) / 100).toLocaleString('en-IN')}`;
+}
+
+function pickBestMimeType(): { mimeType: string; codecTag: string } {
+  if (typeof MediaRecorder === 'undefined') return { mimeType: 'video/webm', codecTag: 'webm' };
+  const candidates = [
+    { mimeType: 'video/webm;codecs=vp9,opus', codecTag: 'VP9 + Opus' },
+    { mimeType: 'video/webm;codecs=vp8,opus', codecTag: 'VP8 + Opus' },
+    { mimeType: 'video/webm', codecTag: 'WebM' },
+    { mimeType: 'video/mp4', codecTag: 'MP4' },
+  ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported?.(c.mimeType)) return c;
+  }
+  return { mimeType: 'video/webm', codecTag: 'WebM' };
+}
+
+function probeVideoDuration(file: Blob): Promise<number> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    let settled = false;
+    const done = (secs: number) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(secs) && secs > 0 ? Math.round(secs) : 0);
+    };
+    const timer = window.setTimeout(() => done(0), 4000);
+    v.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      done(v.duration);
+    };
+    v.onerror = () => {
+      window.clearTimeout(timer);
+      done(0);
+    };
+    v.src = url;
+  });
+}
 
 function loadWatchProgressMap(): Record<string, WatchProgressEntry> {
   try {
     const raw = window.localStorage.getItem(WATCH_PROGRESS_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, WatchProgressEntry>) : {};
+    const parsed = JSON.parse(raw) as Record<string, WatchProgressEntry>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
@@ -221,12 +190,10 @@ function loadWatchProgressMap(): Record<string, WatchProgressEntry> {
 
 function saveWatchProgressMap(map: Record<string, WatchProgressEntry>): void {
   try {
-    const entries = Object.entries(map)
-      .sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0))
-      .slice(0, 120);
+    const entries = Object.entries(map).sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0)).slice(0, 120);
     window.localStorage.setItem(WATCH_PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
-    // ignore storage quota or private mode error
+    // ignore storage quota errors
   }
 }
 
@@ -234,8 +201,8 @@ function loadBookmarksMap(): Record<string, RecordingBookmark[]> {
   try {
     const raw = window.localStorage.getItem(BOOKMARKS_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, RecordingBookmark[]>) : {};
+    const parsed = JSON.parse(raw) as Record<string, RecordingBookmark[]>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
@@ -245,8 +212,26 @@ function saveBookmarksMap(map: Record<string, RecordingBookmark[]>): void {
   try {
     window.localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(map));
   } catch {
-    // ignore storage quota or private mode error
+    // ignore
   }
+}
+
+function getStatusBadge(rec: McqRecordingItem): { label: string; className: string } {
+  if (rec.deletedAt) return { label: 'In Trash', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+  if (rec.mediaState === 'processing' || rec.mediaState === 'uploading') {
+    return { label: 'Processing', className: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+  if (rec.mediaState === 'failed') {
+    return { label: 'Failed', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  const vis = rec.visibility ?? (rec.isPublic ? 'public' : 'private');
+  if (vis === 'public' && rec.publicationState !== 'draft') {
+    return { label: 'Published', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  if (vis === 'batches' && rec.publicationState !== 'draft') {
+    return { label: 'Published to batch', className: 'bg-[#F3EEFF] text-[#6D28D9] border-purple-200' };
+  }
+  return { label: 'Private', className: 'bg-slate-100 text-slate-600 border-slate-200' };
 }
 
 export interface RecordingsWorkspaceProps {
@@ -276,12 +261,11 @@ export interface RecordingsWorkspaceProps {
   onRefreshAfterUpload: () => Promise<void>;
   onRequireLogin: () => void;
   onShare: (label: string, path: string, text: string) => void;
-  onNotify: (type: 'ok' | 'err', msg: string) => void;
+  onNotify: (kind: 'ok' | 'err', msg: string) => void;
 }
 
 export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
   isSignedIn,
-  teacherAccount,
   wallet,
   myRecordings,
   publicRecordings,
@@ -305,404 +289,310 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
   onShare,
   onNotify,
 }) => {
-  // Navigation & Library Filters
-  const [subTab, setSubTab] = useState<'my' | 'public' | 'storage'>(isSignedIn ? 'my' : 'public');
+  const [subTab, setSubTab] = useState<'my' | 'public' | 'trash'>('my');
   const [searchQuery, setSearchQuery] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState('ALL');
-  const [visFilter, setVisFilter] = useState<'all' | 'public' | 'private'>('all');
-  const [sortBy, setSortBy] = useState<'newest' | 'longest' | 'smallest' | 'title'>('newest');
+  const [batchFilter, setBatchFilter] = useState('ALL');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title' | 'longest' | 'smallest'>('newest');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
 
-  // Pro Replay Video Player State
-  const playerRef = useRef<HTMLVideoElement | null>(null);
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [watchProgressMap, setWatchProgressMap] = useState<Record<string, WatchProgressEntry>>(() => loadWatchProgressMap());
-  const [bookmarksMap, setBookmarksMap] = useState<Record<string, RecordingBookmark[]>>(() => loadBookmarksMap());
-  const [bookmarkNoteInput, setBookmarkNoteInput] = useState('');
-  const [resumedNoticeSec, setResumedNoticeSec] = useState<number | null>(null);
-  const [showShortcutsHint, setShowShortcutsHint] = useState(false);
-  const lastProgressSaveMsRef = useRef<number>(0);
+  // Enhanced server-backed metadata (batches, storage state, trash)
+  const [storageState, setStorageState] = useState<McqRecordingStorageState | null>(null);
+  const [enhancedMyRecordings, setEnhancedMyRecordings] = useState<McqRecordingItem[] | null>(null);
+  const [trashRecordings, setTrashRecordings] = useState<McqRecordingItem[]>([]);
+  const [batches, setBatches] = useState<McqRecordingBatchOption[]>([]);
 
-  // Built-in Pro Recorder Engine State
-  const [recorderOpen, setRecorderOpen] = useState(false);
-  const [qualityId, setQualityId] = useState<string>('hd-650k');
-  const [includeMic, setIncludeMic] = useState<boolean>(true);
-  const [countdownEnabled, setCountdownEnabled] = useState<boolean>(true);
-  const [countdownSec, setCountdownSec] = useState<number | null>(null);
+  // Modals
+  const [showRecorderModal, setShowRecorderModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadModalTab, setUploadModalTab] = useState<'file' | 'youtube'>('file');
+  const [showPlansModal, setShowPlansModal] = useState(false);
+  const [editingRec, setEditingRec] = useState<McqRecordingItem | null>(null);
+  const [batchModalRec, setBatchModalRec] = useState<McqRecordingItem | null>(null);
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [analyticsModalRec, setAnalyticsModalRec] = useState<McqRecordingItem | null>(null);
+  const [analyticsData, setAnalyticsData] = useState<RecordingAnalyticsData | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+
+  // YouTube Link form state
+  const [ytTitle, setYtTitle] = useState('');
+  const [ytSubject, setYtSubject] = useState('General');
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytSubmitting, setYtSubmitting] = useState(false);
+
+  // Edit details state
+  const [editTitle, setEditTitle] = useState('');
+  const [editSubject, setEditSubject] = useState('General');
+  const [editCourse, setEditCourse] = useState('');
+  const [editChapter, setEditChapter] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editVisibility, setEditVisibility] = useState<'private' | 'batches' | 'public'>('private');
+  const [editSaving, setEditSaving] = useState(false);
+
+  // Recording Engine State
+  const [recQualityId, setRecQualityId] = useState<string>('saver-350k');
+  const [recMicEnabled, setRecMicEnabled] = useState(true);
+  const [recSystemAudioEnabled, setRecSystemAudioEnabled] = useState(true);
   const [recState, setRecState] = useState<'idle' | 'recording' | 'paused'>('idle');
   const [recElapsedSec, setRecElapsedSec] = useState(0);
-  const [recBufferedBytes, setRecBufferedBytes] = useState(0);
-  const [audioLevel, setAudioLevel] = useState<number>(0);
-  const [liveMarkers, setLiveMarkers] = useState<RecordingBookmark[]>([]);
-  const [liveMarkerInput, setLiveMarkerInput] = useState('');
-  const [stagedMarkers, setStagedMarkers] = useState<RecordingBookmark[]>([]);
+  const [micLevel, setMicLevel] = useState(0);
+  const [recorderError, setRecorderError] = useState<string | null>(null);
+  const [stagedTitle, setStagedTitle] = useState('Recorded MCQ Class');
+  const [stagedSubject, setStagedSubject] = useState('General');
+  const [stagedPublic, setStagedPublic] = useState(false);
+  const [stagedPreviewUrl, setStagedPreviewUrl] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{ active: boolean; pct: number; loaded: number; total: number; error: string | null }>({
+    active: false,
+    pct: 0,
+    loaded: 0,
+    total: 0,
+    error: null,
+  });
 
+  // Player state
+  const playerVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [watchProgressMap, setWatchProgressMap] = useState<Record<string, WatchProgressEntry>>(() => loadWatchProgressMap());
+  const [bookmarksMap, setBookmarksMap] = useState<Record<string, RecordingBookmark[]>>(() => loadBookmarksMap());
+  const [newBookmarkLabel, setNewBookmarkLabel] = useState('');
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const lastProgressSyncRef = useRef<number>(0);
+
+  // Media refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
   const displayStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
   const vuRafRef = useRef<number | null>(null);
-  const countdownCancelledRef = useRef<boolean>(false);
-  const liveMarkersRef = useRef<RecordingBookmark[]>([]);
-  const chunksRef = useRef<Blob[]>([]);
-  const activeStartMsRef = useRef<number>(0);
-  const accumulatedMsRef = useRef<number>(0);
-  const wasPausedRef = useRef<boolean>(false);
-  const isMountedRef = useRef<boolean>(true);
-
-  // Staged Upload State (works for freshly recorded OR picked .webm/.mp4)
-  const [stagedTitle, setStagedTitle] = useState('');
-  const [stagedSubject, setStagedSubject] = useState('General');
-  const [stagedPublic, setStagedPublic] = useState(true);
-  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
-  const [showLocalPreview, setShowLocalPreview] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
-
-  // Real XHR Upload Progress + Cancel
+  const recStartRef = useRef<number>(0);
+  const recAccumulatedMsRef = useRef<number>(0);
   const xhrRef = useRef<XMLHttpRequest | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<{
-    active: boolean;
-    percent: number;
-    loaded: number;
-    total: number;
-  }>({ active: false, percent: 0, loaded: 0, total: 0 });
 
-  // Edit Recording Modal State
-  const [editingRec, setEditingRec] = useState<McqRecordingItem | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editSubject, setEditSubject] = useState('');
-  const [editPublic, setEditPublic] = useState(true);
-  const [savingEdit, setSavingEdit] = useState(false);
+  const selectedPreset = useMemo(
+    () => QUALITY_PRESETS.find((p) => p.id === recQualityId) ?? QUALITY_PRESETS[0],
+    [recQualityId],
+  );
 
-  // Sync staged metadata whenever lastRecordedBlob changes
-  useEffect(() => {
-    if (lastRecordedBlob) {
-      setStagedTitle(lastRecordedBlob.title);
-      setStagedSubject(lastRecordedBlob.subject || 'General');
-      setStagedPublic(true);
-      const objUrl = URL.createObjectURL(lastRecordedBlob.blob);
-      setLocalPreviewUrl(objUrl);
-      setShowLocalPreview(false);
-      return () => {
-        URL.revokeObjectURL(objUrl);
-      };
+  // Load enhanced library + storage telemetry when signed in
+  const loadEnhancedLibrary = useCallback(async () => {
+    if (!isSignedIn) {
+      setStorageState(null);
+      setEnhancedMyRecordings(null);
+      setBatches([]);
+      setTrashRecordings([]);
+      return;
     }
-    setLocalPreviewUrl(null);
-    setShowLocalPreview(false);
-    return undefined;
+    try {
+      const [storageRes, libRes, trashRes] = await Promise.all([
+        fetch('/api/mcq-studio/recordings/storage', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/mcq-studio/recordings/library?limit=60', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/mcq-studio/recordings/library?trash=true&limit=60', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)),
+      ]);
+      if (storageRes) setStorageState(storageRes as McqRecordingStorageState);
+      if (libRes) {
+        if (Array.isArray(libRes.recordings)) setEnhancedMyRecordings(libRes.recordings as McqRecordingItem[]);
+        if (Array.isArray(libRes.batches)) setBatches(libRes.batches as McqRecordingBatchOption[]);
+      }
+      if (trashRes && Array.isArray(trashRes.recordings)) {
+        setTrashRecordings(trashRes.recordings as McqRecordingItem[]);
+      }
+    } catch {
+      // Fallback gracefully to props passed by McqStudioPage
+    }
+  }, [isSignedIn]);
+
+  useEffect(() => {
+    void loadEnhancedLibrary();
+  }, [loadEnhancedLibrary, myRecordings.length]);
+
+  useEffect(() => {
+    if (!lastRecordedBlob?.blob) {
+      setStagedPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(lastRecordedBlob.blob);
+    setStagedPreviewUrl(url);
+    setStagedTitle(lastRecordedBlob.title || 'Recorded MCQ Class');
+    setStagedSubject(lastRecordedBlob.subject || 'General');
+    return () => URL.revokeObjectURL(url);
   }, [lastRecordedBlob]);
 
-  // Apply playback rate whenever player or rate changes
+  // Close overflow menu on outside click
   useEffect(() => {
-    if (playerRef.current) {
-      playerRef.current.playbackRate = playbackRate;
-    }
-  }, [playbackRate, activeReplayVideo?.id]);
+    if (!openMenuId) return;
+    const onDocClick = () => setOpenMenuId(null);
+    window.addEventListener('click', onDocClick);
+    return () => window.removeEventListener('click', onDocClick);
+  }, [openMenuId]);
 
-  // Live Recording Elapsed Clock
+  // Recorder elapsed clock
   useEffect(() => {
     if (recState !== 'recording') return;
     const id = window.setInterval(() => {
-      const totalMs = accumulatedMsRef.current + (Date.now() - activeStartMsRef.current);
-      setRecElapsedSec(Math.max(0, Math.floor(totalMs / 1000)));
+      const elapsedMs = recAccumulatedMsRef.current + (Date.now() - recStartRef.current);
+      setRecElapsedSec(Math.floor(elapsedMs / 1000));
     }, 500);
     return () => window.clearInterval(id);
   }, [recState]);
 
-  // Protect against accidental tab close during active recording or upload
-  useEffect(() => {
-    if (recState === 'idle' && !uploadProgress.active) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [recState, uploadProgress.active]);
-
-  const cleanupHardwareStreams = useCallback(() => {
-    if (vuRafRef.current !== null) {
-      window.cancelAnimationFrame(vuRafRef.current);
+  const cleanupMediaTracks = useCallback(() => {
+    if (vuRafRef.current) {
+      cancelAnimationFrame(vuRafRef.current);
       vuRafRef.current = null;
     }
-    analyserRef.current = null;
-    if (isMountedRef.current) setAudioLevel(0);
-    if (displayStreamRef.current) {
-      for (const t of displayStreamRef.current.getTracks()) t.stop();
-      displayStreamRef.current = null;
-    }
-    if (micStreamRef.current) {
-      for (const t of micStreamRef.current.getTracks()) t.stop();
-      micStreamRef.current = null;
-    }
-    if (audioCtxRef.current) {
+    displayStreamRef.current?.getTracks().forEach((t) => t.stop());
+    displayStreamRef.current = null;
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micStreamRef.current = null;
+    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
       void audioCtxRef.current.close().catch(() => undefined);
-      audioCtxRef.current = null;
     }
+    audioCtxRef.current = null;
+    setMicLevel(0);
   }, []);
 
-  // Keyboard shortcuts for Pro Replay Player
   useEffect(() => {
-    if (!activeReplayVideo) return;
-    setResumedNoticeSec(null);
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const v = playerRef.current;
-      if (!v) return;
-      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (v.paused) void v.play().catch(() => undefined);
-        else v.pause();
-      } else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'j') {
-        e.preventDefault();
-        v.currentTime = Math.max(0, v.currentTime - 10);
-      } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        v.currentTime = Math.min(v.duration || Number.MAX_SAFE_INTEGER, v.currentTime + 10);
-      } else if (e.key.toLowerCase() === 'm') {
-        e.preventDefault();
-        v.muted = !v.muted;
-      } else if (e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        if (document.fullscreenElement) {
-          void document.exitFullscreen().catch(() => undefined);
-        } else {
-          void v.requestFullscreen?.().catch(() => undefined);
-        }
-      } else if (e.key === '>') {
-        e.preventDefault();
-        setPlaybackRate((cur) => {
-          const idx = PLAYBACK_RATES.indexOf(cur as (typeof PLAYBACK_RATES)[number]);
-          return PLAYBACK_RATES[Math.min(PLAYBACK_RATES.length - 1, idx + 1)] ?? 1;
-        });
-      } else if (e.key === '<') {
-        e.preventDefault();
-        setPlaybackRate((cur) => {
-          const idx = PLAYBACK_RATES.indexOf(cur as (typeof PLAYBACK_RATES)[number]);
-          return PLAYBACK_RATES[Math.max(0, idx - 1)] ?? 1;
-        });
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeReplayVideo?.id]);
-
-  // Ensure hardware streams & XHR are cleaned up on unmount
-  useEffect(() => {
-    isMountedRef.current = true;
     return () => {
-      isMountedRef.current = false;
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
-      cleanupHardwareStreams();
+      cleanupMediaTracks();
       xhrRef.current?.abort();
     };
-  }, [cleanupHardwareStreams]);
+  }, [cleanupMediaTracks]);
 
-  const startProRecording = async () => {
-    if (recState !== 'idle') return;
+  const quotaBytes = storageState?.quotaBytes ?? wallet?.storageQuotaBytes ?? 0;
+  const usedBytes = storageState?.usedBytes ?? wallet?.storageUsedBytes ?? 0;
+  const reservedBytes = storageState?.reservedBytes ?? wallet?.storageReservedBytes ?? 0;
+  const hasCloudPlan = quotaBytes > 0;
+  const usedPct = quotaBytes > 0 ? Math.min(100, Math.round(((usedBytes + reservedBytes) / quotaBytes) * 100)) : 0;
+
+  const myListSource = enhancedMyRecordings ?? myRecordings;
+  const showFirstVisitLayout = !hasCloudPlan && myListSource.length === 0 && subTab === 'my' && !lastRecordedBlob;
+
+  const activeList = useMemo(() => {
+    if (subTab === 'public') return publicRecordings;
+    if (subTab === 'trash') return trashRecordings;
+    return myListSource;
+  }, [subTab, publicRecordings, trashRecordings, myListSource]);
+
+  const filteredRecordings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = activeList.filter((r) => {
+      if (batchFilter !== 'ALL') {
+        const ids = r.batchIds ?? [];
+        if (batchFilter === 'UNFILED' && ids.length > 0) return false;
+        if (batchFilter !== 'UNFILED' && !ids.includes(batchFilter)) return false;
+      }
+      if (!q) return true;
+      return (
+        r.title.toLowerCase().includes(q) ||
+        (r.subject ?? '').toLowerCase().includes(q) ||
+        (r.teacherName ?? '').toLowerCase().includes(q) ||
+        (r.courseName ?? '').toLowerCase().includes(q) ||
+        (r.chapterName ?? '').toLowerCase().includes(q) ||
+        (r.batchTitles ?? []).some((bt) => bt.toLowerCase().includes(q))
+      );
+    });
+    const sorted = [...list];
+    if (sortBy === 'newest') sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    else if (sortBy === 'oldest') sorted.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    else if (sortBy === 'title') sorted.sort((a, b) => a.title.localeCompare(b.title));
+    else if (sortBy === 'longest') sorted.sort((a, b) => (b.durationSeconds ?? 0) - (a.durationSeconds ?? 0));
+    else if (sortBy === 'smallest') sorted.sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0));
+    return sorted;
+  }, [activeList, batchFilter, searchQuery, sortBy]);
+
+  // ---- Screen Recording Logic ----
+  const startScreenRecording = async () => {
+    setRecorderError(null);
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      onNotify('err', 'Screen recording is not supported on this browser.');
+      setRecorderError('Screen recording is not supported in this browser. Use Upload video as a fallback.');
       return;
     }
-
-    const preset = QUALITY_PRESETS.find((p) => p.id === qualityId) ?? QUALITY_PRESETS[1];
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30, max: 30 } },
-        audio: true,
+        video: { frameRate: { ideal: 24, max: 30 } },
+        audio: recSystemAudioEnabled,
       });
       displayStreamRef.current = displayStream;
 
       let micStream: MediaStream | null = null;
-      if (includeMic && navigator.mediaDevices?.getUserMedia) {
+      if (recMicEnabled && navigator.mediaDevices.getUserMedia) {
         try {
-          micStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-            video: false,
-          });
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
           micStreamRef.current = micStream;
         } catch {
-          onNotify('err', 'Microphone permission denied — continuing with screen audio only.');
+          onNotify('err', 'Microphone denied. Recording screen audio only.');
         }
       }
 
-      // Mix display audio + mic audio cleanly via Web Audio API
-      const composedTracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
-      const displayAudioTracks = displayStream.getAudioTracks();
-      const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
-
-      const startVuMeter = (ctx: AudioContext, streamForMeter: MediaStream) => {
-        try {
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          ctx.createMediaStreamSource(streamForMeter).connect(analyser);
-          analyserRef.current = analyser;
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          let lastEmit = 0;
-          const tick = (now: number) => {
-            if (!analyserRef.current) return;
-            if (now - lastEmit >= 75) {
-              lastEmit = now;
-              analyserRef.current.getByteTimeDomainData(data);
-              let sumSq = 0;
-              for (let i = 0; i < data.length; i++) {
-                const norm = (data[i] - 128) / 128;
-                sumSq += norm * norm;
-              }
-              const rms = Math.sqrt(sumSq / data.length);
-              const pct = Math.min(100, Math.round(rms * 280));
-              if (isMountedRef.current) setAudioLevel(pct);
-            }
-            vuRafRef.current = window.requestAnimationFrame(tick);
-          };
-          vuRafRef.current = window.requestAnimationFrame(tick);
-        } catch {
-          // VU meter is non-critical
-        }
-      };
-
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (displayAudioTracks.length > 0 && micAudioTracks.length > 0) {
+      const audioTracks: MediaStreamTrack[] = [];
+      const hasDisplayAudio = displayStream.getAudioTracks().length > 0;
+      const hasMicAudio = Boolean(micStream && micStream.getAudioTracks().length > 0);
+      if (hasDisplayAudio || hasMicAudio) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
-        if (ctx.state === 'suspended') {
-          await ctx.resume().catch(() => undefined);
-        }
         audioCtxRef.current = ctx;
         const dest = ctx.createMediaStreamDestination();
-        ctx.createMediaStreamSource(new MediaStream(displayAudioTracks)).connect(dest);
-        const micOnlyStream = new MediaStream(micAudioTracks);
-        ctx.createMediaStreamSource(micOnlyStream).connect(dest);
-        startVuMeter(ctx, micOnlyStream);
-        for (const t of dest.stream.getAudioTracks()) composedTracks.push(t);
-      } else if (micAudioTracks.length > 0) {
-        for (const t of micAudioTracks) composedTracks.push(t);
-        try {
-          const ctx = new AudioCtx();
-          if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined);
-          audioCtxRef.current = ctx;
-          startVuMeter(ctx, new MediaStream(micAudioTracks));
-        } catch {
-          // ignore
+        if (hasDisplayAudio) ctx.createMediaStreamSource(displayStream).connect(dest);
+        if (micStream && hasMicAudio) {
+          const micSource = ctx.createMediaStreamSource(micStream);
+          micSource.connect(dest);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          micSource.connect(analyser);
+          const buf = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') return;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i += 1) {
+              const norm = (buf[i] - 128) / 128;
+              sum += norm * norm;
+            }
+            setMicLevel(Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 320)));
+            vuRafRef.current = requestAnimationFrame(tick);
+          };
+          vuRafRef.current = requestAnimationFrame(tick);
         }
-      } else if (displayAudioTracks.length > 0) {
-        for (const t of displayAudioTracks) composedTracks.push(t);
+        audioTracks.push(...dest.stream.getAudioTracks());
       }
 
-      const combinedStream = new MediaStream(composedTracks);
-      const { mimeType, codecTag } = pickBestMimeType();
-      const presetTag = `${preset.id}-${codecTag}`;
-
-      const recorderOptions: MediaRecorderOptions = {
-        videoBitsPerSecond: preset.videoBps,
-        audioBitsPerSecond: preset.audioBps,
-      };
-      if (mimeType) recorderOptions.mimeType = mimeType;
-      const recorder = new MediaRecorder(combinedStream, recorderOptions);
-
-      // Optional 3-2-1 pre-flight countdown so teacher can switch to slides
-      if (countdownEnabled) {
-        countdownCancelledRef.current = false;
-        for (const sec of [3, 2, 1]) {
-          if (countdownCancelledRef.current || !isMountedRef.current) {
-            setCountdownSec(null);
-            cleanupHardwareStreams();
-            return;
-          }
-          setCountdownSec(sec);
-          await new Promise<void>((res) => window.setTimeout(res, 900));
-        }
-        setCountdownSec(null);
-        if (countdownCancelledRef.current || !isMountedRef.current) {
-          cleanupHardwareStreams();
-          return;
-        }
-      }
-
+      const combinedStream = new MediaStream([...displayStream.getVideoTracks(), ...audioTracks]);
+      const { mimeType } = pickBestMimeType();
+      const recorder = new MediaRecorder(combinedStream, {
+        mimeType,
+        videoBitsPerSecond: selectedPreset.videoBps,
+        audioBitsPerSecond: selectedPreset.audioBps,
+      });
       chunksRef.current = [];
-      accumulatedMsRef.current = 0;
-      wasPausedRef.current = false;
-      liveMarkersRef.current = [];
-      setLiveMarkers([]);
-      setLiveMarkerInput('');
-      activeStartMsRef.current = Date.now();
-      setRecElapsedSec(0);
-      setRecBufferedBytes(0);
-
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          chunksRef.current.push(ev.data);
-          setRecBufferedBytes((prev) => prev + ev.data.size);
-        }
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
-
-      recorder.onerror = () => {
-        onNotify('err', 'Recording interrupted by browser media engine.');
-        cleanupHardwareStreams();
-        setRecState('idle');
-      };
-
       recorder.onstop = () => {
-        const finalMs = wasPausedRef.current
-          ? accumulatedMsRef.current
-          : accumulatedMsRef.current + Math.max(0, Date.now() - activeStartMsRef.current);
-        const durationSec = Math.max(1, Math.round(finalMs / 1000));
-        const resolvedMime = (recorder.mimeType || mimeType || 'video/webm').split(';')[0].trim().toLowerCase();
-        const baseMime = resolvedMime === 'video/mp4' ? 'video/mp4' : 'video/webm';
-        const blob = new Blob(chunksRef.current, { type: baseMime });
-
-        cleanupHardwareStreams();
-        mediaRecorderRef.current = null;
-        wasPausedRef.current = false;
-        if (isMountedRef.current) setRecState('idle');
-
-        if (blob.size === 0) {
+        const totalMs = recAccumulatedMsRef.current + (recState === 'recording' ? Date.now() - recStartRef.current : 0);
+        const durationSec = Math.max(1, Math.round(totalMs / 1000));
+        const blob = new Blob(chunksRef.current, { type: (recorder.mimeType || mimeType || 'video/webm').split(';')[0] });
+        cleanupMediaTracks();
+        setRecState('idle');
+        if (blob.size <= 0) {
           onNotify('err', 'Recording was empty and could not be saved.');
           return;
-        }
-
-        // Trigger instant local backup download (zero data loss)
-        const dlUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = dlUrl;
-        a.download = `mcqcast-class-${Date.now()}.${baseMime.includes('mp4') ? 'mp4' : 'webm'}`;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
-
-        if (isMountedRef.current) {
-          setStagedMarkers(liveMarkersRef.current);
         }
         setLastRecordedBlob({
           blob,
           durationSec,
-          preset: presetTag,
-          mimeType: baseMime,
-          title: `MCQCast Class ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`,
-          subject: 'General',
+          preset: selectedPreset.id,
+          mimeType: blob.type || 'video/webm',
+          title: stagedTitle.trim() || `Class Recording ${new Date().toLocaleDateString('en-IN')}`,
+          subject: stagedSubject.trim() || 'General',
           sessionId: null,
         });
-        onNotify(
-          'ok',
-          `Recording saved locally (${formatBytes(blob.size)} · ${formatDuration(durationSec)})! Review & upload to Cloud below.`,
-        );
+        setShowRecorderModal(false);
+        onNotify('ok', `Saved locally (${formatBytes(blob.size)} · ${formatDuration(durationSec)}). Preview or download anytime.`);
       };
 
+      // Handle browser "Stop sharing" button cleanly
       displayStream.getVideoTracks()[0]?.addEventListener('ended', () => {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
           mediaRecorderRef.current.stop();
@@ -710,16 +600,17 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
       });
 
       mediaRecorderRef.current = recorder;
+      recAccumulatedMsRef.current = 0;
+      recStartRef.current = Date.now();
+      setRecElapsedSec(0);
       recorder.start(1000);
       setRecState('recording');
-      onNotify(
-        'ok',
-        `Pro Recording started (${preset.label} · ${micStream ? 'Screen + Mic' : 'Screen Audio'}).`,
-      );
-    } catch {
-      cleanupHardwareStreams();
+    } catch (err) {
+      cleanupMediaTracks();
       setRecState('idle');
-      onNotify('err', 'Screen recording cancelled or blocked by browser.');
+      const msg = err instanceof Error ? err.message : 'Screen capture permission denied.';
+      setRecorderError(msg);
+      onNotify('err', msg);
     }
   };
 
@@ -727,79 +618,85 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
     const rec = mediaRecorderRef.current;
     if (!rec) return;
     if (rec.state === 'recording') {
-      accumulatedMsRef.current += Math.max(0, Date.now() - activeStartMsRef.current);
-      wasPausedRef.current = true;
       rec.pause();
+      recAccumulatedMsRef.current += Date.now() - recStartRef.current;
       setRecState('paused');
     } else if (rec.state === 'paused') {
-      activeStartMsRef.current = Date.now();
-      wasPausedRef.current = false;
       rec.resume();
+      recStartRef.current = Date.now();
       setRecState('recording');
     }
   };
 
-  const stopProRecording = () => {
+  const stopScreenRecording = () => {
     const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
-      rec.stop();
-    }
+    if (!rec || rec.state === 'inactive') return;
+    if (rec.state === 'recording') recAccumulatedMsRef.current += Date.now() - recStartRef.current;
+    rec.stop();
   };
 
+  const discardRecording = () => {
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.onstop = () => {
+        cleanupMediaTracks();
+        setRecState('idle');
+        chunksRef.current = [];
+      };
+      rec.stop();
+    } else {
+      cleanupMediaTracks();
+      setRecState('idle');
+    }
+    setRecElapsedSec(0);
+    setShowRecorderModal(false);
+  };
+
+  // ---- File Staging & Upload ----
   const stageLocalVideoFile = async (file: File) => {
-    const isVideo =
-      file.type === 'video/webm' ||
-      file.type === 'video/mp4' ||
-      /\.(webm|mp4)$/i.test(file.name);
-    if (!isVideo) {
-      onNotify('err', 'Only .webm or .mp4 video files are supported.');
+    if (!file.type.startsWith('video/')) {
+      onNotify('err', 'Please select an MP4 or WebM video file.');
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      onNotify('err', `Video is ${formatBytes(file.size)} — max single-video upload limit is 180 MB.`);
+    if (file.size > MAX_VIDEO_BYTES) {
+      onNotify('err', `File is ${formatBytes(file.size)}. Maximum single video size is 180 MB.`);
       return;
     }
     const durationSec = await probeVideoDuration(file);
+    const cleanName = file.name.replace(/\.(mp4|webm|mov|mkv)$/i, '').replace(/[_-]+/g, ' ').trim();
     setLastRecordedBlob({
       blob: file,
       durationSec,
-      preset: 'uploaded-video',
-      mimeType: file.type === 'video/mp4' || /\.mp4$/i.test(file.name) ? 'video/mp4' : 'video/webm',
-      title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
-      subject: 'General',
+      preset: 'upload-direct',
+      mimeType: file.type === 'video/mp4' ? 'video/mp4' : 'video/webm',
+      title: cleanName || 'Uploaded MCQ Class',
+      subject: stagedSubject || 'General',
       sessionId: null,
     });
+    setShowUploadModal(false);
+    onNotify('ok', hasCloudPlan ? 'Video staged. Review details and click Upload to Cloud.' : 'Video loaded for local preview & download.');
   };
 
-  const handleUploadStagedWithProgress = () => {
+  const handleUploadStagedToCloud = () => {
     if (!lastRecordedBlob) return;
     if (!isSignedIn) {
       onRequireLogin();
       return;
     }
-    if (!stagedTitle.trim()) {
-      onNotify('err', 'Please enter a title for your recording.');
+    if (!hasCloudPlan) {
+      setShowPlansModal(true);
       return;
     }
-    if (lastRecordedBlob.blob.size > MAX_UPLOAD_BYTES) {
-      onNotify('err', 'Video exceeds the 180 MB single-video limit.');
+    if (lastRecordedBlob.blob.size > MAX_VIDEO_BYTES) {
+      onNotify('err', 'Video exceeds the 180 MB single-file limit.');
       return;
     }
-
     const xhr = new XMLHttpRequest();
     xhrRef.current = xhr;
-    setUploadProgress({
-      active: true,
-      percent: 0,
-      loaded: 0,
-      total: lastRecordedBlob.blob.size,
-    });
-
-    xhr.open('POST', '/api/mcq-studio/recordings', true);
+    xhr.open('POST', '/api/mcq-studio/recordings');
     xhr.withCredentials = true;
-    const uploadContentType = lastRecordedBlob.mimeType?.toLowerCase().includes('mp4') ? 'video/mp4' : 'video/webm';
-    xhr.setRequestHeader('Content-Type', uploadContentType);
-    xhr.setRequestHeader('X-Recording-Title', encodeURIComponent(stagedTitle.trim()));
+    xhr.setRequestHeader('Content-Type', lastRecordedBlob.mimeType === 'video/mp4' ? 'video/mp4' : 'video/webm');
+    xhr.setRequestHeader('X-Recording-Title', encodeURIComponent(stagedTitle.trim() || 'Recorded MCQ Class'));
     xhr.setRequestHeader('X-Recording-Subject', encodeURIComponent(stagedSubject.trim() || 'General'));
     xhr.setRequestHeader('X-Recording-Session-Id', lastRecordedBlob.sessionId ?? '');
     xhr.setRequestHeader('X-Recording-Duration', String(lastRecordedBlob.durationSec));
@@ -807,1111 +704,552 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
     xhr.setRequestHeader('X-Recording-Preset', lastRecordedBlob.preset);
     xhr.setRequestHeader('X-Recording-Public', stagedPublic ? 'true' : 'false');
 
+    setUploadProgress({ active: true, pct: 0, loaded: 0, total: lastRecordedBlob.blob.size, error: null });
+
     xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        setUploadProgress({
-          active: true,
-          percent: Math.min(99, Math.round((ev.loaded / ev.total) * 100)),
-          loaded: ev.loaded,
-          total: ev.total,
-        });
+      if (ev.lengthComputable) {
+        setUploadProgress({ active: true, pct: Math.round((ev.loaded / ev.total) * 100), loaded: ev.loaded, total: ev.total, error: null });
       }
     };
-
-    xhr.onload = () => {
+    xhr.onload = async () => {
       xhrRef.current = null;
-      let json: { error?: string; message?: string; recording?: McqRecordingItem } = {};
+      let json: { error?: string; message?: string } = {};
       try {
         json = JSON.parse(xhr.responseText || '{}');
       } catch {
-        // ignore parse error
+        // ignore
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        if (json.recording?.id && stagedMarkers.length > 0) {
-          const recId = json.recording.id;
-          setBookmarksMap((prev) => {
-            const next = { ...prev, [recId]: [...stagedMarkers] };
-            saveBookmarksMap(next);
-            return next;
-          });
-          setStagedMarkers([]);
-        }
-        setUploadProgress({ active: false, percent: 100, loaded: 0, total: 0 });
+        setUploadProgress({ active: false, pct: 100, loaded: 0, total: 0, error: null });
         setLastRecordedBlob(null);
-        onNotify('ok', json.message || 'Recording uploaded to Cloud Storage!');
-        void onRefreshAfterUpload();
+        onNotify('ok', json.message || 'Recording uploaded to Cloud Storage.');
+        await Promise.all([onRefreshAfterUpload(), loadEnhancedLibrary()]);
       } else {
-        setUploadProgress({ active: false, percent: 0, loaded: 0, total: 0 });
-        onNotify('err', json.error || `Upload failed (${xhr.status}).`);
+        const msg = json.error || json.message || `Upload failed (HTTP ${xhr.status}). Your local copy is still safe.`;
+        setUploadProgress({ active: false, pct: 0, loaded: 0, total: 0, error: msg });
+        onNotify('err', msg);
       }
     };
-
     xhr.onerror = () => {
       xhrRef.current = null;
-      setUploadProgress({ active: false, percent: 0, loaded: 0, total: 0 });
-      onNotify('err', 'Network error while uploading recording. Check your connection and retry.');
+      const msg = 'Network error during upload. Your local copy is still safe.';
+      setUploadProgress({ active: false, pct: 0, loaded: 0, total: 0, error: msg });
+      onNotify('err', msg);
     };
-
     xhr.onabort = () => {
       xhrRef.current = null;
-      setUploadProgress({ active: false, percent: 0, loaded: 0, total: 0 });
-      onNotify('err', 'Cloud upload cancelled.');
+      setUploadProgress({ active: false, pct: 0, loaded: 0, total: 0, error: null });
     };
-
     xhr.send(lastRecordedBlob.blob);
   };
 
-  const handleCancelUpload = () => {
-    xhrRef.current?.abort();
-  };
-
   const handleDownloadLocalStaged = () => {
-    if (!lastRecordedBlob || !localPreviewUrl) return;
-    const ext = lastRecordedBlob.mimeType.includes('mp4') ? 'mp4' : 'webm';
+    if (!lastRecordedBlob || !stagedPreviewUrl) return;
+    const ext = lastRecordedBlob.mimeType === 'video/mp4' ? 'mp4' : 'webm';
     const safeTitle = (stagedTitle.trim() || 'mcqcast-recording').replace(/[^a-zA-Z0-9._-]+/g, '_');
     const a = document.createElement('a');
-    a.href = localPreviewUrl;
+    a.href = stagedPreviewUrl;
     a.download = `${safeTitle}.${ext}`;
     a.click();
   };
 
-  const handleCopyStreamLink = (rec: McqRecordingItem) => {
-    const abs = toAbsoluteUrl(rec.streamUrl);
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(abs);
-      setCopiedId(rec.id);
-      onNotify('ok', `Copied replay link for "${rec.title}"!`);
-      window.setTimeout(() => setCopiedId((cur) => (cur === rec.id ? null : cur)), 2000);
+  // ---- YouTube Link Submit ----
+  const handleCreateYouTubeLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSignedIn) {
+      onRequireLogin();
+      return;
+    }
+    setYtSubmitting(true);
+    try {
+      const res = await fetch('/api/mcq-studio/recordings/links', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: ytTitle.trim(),
+          subject: ytSubject.trim() || 'General',
+          youtubeUrl: ytUrl.trim(),
+          visibility: 'private',
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) throw new Error(data.error || data.message || 'Could not link YouTube lesson.');
+      setYtTitle('');
+      setYtUrl('');
+      setShowUploadModal(false);
+      onNotify('ok', data.message || 'YouTube lesson linked (0 B cloud storage used).');
+      await Promise.all([onRefreshAfterUpload(), loadEnhancedLibrary()]);
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : 'Failed to link YouTube URL.');
+    } finally {
+      setYtSubmitting(false);
     }
   };
 
+  // ---- Actions (Edit, Batches, Trash/Restore, Analytics) ----
   const openEditModal = (rec: McqRecordingItem) => {
     setEditingRec(rec);
     setEditTitle(rec.title);
     setEditSubject(rec.subject || 'General');
-    setEditPublic(rec.isPublic);
+    setEditCourse(rec.courseName || '');
+    setEditChapter(rec.chapterName || '');
+    setEditDescription(rec.description || '');
+    setEditVisibility(rec.visibility ?? (rec.isPublic ? 'public' : 'private'));
+    setOpenMenuId(null);
   };
 
-  const handleSaveEdit = async () => {
+  const handleSaveDetails = async () => {
     if (!editingRec) return;
-    if (!editTitle.trim()) {
-      onNotify('err', 'Recording title cannot be empty.');
-      return;
-    }
-    setSavingEdit(true);
+    setEditSaving(true);
     try {
+      const res = await fetch(`/api/mcq-studio/recordings/${encodeURIComponent(editingRec.id)}/details`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: editingRec.version,
+          title: editTitle.trim(),
+          subject: editSubject.trim() || 'General',
+          courseName: editCourse.trim(),
+          chapterName: editChapter.trim(),
+          description: editDescription.trim(),
+          visibility: editVisibility,
+        }),
+      });
+      if (res.ok) {
+        setEditingRec(null);
+        onNotify('ok', 'Recording details updated.');
+        await Promise.all([onRefreshAfterUpload(), loadEnhancedLibrary()]);
+        return;
+      }
+      // Fallback to legacy PATCH endpoint if migration isn't applied on DB yet
       const ok = await onUpdateRecording(editingRec.id, {
         title: editTitle.trim(),
         subject: editSubject.trim() || 'General',
-        isPublic: editPublic,
+        isPublic: editVisibility === 'public',
       });
-      if (ok) setEditingRec(null);
+      if (ok) {
+        setEditingRec(null);
+        await loadEnhancedLibrary();
+      }
     } finally {
-      setSavingEdit(false);
+      setEditSaving(false);
     }
   };
 
-  const seekPlayer = (deltaSec: number) => {
-    const v = playerRef.current;
-    if (!v) return;
-    const next = Math.max(0, Math.min(v.duration || Number.MAX_SAFE_INTEGER, v.currentTime + deltaSec));
-    v.currentTime = next;
+  const openBatchModal = (rec: McqRecordingItem) => {
+    setBatchModalRec(rec);
+    setSelectedBatchIds(rec.batchIds ?? []);
+    setOpenMenuId(null);
   };
 
-  const togglePiP = async () => {
-    const v = playerRef.current;
-    if (!v) return;
+  const handleSaveBatches = async () => {
+    if (!batchModalRec) return;
     try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-      } else if (typeof v.requestPictureInPicture === 'function') {
-        await v.requestPictureInPicture();
+      const res = await fetch(`/api/mcq-studio/recordings/${encodeURIComponent(batchModalRec.id)}/batches`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchIds: selectedBatchIds }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not update batch assignments.');
+      setBatchModalRec(null);
+      onNotify('ok', 'Batch assignments updated.');
+      await loadEnhancedLibrary();
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : 'Batch assignment failed.');
+    }
+  };
+
+  const handleMoveToTrash = async (rec: McqRecordingItem) => {
+    setOpenMenuId(null);
+    if (!window.confirm(`Move "${rec.title}" to Trash? You can restore it within 30 days.`)) return;
+    try {
+      const res = await fetch(`/api/mcq-studio/recordings/${encodeURIComponent(rec.id)}/trash`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (res.ok) {
+        onNotify('ok', `Moved "${rec.title}" to Trash.`);
+        await Promise.all([onRefreshAfterUpload(), loadEnhancedLibrary()]);
+        return;
       }
     } catch {
-      onNotify('err', 'Picture-in-Picture is unavailable on this browser.');
+      // fall through
+    }
+    await onArchiveRecording(rec);
+    await loadEnhancedLibrary();
+  };
+
+  const handleRestore = async (rec: McqRecordingItem) => {
+    setOpenMenuId(null);
+    try {
+      const res = await fetch(`/api/mcq-studio/recordings/${encodeURIComponent(rec.id)}/restore`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not restore recording.');
+      onNotify('ok', data.message || 'Recording restored as Private.');
+      await Promise.all([onRefreshAfterUpload(), loadEnhancedLibrary()]);
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : 'Restore failed.');
     }
   };
 
-  const handleAddLiveMarker = () => {
-    if (recState === 'idle') return;
-    const totalMs = wasPausedRef.current
-      ? accumulatedMsRef.current
-      : accumulatedMsRef.current + Math.max(0, Date.now() - activeStartMsRef.current);
-    const timeSec = Math.max(0, Math.floor(totalMs / 1000));
-    const label = liveMarkerInput.trim() || `Topic #${liveMarkersRef.current.length + 1}`;
-    const nextItem: RecordingBookmark = {
-      id: `mk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timeSec,
-      label,
-    };
-    const nextList = [...liveMarkersRef.current, nextItem];
-    liveMarkersRef.current = nextList;
-    setLiveMarkers(nextList);
-    setLiveMarkerInput('');
-    onNotify('ok', `Marked "${label}" at ${formatDuration(timeSec)}.`);
-  };
-
-  const handlePlayerLoadedMetadata = () => {
-    const v = playerRef.current;
-    if (!v || !activeReplayVideo) return;
-    v.playbackRate = playbackRate;
-    const saved = watchProgressMap[activeReplayVideo.id];
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : activeReplayVideo.durationSeconds;
-    if (saved && saved.time >= 5 && (!dur || saved.time < dur * 0.95)) {
-      v.currentTime = saved.time;
-      setResumedNoticeSec(Math.floor(saved.time));
+  const openAnalytics = async (rec: McqRecordingItem) => {
+    setOpenMenuId(null);
+    setAnalyticsModalRec(rec);
+    setAnalyticsLoading(true);
+    setAnalyticsData(null);
+    try {
+      const res = await fetch(`/api/mcq-studio/recordings/${encodeURIComponent(rec.id)}/analytics`, { credentials: 'include' });
+      if (res.ok) {
+        setAnalyticsData((await res.json()) as RecordingAnalyticsData);
+      }
+    } finally {
+      setAnalyticsLoading(false);
     }
   };
 
+  // ---- Player progress sync ----
   const handlePlayerTimeUpdate = () => {
-    const v = playerRef.current;
+    const v = playerVideoRef.current;
     if (!v || !activeReplayVideo) return;
+    const pos = Math.floor(v.currentTime || 0);
+    const dur = Math.floor(v.duration || activeReplayVideo.durationSeconds || 0);
+    const next = { ...watchProgressMap, [activeReplayVideo.id]: { positionSec: pos, durationSec: dur, updatedAt: Date.now() } };
+    setWatchProgressMap(next);
+    saveWatchProgressMap(next);
+
     const now = Date.now();
-    if (now - lastProgressSaveMsRef.current < 3000) return;
-    lastProgressSaveMsRef.current = now;
-    const cur = v.currentTime || 0;
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : activeReplayVideo.durationSeconds;
-    setWatchProgressMap((prev) => {
-      const next = { ...prev };
-      if (dur > 0 && cur >= dur * 0.95) {
-        delete next[activeReplayVideo.id];
-      } else if (cur >= 3) {
-        next[activeReplayVideo.id] = { time: Math.floor(cur), duration: Math.floor(dur || 0), updatedAt: now };
-      }
-      saveWatchProgressMap(next);
-      return next;
-    });
-  };
-
-  const handleAddPlayerBookmark = () => {
-    const v = playerRef.current;
-    if (!v || !activeReplayVideo) return;
-    const timeSec = Math.max(0, Math.floor(v.currentTime || 0));
-    const existing = bookmarksMap[activeReplayVideo.id] ?? [];
-    const label = bookmarkNoteInput.trim() || `Bookmark @ ${formatDuration(timeSec)}`;
-    const nextItem: RecordingBookmark = {
-      id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timeSec,
-      label,
-    };
-    const nextList = [...existing, nextItem].sort((a, b) => a.timeSec - b.timeSec);
-    setBookmarksMap((prev) => {
-      const next = { ...prev, [activeReplayVideo.id]: nextList };
-      saveBookmarksMap(next);
-      return next;
-    });
-    setBookmarkNoteInput('');
-    onNotify('ok', `Saved bookmark at ${formatDuration(timeSec)}.`);
-  };
-
-  const handleRemovePlayerBookmark = (recId: string, bmId: string) => {
-    setBookmarksMap((prev) => {
-      const nextList = (prev[recId] ?? []).filter((b) => b.id !== bmId);
-      const next = { ...prev, [recId]: nextList };
-      saveBookmarksMap(next);
-      return next;
-    });
-  };
-
-  const jumpToBookmark = (timeSec: number) => {
-    const v = playerRef.current;
-    if (!v) return;
-    v.currentTime = timeSec;
-    void v.play().catch(() => undefined);
-  };
-
-  const activeList = subTab === 'my' ? myRecordings : publicRecordings;
-
-  const subjects = useMemo(
-    () => Array.from(new Set(activeList.map((r) => r.subject || 'General').filter(Boolean))),
-    [activeList],
-  );
-
-  const filteredRecordings = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = activeList.filter((r) => {
-      if (subjectFilter !== 'ALL' && (r.subject || 'General') !== subjectFilter) return false;
-      if (subTab === 'my') {
-        if (visFilter === 'public' && !r.isPublic) return false;
-        if (visFilter === 'private' && r.isPublic) return false;
-      }
-      if (!q) return true;
-      return (
-        r.title.toLowerCase().includes(q) ||
-        (r.subject || '').toLowerCase().includes(q) ||
-        (r.teacherName || '').toLowerCase().includes(q)
-      );
-    });
-
-    const sorted = [...list];
-    if (sortBy === 'longest') {
-      sorted.sort((a, b) => (b.durationSeconds || 0) - (a.durationSeconds || 0));
-    } else if (sortBy === 'smallest') {
-      sorted.sort((a, b) => (a.sizeBytes || 0) - (b.sizeBytes || 0));
-    } else if (sortBy === 'title') {
-      sorted.sort((a, b) => a.title.localeCompare(b.title));
-    } else {
-      sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    if (isSignedIn && now - lastProgressSyncRef.current >= 15_000) {
+      lastProgressSyncRef.current = now;
+      void fetch(`/api/mcq-studio/recordings/${encodeURIComponent(activeReplayVideo.id)}/progress`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ positionSeconds: pos, watchedDeltaSeconds: 15, durationSeconds: dur }),
+      }).catch(() => undefined);
     }
-    return sorted;
-  }, [activeList, searchQuery, subjectFilter, visFilter, sortBy, subTab]);
+  };
 
-  const quotaPct =
-    wallet && wallet.storageQuotaBytes > 0
-      ? Math.min(100, Math.round((wallet.storageUsedBytes / wallet.storageQuotaBytes) * 100))
-      : 0;
-  const remainingBytes = wallet ? Math.max(0, wallet.storageQuotaBytes - wallet.storageUsedBytes) : 0;
-  const estHoursLeft = Math.floor(remainingBytes / (220 * 1024 * 1024));
+  const activeStoragePack = MCQ_STORAGE_PACKS.find((p) => p.code === selectedStoragePack) ?? MCQ_STORAGE_PACKS[0];
+  const upiUri = testUpiId
+    ? buildUpiUri({
+        upiId: testUpiId,
+        payeeName: testUpiPayeeName || 'ELTNOY Technology',
+        amountPaise: activeStoragePack.amountInr * 100,
+        note: `${activeStoragePack.code} Cloud Storage`,
+      })
+    : '';
+  const qrSvg = upiUri ? generateQrSvgMarkup(upiUri, 150) : '';
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      {/* ==================== 1. PRO REPLAY VIDEO PLAYER ==================== */}
-      {activeReplayVideo && (
-        <section className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 text-white shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                  {activeReplayVideo.subject}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-300">
-                  {activeReplayVideo.teacherName}
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  · {formatBytes(activeReplayVideo.sizeBytes)}
-                  {activeReplayVideo.durationSeconds > 0 ? ` · ${formatDuration(activeReplayVideo.durationSeconds)}` : ''}
-                </span>
-                {!activeReplayVideo.isPublic && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
-                    <Lock className="h-2.5 w-2.5" /> Private
-                  </span>
-                )}
-              </div>
-              <h2 className="mt-1 truncate text-sm font-black sm:text-base">{activeReplayVideo.title}</h2>
-            </div>
+    <div className="mx-auto w-full max-w-6xl space-y-6 bg-[#F6F8FC] pb-12 text-[#111B3C]">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[28px] font-extrabold tracking-tight text-[#111B3C]">Recordings</h1>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <a
-                href={activeReplayVideo.streamUrl}
-                download
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
-              >
-                <Download className="h-3.5 w-3.5" /> Download
-              </a>
-              {activeReplayVideo.isPublic && (
-                <button
-                  type="button"
-                  onClick={() => handleCopyStreamLink(activeReplayVideo)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20 cursor-pointer"
-                >
-                  {copiedId === activeReplayVideo.id ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
-                  Copy Link
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setActiveReplayVideo(null)}
-                className="rounded-xl bg-white/10 p-1.5 text-slate-300 hover:bg-white/20 hover:text-white cursor-pointer"
-                aria-label="Close player"
-              >
-                <X className="h-4.5 w-4.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="aspect-video w-full bg-black">
-            <video
-              ref={playerRef}
-              key={activeReplayVideo.id}
-              src={activeReplayVideo.streamUrl}
-              controls
-              autoPlay
-              playsInline
-              onLoadedMetadata={handlePlayerLoadedMetadata}
-              onTimeUpdate={handlePlayerTimeUpdate}
-              className="h-full w-full"
-            />
-          </div>
-
-          {/* Pro Player Control Strip: -10s / +10s / PiP / Fullscreen / Speed / Shortcuts */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-slate-900/90 px-5 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => seekPlayer(-10)}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold hover:bg-white/20 cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> -10s
-              </button>
-              <button
-                type="button"
-                onClick={() => seekPlayer(10)}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold hover:bg-white/20 cursor-pointer"
-              >
-                +10s <RotateCw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void togglePiP()}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold hover:bg-white/20 cursor-pointer"
-              >
-                <PictureInPicture2 className="h-3.5 w-3.5" /> PiP
-              </button>
-              <button
-                type="button"
-                onClick={() => void playerRef.current?.requestFullscreen?.().catch(() => undefined)}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold hover:bg-white/20 cursor-pointer"
-              >
-                <Maximize2 className="h-3.5 w-3.5" /> Full
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowShortcutsHint((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                  showShortcutsHint ? 'bg-purple-500/30 text-purple-200' : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                }`}
-              >
-                <Keyboard className="h-3.5 w-3.5" /> Keys
-              </button>
-              {resumedNoticeSec !== null && (
-                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-300">
-                  Resumed @ {formatDuration(resumedNoticeSec)}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1">
-              <span className="mr-1 text-[10.5px] font-bold text-slate-400">Speed:</span>
-              {PLAYBACK_RATES.map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => setPlaybackRate(rate)}
-                  className={`rounded-lg px-2 py-1 text-[11px] font-black transition cursor-pointer ${
-                    playbackRate === rate
-                      ? 'bg-[#00C896] text-[#0B1942]'
-                      : 'bg-white/10 text-slate-200 hover:bg-white/20'
-                  }`}
-                >
-                  {rate}x
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {showShortcutsHint && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 bg-slate-950/90 px-5 py-2 text-[10.5px] text-slate-300">
-              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">Space/K</kbd> Play/Pause</span>
-              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">J/←</kbd> -10s</span>
-              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">L/→</kbd> +10s</span>
-              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">M</kbd> Mute</span>
-              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">F</kbd> Fullscreen</span>
-              <span><kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-white">&lt; / &gt;</kbd> Speed</span>
-            </div>
-          )}
-
-          {/* Timestamped Study Bookmarks Bar */}
-          <div className="border-t border-white/10 bg-slate-950 px-5 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-emerald-300">
-                <Bookmark className="h-3.5 w-3.5" /> Study Bookmarks
-              </span>
-              <input
-                type="text"
-                value={bookmarkNoteInput}
-                onChange={(e) => setBookmarkNoteInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddPlayerBookmark();
-                }}
-                placeholder="Optional note (e.g. Q12 Shortcut, Important Formula)..."
-                className="min-w-[200px] flex-1 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleAddPlayerBookmark}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#00C896] px-3 py-1.5 text-[11px] font-black text-[#0B1942] hover:bg-emerald-300 cursor-pointer"
-              >
-                <BookmarkPlus className="h-3.5 w-3.5" /> Bookmark Now
-              </button>
-            </div>
-            {(bookmarksMap[activeReplayVideo.id]?.length ?? 0) > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {(bookmarksMap[activeReplayVideo.id] ?? []).map((bm) => (
-                  <div
-                    key={bm.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 pl-2.5 pr-1.5 py-1 text-[11px]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => jumpToBookmark(bm.timeSec)}
-                      className="inline-flex items-center gap-1.5 font-bold text-white hover:text-emerald-300 cursor-pointer"
-                    >
-                      <span className="font-mono text-[10.5px] font-black text-emerald-300">
-                        {formatDuration(bm.timeSec)}
-                      </span>
-                      <span className="max-w-[200px] truncate">{bm.label}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRemovePlayerBookmark(activeReplayVideo.id, bm.id)}
-                      className="rounded-full p-0.5 text-slate-400 hover:bg-white/15 hover:text-rose-300 cursor-pointer"
-                      aria-label="Delete bookmark"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* ==================== 2. STUDIO HERO & STORAGE TELEMETRY ==================== */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B1942] via-[#1E1B4B] to-[#064E3B] p-6 text-white shadow-sm">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full bg-emerald-400/15 blur-3xl" />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-emerald-200">
-              <Cloud className="h-3.5 w-3.5" /> Broadcast Recording Studio &amp; Cloud Vault
-            </span>
-            <h1 className="mt-2 text-2xl font-black tracking-tight">Recordings &amp; Cloud Replay Vault</h1>
-            <p className="mt-1 text-xs leading-relaxed text-slate-200">
-              Record classes with Screen + Mic mixing, Pause/Resume, and zero-loss local backup — then publish to Cloud Storage with live upload progress for instant student replay.
-            </p>
-          </div>
-
-          {isSignedIn && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setRecorderOpen((v) => !v)}
-                className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black shadow-sm transition cursor-pointer ${
-                  recState !== 'idle'
-                    ? 'bg-rose-600 text-white animate-pulse'
-                    : 'bg-white text-[#0B1942] hover:bg-purple-50'
-                }`}
-              >
-                <Radio className="h-4 w-4 text-rose-500" />
-                {recState !== 'idle'
-                  ? `Recording ${formatDuration(recElapsedSec)}`
-                  : recorderOpen
-                    ? 'Hide Recorder'
-                    : 'New Screen Recording'}
-              </button>
-
-              <label className="inline-flex items-center gap-1.5 rounded-2xl bg-[#00C896] px-4 py-2.5 text-xs font-black text-[#0B1942] shadow-sm hover:bg-emerald-300 cursor-pointer">
-                <Upload className="h-4 w-4" />
-                Upload Video
-                <input
-                  type="file"
-                  accept="video/webm,video/mp4"
-                  disabled={uploadProgress.active}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void stageLocalVideoFile(file);
-                    e.target.value = '';
-                  }}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          )}
-        </div>
-
-        {/* Storage Quota Telemetry Strip */}
-        {isSignedIn && wallet && (
-          <div className="relative mt-5 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 font-black">
-                  <HardDrive className="h-4 w-4 text-emerald-300" />
-                  {formatBytes(wallet.storageUsedBytes)} / {formatBytes(wallet.storageQuotaBytes)}
-                </span>
-                {wallet.storageQuotaBytes > 0 ? (
-                  <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10.5px] font-extrabold text-emerald-200">
-                    {quotaPct}% used · ~{estHoursLeft} hrs space left
-                  </span>
-                ) : (
-                  <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10.5px] font-extrabold text-amber-200">
-                    Free Local Recording Mode (No Cloud Pack Active)
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setSubTab('storage')}
-                className="text-[11px] font-black text-emerald-300 underline-offset-2 hover:underline cursor-pointer"
-              >
-                {wallet.storageQuotaBytes > 0 ? 'Upgrade Storage Pack →' : 'Activate Cloud Storage →'}
-              </button>
-            </div>
-            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/15">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  quotaPct >= 90 ? 'bg-rose-400' : quotaPct >= 70 ? 'bg-amber-400' : 'bg-[#00C896]'
-                }`}
-                style={{ width: `${quotaPct}%` }}
-              />
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* ==================== 3. BUILT-IN PRO RECORDER STUDIO PANEL ==================== */}
-      {isSignedIn && (recorderOpen || recState !== 'idle') && (
-        <section className="rounded-3xl border border-purple-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-black text-[#0B1942]">
-                <Video className="h-4 w-4 text-[#6D28D9]" /> Pro Screen + Mic Recorder
-              </h2>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Auto-saves a local backup the instant you stop. Tab-close warning stays active while recording.
-              </p>
-            </div>
-
-            {recState !== 'idle' && (
-              <div className="flex items-center gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2">
-                <span
-                  className={`h-2.5 w-2.5 rounded-full ${
-                    recState === 'recording' ? 'bg-rose-600 animate-pulse' : 'bg-amber-500'
-                  }`}
-                />
-                <span className="font-mono text-sm font-black text-rose-900">
-                  {formatDuration(recElapsedSec)}
-                </span>
-                <span className="text-[11px] font-bold text-rose-700">
-                  · {formatBytes(recBufferedBytes)}
-                </span>
-                <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-black uppercase text-rose-700">
-                  {recState}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-12">
-            {/* Quality Presets */}
-            <div className="space-y-2 md:col-span-7">
-              <p className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-slate-500">
-                <SlidersHorizontal className="h-3.5 w-3.5" /> Compression &amp; Quality Preset
-              </p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {QUALITY_PRESETS.map((p) => {
-                  const active = qualityId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={recState !== 'idle'}
-                      onClick={() => setQualityId(p.id)}
-                      className={`rounded-2xl border-2 p-3 text-left transition cursor-pointer disabled:opacity-60 ${
-                        active
-                          ? 'border-[#6D28D9] bg-purple-50/70'
-                          : 'border-slate-200 bg-slate-50/50 hover:border-purple-200'
-                      }`}
-                    >
-                      <p className="text-xs font-black text-[#0B1942]">{p.label}</p>
-                      <p className="mt-0.5 text-[10.5px] font-semibold text-slate-500">{p.hint}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Audio Toggle + Action Buttons */}
-            <div className="flex flex-col justify-between gap-3 md:col-span-5">
-              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-                <div className="flex items-center gap-2">
-                  {includeMic ? (
-                    <Mic className="h-4 w-4 text-emerald-600" />
-                  ) : (
-                    <MicOff className="h-4 w-4 text-slate-400" />
-                  )}
-                  <div>
-                    <p className="text-xs font-extrabold text-[#0B1942]">Mix Teacher Microphone</p>
-                    <p className="text-[10.5px] text-slate-500">Noise-suppressed voice + screen audio</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={recState !== 'idle'}
-                  onClick={() => setIncludeMic((v) => !v)}
-                  className={`rounded-xl px-3 py-1 text-[11px] font-black transition cursor-pointer disabled:opacity-50 ${
-                    includeMic ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  {includeMic ? 'ON' : 'OFF'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2">
-                <span className="text-[11px] font-extrabold text-[#0B1942]">3-2-1 Pre-Flight Countdown</span>
-                <button
-                  type="button"
-                  disabled={recState !== 'idle' || countdownSec !== null}
-                  onClick={() => setCountdownEnabled((v) => !v)}
-                  className={`rounded-xl px-2.5 py-1 text-[10.5px] font-black transition cursor-pointer disabled:opacity-50 ${
-                    countdownEnabled ? 'bg-[#6D28D9] text-white' : 'bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  {countdownEnabled ? '3s ON' : 'OFF'}
-                </button>
-              </div>
-
-              {recState !== 'idle' && (
-                <div className="rounded-2xl border border-slate-200 bg-slate-950 px-3.5 py-2 text-white">
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
-                    <span>LIVE MIC VU METER</span>
-                    <span className="font-mono text-emerald-300">{audioLevel}%</span>
-                  </div>
-                  <div className="mt-1.5 grid grid-cols-12 gap-1">
-                    {Array.from({ length: 12 }).map((_, i) => {
-                      const threshold = (i + 1) * 8;
-                      const lit = audioLevel >= threshold;
-                      const color = i >= 10 ? 'bg-rose-500' : i >= 7 ? 'bg-amber-400' : 'bg-emerald-400';
-                      return (
-                        <div
-                          key={i}
-                          className={`h-2 rounded-xs transition-opacity ${lit ? color : 'bg-white/15'}`}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2">
-                {countdownSec !== null ? (
-                  <div className="flex flex-1 items-center justify-between rounded-2xl border-2 border-purple-400 bg-purple-50 px-4 py-2">
-                    <span className="text-xs font-black text-[#5B21B6]">
-                      Starting in <span className="font-mono text-base text-rose-600">{countdownSec}</span>... Switch to slides!
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        countdownCancelledRef.current = true;
-                        setCountdownSec(null);
-                      }}
-                      className="rounded-xl bg-white px-3 py-1 text-[11px] font-black text-rose-700 border border-rose-200 hover:bg-rose-50 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : recState === 'idle' ? (
-                  <button
-                    type="button"
-                    onClick={() => void startProRecording()}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 py-2.5 text-xs font-black text-white shadow-sm hover:bg-rose-700 cursor-pointer"
-                  >
-                    <Radio className="h-4 w-4" /> Start Screen Recording
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={pauseOrResumeRecording}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-black text-amber-900 hover:bg-amber-100 cursor-pointer"
-                    >
-                      {recState === 'paused' ? (
-                        <>
-                          <Play className="h-4 w-4" /> Resume
-                        </>
-                      ) : (
-                        <>
-                          <Pause className="h-4 w-4" /> Pause
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stopProRecording}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#0B1942] px-4 py-2.5 text-xs font-black text-white hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Square className="h-3.5 w-3.5 fill-current" /> Stop &amp; Save
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Live Topic / Chapter Markers Bar (auto-attaches as Study Bookmarks on upload) */}
-          {recState !== 'idle' && (
-            <div className="mt-4 rounded-2xl border border-purple-200 bg-purple-50/60 p-3.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-[#5B21B6]">
-                  <Flag className="h-3.5 w-3.5" /> Live Topic Markers
-                </span>
-                <input
-                  type="text"
-                  value={liveMarkerInput}
-                  onChange={(e) => setLiveMarkerInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleAddLiveMarker();
-                  }}
-                  placeholder="Optional label (e.g. Q10 Explanation)..."
-                  className="min-w-[180px] flex-1 rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#6D28D9] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddLiveMarker}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#6D28D9] px-3 py-1.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
-                >
-                  <Flag className="h-3.5 w-3.5" /> Mark @ {formatDuration(recElapsedSec)}
-                </button>
-              </div>
-              {liveMarkers.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {liveMarkers.map((mk) => (
-                    <span
-                      key={mk.id}
-                      className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#0B1942] border border-purple-200"
-                    >
-                      <span className="font-mono text-[#6D28D9]">{formatDuration(mk.timeSec)}</span>
-                      <span>{mk.label}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ==================== 4. STAGED RECORDING / CLOUD UPLOAD CARD ==================== */}
-      {isSignedIn && lastRecordedBlob && (
-        <section className="rounded-3xl border-2 border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-emerald-800">
-                Ready for Cloud Upload
-              </span>
-              <h2 className="mt-1 text-base font-black text-[#0B1942]">Review &amp; Publish Recording</h2>
-              <p className="text-xs text-slate-600">
-                Size: <strong>{formatBytes(lastRecordedBlob.blob.size)}</strong>
-                {lastRecordedBlob.durationSec > 0 ? ` · Duration: ${formatDuration(lastRecordedBlob.durationSec)}` : ''} · Preset:{' '}
-                <span className="font-mono">{lastRecordedBlob.preset}</span>
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {localPreviewUrl && (
-                <button
-                  type="button"
-                  onClick={() => setShowLocalPreview((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-[#0B1942] hover:bg-slate-50 cursor-pointer"
-                >
-                  <Play className="h-3.5 w-3.5 text-[#6D28D9]" />
-                  {showLocalPreview ? 'Hide Preview' : 'Preview Locally'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleDownloadLocalStaged}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" /> Save Copy
-              </button>
-              {!uploadProgress.active && (
-                <button
-                  type="button"
-                  onClick={() => setLastRecordedBlob(null)}
-                  className="rounded-xl p-1.5 text-slate-400 hover:bg-white hover:text-rose-600 cursor-pointer"
-                  title="Dismiss staged video"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {showLocalPreview && localPreviewUrl && (
-            <div className="mt-4 overflow-hidden rounded-2xl bg-black">
-              <video src={localPreviewUrl} controls playsInline className="max-h-72 w-full" />
-            </div>
-          )}
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-5">
-              <label className="text-[11px] font-bold text-slate-600">Recording Title *</label>
-              <input
-                value={stagedTitle}
-                onChange={(e) => setStagedTitle(e.target.value)}
-                disabled={uploadProgress.active}
-                placeholder="e.g., SSC CGL Percentage Part 1"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <label className="text-[11px] font-bold text-slate-600">Subject</label>
-              <input
-                value={stagedSubject}
-                onChange={(e) => setStagedSubject(e.target.value)}
-                disabled={uploadProgress.active}
-                placeholder="e.g., Mathematics"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label className="text-[11px] font-bold text-slate-600">Visibility</label>
-              <button
-                type="button"
-                disabled={uploadProgress.active}
-                onClick={() => setStagedPublic((v) => !v)}
-                className={`mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold cursor-pointer ${
-                  stagedPublic
-                    ? 'border-emerald-300 bg-white text-emerald-800'
-                    : 'border-slate-300 bg-white text-slate-700'
-                }`}
-              >
-                {stagedPublic ? <Globe className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                {stagedPublic ? 'Public on Channel' : 'Private Only'}
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-2 flex flex-wrap gap-1">
-            {QUICK_SUBJECTS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                disabled={uploadProgress.active}
-                onClick={() => setStagedSubject(s)}
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold cursor-pointer ${
-                  stagedSubject === s
-                    ? 'bg-[#6D28D9] text-white'
-                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-purple-50'
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-
-          {/* Live XHR Progress Bar */}
-          {uploadProgress.active ? (
-            <div className="mt-4 rounded-2xl border border-purple-200 bg-white p-3.5">
-              <div className="flex items-center justify-between text-xs font-extrabold text-[#0B1942]">
-                <span>Uploading to Cloud Vault… {uploadProgress.percent}%</span>
-                <span className="text-[11px] text-slate-500">
-                  {formatBytes(uploadProgress.loaded)} / {formatBytes(uploadProgress.total)}
-                </span>
-              </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-[#6D28D9] transition-all"
-                  style={{ width: `${uploadProgress.percent}%` }}
-                />
-              </div>
-              <div className="mt-2.5 flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleCancelUpload}
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                >
-                  Cancel Upload
-                </button>
-              </div>
-            </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {showFirstVisitLayout ? (
+            <button
+              type="button"
+              onClick={() => setShowPlansModal(true)}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-[#6D28D9]/40 bg-white px-4 py-2 text-[13px] font-bold text-[#6D28D9] shadow-2xs transition hover:bg-[#F3EEFF] cursor-pointer"
+            >
+              <Cloud className="h-4 w-4" />
+              View cloud plans
+            </button>
           ) : (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              {wallet && wallet.storageQuotaBytes <= 0 ? (
-                <p className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
-                  Activate a Cloud Storage pack below to upload online (local copy is already free).
-                </p>
-              ) : (
-                <span className="text-[11px] font-semibold text-slate-500">
-                  Max 180 MB per video · Instant HTTP Range streaming for students
-                </span>
-              )}
+            <>
               <button
                 type="button"
-                onClick={handleUploadStagedWithProgress}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#6D28D9] px-5 py-2.5 text-xs font-black text-white shadow-sm hover:bg-[#5B21B6] cursor-pointer"
+                onClick={() => setShowRecorderModal(true)}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-[#CBD5E1] bg-white px-4 py-2 text-[13px] font-bold text-[#111B3C] shadow-2xs transition hover:bg-slate-50 cursor-pointer"
               >
-                <Upload className="h-4 w-4" /> Upload to Cloud Now
+                <Monitor className="h-4 w-4 text-slate-600" />
+                Record screen
               </button>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ==================== 5. MAIN TAB BAR (MY RECORDINGS | PUBLIC | STORAGE PLANS) ==================== */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isSignedIn && (
-            <button
-              type="button"
-              onClick={() => {
-                setSubTab('my');
-                setSubjectFilter('ALL');
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black transition cursor-pointer ${
-                subTab === 'my'
-                  ? 'bg-[#0B1942] text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" /> My Cloud Recordings ({myRecordings.length})
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setSubTab('public');
-              setSubjectFilter('ALL');
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black transition cursor-pointer ${
-              subTab === 'public'
-                ? 'bg-[#6D28D9] text-white shadow-2xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Globe className="h-3.5 w-3.5" /> Public Classes ({publicRecordings.length})
-          </button>
-          {isSignedIn && (
-            <button
-              type="button"
-              onClick={() => setSubTab('storage')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black transition cursor-pointer ${
-                subTab === 'storage'
-                  ? 'bg-emerald-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <HardDrive className="h-3.5 w-3.5" /> Cloud Storage Plans
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUploadModalTab('file');
+                  setShowUploadModal(true);
+                }}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#6D28D9] px-4 py-2 text-[13px] font-bold text-white shadow-sm transition hover:bg-[#5B21B6] cursor-pointer"
+              >
+                <Upload className="h-4 w-4" />
+                Upload video
+              </button>
+            </>
           )}
         </div>
       </div>
 
-      {/* ==================== 6. STORAGE PLANS TAB ==================== */}
-      {subTab === 'storage' && isSignedIn ? (
-        <section className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xs">
-          <div>
-            <h2 className="text-base font-black text-[#0B1942]">Buy Cloud Video Storage Pack</h2>
-            <p className="text-xs text-slate-500">
-              Auto-compression keeps a 1-hour MCQ class under ~200 MB — so 10 GB holds ~50 full recorded classes!
-            </p>
-          </div>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {MCQ_STORAGE_PACKS.map((p) => {
-              const selected = selectedStoragePack === p.code;
-              return (
-                <button
-                  key={p.code}
-                  type="button"
-                  onClick={() => setSelectedStoragePack(p.code)}
-                  className={`rounded-2xl border-2 p-4 text-left transition cursor-pointer ${
-                    selected ? 'border-[#6D28D9] bg-purple-50 shadow-xs' : 'border-slate-200 bg-white hover:border-purple-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-[#6D28D9]">{p.label}</span>
-                    {p.highlight && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
-                        Best Value
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-2 text-2xl font-black text-[#0B1942]">₹{p.amountInr}</p>
-                  <p className="mt-1 text-xs font-extrabold text-emerald-700">{p.gb} GB Auto-Compressed Storage</p>
-                  <p className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                    <Check className="h-3.5 w-3.5 text-emerald-600" /> Instant student replay on Channel Page
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-
-          {(() => {
-            const activeStorage = MCQ_STORAGE_PACKS.find((p) => p.code === selectedStoragePack) ?? MCQ_STORAGE_PACKS[0];
-            const upiId = testUpiId || '8816876007@jio';
-            const upiPayee = testUpiPayeeName || 'ELTNOY Technology';
-            const upiUri = buildUpiUri({
-              upiId,
-              payeeName: upiPayee,
-              amountPaise: activeStorage.amountInr * 100,
-              note: `MCQCast Storage ${activeStorage.gb}GB ${teacherAccount?.email || ''}`.trim(),
-            });
-            const qrSvg = generateQrSvgMarkup(upiUri);
-            return (
-              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-purple-100 bg-purple-50/40 p-4 md:grid-cols-12">
-                <div className="flex flex-col items-center justify-center text-center md:col-span-4">
-                  <p className="text-[11px] font-black text-[#0B1942]">
-                    Scan &amp; Pay ₹{activeStorage.amountInr} ({activeStorage.gb} GB)
-                  </p>
-                  <div
-                    className="mt-2 h-32 w-32 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs [&_svg]:h-full [&_svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
-                  <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-800">
-                    <span className="font-mono">{upiId}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(upiId);
-                        onNotify('ok', `UPI ID copied: ${upiId}`);
-                      }}
-                      className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-black text-[#6D28D9] cursor-pointer"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-col justify-center gap-2.5 md:col-span-8">
-                  <p className="text-xs text-slate-600">
-                    Pay <strong>₹{activeStorage.amountInr}</strong> to <strong>{upiPayee}</strong> ({upiId}) for{' '}
-                    <strong>+{activeStorage.gb} GB Cloud Video Storage</strong>, then submit your 12-digit UTR below.
-                  </p>
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <input
-                      value={storageUtrInput}
-                      onChange={(e) => setStorageUtrInput(e.target.value)}
-                      placeholder="Enter 12-digit UPI UTR / Transaction ID for Cloud Storage"
-                      className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void onOrderStoragePack()}
-                      className="rounded-xl bg-[#6D28D9] px-6 py-2.5 text-xs font-black text-white hover:bg-[#5B21B6] cursor-pointer"
-                    >
-                      Order Cloud Storage
-                    </button>
-                  </div>
-                </div>
+      {/* Slim Cloud Storage Strip (Populated / Cloud-active mode) */}
+      {!showFirstVisitLayout && hasCloudPlan && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[14px] border border-[#E2E8F0] bg-white px-5 py-3.5 shadow-2xs">
+          <div className="flex flex-1 flex-wrap items-center gap-4 min-w-[240px]">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="grid h-9 w-9 place-items-center rounded-[10px] bg-[#F3EEFF] text-[#6D28D9]">
+                <Cloud className="h-4.5 w-4.5" />
               </div>
-            );
-          })()}
-
-          {storageOrders.length > 0 && (
-            <div className="space-y-1.5 pt-2">
-              <p className="text-xs font-black text-slate-600">Recent Storage Orders</p>
-              {storageOrders.map((o) => (
-                <div
-                  key={o.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs"
-                >
-                  <span>
-                    <strong>{o.gb} GB</strong> ({formatInrFromPaise(o.amountPaise)}) · UTR: {o.utrNumber}
-                  </span>
-                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-900">
-                    {o.status}
-                  </span>
-                </div>
-              ))}
+              <span className="text-[14px] font-bold text-[#111B3C]">Cloud storage</span>
             </div>
-          )}
-        </section>
-      ) : (
-        /* ==================== 7. RECORDINGS LIBRARY (MY / PUBLIC) ==================== */
-        <section className="space-y-4">
-          {/* Drag-and-drop quick upload strip on My Recordings */}
-          {subTab === 'my' && isSignedIn && !lastRecordedBlob && (
+
+            <div className="flex flex-1 items-center gap-3 min-w-[160px]">
+              <div
+                className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#EDE9FE]"
+                role="progressbar"
+                aria-valuenow={usedPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Cloud storage usage"
+              >
+                <div className="h-full rounded-full bg-[#6D28D9] transition-all" style={{ width: `${usedPct}%` }} />
+              </div>
+              <span className="text-[13px] font-bold text-[#475569] tabular-nums">{usedPct}%</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-5 border-l border-[#E2E8F0] pl-5 text-[13px] max-sm:border-l-0 max-sm:pl-0">
+            <span className="text-[#475569] font-medium">
+              {formatBytes(usedBytes)} of {formatBytes(quotaBytes)} used
+              {reservedBytes > 0 ? ` (${formatBytes(reservedBytes)} reserved)` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowPlansModal(true)}
+              className="inline-flex items-center gap-1 font-bold text-[#6D28D9] hover:text-[#5B21B6] cursor-pointer whitespace-nowrap"
+            >
+              Manage plan
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Staged Local Recording Review Banner */}
+      {lastRecordedBlob && stagedPreviewUrl && (
+        <div className="rounded-[14px] border border-purple-200 bg-white p-5 shadow-sm">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <video
+                src={stagedPreviewUrl}
+                controls
+                className="aspect-video w-full rounded-[10px] bg-slate-950 object-contain"
+              />
+            </div>
+            <div className="flex flex-col justify-between gap-4 lg:col-span-7">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3EEFF] px-3 py-1 text-[11px] font-bold text-[#6D28D9]">
+                    <HardDrive className="h-3 w-3" />
+                    Saved on this device · {formatBytes(lastRecordedBlob.blob.size)} · {formatDuration(lastRecordedBlob.durationSec)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLastRecordedBlob(null)}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                    aria-label="Dismiss staged recording"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-[11px] font-bold text-[#475569]">Title</span>
+                    <input
+                      value={stagedTitle}
+                      onChange={(e) => setStagedTitle(e.target.value)}
+                      className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-bold text-[#475569]">Subject</span>
+                    <input
+                      value={stagedSubject}
+                      onChange={(e) => setStagedSubject(e.target.value)}
+                      className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none"
+                    />
+                  </label>
+                </div>
+
+                {hasCloudPlan && (
+                  <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#475569] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={stagedPublic}
+                      onChange={(e) => setStagedPublic(e.target.checked)}
+                      className="rounded border-slate-300 text-[#6D28D9] focus:ring-[#6D28D9]"
+                    />
+                    Publish publicly (unchecked keeps it Private by default)
+                  </label>
+                )}
+
+                {uploadProgress.active && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-bold text-[#6D28D9]">
+                      <span>Uploading to Cloud Storage… {uploadProgress.pct}%</span>
+                      <span>{formatBytes(uploadProgress.loaded)} / {formatBytes(uploadProgress.total)}</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#EDE9FE]">
+                      <div className="h-full rounded-full bg-[#6D28D9] transition-all" style={{ width: `${uploadProgress.pct}%` }} />
+                    </div>
+                  </div>
+                )}
+
+                {uploadProgress.error && (
+                  <p className="flex items-center gap-1.5 rounded-[10px] bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-700">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    {uploadProgress.error}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadLocalStaged}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-[13px] font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                >
+                  <Download className="h-4 w-4" />
+                  Download locally
+                </button>
+                {uploadProgress.active ? (
+                  <button
+                    type="button"
+                    onClick={() => xhrRef.current?.abort()}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-rose-200 bg-rose-50 px-4 py-2 text-[13px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                  >
+                    Cancel upload
+                  </button>
+                ) : hasCloudPlan ? (
+                  <button
+                    type="button"
+                    onClick={handleUploadStagedToCloud}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#6D28D9] px-4 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6] cursor-pointer"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Upload to Cloud
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowPlansModal(true)}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#F3EEFF] px-4 py-2 text-[13px] font-bold text-[#6D28D9] hover:bg-purple-100 cursor-pointer"
+                  >
+                    <Cloud className="h-4 w-4" />
+                    Explore storage plans
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FIRST VISIT / LOCAL MODE HERO PANEL (Matches Mockup 1) */}
+      {showFirstVisitLayout && (
+        <div className="relative overflow-hidden rounded-[18px] border border-[#DDD6FE]/70 bg-gradient-to-r from-[#EFEAFE] via-[#F3EEFF] to-[#E9E2FD] px-6 py-7 sm:px-9 sm:py-8">
+          <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-12">
+            <div className="space-y-3.5 md:col-span-7">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-[12px] font-semibold text-[#5B21B6] shadow-2xs">
+                <Monitor className="h-3.5 w-3.5" />
+                On this device
+              </span>
+              <h2 className="text-[28px] font-extrabold leading-tight tracking-tight text-[#111B3C] sm:text-[32px]">
+                Record your first class
+              </h2>
+              <p className="max-w-md text-[14px] leading-relaxed text-[#475569]">
+                Capture your screen and voice, then save the video to this device.
+              </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowRecorderModal(true)}
+                  className="inline-flex min-h-[44px] items-center gap-2.5 rounded-[12px] bg-[#6D28D9] px-5 py-2.5 text-[14px] font-bold text-white shadow-sm transition hover:bg-[#5B21B6] cursor-pointer"
+                >
+                  <Video className="h-4.5 w-4.5" />
+                  Start screen recording
+                </button>
+              </div>
+            </div>
+            <div className="flex justify-center md:col-span-5 md:justify-end">
+              <FirstVisitStudioIllustration className="h-auto w-full max-w-[300px]" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tabs: My recordings | Public classes | Trash */}
+      <div className="flex flex-wrap items-center gap-6 border-b border-[#E2E8F0]">
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('my');
+            setBatchFilter('ALL');
+          }}
+          className={`inline-flex min-h-[42px] items-center gap-2 border-b-2 pb-2.5 text-[14px] font-bold transition cursor-pointer ${
+            subTab === 'my'
+              ? 'border-[#6D28D9] text-[#6D28D9]'
+              : 'border-transparent text-[#475569] hover:text-[#111B3C]'
+          }`}
+        >
+          <Video className="h-4 w-4" />
+          My recordings
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('public');
+            setBatchFilter('ALL');
+          }}
+          className={`inline-flex min-h-[42px] items-center gap-2 border-b-2 pb-2.5 text-[14px] font-bold transition cursor-pointer ${
+            subTab === 'public'
+              ? 'border-[#6D28D9] text-[#6D28D9]'
+              : 'border-transparent text-[#475569] hover:text-[#111B3C]'
+          }`}
+        >
+          <Globe className="h-4 w-4" />
+          Public classes
+        </button>
+
+        {trashRecordings.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSubTab('trash')}
+            className={`inline-flex min-h-[42px] items-center gap-2 border-b-2 pb-2.5 text-[14px] font-bold transition cursor-pointer ${
+              subTab === 'trash'
+                ? 'border-[#6D28D9] text-[#6D28D9]'
+                : 'border-transparent text-[#475569] hover:text-[#111B3C]'
+            }`}
+          >
+            <Trash2 className="h-4 w-4" />
+            Trash ({trashRecordings.length})
+          </button>
+        )}
+      </div>
+
+      {/* FIRST VISIT: Compact Two-Column Upload + Cloud Locked Panel (Matches Mockup 1) */}
+      {showFirstVisitLayout ? (
+        <div className="grid grid-cols-1 overflow-hidden rounded-[16px] border border-[#E2E8F0] bg-white shadow-2xs md:grid-cols-2">
+          <div className="space-y-4 p-6 sm:p-7">
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 place-items-center rounded-[12px] bg-[#F3EEFF] text-[#6D28D9]">
+                <Upload className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-[16px] font-extrabold text-[#111B3C]">Upload a video</h3>
+                <p className="text-[13px] text-[#64748B]">MP4 or WebM · Up to 180 MB (local preview only)</p>
+              </div>
+            </div>
+
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -1924,288 +1262,294 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
                 const f = e.dataTransfer.files?.[0];
                 if (f) void stageLocalVideoFile(f);
               }}
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-dashed px-5 py-3.5 transition ${
-                dragActive
-                  ? 'border-[#6D28D9] bg-purple-50'
-                  : 'border-slate-200 bg-white hover:border-purple-200'
+              className={`flex flex-col items-center justify-center rounded-[14px] border-2 border-dashed px-6 py-8 text-center transition ${
+                dragActive ? 'border-[#6D28D9] bg-[#F3EEFF]' : 'border-[#CBD5E1] bg-[#FAFBFD]'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <div className="grid h-9 w-9 place-items-center rounded-xl bg-purple-50 text-[#6D28D9]">
-                  <Upload className="h-4.5 w-4.5" />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-[#0B1942]">Drag &amp; drop any .webm or .mp4 class video here</p>
-                  <p className="text-[11px] text-slate-500">Auto-detects duration · Up to 180 MB per video · Instant student streaming</p>
-                </div>
-              </div>
-              <label className="rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-1.5 text-xs font-extrabold text-[#5B21B6] hover:bg-purple-100 cursor-pointer">
-                Browse Video
+              <FolderPlus className="h-8 w-8 text-[#7C3AED]" />
+              <label className="mt-3 inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-[10px] border border-[#DDD6FE] bg-white px-5 py-2 text-[13px] font-bold text-[#6D28D9] shadow-2xs transition hover:bg-[#F3EEFF]">
+                Choose video
                 <input
                   type="file"
-                  accept="video/webm,video/mp4"
-                  disabled={uploadProgress.active}
+                  accept="video/mp4,video/webm"
+                  className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) void stageLocalVideoFile(f);
                     e.target.value = '';
                   }}
-                  className="hidden"
                 />
               </label>
+              <p className="mt-2.5 text-[12px] text-[#64748B]">or drop a file here</p>
             </div>
-          )}
-
-          {/* Search / Filter / Sort Toolbar */}
-          <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="relative min-w-[210px] flex-1 max-w-md">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search recordings by title, subject, or educator..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs focus:border-[#6D28D9] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {subTab === 'my' && (
-                  <div className="inline-flex rounded-xl bg-slate-100 p-1">
-                    {(['all', 'public', 'private'] as const).map((vf) => (
-                      <button
-                        key={vf}
-                        type="button"
-                        onClick={() => setVisFilter(vf)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold capitalize cursor-pointer ${
-                          visFilter === vf ? 'bg-white text-[#0B1942] shadow-2xs' : 'text-slate-600'
-                        }`}
-                      >
-                        {vf}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5">
-                  <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                    className="bg-transparent text-[11px] font-bold text-slate-700 focus:outline-none cursor-pointer"
-                  >
-                    <option value="newest">Newest First</option>
-                    <option value="longest">Longest Duration</option>
-                    <option value="smallest">Smallest Size</option>
-                    <option value="title">Title: A–Z</option>
-                  </select>
-                </div>
-
-                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('grid')}
-                    className={`rounded-lg p-1.5 cursor-pointer ${
-                      viewMode === 'grid' ? 'bg-white text-[#6D28D9] shadow-2xs' : 'text-slate-400'
-                    }`}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('list')}
-                    className={`rounded-lg p-1.5 cursor-pointer ${
-                      viewMode === 'list' ? 'bg-white text-[#6D28D9] shadow-2xs' : 'text-slate-400'
-                    }`}
-                  >
-                    <List className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {subjects.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
-                <button
-                  type="button"
-                  onClick={() => setSubjectFilter('ALL')}
-                  className={`rounded-full px-3 py-1 text-[11px] font-extrabold cursor-pointer ${
-                    subjectFilter === 'ALL' ? 'bg-[#0B1942] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  All ({activeList.length})
-                </button>
-                {subjects.map((subj) => (
-                  <button
-                    key={subj}
-                    type="button"
-                    onClick={() => setSubjectFilter(subj)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-extrabold cursor-pointer ${
-                      subjectFilter === subj ? 'bg-[#6D28D9] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {subj}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
-          {/* Recording Cards or List */}
+          <div className="flex flex-col items-center justify-center border-t border-[#E2E8F0] p-6 text-center sm:p-7 md:border-l md:border-t-0">
+            <CloudLockedIllustration className="h-20 w-auto" />
+            <h3 className="mt-3 text-[18px] font-extrabold text-[#111B3C]">Cloud storage is off</h3>
+            <p className="mt-1.5 max-w-xs text-[13px] leading-relaxed text-[#64748B]">
+              Choose a plan to save recordings online and share them with a batch.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowPlansModal(true)}
+              className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-bold text-[#6D28D9] hover:text-[#5B21B6] cursor-pointer"
+            >
+              Explore storage plans
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* POPULATED LIBRARY VIEW (Matches Mockup 2) */
+        <div className="space-y-5">
+          {/* Search + Batch + Sort + View Toggle Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative min-w-[220px] flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search recordings by title, subject or batch..."
+                aria-label="Search recordings"
+                className="min-h-[42px] w-full rounded-[12px] border border-[#E2E8F0] bg-white pl-10 pr-4 text-[13px] text-[#111B3C] placeholder:text-slate-400 focus:border-[#6D28D9] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {subTab === 'my' && (
+                <div className="relative inline-flex items-center rounded-[12px] border border-[#E2E8F0] bg-white px-3 py-2">
+                  <Layers className="mr-2 h-4 w-4 text-slate-500" />
+                  <select
+                    value={batchFilter}
+                    onChange={(e) => setBatchFilter(e.target.value)}
+                    aria-label="Filter by batch"
+                    className="bg-transparent text-[13px] font-semibold text-[#111B3C] focus:outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All batches</option>
+                    <option value="UNFILED">Unfiled</option>
+                    {batches.map((b) => (
+                      <option key={b.id} value={b.id}>{b.title}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="relative inline-flex items-center rounded-[12px] border border-[#E2E8F0] bg-white px-3 py-2">
+                <ArrowUpDown className="mr-2 h-4 w-4 text-slate-500" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  aria-label="Sort recordings"
+                  className="bg-transparent text-[13px] font-semibold text-[#111B3C] focus:outline-none cursor-pointer"
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="title">Title: A–Z</option>
+                  <option value="longest">Longest duration</option>
+                  <option value="smallest">Smallest size</option>
+                </select>
+              </div>
+
+              <div className="inline-flex rounded-[12px] border border-[#E2E8F0] bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  aria-label="Grid view"
+                  className={`rounded-[8px] p-1.5 transition cursor-pointer ${
+                    viewMode === 'grid' ? 'bg-[#F3EEFF] text-[#6D28D9]' : 'text-slate-400 hover:text-slate-700'
+                  }`}
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  aria-label="List view"
+                  className={`rounded-[8px] p-1.5 transition cursor-pointer ${
+                    viewMode === 'list' ? 'bg-[#F3EEFF] text-[#6D28D9]' : 'text-slate-400 hover:text-slate-700'
+                  }`}
+                >
+                  <List className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Empty state / Filtered zero results */}
           {filteredRecordings.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-12 text-center">
+            <div className="rounded-[16px] border border-dashed border-[#CBD5E1] bg-white p-12 text-center">
               <Film className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-3 text-sm font-black text-[#0B1942]">
+              <p className="mt-3 text-[15px] font-bold text-[#111B3C]">
+                {activeList.length === 0
+                  ? subTab === 'public'
+                    ? 'No public classes available yet'
+                    : subTab === 'trash'
+                      ? 'Trash is empty'
+                      : 'No recordings in your library yet'
+                  : 'No recordings match your current filters'}
+              </p>
+              <p className="mt-1 text-[13px] text-[#64748B]">
                 {activeList.length === 0
                   ? subTab === 'my'
-                    ? 'No Cloud Recordings Yet'
-                    : 'No Public Recorded Classes Yet'
-                  : 'No recordings match your filter'}
+                    ? 'Record your screen or upload an MP4/WebM class video to get started.'
+                    : ''
+                  : 'Try clearing your search or selecting All batches.'}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {subTab === 'my'
-                  ? 'Click "New Screen Recording" above or drag-and-drop a .webm / .mp4 file to build your replay vault.'
-                  : 'Check back soon as educators publish recorded MCQ classes.'}
-              </p>
+              {activeList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setBatchFilter('ALL');
+                  }}
+                  className="mt-4 inline-flex items-center rounded-[10px] border border-[#E2E8F0] px-4 py-2 text-[13px] font-bold text-[#6D28D9] hover:bg-[#F3EEFF] cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : viewMode === 'grid' ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            /* 3-col desktop, 2-col tablet, 1-col mobile grid */
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {filteredRecordings.map((rec) => {
-                const isOwnerView = subTab === 'my' && isSignedIn;
+                const badge = getStatusBadge(rec);
+                const metaSubtitle = [
+                  rec.subject || 'General',
+                  ...(rec.batchTitles && rec.batchTitles.length > 0 ? [rec.batchTitles[0]] : []),
+                ].join(' • ');
+                const isOwner = subTab !== 'public';
+
                 return (
                   <article
                     key={rec.id}
-                    className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
+                    className="group relative flex flex-col rounded-[14px] border border-[#E2E8F0] bg-white shadow-2xs transition hover:border-purple-200 hover:shadow-md"
                   >
-                    {/* Visual Video Thumbnail Header */}
                     <button
                       type="button"
-                      onClick={() => setActiveReplayVideo(rec)}
-                      className="relative flex h-32 w-full flex-col justify-between bg-gradient-to-br from-[#0B1942] via-[#1E1B4B] to-[#0F766E] p-4 text-left text-white cursor-pointer"
+                      onClick={() => {
+                        setPlayerError(null);
+                        setActiveReplayVideo(rec);
+                      }}
+                      className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] rounded-t-[13px] cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider backdrop-blur-xs">
-                          {rec.subject}
-                        </span>
-                        {isOwnerView && (
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                              rec.isPublic ? 'bg-emerald-400/25 text-emerald-100' : 'bg-slate-950/60 text-slate-200'
-                            }`}
-                          >
-                            {rec.isPublic ? <Globe className="h-2.5 w-2.5" /> : <Lock className="h-2.5 w-2.5" />}
-                            {rec.isPublic ? 'Public' : 'Private'}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-end justify-between gap-2">
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#0B1942] shadow transition group-hover:scale-110">
-                          <Play className="h-4.5 w-4.5 fill-current ml-0.5" />
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-black/50 px-2 py-0.5 font-mono text-[10.5px] font-bold">
-                            {rec.durationSeconds > 0 ? formatDuration(rec.durationSeconds) : 'VIDEO'}
-                          </span>
-                          <span className="rounded bg-black/50 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                            {formatBytes(rec.sizeBytes)}
-                          </span>
-                        </div>
-                      </div>
-                      {(() => {
-                        const wp = watchProgressMap[rec.id];
-                        const dur = wp?.duration || rec.durationSeconds || 0;
-                        const pct = wp && dur > 0 ? Math.min(100, Math.round((wp.time / dur) * 100)) : 0;
-                        if (pct < 3) return null;
-                        return (
-                          <div className="absolute inset-x-0 bottom-0 h-1 bg-white/20">
-                            <div className="h-full bg-[#00C896]" style={{ width: `${pct}%` }} />
-                          </div>
-                        );
-                      })()}
+                      <RecordingThumbPlaceholder
+                        title={rec.title}
+                        subject={rec.subject || 'General'}
+                        durationLabel={rec.durationSeconds > 0 ? formatDuration(rec.durationSeconds) : undefined}
+                        thumbnailUrl={rec.thumbnailUrl}
+                      />
                     </button>
 
-                    {/* Body */}
-                    <div className="flex flex-1 flex-col justify-between p-4">
-                      <div>
-                        <h3 className="line-clamp-2 text-sm font-black text-[#0B1942]">{rec.title}</h3>
-                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                          <span>By {rec.teacherName}</span>
-                          {rec.createdAt && <span>· {formatDateShort(rec.createdAt)}</span>}
+                    <div className="flex flex-1 items-start justify-between gap-2 p-4">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-[15px] font-bold text-[#111B3C]" title={rec.title}>
+                          {rec.title}
+                        </h3>
+                        <p className="mt-1 truncate text-[12.5px] text-[#64748B]" title={metaSubtitle}>
+                          {metaSubtitle}
                         </p>
                       </div>
 
-                      <div className="mt-3.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-3">
-                        <button
-                          type="button"
-                          onClick={() => setActiveReplayVideo(rec)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B1942] py-2 text-xs font-extrabold text-white hover:bg-[#1A2D66] cursor-pointer"
-                        >
-                          <Play className="h-3.5 w-3.5" /> Watch
-                        </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${badge.className}`}>
+                          {badge.label}
+                        </span>
 
-                        {isOwnerView ? (
-                          <>
+                        {isOwner && (
+                          <div className="relative">
                             <button
                               type="button"
-                              onClick={() => openEditModal(rec)}
-                              title="Edit title, subject or visibility"
-                              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:border-purple-300 hover:text-[#6D28D9] cursor-pointer"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void onToggleVisibility(rec)}
-                              title={rec.isPublic ? 'Set Private' : 'Make Public'}
-                              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:border-emerald-300 hover:text-emerald-700 cursor-pointer"
-                            >
-                              {rec.isPublic ? <Globe className="h-3.5 w-3.5 text-emerald-600" /> : <Lock className="h-3.5 w-3.5" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Archive "${rec.title}" and permanently free ${formatBytes(rec.sizeBytes)} of Cloud Storage?`,
-                                  )
-                                ) {
-                                  void onArchiveRecording(rec);
-                                }
+                              aria-label={`Actions for ${rec.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuId((cur) => (cur === rec.id ? null : rec.id));
                               }}
-                              title="Archive & Free Storage"
-                              className="rounded-xl border border-slate-200 p-2 text-rose-500 hover:border-rose-200 hover:bg-rose-50 cursor-pointer"
+                              className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-[#111B3C] cursor-pointer"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <MoreVertical className="h-4 w-4" />
                             </button>
-                          </>
-                        ) : (
-                          <>
-                            <a
-                              href={rec.streamUrl}
-                              download
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Download video"
-                              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onShare(
-                                  'Recorded MCQ Class',
-                                  rec.sessionId ? `/mcq-studio?session=${encodeURIComponent(rec.sessionId)}` : rec.streamUrl,
-                                  `Watch "${rec.title}" by ${rec.teacherName} on MCQCast:`,
-                                )
-                              }
-                              title="Share class"
-                              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:border-purple-300 hover:text-[#6D28D9] cursor-pointer"
-                            >
-                              <Share2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
+
+                            {openMenuId === rec.id && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute right-0 bottom-9 z-30 w-48 overflow-hidden rounded-[12px] border border-[#E2E8F0] bg-white py-1 shadow-lg text-[13px]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setActiveReplayVideo(rec);
+                                  }}
+                                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <Play className="h-3.5 w-3.5 text-slate-500" /> Preview
+                                </button>
+                                {subTab !== 'trash' ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditModal(rec)}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      <Edit3 className="h-3.5 w-3.5 text-slate-500" /> Edit details
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openBatchModal(rec)}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      <Layers className="h-3.5 w-3.5 text-slate-500" /> Assign batches
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        void onToggleVisibility(rec);
+                                      }}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      {rec.isPublic ? <Lock className="h-3.5 w-3.5 text-slate-500" /> : <Globe className="h-3.5 w-3.5 text-slate-500" />}
+                                      {rec.isPublic ? 'Make Private' : 'Publish Public'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        onShare(rec.title, `/mcq-cast?recording=${encodeURIComponent(rec.id)}`, `Watch "${rec.title}" on ELTNOY MCQ Cast`);
+                                      }}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      <Share2 className="h-3.5 w-3.5 text-slate-500" /> Copy page link
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openAnalytics(rec)}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      <BarChart3 className="h-3.5 w-3.5 text-slate-500" /> Analytics
+                                    </button>
+                                    <div className="my-1 border-t border-slate-100" />
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleMoveToTrash(rec)}
+                                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" /> Move to Trash
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRestore(rec)}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" /> Restore
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2214,171 +1558,732 @@ export const RecordingsWorkspace: React.FC<RecordingsWorkspaceProps> = ({
               })}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
-              <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[10.5px] font-black uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Recording</th>
-                    <th className="px-4 py-3">Subject</th>
-                    <th className="px-4 py-3">Duration &amp; Size</th>
-                    <th className="px-4 py-3">Visibility</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredRecordings.map((rec) => {
-                    const isOwnerView = subTab === 'my' && isSignedIn;
-                    return (
-                      <tr key={rec.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3">
-                          <p className="font-black text-[#0B1942]">{rec.title}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {rec.teacherName} · {formatDateShort(rec.createdAt)}
+            /* List View */
+            <div className="overflow-hidden rounded-[14px] border border-[#E2E8F0] bg-white shadow-2xs">
+              <div className="divide-y divide-[#E2E8F0]">
+                {filteredRecordings.map((rec) => {
+                  const badge = getStatusBadge(rec);
+                  return (
+                    <div key={rec.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 hover:bg-slate-50/70">
+                      <button
+                        type="button"
+                        onClick={() => setActiveReplayVideo(rec)}
+                        className="flex min-w-0 flex-1 items-center gap-3.5 text-left cursor-pointer"
+                      >
+                        <div className="grid h-11 w-18 shrink-0 place-items-center rounded-[8px] bg-[#111B3C] text-white">
+                          <Play className="h-4 w-4 fill-white" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-[14px] font-bold text-[#111B3C]">{rec.title}</p>
+                          <p className="mt-0.5 text-[12px] text-[#64748B]">
+                            {rec.subject || 'General'}
+                            {rec.batchTitles && rec.batchTitles.length > 0 ? ` • ${rec.batchTitles.join(', ')}` : ''}
+                            {rec.durationSeconds > 0 ? ` • ${formatDuration(rec.durationSeconds)}` : ''}
+                            {rec.createdAt ? ` • ${formatDateShort(rec.createdAt)}` : ''}
                           </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#5B21B6]">
-                            {rec.subject}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-[11px] font-semibold text-slate-600">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3 text-slate-400" />
-                            {rec.durationSeconds > 0 ? formatDuration(rec.durationSeconds) : 'Video'}
-                          </span>
-                          <span className="ml-2 text-slate-400">· {formatBytes(rec.sizeBytes)}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black ${
-                              rec.isPublic ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {rec.isPublic ? 'Public' : 'Private'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1">
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${badge.className}`}>{badge.label}</span>
+                        {subTab === 'my' && (
+                          <>
                             <button
                               type="button"
-                              onClick={() => setActiveReplayVideo(rec)}
-                              className="rounded-lg bg-[#0B1942] px-2.5 py-1.5 text-[11px] font-extrabold text-white cursor-pointer"
+                              onClick={() => openEditModal(rec)}
+                              className="rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-[12px] font-bold text-[#475569] hover:bg-slate-100 cursor-pointer"
                             >
-                              Play
+                              Edit
                             </button>
-                            {isOwnerView && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(rec)}
-                                  className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:text-[#6D28D9] cursor-pointer"
-                                  title="Edit"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Archive "${rec.title}" and free ${formatBytes(rec.sizeBytes)}?`,
-                                      )
-                                    ) {
-                                      void onArchiveRecording(rec);
-                                    }
-                                  }}
-                                  className="rounded-lg border border-slate-200 p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                  title="Archive"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                            <button
+                              type="button"
+                              onClick={() => openBatchModal(rec)}
+                              className="rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-[12px] font-bold text-[#6D28D9] hover:bg-[#F3EEFF] cursor-pointer"
+                            >
+                              Batches
+                            </button>
+                          </>
+                        )}
+                        {subTab === 'trash' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRestore(rec)}
+                            className="rounded-lg bg-emerald-50 px-3 py-1.5 text-[12px] font-bold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            Restore
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
-        </section>
+        </div>
       )}
 
-      {/* ==================== 8. EDIT RECORDING METADATA MODAL ==================== */}
-      {editingRec && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Edit Recording Details"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
-          onClick={() => !savingEdit && setEditingRec(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-              <h2 className="text-sm font-black text-[#0B1942]">Edit Recording Details</h2>
+      {/* ---------------- MODAL: Screen Recorder ---------------- */}
+      {showRecorderModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-[18px] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className={`grid h-9 w-9 place-items-center rounded-[10px] ${recState === 'recording' ? 'bg-rose-50 text-rose-600' : 'bg-[#F3EEFF] text-[#6D28D9]'}`}>
+                  <Radio className="h-4.5 w-4.5" />
+                </div>
+                <div>
+                  <h2 className="text-[17px] font-extrabold text-[#111B3C]">
+                    {recState === 'recording' ? `Recording · ${formatDuration(recElapsedSec)}` : recState === 'paused' ? `Paused · ${formatDuration(recElapsedSec)}` : 'Record screen'}
+                  </h2>
+                  <p className="text-[12px] text-[#64748B]">Local capture uses zero live minutes.</p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setEditingRec(null)}
-                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                onClick={discardRecording}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                aria-label="Close recorder"
               >
-                <X className="h-4.5 w-4.5" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="space-y-3.5 p-6">
-              <div>
-                <label className="text-[11px] font-bold text-slate-600">Title</label>
-                <input
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-slate-600">Subject</label>
-                <input
-                  value={editSubject}
-                  onChange={(e) => setEditSubject(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-slate-600">Channel Visibility</label>
+
+            {recorderError && (
+              <div className="mt-4 rounded-[12px] border border-rose-200 bg-rose-50 p-3 text-[12.5px] text-rose-700">
+                <p className="font-bold">{recorderError}</p>
                 <button
                   type="button"
-                  onClick={() => setEditPublic((v) => !v)}
-                  className={`mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold cursor-pointer ${
-                    editPublic
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : 'border-slate-200 bg-slate-100 text-slate-600'
+                  onClick={() => {
+                    setShowRecorderModal(false);
+                    setShowUploadModal(true);
+                  }}
+                  className="mt-2 font-bold text-[#6D28D9] underline cursor-pointer"
+                >
+                  Upload a video file instead
+                </button>
+              </div>
+            )}
+
+            <div className="mt-5 space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                {QUALITY_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={recState !== 'idle'}
+                    onClick={() => setRecQualityId(p.id)}
+                    className={`rounded-[12px] border p-2.5 text-left transition cursor-pointer disabled:opacity-60 ${
+                      recQualityId === p.id ? 'border-[#6D28D9] bg-[#F3EEFF]' : 'border-[#E2E8F0] hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="text-[12px] font-bold text-[#111B3C]">{p.label}</p>
+                    <p className="mt-0.5 text-[10.5px] text-[#64748B]">{p.hint}</p>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#E2E8F0] bg-[#FAFBFD] p-3">
+                <button
+                  type="button"
+                  disabled={recState !== 'idle'}
+                  onClick={() => setRecMicEnabled((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-bold cursor-pointer ${
+                    recMicEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {editPublic ? <Globe className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                  {editPublic ? 'Public on Channel Page' : 'Private (Owner Only)'}
+                  {recMicEnabled ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+                  Mic {recMicEnabled ? 'ON' : 'OFF'}
                 </button>
+
+                <button
+                  type="button"
+                  disabled={recState !== 'idle'}
+                  onClick={() => setRecSystemAudioEnabled((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-bold cursor-pointer ${
+                    recSystemAudioEnabled ? 'bg-[#F3EEFF] text-[#6D28D9]' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  System audio {recSystemAudioEnabled ? 'ON' : 'OFF'}
+                </button>
+
+                {recState !== 'idle' && (
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <span className="text-[10.5px] font-bold text-slate-500">Mic</span>
+                    <div className="h-2 w-16 overflow-hidden rounded-full bg-slate-200">
+                      <div className="h-full bg-emerald-500 transition-all" style={{ width: `${micLevel}%` }} />
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                {recState === 'idle' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowRecorderModal(false)}
+                      className="min-h-[42px] rounded-[10px] border border-[#E2E8F0] px-4 py-2 text-[13px] font-bold text-[#475569] hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void startScreenRecording()}
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-[#6D28D9] px-5 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6] cursor-pointer"
+                    >
+                      <Video className="h-4 w-4" />
+                      Start screen recording
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={pauseOrResumeRecording}
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] border border-[#E2E8F0] px-4 py-2 text-[13px] font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                    >
+                      {recState === 'recording' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                      {recState === 'recording' ? 'Pause' : 'Resume'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopScreenRecording}
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-[10px] bg-rose-600 px-5 py-2 text-[13px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      <Square className="h-4 w-4 fill-white" />
+                      Stop &amp; Save
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODAL: Upload Video or Link YouTube ---------------- */}
+      {showUploadModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-[18px] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[18px] font-extrabold text-[#111B3C]">Add Recording</h2>
+              <button
+                type="button"
+                onClick={() => setShowUploadModal(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close upload modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex gap-2 border-b border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => setUploadModalTab('file')}
+                className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 px-2 text-[13px] font-bold cursor-pointer ${
+                  uploadModalTab === 'file' ? 'border-[#6D28D9] text-[#6D28D9]' : 'border-transparent text-[#64748B]'
+                }`}
+              >
+                <Upload className="h-4 w-4" /> Upload MP4 / WebM
+              </button>
+              <button
+                type="button"
+                onClick={() => setUploadModalTab('youtube')}
+                className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 px-2 text-[13px] font-bold cursor-pointer ${
+                  uploadModalTab === 'youtube' ? 'border-[#6D28D9] text-[#6D28D9]' : 'border-transparent text-[#64748B]'
+                }`}
+              >
+                <Link2 className="h-4 w-4" /> Link YouTube (0 B)
+              </button>
+            </div>
+
+            {uploadModalTab === 'file' ? (
+              <div className="mt-5">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    const f = e.dataTransfer.files?.[0];
+                    if (f) void stageLocalVideoFile(f);
+                  }}
+                  className={`flex flex-col items-center justify-center rounded-[14px] border-2 border-dashed px-6 py-10 text-center ${
+                    dragActive ? 'border-[#6D28D9] bg-[#F3EEFF]' : 'border-[#CBD5E1] bg-[#FAFBFD]'
+                  }`}
+                >
+                  <FolderPlus className="h-9 w-9 text-[#7C3AED]" />
+                  <p className="mt-2.5 text-[14px] font-bold text-[#111B3C]">Drop your class video here</p>
+                  <p className="mt-1 text-[12px] text-[#64748B]">
+                    MP4 or WebM · Max 180 MB per file · Starts Private
+                  </p>
+                  <label className="mt-4 inline-flex min-h-[42px] cursor-pointer items-center rounded-[10px] bg-[#6D28D9] px-5 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6]">
+                    Choose video file
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void stageLocalVideoFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleCreateYouTubeLink} className="mt-5 space-y-3.5">
+                <p className="text-[12px] text-[#64748B]">
+                  Links use YouTube&apos;s official embed player and consume 0 B of cloud storage. Private by default.
+                </p>
+                <label className="block">
+                  <span className="text-[12px] font-bold text-[#475569]">Title *</span>
+                  <input
+                    required
+                    value={ytTitle}
+                    onChange={(e) => setYtTitle(e.target.value)}
+                    placeholder="e.g. Fundamental Rights — Lecture 1"
+                    className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[12px] font-bold text-[#475569]">Subject</span>
+                  <input
+                    value={ytSubject}
+                    onChange={(e) => setYtSubject(e.target.value)}
+                    placeholder="e.g. Indian Polity"
+                    className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[12px] font-bold text-[#475569]">YouTube URL *</span>
+                  <input
+                    required
+                    type="url"
+                    value={ytUrl}
+                    onChange={(e) => setYtUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none"
+                  />
+                </label>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowUploadModal(false)}
+                    className="rounded-[10px] border border-[#E2E8F0] px-4 py-2 text-[13px] font-bold text-[#475569] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={ytSubmitting}
+                    className="rounded-[10px] bg-[#6D28D9] px-5 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
+                  >
+                    {ytSubmitting ? 'Saving…' : 'Link lesson'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODAL: Cloud Storage Plans ---------------- */}
+      {showPlansModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[18px] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-[20px] font-extrabold text-[#111B3C]">Cloud Storage Plans</h2>
+                <p className="text-[12.5px] text-[#64748B]">Separate from live class minutes. Local recording is always free.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPlansModal(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {MCQ_STORAGE_PACKS.map((p) => {
+                const selected = selectedStoragePack === p.code;
+                return (
+                  <button
+                    key={p.code}
+                    type="button"
+                    onClick={() => setSelectedStoragePack(p.code)}
+                    className={`rounded-[14px] border-2 p-4 text-left transition cursor-pointer ${
+                      selected ? 'border-[#6D28D9] bg-[#F3EEFF]' : 'border-[#E2E8F0] hover:border-purple-200'
+                    }`}
+                  >
+                    <p className="text-[12px] font-bold text-[#6D28D9]">{p.gb} GB Cloud</p>
+                    <p className="mt-1 text-[22px] font-extrabold text-[#111B3C]">{formatInrFromPaise(p.amountPaise)}</p>
+                    <p className="mt-0.5 text-[11px] text-[#64748B]">{p.label}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 rounded-[14px] border border-[#E2E8F0] bg-[#FAFBFD] p-4 sm:grid-cols-12">
+              {qrSvg && (
+                <div className="flex flex-col items-center justify-center sm:col-span-4">
+                  <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-2" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                  <p className="mt-1.5 text-[11px] font-semibold text-[#64748B]">Scan via UPI</p>
+                </div>
+              )}
+              <div className={`space-y-3 ${qrSvg ? 'sm:col-span-8' : 'sm:col-span-12'}`}>
+                <p className="text-[13px] font-bold text-[#111B3C]">
+                  Pay {formatInrFromPaise(activeStoragePack.amountPaise)} for {activeStoragePack.gb} GB
+                </p>
+                {testUpiId && (
+                  <p className="text-[12px] text-[#475569]">
+                    UPI ID: <span className="font-mono font-bold text-[#111B3C]">{testUpiId}</span>
+                  </p>
+                )}
+                <input
+                  value={storageUtrInput}
+                  onChange={(e) => setStorageUtrInput(e.target.value)}
+                  placeholder="Enter 12-digit UPI UTR / Transaction ID"
+                  className="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none"
+                />
                 <button
                   type="button"
-                  onClick={() => setEditingRec(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  onClick={() => void onOrderStoragePack()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] bg-[#6D28D9] px-5 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6] cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={savingEdit}
-                  onClick={() => void handleSaveEdit()}
-                  className="rounded-xl bg-[#6D28D9] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer"
-                >
-                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                  <Check className="h-4 w-4" />
+                  Submit UTR for Verification
                 </button>
               </div>
             </div>
+
+            {storageOrders.length > 0 && (
+              <div className="mt-5">
+                <p className="text-[12px] font-bold text-[#475569]">Recent storage orders</p>
+                <div className="mt-2 divide-y divide-[#E2E8F0] rounded-[12px] border border-[#E2E8F0]">
+                  {storageOrders.slice(0, 5).map((o) => (
+                    <div key={o.id} className="flex items-center justify-between px-3.5 py-2.5 text-[12px]">
+                      <span className="font-bold text-[#111B3C]">{o.gb} GB · {formatInrFromPaise(o.amountPaise)}</span>
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold capitalize text-[#475569]">{o.status.replace('_', ' ')}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODAL: Edit Details ---------------- */}
+      {editingRec && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-[18px] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[17px] font-extrabold text-[#111B3C]">Edit recording details</h2>
+              <button type="button" onClick={() => setEditingRec(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className="text-[12px] font-bold text-[#475569]">Title</span>
+                <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none" />
+              </label>
+              <label className="block">
+                <span className="text-[12px] font-bold text-[#475569]">Subject</span>
+                <input value={editSubject} onChange={(e) => setEditSubject(e.target.value)} className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[12px] font-bold text-[#475569]">Course</span>
+                  <input value={editCourse} onChange={(e) => setEditCourse(e.target.value)} placeholder="Optional" className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none" />
+                </label>
+                <label className="block">
+                  <span className="text-[12px] font-bold text-[#475569]">Chapter</span>
+                  <input value={editChapter} onChange={(e) => setEditChapter(e.target.value)} placeholder="Optional" className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none" />
+                </label>
+              </div>
+              <label className="block">
+                <span className="text-[12px] font-bold text-[#475569]">Audience</span>
+                <select value={editVisibility} onChange={(e) => setEditVisibility(e.target.value as typeof editVisibility)} className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none">
+                  <option value="private">Private (only you)</option>
+                  <option value="batches">Assigned batches</option>
+                  <option value="public">Public (anyone)</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[12px] font-bold text-[#475569]">Description</span>
+                <textarea rows={2} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} className="mt-1 w-full rounded-[10px] border border-[#E2E8F0] px-3 py-2 text-[13px] focus:border-[#6D28D9] focus:outline-none" />
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingRec(null)} className="rounded-[10px] border border-[#E2E8F0] px-4 py-2 text-[13px] font-bold text-[#475569] cursor-pointer">Cancel</button>
+              <button type="button" disabled={editSaving} onClick={() => void handleSaveDetails()} className="rounded-[10px] bg-[#6D28D9] px-5 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6] disabled:opacity-60 cursor-pointer">
+                {editSaving ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODAL: Assign Batches ---------------- */}
+      {batchModalRec && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-[18px] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[17px] font-extrabold text-[#111B3C]">Assign batches</h2>
+              <button type="button" onClick={() => setBatchModalRec(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-[12.5px] text-[#64748B]">{batchModalRec.title}</p>
+            <div className="mt-4 max-h-60 space-y-2 overflow-y-auto">
+              {batches.length === 0 ? (
+                <p className="rounded-[12px] bg-slate-50 p-4 text-center text-[12.5px] text-[#64748B]">
+                  No LMS batches found. Create a batch in the Batches section first.
+                </p>
+              ) : (
+                batches.map((b) => {
+                  const checked = selectedBatchIds.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className={`flex cursor-pointer items-center gap-3 rounded-[12px] border p-3 ${
+                        checked ? 'border-[#6D28D9] bg-[#F3EEFF]' : 'border-[#E2E8F0] hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setSelectedBatchIds((prev) =>
+                            e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id),
+                          );
+                        }}
+                      />
+                      <div>
+                        <p className="text-[13px] font-bold text-[#111B3C]">{b.title}</p>
+                        {b.subject && <p className="text-[11px] text-[#64748B]">{b.subject}</p>}
+                      </div>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setBatchModalRec(null)} className="rounded-[10px] border border-[#E2E8F0] px-4 py-2 text-[13px] font-bold text-[#475569] cursor-pointer">Cancel</button>
+              <button type="button" onClick={() => void handleSaveBatches()} className="rounded-[10px] bg-[#6D28D9] px-5 py-2 text-[13px] font-bold text-white hover:bg-[#5B21B6] cursor-pointer">Save batches</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODAL: Analytics ---------------- */}
+      {analyticsModalRec && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-[18px] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[17px] font-extrabold text-[#111B3C]">Recording analytics</h2>
+              <button type="button" onClick={() => setAnalyticsModalRec(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-[12.5px] text-[#64748B]">{analyticsModalRec.title}</p>
+            {analyticsLoading ? (
+              <p className="py-8 text-center text-[13px] text-[#64748B]">Loading metrics…</p>
+            ) : analyticsData ? (
+              <div className="mt-4 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-[12px] border border-[#E2E8F0] bg-[#FAFBFD] p-3">
+                    <p className="text-[11px] font-bold text-[#64748B]">Unique viewers</p>
+                    <p className="mt-1 text-[22px] font-extrabold text-[#111B3C]">{analyticsData.uniqueViewers}</p>
+                  </div>
+                  <div className="rounded-[12px] border border-[#E2E8F0] bg-[#FAFBFD] p-3">
+                    <p className="text-[11px] font-bold text-[#64748B]">Avg completion</p>
+                    <p className="mt-1 text-[22px] font-extrabold text-[#6D28D9]">{analyticsData.avgCompletionPercent}%</p>
+                  </div>
+                  <div className="rounded-[12px] border border-[#E2E8F0] bg-[#FAFBFD] p-3">
+                    <p className="text-[11px] font-bold text-[#64748B]">Total watch time</p>
+                    <p className="mt-1 text-[18px] font-extrabold text-[#111B3C]">{formatDuration(analyticsData.totalWatchSeconds)}</p>
+                  </div>
+                  <div className="rounded-[12px] border border-[#E2E8F0] bg-[#FAFBFD] p-3">
+                    <p className="text-[11px] font-bold text-[#64748B]">Completed viewers</p>
+                    <p className="mt-1 text-[18px] font-extrabold text-emerald-700">{analyticsData.completedViewers}</p>
+                  </div>
+                </div>
+                {analyticsData.externalMetricsNote && (
+                  <p className="rounded-[10px] bg-amber-50 p-2.5 text-[11.5px] text-amber-800">{analyticsData.externalMetricsNote}</p>
+                )}
+              </div>
+            ) : (
+              <p className="py-6 text-center text-[13px] text-[#64748B]">Analytics are unavailable until the database migration is applied.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- MODAL: Accessible Video Player ---------------- */}
+      {activeReplayVideo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-4xl overflow-hidden rounded-[18px] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
+              <div className="min-w-0">
+                <h2 className="truncate text-[16px] font-extrabold text-[#111B3C]">{activeReplayVideo.title}</h2>
+                <p className="text-[12px] text-[#64748B]">
+                  {activeReplayVideo.subject} · {activeReplayVideo.teacherName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveReplayVideo(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                aria-label="Close player"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="bg-slate-950">
+              {activeReplayVideo.externalProvider === 'youtube' && activeReplayVideo.externalVideoId ? (
+                <iframe
+                  title={activeReplayVideo.title}
+                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeReplayVideo.externalVideoId)}?rel=0`}
+                  className="aspect-video w-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : (
+                <video
+                  ref={playerVideoRef}
+                  src={activeReplayVideo.streamUrl}
+                  controls
+                  playsInline
+                  onTimeUpdate={handlePlayerTimeUpdate}
+                  onLoadedMetadata={() => {
+                    const saved = watchProgressMap[activeReplayVideo.id];
+                    if (saved && saved.positionSec > 5 && playerVideoRef.current) {
+                      playerVideoRef.current.currentTime = saved.positionSec;
+                    }
+                  }}
+                  onError={() => setPlayerError('Video could not be played. Access may have changed or expired.')}
+                  className="aspect-video w-full bg-black object-contain"
+                />
+              )}
+            </div>
+
+            {playerError && (
+              <p className="bg-rose-50 px-5 py-2 text-[12px] font-semibold text-rose-700">{playerError}</p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-[12px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (playerVideoRef.current) playerVideoRef.current.currentTime = Math.max(0, playerVideoRef.current.currentTime - 10);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-[8px] border border-[#E2E8F0] px-2.5 py-1.5 font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> 10s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (playerVideoRef.current) playerVideoRef.current.currentTime += 10;
+                  }}
+                  className="inline-flex items-center gap-1 rounded-[8px] border border-[#E2E8F0] px-2.5 py-1.5 font-bold text-[#111B3C] hover:bg-slate-50 cursor-pointer"
+                >
+                  <RotateCw className="h-3.5 w-3.5" /> 10s
+                </button>
+                <select
+                  value={playbackRate}
+                  onChange={(e) => {
+                    const rate = Number(e.target.value);
+                    setPlaybackRate(rate);
+                    if (playerVideoRef.current) playerVideoRef.current.playbackRate = rate;
+                  }}
+                  className="rounded-[8px] border border-[#E2E8F0] px-2 py-1.5 font-bold text-[#111B3C] cursor-pointer"
+                  aria-label="Playback speed"
+                >
+                  {PLAYBACK_RATES.map((r) => (
+                    <option key={r} value={r}>{r}x</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (playerVideoRef.current && document.pictureInPictureEnabled) {
+                      void playerVideoRef.current.requestPictureInPicture().catch(() => undefined);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-[8px] border border-[#E2E8F0] px-2.5 py-1.5 font-bold text-[#475569] hover:bg-slate-50 cursor-pointer"
+                  aria-label="Picture in Picture"
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void playerVideoRef.current?.requestFullscreen?.().catch(() => undefined)}
+                  className="inline-flex items-center gap-1 rounded-[8px] border border-[#E2E8F0] px-2.5 py-1.5 font-bold text-[#475569] hover:bg-slate-50 cursor-pointer"
+                  aria-label="Fullscreen"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  value={newBookmarkLabel}
+                  onChange={(e) => setNewBookmarkLabel(e.target.value)}
+                  placeholder="Bookmark note..."
+                  className="w-36 rounded-[8px] border border-[#E2E8F0] px-2.5 py-1.5 text-[12px] focus:border-[#6D28D9] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = Math.floor(playerVideoRef.current?.currentTime || 0);
+                    const nextItem: RecordingBookmark = {
+                      id: `bm-${Date.now()}`,
+                      timeSec: t,
+                      label: newBookmarkLabel.trim() || `At ${formatDuration(t)}`,
+                    };
+                    const nextMap = { ...bookmarksMap, [activeReplayVideo.id]: [...(bookmarksMap[activeReplayVideo.id] ?? []), nextItem] };
+                    setBookmarksMap(nextMap);
+                    saveBookmarksMap(nextMap);
+                    setNewBookmarkLabel('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-[8px] bg-[#F3EEFF] px-3 py-1.5 font-bold text-[#6D28D9] hover:bg-purple-100 cursor-pointer"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" /> Save
+                </button>
+              </div>
+            </div>
+
+            {(bookmarksMap[activeReplayVideo.id] ?? []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] bg-[#FAFBFD] px-5 py-2.5">
+                <Bookmark className="h-3.5 w-3.5 text-[#6D28D9]" />
+                {(bookmarksMap[activeReplayVideo.id] ?? []).map((bm) => (
+                  <button
+                    key={bm.id}
+                    type="button"
+                    onClick={() => {
+                      if (playerVideoRef.current) playerVideoRef.current.currentTime = bm.timeSec;
+                    }}
+                    className="rounded-full border border-purple-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#5B21B6] hover:bg-[#F3EEFF] cursor-pointer"
+                  >
+                    {formatDuration(bm.timeSec)} · {bm.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
