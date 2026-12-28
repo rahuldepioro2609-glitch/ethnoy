@@ -1152,5 +1152,78 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     response.json({ status: 'signed_in', isNewAccount });
   }));
 
+  router.post('/auth/balatalent/email/password', requireAuth, requireRoles('candidate'), verificationLimiter, flowRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const parsed = z.object({ password: z.string().min(8).max(128) }).strict().safeParse(request.body);
+    if (!parsed.success) {
+      throw new VerificationFlowError(400, 'INVALID_PASSWORD', 'Password must be between 8 and 128 characters.');
+    }
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    await pool.query(
+      `UPDATE users SET password_hash = $2 WHERE id = $1 AND role = 'candidate'`,
+      [user.id, passwordHash],
+    );
+    await store.recordEvent({ action: 'balatalent.password_set', userId: user.id, details: { method: 'email_otp' } });
+    response.json({ status: 'password_set' });
+  }));
+
+  router.post('/auth/balatalent/email/login', verificationLimiter, flowRoute(async (request, response) => {
+    const parsed = z.object({
+      email: z.string().trim().max(254),
+      password: z.string().min(1).max(128),
+    }).strict().safeParse(request.body);
+    const email = parsed.success ? normaliseEmail(parsed.data.email) : null;
+    if (!parsed.success || !email) {
+      throw new VerificationFlowError(400, 'INVALID_CREDENTIALS', 'Enter a valid email address and password.');
+    }
+
+    const existing = await pool.query<{ id: string; role: string; account_status: string; password_hash: string }>(
+      `SELECT u.id, u.role, u.account_status, u.password_hash
+         FROM users u
+         LEFT JOIN account_contacts ac ON ac.user_id = u.id AND ac.channel = 'email' AND ac.verified_at IS NOT NULL
+        WHERE LOWER(u.contact_email) = $1 OR LOWER(ac.destination) = $1
+        ORDER BY (u.role = 'candidate') DESC, u.created_at ASC
+        LIMIT 1`,
+      [email],
+    );
+    const row = existing.rows[0];
+    if (!row || row.role !== 'candidate' || row.account_status !== 'approved') {
+      throw new VerificationFlowError(401, 'INVALID_CREDENTIALS', 'Invalid email or password. You can also sign in with Gmail OTP.');
+    }
+
+    const valid = await bcrypt.compare(parsed.data.password, row.password_hash);
+    if (!valid) {
+      throw new VerificationFlowError(401, 'INVALID_CREDENTIALS', 'Invalid email or password. You can also sign in with Gmail OTP.');
+    }
+
+    const issuedAt = now();
+    const token = newSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(issuedAt.getTime() + SESSION_TTL_MS);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+         VALUES ($1, $2, $3)`,
+        [tokenHash, row.id, expiresAt],
+      );
+      await client.query(
+        `INSERT INTO auth_session_verifications (token_hash, method, verified_at)
+         VALUES ($1, 'password', $2)`,
+        [tokenHash, issuedAt],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    await store.recordEvent({ action: 'balatalent.password_signin', userId: row.id, details: { method: 'password' } });
+    setSessionCookie(response, token);
+    response.json({ status: 'signed_in' });
+  }));
+
   return router;
 }
