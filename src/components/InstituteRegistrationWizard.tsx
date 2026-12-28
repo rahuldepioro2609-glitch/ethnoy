@@ -70,6 +70,7 @@ interface RegistrationFields {
   organizationName: string;
   organizationType: string;
   organizationTypeCode: string;
+  portalMode: string;
   websiteUsername: string;
   templateFamily: string;
   loginId: string;
@@ -106,6 +107,7 @@ const emptyFields: RegistrationFields = {
   organizationName: '',
   organizationType: 'School',
   organizationTypeCode: 'ET-001',
+  portalMode: 'website_erp_lms',
   websiteUsername: '',
   templateFamily: 'premium_modern',
   loginId: '',
@@ -137,7 +139,7 @@ const emptyFields: RegistrationFields = {
 };
 
 const draftFieldKeys: RegistrationField[] = [
-  'organizationName', 'organizationType', 'organizationTypeCode', 'websiteUsername', 'templateFamily', 'loginId', 'registrationNumber', 'registrationDate',
+  'organizationName', 'organizationType', 'organizationTypeCode', 'portalMode', 'websiteUsername', 'templateFamily', 'loginId', 'registrationNumber', 'registrationDate',
   'establishmentYear', 'panNumber', 'gstNumber', 'registrationAuthority', 'website', 'about',
   'address', 'state', 'district', 'city', 'pinCode', 'contactName', 'designation', 'mobile',
   'email', 'alternateMobile', 'alternateEmail', 'landline', 'whatsapp', 'alternateContactPerson',
@@ -632,6 +634,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           city: fields.city.trim(),
           pinCode: fields.pinCode.trim(),
           organizationTypeCode: fields.organizationTypeCode || 'ET-001',
+          portalMode: (fields.portalMode === 'website_only' ? 'website_only' : 'website_erp_lms'),
           templateFamily: fields.templateFamily || 'premium_modern',
           ...(checkedUser.ok ? { websiteUsername: checkedUser.username } : {}),
           password: fields.password,
@@ -940,10 +943,64 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                     </div>
                     {(() => {
                       const activeOrg = ORG_TYPE_BY_CODE[(fields.organizationTypeCode as OrgTypeCode) || 'ET-001'] ?? ORGANIZATION_TYPES[0];
+                      const supportsPortalMode = activeOrg.code === 'ET-001' || activeOrg.code === 'ET-005';
+                      const selectedMode = fields.portalMode === 'website_only' ? 'website_only' : 'website_erp_lms';
                       return (
-                        <div className="mt-3 rounded-xl border border-brand-100 bg-brand-50/50 px-3.5 py-2.5 text-xs text-slate-700">
-                          <span className="font-extrabold text-eltnoy-navy-800">Dedicated {activeOrg.name} Dashboard: </span>
-                          <span>Your portal unlocks tailored {activeOrg.name} modules ({activeOrg.defaultSections.slice(0, 5).join(', ')}) along with Website Builder, Staff Roles, Payments &amp; Reports.</span>
+                        <div className="mt-3 space-y-3">
+                          <div className="rounded-xl border border-brand-100 bg-brand-50/50 px-3.5 py-2.5 text-xs text-slate-700">
+                            <span className="font-extrabold text-eltnoy-navy-800">Dedicated {activeOrg.name} Dashboard: </span>
+                            <span>Your portal unlocks tailored {activeOrg.name} modules ({activeOrg.defaultSections.slice(0, 5).join(', ')}) along with Website Builder, Staff Roles, Payments &amp; Reports.</span>
+                          </div>
+                          {supportsPortalMode && (
+                            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                              <p className="text-xs font-extrabold text-eltnoy-navy-800">
+                                Choose {activeOrg.name} Setup Package
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                Select whether you want a public website only, or website plus full white-label ERP &amp; LMS student portal.
+                              </p>
+                              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setFields((cur) => ({ ...cur, portalMode: 'website_only' }))}
+                                  className={`rounded-xl border-2 px-3.5 py-3 text-left transition ${
+                                    selectedMode === 'website_only'
+                                      ? 'border-brand-600 bg-brand-50/70 ring-2 ring-brand-600/15'
+                                      : 'border-slate-200 bg-slate-50/40 hover:border-brand-300'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-extrabold text-eltnoy-navy-800">Normal Website Only</span>
+                                    {selectedMode === 'website_only' && <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-700" />}
+                                  </div>
+                                  <p className="mt-1 text-[11px] text-slate-600">
+                                    Public {activeOrg.name} website, notices, gallery, admission enquiry &amp; contact page.
+                                  </p>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setFields((cur) => ({ ...cur, portalMode: 'website_erp_lms' }))}
+                                  className={`rounded-xl border-2 px-3.5 py-3 text-left transition ${
+                                    selectedMode === 'website_erp_lms'
+                                      ? 'border-brand-600 bg-brand-50/70 ring-2 ring-brand-600/15'
+                                      : 'border-slate-200 bg-slate-50/40 hover:border-brand-300'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-extrabold text-eltnoy-navy-800">
+                                      Website + ERP &amp; LMS System
+                                    </span>
+                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-extrabold uppercase text-emerald-800">
+                                      Full Suite
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-[11px] text-slate-600">
+                                    Public website + white-label student portal, live classes, test series, attendance, fees &amp; report cards.
+                                  </p>
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })()}

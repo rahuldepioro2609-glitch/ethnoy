@@ -2205,6 +2205,7 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     city: z.string().trim().max(80).optional().or(z.literal('')),
     pinCode: z.string().trim().max(12).optional().or(z.literal('')),
     organizationTypeCode: z.enum(ORG_TYPE_CODES).default('ET-001'),
+    portalMode: z.enum(['website_only', 'website_erp_lms']).default('website_erp_lms'),
     websiteUsername: z.string().trim().max(40).optional().or(z.literal('')),
     templateFamily: z.enum(TEMPLATE_FAMILIES).default('premium_modern'),
     about: z.string().trim().max(1000).optional().or(z.literal('')),
@@ -2246,7 +2247,7 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     loginId, name, password, contactEmail, registrationNumber, registeredAddress, website,
     contactName, designation, registrationAuthority, registrationDate, establishmentYear,
     panNumber, gstNumber, alternateMobile, alternateEmail, state, district, city, pinCode,
-    organizationTypeCode, websiteUsername, templateFamily, about,
+    organizationTypeCode, portalMode, websiteUsername, templateFamily, about,
   } = parsed.data;
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
@@ -2326,6 +2327,41 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
        ON CONFLICT (institution_id) DO NOTHING`,
       [institutionId, (panNumber || '').toUpperCase(), (gstNumber || '').toUpperCase(), establishmentYear || '', city || '', alternateMobile || '', alternateEmail || ''],
     );
+    if (
+      (organizationTypeCode === 'ET-001' || organizationTypeCode === 'ET-005')
+      && portalMode === 'website_erp_lms'
+      && reservedWebsite?.username
+    ) {
+      const isSchoolOrg = organizationTypeCode === 'ET-001';
+      await client.query('SAVEPOINT seed_wl_lms_branding');
+      try {
+        await client.query(
+          `INSERT INTO lms_institution_branding (
+             institute_id, slug, institute_name, short_name, tagline,
+             primary_color, navy_color, secondary_color, accent_color, background_color,
+             support_email, support_phone, footer_text, is_active
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '#FACC15', '#F5F7FC', $9, $10, $11, true)
+           ON CONFLICT (institute_id) DO NOTHING`,
+          [
+            institutionId,
+            reservedWebsite.username.toLowerCase(),
+            name,
+            name.slice(0, 24),
+            isSchoolOrg ? 'Academic Portal · Classes & LMS' : 'Learn · Practice · Achieve',
+            isSchoolOrg ? '#8B1E3F' : '#155EEF',
+            isSchoolOrg ? '#0F1F44' : '#071B50',
+            isSchoolOrg ? '#1E3A6E' : '#0B3B8C',
+            contactEmail.toLowerCase(),
+            contactMobile,
+            `© ${new Date().getFullYear()} ${name}. All rights reserved.`,
+          ],
+        );
+        await client.query('RELEASE SAVEPOINT seed_wl_lms_branding');
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT seed_wl_lms_branding');
+      }
+    }
     await client.query(
       `INSERT INTO institute_registration_activity
        (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
@@ -2334,7 +2370,7 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
         randomUUID(),
         institutionId,
         `Registration submitted for ${name} (${generatedInstituteCode})`,
-        JSON.stringify({ organizationTypeCode, instituteCode: generatedInstituteCode, websiteUsername: reservedWebsite?.username ?? null }),
+        JSON.stringify({ organizationTypeCode, portalMode, instituteCode: generatedInstituteCode, websiteUsername: reservedWebsite?.username ?? null }),
         name,
       ],
     );
@@ -2430,8 +2466,16 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       : 'Institute request submitted. Verify your email; Super Admin will verify the registration details before approval.',
     instituteCode: generatedInstituteCode,
     organizationTypeCode,
+    portalMode,
     websiteUsername: reservedWebsite?.username ?? null,
     primaryDomain: reservedWebsite?.primaryDomain ?? null,
+    studentPortalUrl: (
+      (organizationTypeCode === 'ET-001' || organizationTypeCode === 'ET-005')
+      && portalMode === 'website_erp_lms'
+      && reservedWebsite?.username
+    )
+      ? `/portal/${reservedWebsite.username.toLowerCase()}?template=${organizationTypeCode === 'ET-001' ? 'school' : 'academy'}`
+      : null,
     verification,
   });
 }));
