@@ -109,6 +109,7 @@ import { createNgoETestRouter } from './ngoETest.js';
 import { createNgoAiMentorRouter } from './ngoAiMentor.js';
 import { createNgoRevenueAdsRouter } from './ngoRevenueAds.js';
 import { createBalaTalentRouter } from './balatalent/router.js';
+import { createWhiteLabelLmsRouter, type WhiteLabelAuthContext } from './whiteLabelLms/router.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -4448,6 +4449,93 @@ app.use('/api', createNgoETestRouter());
 app.use('/api', createNgoAiMentorRouter());
 app.use('/api', createNgoRevenueAdsRouter());
 app.use('/api', createBalaTalentRouter());
+
+const readCookieValue = (req: Request, name: string): string | null => {
+  const raw = req.headers.cookie;
+  if (!raw) return null;
+  for (const part of raw.split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k === name) {
+      try {
+        return decodeURIComponent(rest.join('='));
+      } catch {
+        return rest.join('=');
+      }
+    }
+  }
+  return null;
+};
+
+const resolvePortalSessionUser = async (req: Request): Promise<{ id: string; loginId: string; name: string; role: string } | null> => {
+  const existing = getUser(req);
+  if (existing) {
+    return { id: existing.id, loginId: existing.loginId, name: existing.name, role: existing.role };
+  }
+  const rawToken = readCookieValue(req, 'elt_session');
+  if (!rawToken) return null;
+  try {
+    const tokenHash = hashSessionToken(rawToken);
+    const { rows } = await pool.query(
+      `SELECT u.id, u.login_id, u.display_name, u.role
+         FROM auth_sessions s
+         JOIN users u ON u.id = s.user_id
+        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.account_status = 'approved'
+        LIMIT 1`,
+      [tokenHash],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return { id: String(row.id), loginId: String(row.login_id), name: String(row.display_name), role: String(row.role) };
+  } catch {
+    return null;
+  }
+};
+
+app.use(createWhiteLabelLmsRouter(pool, {
+  resolveStudentContext: async (req: Request): Promise<WhiteLabelAuthContext | null> => {
+    const user = await resolvePortalSessionUser(req);
+    if (!user || user.role !== 'candidate') return null;
+    let instituteId: string | null = null;
+    let studentCode = user.loginId;
+    let classLabel = '';
+    let batchLabel = '';
+    const requestedSlug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+    if (requestedSlug) {
+      const slugRes = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1', [requestedSlug]).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+      if (slugRes.rows[0]?.institute_id) instituteId = String(slugRes.rows[0].institute_id);
+    }
+    if (!instituteId) {
+      const acctRes = await pool.query(
+        `SELECT institute_id, roll_or_emp_code, class_or_dept FROM school_app_accounts WHERE lower(login_id) = lower($1) AND role = 'student' LIMIT 1`,
+        [user.loginId],
+      ).catch(() => ({ rows: [] as Array<{ institute_id: string; roll_or_emp_code?: string; class_or_dept?: string }> }));
+      if (acctRes.rows[0]?.institute_id) {
+        instituteId = String(acctRes.rows[0].institute_id);
+        if (acctRes.rows[0].roll_or_emp_code) studentCode = String(acctRes.rows[0].roll_or_emp_code);
+        if (acctRes.rows[0].class_or_dept) classLabel = String(acctRes.rows[0].class_or_dept);
+      }
+    }
+    if (!instituteId) {
+      const firstBrand = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1').catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+      if (firstBrand.rows[0]?.institute_id) instituteId = String(firstBrand.rows[0].institute_id);
+    }
+    if (!instituteId) return null;
+    return {
+      instituteId,
+      studentUserId: user.id,
+      studentName: user.name,
+      studentCode,
+      classLabel,
+      batchLabel,
+      photoUrl: null,
+    };
+  },
+  resolveInstitutionAdminId: async (req: Request): Promise<string | null> => {
+    const user = await resolvePortalSessionUser(req);
+    if (!user || user.role !== 'center') return null;
+    return user.id;
+  },
+}));
 const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
 
 function escapeHtmlMeta(value: string): string {

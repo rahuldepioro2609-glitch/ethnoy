@@ -434,6 +434,23 @@ BEGIN
     -- BalaTalent.ai Phase 054 placement-cell drives & interview slot scheduling (balatalentPlacementDrivesMigration.sql, 2 tables).
     ('balatalent_placement_drives',          'SELECT, INSERT',         ARRAY['status', 'published_at', 'updated_at']),
     ('balatalent_interview_slots',           'SELECT, INSERT',         ARRAY['status', 'booked_by_user_id', 'booked_age_band_snapshot', 'booked_at', 'cancelled_at', 'updated_at']),
+    -- Enterprise White-Label LMS Student Portal (whiteLabelLmsMigration.sql, 16 tables; zero-DELETE least privilege).
+    ('lms_institution_branding',             'SELECT, INSERT',         ARRAY['slug', 'institute_name', 'short_name', 'tagline', 'logo_url', 'favicon_url', 'building_image_url', 'login_background_url', 'primary_color', 'navy_color', 'secondary_color', 'accent_color', 'background_color', 'support_email', 'support_phone', 'website_url', 'social_links_json', 'student_id_prefix', 'student_id_format', 'footer_text', 'privacy_policy_url', 'terms_url', 'custom_domain', 'certificate_template_json', 'report_card_template_json', 'rewards_enabled', 'referral_credit_inr', 'coupon_threshold_credits', 'coupon_value_inr', 'rewards_terms_text', 'default_language', 'is_active', 'updated_by', 'updated_at']),
+    ('lms_portal_banners',                   'SELECT, INSERT',         ARRAY['title', 'subtitle', 'highlights_json', 'cta_label', 'cta_destination', 'desktop_image_url', 'mobile_image_url', 'display_priority', 'starts_at', 'ends_at', 'is_active', 'impressions_count', 'clicks_count', 'removed_at', 'updated_by', 'updated_at']),
+    ('lms_syllabuses',                       'SELECT, INSERT',         ARRAY['exam_or_class', 'subject', 'title', 'academic_session', 'exam_pattern', 'marking_scheme', 'pdf_url', 'version', 'is_published', 'published_at', 'removed_at', 'updated_by', 'updated_at']),
+    ('lms_syllabus_topics',                  'SELECT, INSERT',         ARRAY['unit_name', 'chapter_name', 'topic_title', 'description', 'sort_order', 'weightage_marks', 'removed_at', 'updated_at']),
+    ('lms_syllabus_topic_progress',          'SELECT, INSERT',         ARRAY['completed', 'completed_at', 'updated_at']),
+    ('lms_certificate_templates',            'SELECT, INSERT',         ARRAY['name', 'certificate_type', 'layout_json', 'signatory_name', 'signatory_title', 'signature_url', 'is_default', 'is_active', 'removed_at', 'updated_at']),
+    ('lms_certificates',                     'SELECT, INSERT',         ARRAY['status', 'revoked_at', 'revoke_reason', 'metadata_json', 'updated_at']),
+    ('lms_notification_reads',               'SELECT, INSERT',         ARRAY['read_at']),
+    ('lms_live_class_reminders',             'SELECT, INSERT',         ARRAY['is_enabled', 'updated_at']),
+    ('lms_learning_activity',                'SELECT, INSERT',         ARRAY['minutes_spent', 'lessons_completed', 'tests_completed', 'mcq_answered', 'updated_at']),
+    ('lms_referral_codes',                   'SELECT, INSERT',         ARRAY['is_active']),
+    ('lms_referrals',                        'SELECT, INSERT',         ARRAY['status', 'credit_amount_inr', 'rejection_reason', 'verified_at', 'credited_at', 'updated_at']),
+    ('lms_reward_wallets',                   'SELECT, INSERT',         ARRAY['available_credits', 'pending_credits', 'redeemed_credits', 'updated_at']),
+    ('lms_reward_transactions',              'SELECT, INSERT',         NULL),
+    ('lms_coupons',                          'SELECT, INSERT',         ARRAY['status', 'used_at', 'updated_at']),
+    ('lms_coupon_redemptions',               'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
