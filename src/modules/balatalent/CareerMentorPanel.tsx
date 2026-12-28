@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   MessageSquarePlus,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -48,6 +49,29 @@ const MENTOR_MODE_DESCRIPTIONS: Record<MentorMode, string> = {
   exam_prep: 'Topic strategy, practice pacing, and weak-area diagnostics.',
 };
 
+const QUICK_PROMPTS_BY_MODE: Record<MentorMode, string[]> = {
+  study_coach: [
+    'Create a 7-day revision plan for my weak topics.',
+    'Explain time complexity with simple real-world analogies.',
+    'Quiz me with 3 conceptual questions and check my reasoning.',
+  ],
+  career_mentor: [
+    'Map out a 90-day skill roadmap for my target domain.',
+    'Which core projects will strengthen my verified portfolio?',
+    'How should I prioritize assessments vs. coding practice?',
+  ],
+  coding_hint: [
+    'Give me a small hint without spoiling the full solution.',
+    'Help me spot edge cases in my current approach.',
+    'How can I optimize my O(n^2) solution to O(n log n)?',
+  ],
+  exam_prep: [
+    'Build a 30-minute daily pacing strategy for upcoming exams.',
+    'Summarize the highest-yield topics to revise first.',
+    'How do I avoid careless mistakes under time pressure?',
+  ],
+};
+
 function formatTimestamp(iso: string | null): string {
   if (!iso) return 'No messages yet';
   const parsed = new Date(iso);
@@ -78,11 +102,22 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
   const [listError, setListError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
 
-  // New session form
+  // Session search & new session form
+  const [sessionSearch, setSessionSearch] = useState('');
   const [newMode, setNewMode] = useState<MentorMode>('study_coach');
   const [newTitle, setNewTitle] = useState('');
   const [creatingSession, setCreatingSession] = useState(false);
   const [createStatus, setCreateStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+
+  const filteredSessions = useMemo(() => {
+    const q = sessionSearch.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        MENTOR_MODE_LABELS[s.mode].toLowerCase().includes(q),
+    );
+  }, [sessions, sessionSearch]);
 
   // Composer & archive actions
   const [draftMessage, setDraftMessage] = useState('');
@@ -225,18 +260,18 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
   return (
     <section aria-labelledby="bt-mentor-heading" className="space-y-4">
       {/* Header & Honest Provider / Youth-Safety Status */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="rounded-2xl border border-[#D0D7DE] bg-white p-5 shadow-xs dark:border-[#2D333B] dark:bg-[#161B22]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-700 text-white">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#2EB4F0] text-white shadow-xs">
               <Bot className="h-5 w-5" />
             </span>
             <div>
-              <h2 id="bt-mentor-heading" className="text-base font-black text-eltnoy-navy-800">
+              <h2 id="bt-mentor-heading" className="text-base font-black text-[#1F2328] dark:text-white">
                 AI Career Mentor &amp; Study Coach
               </h2>
-              <p className="text-xs text-slate-500">
-                Always available for verified Student accounts. Server-enforced youth safety and 30-turn daily quota.
+              <p className="text-xs text-[#656D76] dark:text-[#8B949E]">
+                Always available for verified BalaTalent accounts. Server-enforced youth safety and 30-turn daily quota.
               </p>
             </div>
           </div>
@@ -245,8 +280,8 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${
                 isYouthSafeMode
-                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border border-sky-200 bg-sky-50 text-sky-800'
+                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'border border-[#2EB4F0]/30 bg-[#2EB4F0]/10 text-[#0969DA] dark:text-[#2EB4F0]'
               }`}
             >
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -257,8 +292,8 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${
                   providerStatus.configured
-                    ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border border-amber-200 bg-amber-50 text-amber-900'
+                    ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'border border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300'
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -272,7 +307,7 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
               type="button"
               onClick={() => void loadSessions()}
               disabled={loadingSessions}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D0D7DE] bg-white px-3 py-1 text-xs font-semibold text-[#1F2328] hover:bg-[#F6F8FA] disabled:opacity-50 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3] dark:hover:bg-[#22272E]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingSessions ? 'animate-spin' : ''}`} /> Refresh
             </button>
@@ -297,9 +332,9 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
         )}
 
         {isYouthSafeMode && (
-          <p className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] leading-5 text-slate-600">
-            <strong>Youth-Safety Guardrail:</strong> Your current profile is in{' '}
-            <strong>{formatAgeGuardrailLabel(ageBand)}</strong>. The AI Mentor provides study planning, concept explanations,
+          <p className="mt-3 rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] px-3.5 py-2 text-[11px] leading-5 text-[#656D76] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#8B949E]">
+            <strong className="text-[#1F2328] dark:text-white">Youth-Safety Guardrail:</strong> Your current profile is in{' '}
+            <strong className="text-[#1F2328] dark:text-white">{formatAgeGuardrailLabel(ageBand)}</strong>. The AI Mentor provides study planning, concept explanations,
             coding hints, and exam prep only — employer outreach, job applications, and external recruitment links are disabled.
           </p>
         )}
@@ -319,10 +354,10 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left Column: New Session & Session List */}
         <div className="space-y-4 lg:col-span-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="rounded-2xl border border-[#D0D7DE] bg-white p-5 shadow-xs dark:border-[#2D333B] dark:bg-[#161B22]">
             <div className="flex items-center gap-2">
-              <MessageSquarePlus className="h-4 w-4 text-brand-700" />
-              <h3 className="text-sm font-black text-eltnoy-navy-800">Start New Mentor Session</h3>
+              <MessageSquarePlus className="h-4 w-4 text-[#2EB4F0]" />
+              <h3 className="text-sm font-black text-[#1F2328] dark:text-white">Start New Mentor Session</h3>
             </div>
 
             {createStatus && (
@@ -330,8 +365,8 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                 role={createStatus.kind === 'error' ? 'alert' : 'status'}
                 className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
                   createStatus.kind === 'success'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-red-200 bg-red-50 text-red-900'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200'
+                    : 'border-red-200 bg-red-50 text-red-900 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-200'
                 }`}
               >
                 {createStatus.kind === 'success' ? (
@@ -345,14 +380,14 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
 
             <form onSubmit={(e) => void handleCreateSession(e)} className="mt-4 space-y-3">
               <div>
-                <label htmlFor="bt-mentor-mode" className="block text-xs font-bold text-slate-700">
+                <label htmlFor="bt-mentor-mode" className="block text-xs font-bold text-[#1F2328] dark:text-[#E6EDF3]">
                   Coaching Mode
                 </label>
                 <select
                   id="bt-mentor-mode"
                   value={newMode}
                   onChange={(e) => setNewMode(e.target.value as MentorMode)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
+                  className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-white px-3 py-2 text-xs font-medium text-[#1F2328] focus:border-[#2EB4F0] focus:outline-none focus:ring-2 focus:ring-[#2EB4F0]/25 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3]"
                 >
                   {MENTOR_MODES.map((mode) => (
                     <option key={mode} value={mode}>
@@ -360,11 +395,11 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-[11px] text-slate-500">{MENTOR_MODE_DESCRIPTIONS[newMode]}</p>
+                <p className="mt-1 text-[11px] text-[#656D76] dark:text-[#8B949E]">{MENTOR_MODE_DESCRIPTIONS[newMode]}</p>
               </div>
 
               <div>
-                <label htmlFor="bt-mentor-title" className="block text-xs font-bold text-slate-700">
+                <label htmlFor="bt-mentor-title" className="block text-xs font-bold text-[#1F2328] dark:text-[#E6EDF3]">
                   Session Topic / Title
                 </label>
                 <input
@@ -376,36 +411,54 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g., Dynamic Programming Revision Plan"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
+                  className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-white px-3 py-2 text-xs text-[#1F2328] placeholder:text-[#8B949E] focus:border-[#2EB4F0] focus:outline-none focus:ring-2 focus:ring-[#2EB4F0]/25 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={creatingSession}
-                className="w-full rounded-lg bg-brand-700 px-4 py-2 text-xs font-bold text-white hover:bg-brand-600 disabled:opacity-50"
+                className="w-full rounded-lg bg-[#2EB4F0] px-4 py-2 text-xs font-bold text-white hover:bg-[#1A9CD6] disabled:opacity-50"
               >
                 {creatingSession ? 'Creating…' : 'Create Mentor Session'}
               </button>
             </form>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="rounded-2xl border border-[#D0D7DE] bg-white p-5 shadow-xs dark:border-[#2D333B] dark:bg-[#161B22]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
                 Your Sessions ({sessions.length})
               </h3>
             </div>
 
+            {sessions.length > 0 && (
+              <div className="relative mt-3">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#656D76] dark:text-[#8B949E]" />
+                <input
+                  type="search"
+                  value={sessionSearch}
+                  onChange={(e) => setSessionSearch(e.target.value)}
+                  placeholder="Search sessions…"
+                  aria-label="Search mentor sessions"
+                  className="w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] py-1.5 pl-8 pr-3 text-xs text-[#1F2328] placeholder:text-[#8B949E] focus:border-[#2EB4F0] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2EB4F0]/25 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3] dark:focus:bg-[#1C2128]"
+                />
+              </div>
+            )}
+
             {loadingSessions && sessions.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-500">Loading sessions…</p>
+              <p className="mt-3 text-xs text-[#656D76] dark:text-[#8B949E]">Loading sessions…</p>
             ) : sessions.length === 0 ? (
-              <p className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+              <p className="mt-3 rounded-xl border border-dashed border-[#D0D7DE] bg-[#F6F8FA] p-4 text-center text-xs text-[#656D76] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#8B949E]">
                 No mentor sessions yet. Start one above to organize your study or career questions.
+              </p>
+            ) : filteredSessions.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-[#D0D7DE] bg-[#F6F8FA] p-4 text-center text-xs text-[#656D76] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#8B949E]">
+                No sessions match &ldquo;{sessionSearch.trim()}&rdquo;.
               </p>
             ) : (
               <ul className="mt-3 space-y-2 max-h-[420px] overflow-y-auto pr-1">
-                {sessions.map((session) => {
+                {filteredSessions.map((session) => {
                   const active = session.id === selectedSessionId;
                   return (
                     <li key={session.id}>
@@ -414,26 +467,26 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                         onClick={() => setSelectedSessionId(session.id)}
                         className={`w-full rounded-xl border p-3 text-left transition ${
                           active
-                            ? 'border-brand-500 bg-brand-50/60 shadow-xs'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                            ? 'border-[#2EB4F0] bg-[#2EB4F0]/10 shadow-xs'
+                            : 'border-[#D0D7DE] bg-white hover:bg-[#F6F8FA] dark:border-[#2D333B] dark:bg-[#1C2128] dark:hover:bg-[#22272E]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-bold text-eltnoy-navy-800">
+                          <span className="truncate text-xs font-bold text-[#1F2328] dark:text-white">
                             {session.title}
                           </span>
                           <span
                             className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                               session.status === 'active'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-200 text-slate-700'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-slate-200 text-slate-700 dark:bg-[#2D333B] dark:text-[#8B949E]'
                             }`}
                           >
                             {session.status}
                           </span>
                         </div>
-                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                          <span className="font-semibold text-brand-700">
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#656D76] dark:text-[#8B949E]">
+                          <span className="font-semibold text-[#0969DA] dark:text-[#2EB4F0]">
                             {MENTOR_MODE_LABELS[session.mode]}
                           </span>
                           <span>
@@ -451,13 +504,13 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
         </div>
 
         {/* Right Column: Active Session Transcript & Composer */}
-        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-8">
+        <div className="flex flex-col rounded-2xl border border-[#D0D7DE] bg-white shadow-xs dark:border-[#2D333B] dark:bg-[#161B22] lg:col-span-8">
           {!selectedSession ? (
             <div className="grid flex-1 place-items-center p-10 text-center">
               <div className="max-w-sm space-y-2">
-                <Bot className="mx-auto h-10 w-10 text-slate-300" />
-                <h3 className="text-sm font-black text-eltnoy-navy-800">Select or Create a Session</h3>
-                <p className="text-xs leading-5 text-slate-500">
+                <Bot className="mx-auto h-10 w-10 text-[#8B949E]" />
+                <h3 className="text-sm font-black text-[#1F2328] dark:text-white">Select or Create a Session</h3>
+                <p className="text-xs leading-5 text-[#656D76] dark:text-[#8B949E]">
                   Choose an existing AI Mentor session on the left, or start a new one to ask study, coding, or career-planning questions.
                 </p>
               </div>
@@ -465,20 +518,20 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
           ) : (
             <>
               {/* Thread Header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D0D7DE] px-5 py-4 dark:border-[#2D333B]">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="truncate text-sm font-black text-eltnoy-navy-800">
+                    <h3 className="truncate text-sm font-black text-[#1F2328] dark:text-white">
                       {selectedSession.title}
                     </h3>
-                    <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-[10px] font-bold text-brand-700 border border-brand-200">
+                    <span className="rounded-full border border-[#2EB4F0]/30 bg-[#2EB4F0]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#0969DA] dark:text-[#2EB4F0]">
                       {MENTOR_MODE_LABELS[selectedSession.mode]}
                     </span>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                    <span className="rounded-full bg-[#F6F8FA] px-2.5 py-0.5 text-[10px] font-semibold text-[#656D76] dark:bg-[#1C2128] dark:text-[#8B949E]">
                       {formatAgeGuardrailLabel(selectedSession.ageBandSnapshot)}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
+                  <p className="mt-0.5 text-[11px] text-[#656D76] dark:text-[#8B949E]">
                     {selectedSession.messageCount} recorded messages · Updated {formatTimestamp(selectedSession.updatedAt)}
                   </p>
                 </div>
@@ -488,13 +541,13 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                     type="button"
                     onClick={() => void handleArchiveSession()}
                     disabled={archivingSession}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D0D7DE] bg-white px-3 py-1.5 text-xs font-semibold text-[#1F2328] hover:bg-[#F6F8FA] disabled:opacity-50 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3] dark:hover:bg-[#22272E]"
                   >
                     <Archive className="h-3.5 w-3.5" />
                     {archivingSession ? 'Archiving…' : 'Archive Session'}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-[11px] font-bold text-slate-700">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-[11px] font-bold text-slate-700 dark:bg-[#2D333B] dark:text-[#8B949E]">
                     <Archive className="h-3 w-3" /> Archived (Read-Only)
                   </span>
                 )}
@@ -505,7 +558,7 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                 {detailError && (
                   <div
                     role="alert"
-                    className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-900"
+                    className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-900 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-200"
                   >
                     <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
                     <span>{detailError}</span>
@@ -513,10 +566,27 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                 )}
 
                 {loadingDetail ? (
-                  <p className="text-xs text-slate-500">Loading conversation history…</p>
+                  <p className="text-xs text-[#656D76] dark:text-[#8B949E]">Loading conversation history…</p>
                 ) : messages.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                    No messages in this session yet. Ask a focused question below to begin.
+                  <div className="rounded-xl border border-dashed border-[#D0D7DE] bg-[#F6F8FA] p-6 text-center dark:border-[#2D333B] dark:bg-[#1C2128]">
+                    <p className="text-xs font-medium text-[#656D76] dark:text-[#8B949E]">
+                      No messages in this session yet. Pick a quick starter or ask your own question below.
+                    </p>
+                    {!isArchived && (
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        {QUICK_PROMPTS_BY_MODE[selectedSession.mode].map((prompt) => (
+                          <button
+                            key={prompt}
+                            type="button"
+                            onClick={() => setDraftMessage(prompt)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#D0D7DE] bg-white px-3 py-1.5 text-[11px] font-medium text-[#1F2328] transition hover:border-[#2EB4F0] hover:text-[#0969DA] dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#E6EDF3] dark:hover:border-[#2EB4F0] dark:hover:text-[#2EB4F0]"
+                          >
+                            <Sparkles className="h-3 w-3 shrink-0 text-[#2EB4F0]" />
+                            <span>{prompt}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   messages.map((msg) => {
@@ -527,21 +597,21 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                         className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
                       >
                         {!isUser && (
-                          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-700 text-white">
+                          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#2EB4F0] text-white">
                             <Bot className="h-4 w-4" />
                           </span>
                         )}
                         <div
                           className={`max-w-[85%] rounded-2xl px-4 py-3 text-xs leading-6 ${
                             isUser
-                              ? 'bg-eltnoy-navy-800 text-white'
-                              : 'border border-slate-200 bg-slate-50 text-slate-800'
+                              ? 'bg-[#2EB4F0] text-white'
+                              : 'border border-[#D0D7DE] bg-[#F6F8FA] text-[#1F2328] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3]'
                           }`}
                         >
                           <div className="whitespace-pre-wrap break-words">{msg.content}</div>
                           <div
                             className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] ${
-                              isUser ? 'text-slate-300' : 'text-slate-500'
+                              isUser ? 'text-white/80' : 'text-[#656D76] dark:text-[#8B949E]'
                             }`}
                           >
                             <span>{formatTimestamp(msg.createdAt)}</span>
@@ -556,7 +626,7 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                           </div>
                         </div>
                         {isUser && (
-                          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-200 text-slate-700">
+                          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#D0D7DE] text-[#1F2328] dark:bg-[#2D333B] dark:text-[#E6EDF3]">
                             <User className="h-4 w-4" />
                           </span>
                         )}
@@ -567,14 +637,14 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
               </div>
 
               {/* Composer */}
-              <div className="border-t border-slate-100 p-4 space-y-3">
+              <div className="border-t border-[#D0D7DE] p-4 space-y-3 dark:border-[#2D333B]">
                 {sendFeedback && (
                   <div
                     role="alert"
                     className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                       sendFeedback.kind === 'unavailable'
-                        ? 'border-amber-200 bg-amber-50 text-amber-950'
-                        : 'border-red-200 bg-red-50 text-red-900'
+                        ? 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
+                        : 'border-red-200 bg-red-50 text-red-900 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-200'
                     }`}
                   >
                     {sendFeedback.kind === 'unavailable' ? (
@@ -587,16 +657,18 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                 )}
 
                 {isArchived ? (
-                  <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                  <p className="rounded-xl border border-[#D0D7DE] bg-[#F6F8FA] px-3.5 py-2.5 text-xs text-[#656D76] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#8B949E]">
                     This session is archived and read-only. Create a new session on the left to continue.
                   </p>
                 ) : (
                   <form onSubmit={(e) => void handleSendMessage(e)} className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label htmlFor="bt-mentor-message" className="text-xs font-bold text-slate-700">
+                      <label htmlFor="bt-mentor-message" className="text-xs font-bold text-[#1F2328] dark:text-[#E6EDF3]">
                         Your Question
                       </label>
-                      <span className="text-[11px] text-slate-400">{draftMessage.length}/4000</span>
+                      <span className="text-[11px] text-[#656D76] dark:text-[#8B949E]">
+                        Enter to send · Shift+Enter for newline · {draftMessage.length}/4000
+                      </span>
                     </div>
                     <textarea
                       id="bt-mentor-message"
@@ -605,11 +677,19 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                       value={draftMessage}
                       disabled={sendingMessage}
                       onChange={(e) => setDraftMessage(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          if (!sendingMessage && draftMessage.trim()) {
+                            void handleSendMessage(e as unknown as React.FormEvent);
+                          }
+                        }
+                      }}
                       placeholder="Ask for a study plan, concept explanation, coding hint, or exam strategy…"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-800 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-slate-100"
+                      className="w-full rounded-xl border border-[#D0D7DE] bg-white px-3.5 py-2.5 text-xs text-[#1F2328] placeholder:text-[#8B949E] focus:border-[#2EB4F0] focus:outline-none focus:ring-2 focus:ring-[#2EB4F0]/25 disabled:bg-[#F6F8FA] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#E6EDF3] dark:disabled:bg-[#161B22]"
                     />
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-[11px] text-[#656D76] dark:text-[#8B949E]">
                         {providerStatus?.viaEgressProxy
                           ? 'Routed via verified server egress proxy.'
                           : 'Routed via server-side Gemini API client.'}
@@ -617,7 +697,7 @@ export function CareerMentorPanel({ ageBand, initialPrompt, onInitialPromptConsu
                       <button
                         type="submit"
                         disabled={sendingMessage || !draftMessage.trim()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2 text-xs font-bold text-white hover:bg-brand-600 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2EB4F0] px-4 py-2 text-xs font-bold text-white hover:bg-[#1A9CD6] disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5" />
                         {sendingMessage ? 'Sending…' : 'Send Message'}

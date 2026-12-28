@@ -1,14 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
   Code2,
+  Copy,
   Cpu,
   History,
   Info,
   RefreshCw,
+  RotateCcw,
+  Search,
   Send,
   ShieldCheck,
   Terminal,
@@ -57,14 +61,14 @@ const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
 function submissionBadgeClasses(status: SubmissionStatus): string {
   switch (status) {
     case 'passed':
-      return 'bg-emerald-100 text-emerald-800';
+      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400';
     case 'failed':
     case 'error':
-      return 'bg-red-100 text-red-800';
+      return 'bg-red-500/15 text-red-700 dark:text-red-400';
     case 'running':
-      return 'bg-sky-100 text-sky-800';
+      return 'bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]';
     default:
-      return 'bg-amber-100 text-amber-900';
+      return 'bg-amber-500/15 text-amber-800 dark:text-amber-300';
   }
 }
 
@@ -83,6 +87,8 @@ function formatTimestamp(iso: string): string {
 export function CodingPracticePanel() {
   const [difficultyFilter, setDifficultyFilter] = useState<SkillLevel | ''>('');
   const [languageFilter, setLanguageFilter] = useState<CodingLanguage | ''>('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'attempted' | 'passed' | 'unsolved'>('all');
 
   const [challenges, setChallenges] = useState<BalaTalentCodingChallenge[]>([]);
   const [allSubmissions, setAllSubmissions] = useState<BalaTalentCodeSubmission[]>([]);
@@ -96,8 +102,51 @@ export function CodingPracticePanel() {
 
   const [language, setLanguage] = useState<CodingLanguage>('python');
   const [sourceCode, setSourceCode] = useState('');
+  const [copiedCode, setCopiedCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitBanner, setSubmitBanner] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+
+  const submissionSets = useMemo(() => {
+    const attempted = new Set<string>();
+    const passed = new Set<string>();
+    for (const sub of allSubmissions) {
+      attempted.add(sub.challengeId);
+      if (sub.status === 'passed') passed.add(sub.challengeId);
+    }
+    return { attempted, passed };
+  }, [allSubmissions]);
+
+  const filteredChallenges = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return challenges.filter((item) => {
+      const isAttempted = submissionSets.attempted.has(item.id);
+      const isPassed = submissionSets.passed.has(item.id);
+      if (statusFilter === 'attempted' && !isAttempted) return false;
+      if (statusFilter === 'passed' && !isPassed) return false;
+      if (statusFilter === 'unsolved' && isPassed) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.allowedLanguages.some((l) => LANGUAGE_LABELS[l].toLowerCase().includes(q)) ||
+        LEVEL_LABELS[item.difficulty].toLowerCase().includes(q)
+      );
+    });
+  }, [challenges, searchQuery, statusFilter, submissionSets]);
+
+  const handleResetStarterCode = () => {
+    if (!detail) return;
+    setSourceCode(detail.challenge.starterCode[language] ?? '');
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(sourceCode);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -209,12 +258,32 @@ export function CodingPracticePanel() {
         </div>
       )}
 
+      {/* SkillMeet-style Coding Progress KPI Strip (100% real data) */}
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { label: 'Challenges Live', value: challenges.length, tone: 'text-[#1F2328] dark:text-white' },
+          { label: 'Attempted', value: submissionSets.attempted.size, tone: 'text-[#0284C7] dark:text-[#38BDF8]' },
+          { label: 'Passed', value: submissionSets.passed.size, tone: 'text-emerald-600 dark:text-emerald-400' },
+          { label: 'Submissions', value: allSubmissions.length, tone: 'text-[#1F2328] dark:text-white' },
+        ].map((kpi) => (
+          <div
+            key={kpi.label}
+            className="rounded-2xl border border-[#D0D7DE] bg-white p-4 shadow-xs dark:border-[#2D333B] dark:bg-[#161B22]"
+          >
+            <dt className="text-[11px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
+              {kpi.label}
+            </dt>
+            <dd className={`mt-1 text-2xl font-black ${kpi.tone}`}>{kpi.value}</dd>
+          </div>
+        ))}
+      </dl>
+
       {/* Honest Execution Queue Notice */}
       <div
         role="note"
-        className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs leading-5 text-sky-950"
+        className="flex items-start gap-2.5 rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-4 py-3 text-xs leading-5 text-[#1F2328] dark:text-[#C9D1D9]"
       >
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" />
         <p>
           <strong>Isolated Sandbox Queue:</strong> Practice submissions are stored in PostgreSQL and queued in the
           BalaTalent job queue (<code>pending_sandbox_provisioning</code>). Automated test verdicts will execute once
@@ -227,14 +296,14 @@ export function CodingPracticePanel() {
         {/* Challenge Catalog */}
         <section
           aria-labelledby="coding-catalog-heading"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5 space-y-4"
+          className="space-y-4 rounded-2xl border border-[#D0D7DE] bg-white p-5 shadow-xs lg:col-span-5 dark:border-[#2D333B] dark:bg-[#161B22]"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D0D7DE] pb-4 dark:border-[#2D333B]">
             <div>
-              <h2 id="coding-catalog-heading" className="text-base font-black text-eltnoy-navy-800">
+              <h2 id="coding-catalog-heading" className="text-base font-black text-[#1F2328] dark:text-white">
                 Coding Challenge Bank
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#656D76] dark:text-[#8B949E]">
                 Open to all verified learners regardless of age band.
               </p>
             </div>
@@ -242,22 +311,60 @@ export function CodingPracticePanel() {
               type="button"
               onClick={() => void loadCatalog()}
               disabled={loadingCatalog}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D0D7DE] bg-white px-2.5 py-1 text-xs font-semibold text-[#1F2328] hover:border-[#38BDF8] disabled:opacity-50 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#F0F6FC]"
             >
               <RefreshCw className={`h-3 w-3 ${loadingCatalog ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
 
+          {/* Challenge Search */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8B949E]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search challenges, languages, level…"
+              aria-label="Search coding challenges"
+              className="w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] py-2 pl-8.5 pr-3 text-xs text-[#1F2328] placeholder:text-[#656D76] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-[#F0F6FC] dark:placeholder:text-[#8B949E]"
+            />
+          </div>
+
+          {/* Status Filter Pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['all', 'All'],
+                ['unsolved', 'Unsolved'],
+                ['attempted', 'Attempted'],
+                ['passed', 'Passed'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setStatusFilter(id)}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  statusFilter === id
+                    ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                    : 'border-[#D0D7DE] text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="bt-coding-difficulty" className="block text-[11px] font-bold text-slate-600">
+              <label htmlFor="bt-coding-difficulty" className="block text-[11px] font-bold text-[#656D76] dark:text-[#8B949E]">
                 Difficulty
               </label>
               <select
                 id="bt-coding-difficulty"
                 value={difficultyFilter}
                 onChange={(e) => setDifficultyFilter(e.target.value as SkillLevel | '')}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-2.5 py-1.5 text-xs text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-[#F0F6FC]"
               >
                 <option value="">All Levels</option>
                 {SKILL_LEVELS.map((lvl) => (
@@ -269,14 +376,14 @@ export function CodingPracticePanel() {
             </div>
 
             <div>
-              <label htmlFor="bt-coding-language" className="block text-[11px] font-bold text-slate-600">
+              <label htmlFor="bt-coding-language" className="block text-[11px] font-bold text-[#656D76] dark:text-[#8B949E]">
                 Language
               </label>
               <select
                 id="bt-coding-language"
                 value={languageFilter}
                 onChange={(e) => setLanguageFilter(e.target.value as CodingLanguage | '')}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                className="mt-1 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-2.5 py-1.5 text-xs text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-[#F0F6FC]"
               >
                 <option value="">All Languages</option>
                 {CODING_LANGUAGES.map((lang) => (
@@ -289,55 +396,72 @@ export function CodingPracticePanel() {
           </div>
 
           {loadingCatalog && challenges.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">Loading published coding challenges…</p>
-          ) : challenges.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
-              <Code2 className="mx-auto h-6 w-6 text-slate-400" />
-              <p className="mt-2 text-xs font-bold text-slate-700">No published coding challenges yet</p>
-              <p className="mt-1 text-[11px] text-slate-500">
-                Once your institution or platform publishes challenges matching these filters, they will appear here.
+            <p className="py-6 text-center text-xs text-[#656D76] dark:text-[#8B949E]">Loading published coding challenges…</p>
+          ) : filteredChallenges.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#D0D7DE] bg-[#F6F8FA] p-6 text-center dark:border-[#2D333B] dark:bg-[#0E1217]">
+              <Code2 className="mx-auto h-6 w-6 text-[#8B949E]" />
+              <p className="mt-2 text-xs font-bold text-[#1F2328] dark:text-white">
+                {challenges.length === 0 ? 'No published coding challenges yet' : 'No matching challenges'}
+              </p>
+              <p className="mt-1 text-[11px] text-[#656D76] dark:text-[#8B949E]">
+                {challenges.length === 0
+                  ? 'Once your institution or platform publishes challenges matching these filters, they will appear here.'
+                  : 'Try clearing your search or switching the status filter above.'}
               </p>
             </div>
           ) : (
             <ul className="space-y-3">
-              {challenges.map((item) => {
+              {filteredChallenges.map((item) => {
                 const isSelected = selectedChallengeId === item.id;
+                const isPassed = submissionSets.passed.has(item.id);
+                const isAttempted = submissionSets.attempted.has(item.id);
                 return (
                   <li
                     key={item.id}
                     className={`rounded-xl border p-4 transition ${
-                      isSelected ? 'border-brand-600 bg-brand-50/30' : 'border-slate-200 bg-white'
+                      isSelected
+                        ? 'border-[#2EB4F0] bg-[#2EB4F0]/10'
+                        : 'border-[#D0D7DE] bg-[#F6F8FA] hover:border-[#38BDF8]/60 dark:border-[#2D333B] dark:bg-[#1C2128]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
+                      <span className="rounded-md bg-white px-2 py-0.5 font-bold text-[#1F2328] dark:bg-[#161B22] dark:text-[#C9D1D9]">
                         {LEVEL_LABELS[item.difficulty]}
                       </span>
+                      {isPassed ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="h-3 w-3" /> Passed
+                        </span>
+                      ) : isAttempted ? (
+                        <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-800 dark:text-amber-300">
+                          Attempted
+                        </span>
+                      ) : null}
                       {item.youthSafe && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
                           <ShieldCheck className="h-3 w-3" /> Youth-Safe
                         </span>
                       )}
-                      <span className="rounded-md bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">
+                      <span className="rounded-md bg-[#38BDF8]/15 px-2 py-0.5 font-semibold text-[#0284C7] dark:text-[#38BDF8]">
                         {item.sampleCaseCount ?? 0} sample cases
                       </span>
                     </div>
 
-                    <h3 className="mt-2 text-sm font-black text-eltnoy-navy-800">{item.title}</h3>
+                    <h3 className="mt-2 text-sm font-black text-[#1F2328] dark:text-white">{item.title}</h3>
 
                     <div className="mt-2 flex flex-wrap gap-1">
                       {item.allowedLanguages.map((lang) => (
                         <span
                           key={lang}
-                          className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                          className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#656D76] dark:bg-[#161B22] dark:text-[#8B949E]"
                         >
                           {LANGUAGE_LABELS[lang]}
                         </span>
                       ))}
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                      <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#D0D7DE]/70 pt-3 dark:border-[#2D333B]/70">
+                      <div className="flex items-center gap-3 text-[11px] text-[#656D76] dark:text-[#8B949E]">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" /> {item.timeLimitMs}ms
                         </span>
@@ -349,7 +473,7 @@ export function CodingPracticePanel() {
                       <button
                         type="button"
                         onClick={() => void loadDetail(item.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-600"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#2EB4F0] px-3 py-1.5 text-xs font-bold text-[#07111A] hover:bg-[#49C2F7]"
                       >
                         Solve <ChevronRight className="h-3.5 w-3.5" />
                       </button>
@@ -459,16 +583,16 @@ export function CodingPracticePanel() {
               )}
 
               <form onSubmit={(e) => void handleSubmitCode(e)} className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <label htmlFor="bt-editor-language" className="block text-xs font-bold text-slate-700">
+                    <label htmlFor="bt-editor-language" className="block text-xs font-bold text-[#1F2328] dark:text-[#C9D1D9]">
                       Language
                     </label>
                     <select
                       id="bt-editor-language"
                       value={language}
                       onChange={(e) => handleLanguageChange(e.target.value as CodingLanguage)}
-                      className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+                      className="mt-1 rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-1.5 text-xs font-semibold text-[#1F2328] dark:border-[#2D333B] dark:bg-[#0E1217] dark:text-[#F0F6FC]"
                     >
                       {detail.challenge.allowedLanguages.map((lang) => (
                         <option key={lang} value={lang}>
@@ -477,7 +601,24 @@ export function CodingPracticePanel() {
                       ))}
                     </select>
                   </div>
-                  <span className="text-[11px] text-slate-400">{sourceCode.length}/65536 chars</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleResetStarterCode}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#D0D7DE] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#656D76] hover:border-[#38BDF8] hover:text-[#1F2328] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#C9D1D9] dark:hover:text-white"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCode()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#D0D7DE] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#656D76] hover:border-[#38BDF8] hover:text-[#1F2328] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#C9D1D9] dark:hover:text-white"
+                    >
+                      {copiedCode ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                      {copiedCode ? 'Copied' : 'Copy'}
+                    </button>
+                    <span className="text-[11px] text-[#8B949E]">{sourceCode.length}/65536</span>
+                  </div>
                 </div>
 
                 <div>
@@ -491,16 +632,25 @@ export function CodingPracticePanel() {
                     spellCheck={false}
                     value={sourceCode}
                     onChange={(e) => setSourceCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !submitting) {
+                        e.preventDefault();
+                        void handleSubmitCode(e as unknown as React.FormEvent);
+                      }
+                    }}
                     placeholder={`Write your ${LANGUAGE_LABELS[language]} solution here…`}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-950 p-3.5 font-mono text-xs leading-5 text-slate-100 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
+                    className="w-full rounded-xl border border-[#2D333B] bg-[#0B0F14] p-3.5 font-mono text-xs leading-5 text-[#F0F6FC] focus:border-[#38BDF8] focus:outline-none"
                   />
                 </div>
 
-                <div className="flex items-center justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-[#656D76] dark:text-[#8B949E]">
+                    Tip: Press <kbd className="rounded border border-[#D0D7DE] px-1 py-0.5 font-mono text-[10px] dark:border-[#2D333B]">⌘/Ctrl + Enter</kbd> to submit
+                  </span>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex items-center gap-2 rounded-lg bg-brand-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-brand-600 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#2EB4F0] px-5 py-2.5 text-xs font-bold text-[#07111A] hover:bg-[#49C2F7] disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
                     {submitting ? 'Queuing Submission…' : 'Submit Practice Solution'}
