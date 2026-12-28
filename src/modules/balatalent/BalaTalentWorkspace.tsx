@@ -82,7 +82,7 @@ import {
 import { BalaTalentAuthGate } from './BalaTalentAuthGate';
 import { BalaTalentDashboardHome, computeCodingStreak } from './BalaTalentDashboardHome';
 import { BalaTalentFeedbackModal } from './BalaTalentFeedbackModal';
-import { BalaTalentProfileOverview } from './BalaTalentProfileOverview';
+import { BalaTalentProfileOverview, type ProfileOverviewSection } from './BalaTalentProfileOverview';
 import { BalaTalentRightSidebar } from './BalaTalentRightSidebar';
 import { CareerMentorPanel } from './CareerMentorPanel';
 import { CareerOnboardingModal } from './CareerOnboardingModal';
@@ -200,11 +200,45 @@ export function BalaTalentWorkspace({
   const [termsOpen, setTermsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [profileSubView, setProfileSubView] = useState<'overview' | 'settings'>('overview');
+  const [profileOverviewSection, setProfileOverviewSection] = useState<ProfileOverviewSection>('overview');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [domainSearch, setDomainSearch] = useState('');
   const [filterSort, setFilterSort] = useState<'recommended' | 'newest' | 'oldest'>('recommended');
   const [filterTrack, setFilterTrack] = useState('all');
   const [filterWorkMode, setFilterWorkMode] = useState('all');
+  const savedStorageKey = `balatalent:saved:${loggedInUser?.id ?? 'anon'}`;
+  const [savedItemIds, setSavedItemIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(`balatalent:saved:${loggedInUser?.id ?? 'anon'}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(savedStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setSavedItemIds(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      setSavedItemIds([]);
+    }
+  }, [savedStorageKey]);
+
+  const handleToggleSaveItem = useCallback((itemId: string) => {
+    setSavedItemIds((prev) => {
+      const next = prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [itemId, ...prev];
+      try {
+        window.localStorage.setItem(savedStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, [savedStorageKey]);
   const [mentorPrefillPrompt, setMentorPrefillPrompt] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -582,6 +616,7 @@ export function BalaTalentWorkspace({
                       type="button"
                       onClick={() => {
                         setProfileSubView('overview');
+                        setProfileOverviewSection('overview');
                         navigateTab('profile');
                       }}
                       className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
@@ -597,10 +632,21 @@ export function BalaTalentWorkspace({
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigateTab('jobs')}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
+                      onClick={() => {
+                        setProfileSubView('overview');
+                        setProfileOverviewSection('saved');
+                        navigateTab('profile');
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#1F2328] hover:bg-black/5 dark:text-[#F0F6FC] dark:hover:bg-white/5"
                     >
-                      <Bookmark className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Jobs &amp; Applications
+                      <span className="inline-flex items-center gap-2.5">
+                        <Bookmark className="h-4 w-4 text-[#656D76] dark:text-[#8B949E]" /> Saved Items
+                      </span>
+                      {savedItemIds.length > 0 && (
+                        <span className="rounded-full bg-[#38BDF8]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                          {savedItemIds.length}
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -975,16 +1021,27 @@ export function BalaTalentWorkspace({
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[#656D76] dark:text-[#8B949E]">
                       Domain &amp; Skills
                     </p>
-                    {filterTrack !== 'all' && (
+                    {(filterTrack !== 'all' || domainSearch.trim()) && (
                       <button
                         type="button"
-                        onClick={() => setFilterTrack('all')}
+                        onClick={() => {
+                          setFilterTrack('all');
+                          setDomainSearch('');
+                        }}
                         className="text-[10px] font-semibold text-[#0284C7] dark:text-[#38BDF8]"
                       >
                         Clear
                       </button>
                     )}
                   </div>
+                  <input
+                    type="search"
+                    value={domainSearch}
+                    onChange={(e) => setDomainSearch(e.target.value)}
+                    placeholder="Search domains…"
+                    aria-label="Search domains"
+                    className="mt-2 w-full rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-2.5 py-1.5 text-[11px] text-[#1F2328] placeholder:text-[#656D76] focus:border-[#38BDF8] focus:outline-none dark:border-[#2D333B] dark:bg-[#161B22] dark:text-[#F0F6FC] dark:placeholder:text-[#8B949E]"
+                  />
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <button
                       type="button"
@@ -1000,23 +1057,29 @@ export function BalaTalentWorkspace({
                     >
                       All
                     </button>
-                    {availableTracks.map((track) => (
-                      <button
-                        key={track}
-                        type="button"
-                        onClick={() => {
-                          setFilterTrack(track);
-                          if (activeTab !== 'dashboard') setActiveTab('dashboard');
-                        }}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                          filterTrack === track
-                            ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
-                            : 'border-[#D0D7DE] text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
-                        }`}
-                      >
-                        {track}
-                      </button>
-                    ))}
+                    {availableTracks
+                      .filter((track) => !domainSearch.trim() || track.toLowerCase().includes(domainSearch.trim().toLowerCase()))
+                      .map((track) => (
+                        <button
+                          key={track}
+                          type="button"
+                          onClick={() => {
+                            setFilterTrack(track);
+                            if (activeTab !== 'dashboard') setActiveTab('dashboard');
+                          }}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            filterTrack === track
+                              ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                              : 'border-[#D0D7DE] text-[#656D76] hover:text-[#1F2328] dark:border-[#2D333B] dark:text-[#C9D1D9] dark:hover:text-white'
+                          }`}
+                        >
+                          {track}
+                        </button>
+                      ))}
+                    {domainSearch.trim() &&
+                      availableTracks.filter((t) => t.toLowerCase().includes(domainSearch.trim().toLowerCase())).length === 0 && (
+                        <span className="text-[11px] text-[#656D76] dark:text-[#8B949E]">No matching domains</span>
+                      )}
                   </div>
                 </div>
 
@@ -1141,6 +1204,9 @@ export function BalaTalentWorkspace({
                   filterSort={filterSort}
                   filterTrack={filterTrack}
                   filterWorkMode={filterWorkMode}
+                  savedItemIds={savedItemIds}
+                  onToggleSaveItem={handleToggleSaveItem}
+                  onOpenFeedback={() => setFeedbackOpen(true)}
                   onAskMentor={handleAskMentor}
                   onNavigateTab={navigateTab}
                 />
@@ -1307,11 +1373,17 @@ export function BalaTalentWorkspace({
                     profile={profile}
                     capabilities={capabilities}
                     analytics={analytics}
+                    paths={paths}
                     enrollments={enrollments}
+                    challenges={challenges}
                     submissions={submissions}
+                    assessments={assessments}
                     verifications={verifications}
                     credentialTokens={credentialTokens}
                     jobs={jobs}
+                    savedItemIds={savedItemIds}
+                    initialSection={profileOverviewSection}
+                    onToggleSaveItem={handleToggleSaveItem}
                     onEditSettings={() => setProfileSubView('settings')}
                     onNavigateTab={navigateTab}
                   />

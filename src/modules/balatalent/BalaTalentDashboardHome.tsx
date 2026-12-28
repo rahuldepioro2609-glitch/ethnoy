@@ -10,7 +10,8 @@ import {
   Flame,
   Lock,
   Share2,
-  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
 } from 'lucide-react';
 import type {
   BalaTalentCapabilities,
@@ -46,11 +47,14 @@ export interface BalaTalentDashboardHomeProps {
   filterSort: 'recommended' | 'newest' | 'oldest';
   filterTrack: string;
   filterWorkMode: string;
+  savedItemIds: string[];
+  onToggleSaveItem: (itemId: string) => void;
+  onOpenFeedback: () => void;
   onAskMentor: (prompt: string) => void;
   onNavigateTab: (tab: string) => void;
 }
 
-type FeedFilterTab = 'all' | 'jobs' | 'paths' | 'code' | 'assessments';
+type FeedFilterTab = 'all' | 'jobs' | 'paths' | 'code' | 'assessments' | 'saved';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -127,7 +131,6 @@ export function BalaTalentDashboardHome({
   userName,
   profile,
   capabilities,
-  analytics,
   paths,
   enrollments,
   challenges,
@@ -140,12 +143,17 @@ export function BalaTalentDashboardHome({
   filterSort,
   filterTrack,
   filterWorkMode,
+  savedItemIds,
+  onToggleSaveItem,
+  onOpenFeedback,
   onAskMentor,
   onNavigateTab,
 }: BalaTalentDashboardHomeProps) {
   const [feedTab, setFeedTab] = useState<FeedFilterTab>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [relevanceVote, setRelevanceVote] = useState<'yes' | 'no' | null>(null);
   const recruitmentActive = Boolean(capabilities?.recruitmentActive);
+  const savedSet = useMemo(() => new Set(savedItemIds), [savedItemIds]);
 
   const enrolledMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -245,6 +253,7 @@ export function BalaTalentDashboardHome({
   const filteredItems = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
     let list = feedItems.filter((item) => {
+      if (feedTab === 'saved' && !savedSet.has(item.id)) return false;
       if (feedTab === 'jobs' && item.kind !== 'job') return false;
       if (feedTab === 'paths' && item.kind !== 'path') return false;
       if (feedTab === 'code' && item.kind !== 'code') return false;
@@ -270,7 +279,7 @@ export function BalaTalentDashboardHome({
       list = [...list].sort((a, b) => a.createdAtMs - b.createdAtMs);
     }
     return list;
-  }, [feedItems, feedTab, filterQuery, filterSort, filterTrack, filterWorkMode]);
+  }, [feedItems, feedTab, savedSet, filterQuery, filterSort, filterTrack, filterWorkMode]);
 
   const handleShare = (item: FeedCardItem) => {
     try {
@@ -283,6 +292,10 @@ export function BalaTalentDashboardHome({
   };
 
   const streak = useMemo(() => computeCodingStreak(submissions), [submissions]);
+  const savedCount = useMemo(
+    () => feedItems.filter((item) => savedSet.has(item.id)).length,
+    [feedItems, savedSet],
+  );
 
   return (
     <div className="space-y-4">
@@ -310,6 +323,7 @@ export function BalaTalentDashboardHome({
               ['paths', 'Paths'],
               ['code', 'Code'],
               ['assessments', 'Tests'],
+              ['saved', savedCount > 0 ? `Saved (${savedCount})` : 'Saved'],
             ] as Array<[FeedFilterTab, string]>
           ).map(([id, label]) => (
             <button
@@ -328,23 +342,76 @@ export function BalaTalentDashboardHome({
         </div>
       </div>
 
-      {/* Compact learner profile / youth-safety strip (SkillMeet feedback card slot) */}
+      {/* Exact SkillMeet "Are these matches relevant to you? [Yes] [Not really]" bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D0D7DE] bg-white px-4 py-3 dark:border-[#2D333B] dark:bg-[#161B22]">
-        <div className="flex items-center gap-2.5 text-xs">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />
-          <span className="text-[#1F2328] dark:text-[#F0F6FC]">
-            <strong>{userName.split(/\s+/)[0] || 'Learner'}</strong> ·{' '}
-            {recruitmentActive ? '18+ Adult Career Mode' : 'Youth-Safe Learning Mode'}
-            {analytics ? ` · ${enrollments.length} enrolled · ${verifications.filter((v) => v.status === 'verified').length} verified` : ''}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigateTab('profile')}
-          className="rounded-full border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-1 text-[11px] font-semibold text-[#1F2328] hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#F0F6FC]"
-        >
-          {profile?.ageBand === 'unknown' ? 'Verify Age & Goals' : 'Privacy Settings'}
-        </button>
+        {relevanceVote === null ? (
+          <>
+            <p className="text-xs font-medium text-[#1F2328] dark:text-[#C9D1D9]">
+              Are these skill matches relevant to you,{' '}
+              <strong className="text-[#1F2328] dark:text-white">{userName.split(/\s+/)[0] || 'Learner'}</strong>?
+              {profile?.ageBand === 'unknown' && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('profile')}
+                  className="ml-2 font-semibold text-[#0284C7] hover:underline dark:text-[#38BDF8]"
+                >
+                  Verify age &amp; goals →
+                </button>
+              )}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setRelevanceVote('yes')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-1 text-[11px] font-semibold text-[#1F2328] transition hover:border-emerald-500/60 hover:text-emerald-600 dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#C9D1D9] dark:hover:text-emerald-400"
+              >
+                <ThumbsUp className="h-3 w-3" /> Yes
+              </button>
+              <button
+                type="button"
+                onClick={() => setRelevanceVote('no')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#D0D7DE] bg-[#F6F8FA] px-3 py-1 text-[11px] font-semibold text-[#1F2328] transition hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-[#C9D1D9]"
+              >
+                <ThumbsDown className="h-3 w-3" /> Not really
+              </button>
+            </div>
+          </>
+        ) : relevanceVote === 'yes' ? (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-emerald-700 dark:text-emerald-400">
+              Thanks! We&apos;ll keep surfacing tracks and opportunities aligned with your skills.
+            </span>
+            <button
+              type="button"
+              onClick={() => setRelevanceVote(null)}
+              className="text-[11px] font-semibold text-[#656D76] hover:underline dark:text-[#8B949E]"
+            >
+              Reset
+            </button>
+          </div>
+        ) : (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#656D76] dark:text-[#C9D1D9]">
+              Want sharper matches? Update your headline/goals or tell us what you&apos;re looking for.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('profile')}
+                className="rounded-lg border border-[#D0D7DE] bg-[#F6F8FA] px-2.5 py-1 text-[11px] font-semibold text-[#1F2328] hover:border-[#38BDF8] dark:border-[#2D333B] dark:bg-[#1C2128] dark:text-white"
+              >
+                Update Profile
+              </button>
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="rounded-lg bg-[#2EB4F0] px-2.5 py-1 text-[11px] font-bold text-[#07111A] hover:bg-[#49C2F7]"
+              >
+                Share Feedback
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Adult-only gate notice when browsing Jobs tab */}
@@ -378,17 +445,39 @@ export function BalaTalentDashboardHome({
         </div>
       ) : filteredItems.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-[#D0D7DE] bg-white p-10 text-center dark:border-[#2D333B] dark:bg-[#161B22]">
-          <Briefcase className="mx-auto h-7 w-7 text-[#8B949E]" />
-          <h2 className="mt-3 text-sm font-bold text-[#1F2328] dark:text-[#F0F6FC]">
-            No matching items found
-          </h2>
-          <p className="mt-1 text-xs text-[#656D76] dark:text-[#8B949E]">
-            Try clearing your search or track filters in the left rail to see all live BalaTalent content.
-          </p>
+          {feedTab === 'saved' ? (
+            <>
+              <Bookmark className="mx-auto h-7 w-7 text-[#8B949E]" />
+              <h2 className="mt-3 text-sm font-bold text-[#1F2328] dark:text-[#F0F6FC]">
+                No saved items yet
+              </h2>
+              <p className="mt-1 text-xs text-[#656D76] dark:text-[#8B949E]">
+                Click the bookmark icon on any job, learning path, coding challenge, or test to save it here.
+              </p>
+              <button
+                type="button"
+                onClick={() => setFeedTab('all')}
+                className="mt-4 rounded-lg bg-[#2EB4F0] px-4 py-2 text-xs font-bold text-[#07111A] hover:bg-[#49C2F7]"
+              >
+                Browse All Feed
+              </button>
+            </>
+          ) : (
+            <>
+              <Briefcase className="mx-auto h-7 w-7 text-[#8B949E]" />
+              <h2 className="mt-3 text-sm font-bold text-[#1F2328] dark:text-[#F0F6FC]">
+                No matching items found
+              </h2>
+              <p className="mt-1 text-xs text-[#656D76] dark:text-[#8B949E]">
+                Try clearing your search or track filters in the left rail to see all live BalaTalent content.
+              </p>
+            </>
+          )}
         </section>
       ) : (
         <div className="space-y-3">
           {filteredItems.map((item) => {
+            const isSaved = savedSet.has(item.id);
             const KindIcon =
               item.kind === 'job'
                 ? Briefcase
@@ -425,11 +514,17 @@ export function BalaTalentDashboardHome({
                   <div className="flex shrink-0 items-center gap-1.5 text-[#8B949E]">
                     <button
                       type="button"
-                      onClick={() => onNavigateTab(item.tab)}
-                      aria-label={`Bookmark ${item.title}`}
-                      className="grid h-7 w-7 place-items-center rounded-lg hover:bg-black/5 hover:text-[#1F2328] dark:hover:bg-white/10 dark:hover:text-white"
+                      onClick={() => onToggleSaveItem(item.id)}
+                      aria-label={isSaved ? `Remove ${item.title} from saved` : `Save ${item.title}`}
+                      aria-pressed={isSaved}
+                      title={isSaved ? 'Saved' : 'Save item'}
+                      className={`grid h-7 w-7 place-items-center rounded-lg transition ${
+                        isSaved
+                          ? 'bg-[#38BDF8]/15 text-[#0284C7] dark:text-[#38BDF8]'
+                          : 'hover:bg-black/5 hover:text-[#1F2328] dark:hover:bg-white/10 dark:hover:text-white'
+                      }`}
                     >
-                      <Bookmark className="h-3.5 w-3.5" />
+                      <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
                     </button>
                     <button
                       type="button"
