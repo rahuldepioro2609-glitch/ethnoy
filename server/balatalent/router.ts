@@ -2387,6 +2387,24 @@ export function createBalaTalentRouter(): express.Router {
           String(request.params.slotId),
           auditActor(request),
         );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: slot.institutionId,
+          category: 'jobs',
+          title: 'Interview slot booked',
+          body: 'Your interview slot is confirmed. Check the Jobs & Placements tab for drive details.',
+          targetTab: 'jobs',
+        });
+        if (slot.institutionId) {
+          await tryCreateNotification({
+            userId: slot.institutionId,
+            institutionId: slot.institutionId,
+            category: 'jobs',
+            title: 'Placement interview slot booked',
+            body: 'An eligible 18+ learner booked an open interview slot in one of your published drives.',
+            targetTab: 'drives',
+          });
+        }
         response.json({ slot });
       } catch (error) {
         if (!handlePlacementDriveError(response, error)) throw error;
@@ -2405,6 +2423,24 @@ export function createBalaTalentRouter(): express.Router {
           String(request.params.slotId),
           auditActor(request),
         );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: slot.institutionId,
+          category: 'jobs',
+          title: 'Interview slot cancelled',
+          body: 'Your interview slot booking was cancelled and released back to open availability.',
+          targetTab: 'jobs',
+        });
+        if (slot.institutionId) {
+          await tryCreateNotification({
+            userId: slot.institutionId,
+            institutionId: slot.institutionId,
+            category: 'jobs',
+            title: 'Placement interview slot reopened',
+            body: 'A learner cancelled their booking; the interview slot is now open again.',
+            targetTab: 'drives',
+          });
+        }
         response.json({ slot });
       } catch (error) {
         if (!handlePlacementDriveError(response, error)) throw error;
