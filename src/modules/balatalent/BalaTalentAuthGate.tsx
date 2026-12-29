@@ -335,8 +335,8 @@ export function BalaTalentAuthGate({
                 },
                 {
                   icon: Bot,
-                  title: 'Youth-Safe AI Mentor',
-                  desc: 'Smart study coach for all learners, with strict privacy for under-18 & 18+ job readiness.',
+                  title: 'AI Career Assistant',
+                  desc: 'Smart study coach, coding hints, resume tips, and interview prep powered by Gemini AI.',
                 },
               ].map((item) => {
                 const Icon = item.icon;
@@ -362,7 +362,7 @@ export function BalaTalentAuthGate({
                 <ShieldCheck className="h-4 w-4 text-black dark:text-white" /> Gmail OTP + Optional Password Login
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-black dark:text-white" /> Youth-Safe Mode Built In
+                <CheckCircle2 className="h-4 w-4 text-black dark:text-white" /> Private &amp; Secure Workspace
               </span>
             </div>
           </section>

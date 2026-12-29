@@ -1697,6 +1697,18 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   exam('POST', '/api/balatalent/me/bookmarks/:bookmarkId/archive'),
   superAdmin('GET', '/api/admin/balatalent/opportunities/sync-runs'),
   superAdmin('POST', '/api/admin/balatalent/opportunities/sync'),
+  // BalaTalent.ai Hybrid Discovery Engine Admin Controls (Phase 5).
+  superAdmin('GET', '/api/admin/balatalent/discovery/overview'),
+  superAdmin('GET', '/api/admin/balatalent/discovery/sources'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/sources'),
+  superAdmin('PATCH', '/api/admin/balatalent/discovery/sources/:sourceId'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/sources/:sourceId/archive'),
+  superAdmin('GET', '/api/admin/balatalent/discovery/jobs'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/jobs'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/jobs/:jobId/retry'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/enqueue-due'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/maintenance/dedupe'),
+  superAdmin('POST', '/api/admin/balatalent/discovery/maintenance/expire'),
   // BalaTalent.ai Career Intelligence Phase 09: recruiter verification & adult-only (18+) talent discovery.
   institution('GET', '/api/center/balatalent/recruiter/profile'),
   institution('PUT', '/api/center/balatalent/recruiter/profile'),

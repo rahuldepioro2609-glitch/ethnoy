@@ -118,17 +118,20 @@ export function PlacementDrivesPanel() {
   const selectedDrive = drives.find((d) => d.id === selectedDriveId) ?? null;
 
   return (
-    <section aria-labelledby="bt-drives-heading" className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+    <section
+      aria-labelledby="bt-drives-heading"
+      className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
         <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-sky-100 text-sky-700">
+          <span className="grid h-9 w-9 place-items-center rounded-lg border border-neutral-200 bg-neutral-100 text-black dark:border-neutral-800 dark:bg-[#141414] dark:text-white">
             <CalendarClock className="h-5 w-5" />
           </span>
           <div>
-            <h3 id="bt-drives-heading" className="text-sm font-black text-eltnoy-navy-800">
-              Placement-Cell Drives &amp; Interview Slots (18+)
+            <h3 id="bt-drives-heading" className="text-sm font-black text-black dark:text-white">
+              Placement-Cell Drives &amp; Interview Slots
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
               Book an open slot for published institution or platform placement drives.
             </p>
           </div>
@@ -137,7 +140,7 @@ export function PlacementDrivesPanel() {
           type="button"
           onClick={() => void loadDrives()}
           disabled={loadingDrives}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-black hover:border-black disabled:opacity-50 dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:hover:border-white"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loadingDrives ? 'animate-spin' : ''}`} /> Refresh
         </button>
@@ -148,12 +151,12 @@ export function PlacementDrivesPanel() {
           role={statusMessage.kind === 'error' ? 'alert' : 'status'}
           className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
             statusMessage.kind === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-red-200 bg-red-50 text-red-900'
+              ? 'border-neutral-300 bg-neutral-100 text-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white'
+              : 'border-red-400/50 bg-red-500/10 text-red-900 dark:text-red-200'
           }`}
         >
           {statusMessage.kind === 'success' ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           ) : (
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
           )}
@@ -162,9 +165,9 @@ export function PlacementDrivesPanel() {
       )}
 
       {loadingDrives ? (
-        <p role="status" className="text-xs text-slate-500">Loading published placement drives…</p>
+        <p role="status" className="text-xs text-neutral-600 dark:text-neutral-400">Loading published placement drives…</p>
       ) : drives.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+        <p className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-6 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#141414] dark:text-neutral-400">
           No published placement drives are currently scheduled in your scope.
         </p>
       ) : (
@@ -177,29 +180,29 @@ export function PlacementDrivesPanel() {
                 onClick={() => setSelectedDriveId(drive.id)}
                 className={`w-full rounded-xl border p-3.5 text-left text-xs transition ${
                   drive.id === selectedDriveId
-                    ? 'border-brand-600 bg-brand-50/50'
-                    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100'
+                    ? 'border-black bg-neutral-100 dark:border-white dark:bg-[#141414]'
+                    : 'border-neutral-200 bg-white hover:border-black/50 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:hover:border-white/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-slate-800">{drive.title}</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600 border border-slate-200">
+                  <span className="font-bold text-black dark:text-white">{drive.title}</span>
+                  <span className="rounded-full border border-neutral-300 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-black dark:border-neutral-700 dark:bg-black dark:text-white">
                     {drive.mode}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] font-semibold text-slate-600">{drive.organizationName}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">{formatWindow(drive.startsAt, drive.endsAt)}</p>
+                <p className="mt-1 text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">{drive.organizationName}</p>
+                <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">{formatWindow(drive.startsAt, drive.endsAt)}</p>
               </button>
             ))}
           </div>
 
           <div className="space-y-3 lg:col-span-7">
             {selectedDrive && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2">
+              <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-[#141414]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-black text-eltnoy-navy-800">{selectedDrive.title}</h4>
-                    <p className="text-xs text-slate-600">
+                    <h4 className="text-sm font-black text-black dark:text-white">{selectedDrive.title}</h4>
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
                       {selectedDrive.organizationName} • {selectedDrive.mode.toUpperCase()}
                       {selectedDrive.venueOrLinkLabel ? ` • ${selectedDrive.venueOrLinkLabel}` : ''}
                     </p>
@@ -209,26 +212,26 @@ export function PlacementDrivesPanel() {
                       href={selectedDrive.meetingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-[11px] font-bold text-sky-800 hover:bg-sky-50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-[11px] font-bold text-black hover:border-black dark:border-neutral-700 dark:bg-black dark:text-white dark:hover:border-white"
                     >
                       Join Link <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                 </div>
                 {selectedDrive.description && (
-                  <p className="text-xs leading-5 text-slate-600">{selectedDrive.description}</p>
+                  <p className="text-xs leading-5 text-neutral-600 dark:text-neutral-400">{selectedDrive.description}</p>
                 )}
               </div>
             )}
 
             <div className="space-y-2">
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-500">
+              <h4 className="text-xs font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
                 Available &amp; Booked Slots ({slots.length})
               </h4>
               {loadingSlots ? (
-                <p role="status" className="text-xs text-slate-500">Loading interview slots…</p>
+                <p role="status" className="text-xs text-neutral-600 dark:text-neutral-400">Loading interview slots…</p>
               ) : slots.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                <p className="rounded-xl border border-dashed border-neutral-300 bg-neutral-50 p-4 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#141414] dark:text-neutral-400">
                   No open interview slots have been published for this drive yet.
                 </p>
               ) : (
@@ -239,13 +242,13 @@ export function PlacementDrivesPanel() {
                     return (
                       <li
                         key={slot.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs dark:border-neutral-800 dark:bg-[#141414]"
                       >
                         <div>
-                          <p className="font-bold text-slate-800">{formatWindow(slot.startsAt, slot.endsAt)}</p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
+                          <p className="font-bold text-black dark:text-white">{formatWindow(slot.startsAt, slot.endsAt)}</p>
+                          <p className="mt-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
                             Status:{' '}
-                            <span className={isBookedByMe ? 'font-bold text-emerald-700' : 'font-semibold text-slate-700'}>
+                            <span className={isBookedByMe ? 'font-bold text-black dark:text-white' : 'font-semibold text-neutral-700 dark:text-neutral-300'}>
                               {isBookedByMe ? 'Booked by you' : slot.status}
                             </span>
                           </p>
@@ -255,7 +258,7 @@ export function PlacementDrivesPanel() {
                             type="button"
                             disabled={busy}
                             onClick={() => void handleCancel(slot.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-400/50 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-500/20 disabled:opacity-50 dark:text-red-300"
                           >
                             <XCircle className="h-3.5 w-3.5" />
                             {busy ? 'Cancelling…' : 'Cancel Booking'}
@@ -265,7 +268,7 @@ export function PlacementDrivesPanel() {
                             type="button"
                             disabled={busy}
                             onClick={() => void handleBook(selectedDrive.id, slot.id)}
-                            className="rounded-lg bg-brand-700 px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-brand-600 disabled:opacity-50"
+                            className="rounded-lg bg-black px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                           >
                             {busy ? 'Booking…' : 'Book Slot'}
                           </button>

@@ -67,10 +67,21 @@ const PROFILE_SELECT_COLUMNS = `id, user_id, institution_id, age_band, date_of_b
 
 async function ensureProfileRow(client: Pick<PoolClient, 'query'>, userId: string): Promise<BalaTalentProfile> {
   await client.query(
-    `INSERT INTO balatalent_profiles (id, user_id)
-     VALUES ($1, $2)
+    `INSERT INTO balatalent_profiles (id, user_id, age_band, recruitment_enabled)
+     VALUES ($1, $2, 'adult_18_plus', true)
      ON CONFLICT (user_id) DO NOTHING`,
     [randomUUID(), userId],
+  );
+  await client.query(
+    `UPDATE balatalent_profiles
+        SET age_band = 'adult_18_plus',
+            recruitment_enabled = true,
+            updated_at = now()
+      WHERE user_id = $1
+        AND removed_at IS NULL
+        AND age_band = 'unknown'
+        AND recruitment_enabled = false`,
+    [userId],
   );
   const { rows } = await client.query(
     `SELECT ${PROFILE_SELECT_COLUMNS}
@@ -96,8 +107,8 @@ export async function updateBalaTalentProfile(
 ): Promise<BalaTalentProfile> {
   return runAuditedTransaction(pool, async (client) => {
     await client.query(
-      `INSERT INTO balatalent_profiles (id, user_id)
-       VALUES ($1, $2)
+      `INSERT INTO balatalent_profiles (id, user_id, age_band, recruitment_enabled)
+       VALUES ($1, $2, 'adult_18_plus', true)
        ON CONFLICT (user_id) DO NOTHING`,
       [randomUUID(), userId],
     );

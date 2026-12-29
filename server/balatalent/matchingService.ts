@@ -7,6 +7,7 @@ import { getOrCreateCandidateOnboarding, type CandidateOnboardingRecord } from '
 import { getOpportunityProvidersStatus, syncExternalOpportunities, type NormalizedOpportunityType, type NormalizedWorkMode, type OpportunityProvider } from './opportunitySyncService.js';
 import { getOrCreateBalaTalentProfile } from './profileService.js';
 import { listCandidateSkills, type CandidateSkillRecord } from './skillProfileService.js';
+import { type OpportunitySourceType } from './sourceRegistryService.js';
 
 export class MatchingError extends Error {
   readonly status: number;
@@ -19,6 +20,35 @@ export class MatchingError extends Error {
     this.code = code;
   }
 }
+
+export const EXTERNAL_OPPORTUNITY_PROVIDERS = [
+  'adzuna',
+  'jooble',
+  'jsearch',
+  'remotive',
+  'greenhouse',
+  'lever',
+  'ashby',
+  'recruitee',
+  'smartrecruiters',
+  'rss_xml',
+  'json_feed',
+  'schema_org',
+  'company_crawl',
+  'gov_feed',
+  'gemini_grounding',
+  'tavily',
+  'exa',
+  'brave_search',
+] as const;
+export type ExternalOpportunityProvider = (typeof EXTERNAL_OPPORTUNITY_PROVIDERS)[number];
+export type FeedOpportunityProvider = 'internal' | ExternalOpportunityProvider;
+
+export const OPPORTUNITY_SEARCH_MODES = ['ai_matched', 'manual'] as const;
+export type OpportunitySearchMode = (typeof OPPORTUNITY_SEARCH_MODES)[number];
+
+export const OPPORTUNITY_SORT_OPTIONS = ['match_score', 'latest', 'salary_high'] as const;
+export type OpportunitySortBy = (typeof OPPORTUNITY_SORT_OPTIONS)[number];
 
 export const BOOKMARK_STAGES = [
   'saved',
@@ -57,10 +87,13 @@ export type UpsertBookmarkInput = z.infer<typeof upsertBookmarkSchema>;
 
 export const opportunityFeedQuerySchema = z.object({
   sourceType: z.enum(['all', 'internal', 'external']).default('all'),
-  provider: z.enum(['adzuna', 'jooble', 'greenhouse', 'lever', 'remotive']).optional(),
+  provider: z.enum(EXTERNAL_OPPORTUNITY_PROVIDERS).optional(),
   workMode: z.enum(['onsite', 'remote', 'hybrid']).optional(),
   opportunityType: z.enum(['full_time', 'part_time', 'internship', 'apprenticeship', 'contract', 'freelance']).optional(),
   q: z.string().trim().max(120).optional(),
+  location: z.string().trim().max(100).optional(),
+  searchMode: z.enum(OPPORTUNITY_SEARCH_MODES).default('ai_matched'),
+  sortBy: z.enum(OPPORTUNITY_SORT_OPTIONS).optional(),
   minScore: z.coerce.number().int().min(0).max(100).default(0),
   includeDismissed: z.boolean().default(false),
   limit: z.coerce.number().int().min(1).max(100).default(40),
@@ -85,7 +118,8 @@ export interface MatchScoreBreakdown {
 export interface MatchedOpportunityItem {
   id: string;
   sourceType: 'internal' | 'external';
-  provider: 'internal' | OpportunityProvider;
+  discoverySourceType: OpportunitySourceType | null;
+  provider: FeedOpportunityProvider;
   title: string;
   companyName: string;
   location: string;
@@ -95,10 +129,18 @@ export interface MatchedOpportunityItem {
   salaryMax: number | null;
   salaryCurrency: string;
   salaryLabel: string;
+  stipendLabel: string | null;
+  internshipDuration: string | null;
+  qualification: string | null;
+  experienceLevel: string | null;
+  eligibility: string | null;
   requiredSkills: string[];
   descriptionExcerpt: string;
   canonicalUrl: string | null;
+  sourceUrl: string | null;
+  applicationUrl: string | null;
   postedAt: string | null;
+  expiresAt: string | null;
   bookmarkId: string | null;
   bookmarkStage: BookmarkStage | null;
   match: MatchScoreBreakdown;
@@ -129,10 +171,11 @@ interface CandidateMatchContext {
   roles: CareerRoleRecommendation[];
 }
 
-interface RawOpportunityCandidate {
+export interface RawOpportunityCandidate {
   id: string;
   sourceType: 'internal' | 'external';
-  provider: 'internal' | OpportunityProvider;
+  discoverySourceType: OpportunitySourceType | null;
+  provider: FeedOpportunityProvider;
   title: string;
   companyName: string;
   location: string;
@@ -142,10 +185,18 @@ interface RawOpportunityCandidate {
   salaryMax: number | null;
   salaryCurrency: string;
   salaryLabel: string;
+  stipendLabel: string | null;
+  internshipDuration: string | null;
+  qualification: string | null;
+  experienceLevel: string | null;
+  eligibility: string | null;
   requiredSkills: string[];
   descriptionExcerpt: string;
   canonicalUrl: string | null;
+  sourceUrl: string | null;
+  applicationUrl: string | null;
   postedAt: string | null;
+  expiresAt: string | null;
 }
 
 function normalizeToken(value: string): string {
@@ -430,12 +481,74 @@ async function ensureExternalOpportunitiesFresh(): Promise<void> {
   }
 }
 
+export function filterOpportunityCandidate(
+  opp: RawOpportunityCandidate,
+  query: Pick<OpportunityFeedQuery, 'provider' | 'workMode' | 'opportunityType' | 'q' | 'location'>,
+): boolean {
+  if (query.workMode && opp.workMode !== query.workMode) return false;
+  if (query.opportunityType && opp.opportunityType !== query.opportunityType) return false;
+  if (query.provider && opp.provider !== query.provider) return false;
+
+  const locLower = query.location?.trim().toLowerCase() ?? '';
+  if (locLower) {
+    const oppLoc = `${opp.location} ${opp.workMode === 'remote' ? 'remote' : ''}`.toLowerCase();
+    if (!oppLoc.includes(locLower)) return false;
+  }
+
+  const qLower = query.q?.trim().toLowerCase() ?? '';
+  if (qLower) {
+    const hay = [
+      opp.title,
+      opp.companyName,
+      opp.location,
+      opp.requiredSkills.join(' '),
+      opp.qualification ?? '',
+      opp.experienceLevel ?? '',
+      opp.eligibility ?? '',
+      opp.stipendLabel ?? '',
+      opp.descriptionExcerpt,
+    ]
+      .join(' ')
+      .toLowerCase();
+    if (!hay.includes(qLower)) return false;
+  }
+
+  return true;
+}
+
+export function sortOpportunityItems(
+  items: MatchedOpportunityItem[],
+  sortBy: OpportunitySortBy,
+): MatchedOpportunityItem[] {
+  return [...items].sort((a, b) => {
+    const ta = a.postedAt ? new Date(a.postedAt).getTime() : 0;
+    const tb = b.postedAt ? new Date(b.postedAt).getTime() : 0;
+    if (sortBy === 'latest') {
+      if (tb !== ta) return tb - ta;
+      return b.match.totalScore - a.match.totalScore;
+    }
+    if (sortBy === 'salary_high') {
+      const sa = a.salaryMax ?? a.salaryMin ?? -1;
+      const sb = b.salaryMax ?? b.salaryMin ?? -1;
+      if (sb !== sa) return sb - sa;
+      if (b.match.totalScore !== a.match.totalScore) return b.match.totalScore - a.match.totalScore;
+      return tb - ta;
+    }
+    if (b.match.totalScore !== a.match.totalScore) {
+      return b.match.totalScore - a.match.totalScore;
+    }
+    return tb - ta;
+  });
+}
+
 export async function getPersonalizedOpportunitiesFeed(
   userId: string,
   query: OpportunityFeedQuery,
 ): Promise<{
   items: MatchedOpportunityItem[];
   totalCount: number;
+  searchMode: OpportunitySearchMode;
+  sortBy: OpportunitySortBy;
   providers: ReturnType<typeof getOpportunityProvidersStatus>;
 }> {
   const [profile, onboarding, skills, roles] = await Promise.all([
@@ -452,6 +565,11 @@ export async function getPersonalizedOpportunitiesFeed(
       'Adult-only (18+) policy: verify your 18+ age band and enable recruitment opt-in before accessing matched opportunities.',
     );
   }
+
+  const searchMode: OpportunitySearchMode = query.searchMode ?? 'ai_matched';
+  const effectiveSortBy: OpportunitySortBy =
+    query.sortBy ?? (searchMode === 'manual' ? 'latest' : 'match_score');
+  const effectiveMinScore = searchMode === 'manual' ? 0 : query.minScore;
 
   const { rows: bookmarkRows } = await pool.query<{
     id: string;
@@ -488,10 +606,11 @@ export async function getPersonalizedOpportunitiesFeed(
       description: string;
       required_skills: string[];
       stipend_or_salary_label: string;
+      application_deadline: Date | string | null;
       published_at: Date | string | null;
     }>(
       `SELECT id, title, organization_name, job_type, work_mode, location, description,
-              required_skills, stipend_or_salary_label, published_at
+              required_skills, stipend_or_salary_label, application_deadline, published_at
          FROM balatalent_job_postings
         WHERE status = 'published'
           AND adult_only = true
@@ -508,6 +627,7 @@ export async function getPersonalizedOpportunitiesFeed(
       candidates.push({
         id: row.id,
         sourceType: 'internal',
+        discoverySourceType: 'direct_employer',
         provider: 'internal',
         title: row.title,
         companyName: row.organization_name,
@@ -518,10 +638,18 @@ export async function getPersonalizedOpportunitiesFeed(
         salaryMax: null,
         salaryCurrency: 'INR',
         salaryLabel: row.stipend_or_salary_label || '',
+        stipendLabel: oppType === 'internship' && row.stipend_or_salary_label ? row.stipend_or_salary_label : null,
+        internshipDuration: null,
+        qualification: null,
+        experienceLevel: null,
+        eligibility: null,
         requiredSkills: Array.isArray(row.required_skills) ? row.required_skills : [],
         descriptionExcerpt: (row.description || '').slice(0, 2400),
         canonicalUrl: null,
+        sourceUrl: null,
+        applicationUrl: null,
         postedAt: toIso(row.published_at),
+        expiresAt: toIso(row.application_deadline),
       });
     }
   }
@@ -529,7 +657,12 @@ export async function getPersonalizedOpportunitiesFeed(
   if (query.sourceType === 'all' || query.sourceType === 'external') {
     await ensureExternalOpportunitiesFresh();
     const params: unknown[] = [];
-    const conditions: string[] = ['is_active = true', 'adult_only = true', 'removed_at IS NULL'];
+    const conditions: string[] = [
+      'is_active = true',
+      'adult_only = true',
+      'removed_at IS NULL',
+      'duplicate_of_id IS NULL',
+    ];
     if (query.provider) {
       params.push(query.provider);
       conditions.push(`provider = $${params.length}`);
@@ -544,8 +677,11 @@ export async function getPersonalizedOpportunitiesFeed(
     }
     const { rows: extRows } = await pool.query<{
       id: string;
-      provider: OpportunityProvider;
+      provider: ExternalOpportunityProvider;
+      source_type: OpportunitySourceType | null;
       canonical_url: string;
+      source_url: string | null;
+      application_url: string | null;
       title: string;
       company_name: string;
       location: string;
@@ -555,23 +691,32 @@ export async function getPersonalizedOpportunitiesFeed(
       salary_max: number | null;
       salary_currency: string;
       salary_label: string;
+      stipend_label: string | null;
+      internship_duration: string | null;
+      qualification: string | null;
+      experience_level: string | null;
+      eligibility: string | null;
       required_skills: string[];
       description_excerpt: string;
       posted_at: Date | string | null;
+      expires_at: Date | string | null;
     }>(
-      `SELECT id, provider, canonical_url, title, company_name, location, work_mode,
-              opportunity_type, salary_min, salary_max, salary_currency, salary_label,
-              required_skills, description_excerpt, posted_at
+      `SELECT id, provider, source_type, canonical_url, source_url, application_url,
+              title, company_name, location, work_mode, opportunity_type,
+              salary_min, salary_max, salary_currency, salary_label,
+              stipend_label, internship_duration, qualification, experience_level, eligibility,
+              required_skills, description_excerpt, posted_at, expires_at
          FROM balatalent_external_opportunities
         WHERE ${conditions.join(' AND ')}
         ORDER BY posted_at DESC NULLS LAST, last_synced_at DESC
-        LIMIT 150`,
+        LIMIT 200`,
       params,
     );
     for (const row of extRows) {
       candidates.push({
         id: row.id,
         sourceType: 'external',
+        discoverySourceType: row.source_type ?? null,
         provider: row.provider,
         title: row.title,
         companyName: row.company_name,
@@ -582,26 +727,27 @@ export async function getPersonalizedOpportunitiesFeed(
         salaryMax: row.salary_max === null ? null : Number(row.salary_max),
         salaryCurrency: row.salary_currency,
         salaryLabel: row.salary_label,
+        stipendLabel: row.stipend_label ?? null,
+        internshipDuration: row.internship_duration ?? null,
+        qualification: row.qualification ?? null,
+        experienceLevel: row.experience_level ?? null,
+        eligibility: row.eligibility ?? null,
         requiredSkills: Array.isArray(row.required_skills) ? row.required_skills : [],
         descriptionExcerpt: row.description_excerpt,
         canonicalUrl: row.canonical_url,
+        sourceUrl: row.source_url ?? null,
+        applicationUrl: row.application_url ?? row.canonical_url,
         postedAt: toIso(row.posted_at),
+        expiresAt: toIso(row.expires_at),
       });
     }
   }
 
-  const qLower = query.q?.trim().toLowerCase() ?? '';
   const matchCtx: CandidateMatchContext = { onboarding, skills, roles };
 
   const scored: MatchedOpportunityItem[] = [];
   for (const opp of candidates) {
-    if (query.workMode && opp.workMode !== query.workMode) continue;
-    if (query.opportunityType && opp.opportunityType !== query.opportunityType) continue;
-    if (query.provider && opp.provider !== query.provider) continue;
-    if (qLower) {
-      const hay = `${opp.title} ${opp.companyName} ${opp.location} ${opp.requiredSkills.join(' ')} ${opp.descriptionExcerpt}`.toLowerCase();
-      if (!hay.includes(qLower)) continue;
-    }
+    if (!filterOpportunityCandidate(opp, query)) continue;
 
     const bm = opp.sourceType === 'internal'
       ? internalBookmarkMap.get(opp.id)
@@ -609,7 +755,7 @@ export async function getPersonalizedOpportunitiesFeed(
     if (!query.includeDismissed && bm?.stage === 'dismissed') continue;
 
     const match = computeHybridMatchScore(opp, matchCtx);
-    if (match.totalScore < query.minScore) continue;
+    if (match.totalScore < effectiveMinScore) continue;
 
     scored.push({
       ...opp,
@@ -619,18 +765,13 @@ export async function getPersonalizedOpportunitiesFeed(
     });
   }
 
-  scored.sort((a, b) => {
-    if (b.match.totalScore !== a.match.totalScore) {
-      return b.match.totalScore - a.match.totalScore;
-    }
-    const ta = a.postedAt ? new Date(a.postedAt).getTime() : 0;
-    const tb = b.postedAt ? new Date(b.postedAt).getTime() : 0;
-    return tb - ta;
-  });
+  const sorted = sortOpportunityItems(scored, effectiveSortBy);
 
   return {
-    items: scored.slice(0, query.limit),
-    totalCount: scored.length,
+    items: sorted.slice(0, query.limit),
+    totalCount: sorted.length,
+    searchMode,
+    sortBy: effectiveSortBy,
     providers: getOpportunityProvidersStatus(),
   };
 }

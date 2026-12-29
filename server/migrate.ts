@@ -110,6 +110,8 @@ export const MIGRATION_FILES = [
   'balatalentCareerIntelligenceMigration.sql',
   'balatalentOpportunitiesMigration.sql',
   'balatalentRecruiterMigration.sql',
+  // BalaTalent.ai Hybrid Job & Internship Search Engine (Source Registry, Discovery Queue, AI Cost Ledger).
+  'balatalentSearchEngineMigration.sql',
   // Enterprise White-Label LMS Student Portal (16 additive soft-delete tables).
   'whiteLabelLmsMigration.sql',
   'databaseGrantsMigration.sql',

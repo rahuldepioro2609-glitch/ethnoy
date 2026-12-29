@@ -1999,8 +1999,39 @@ export function importLinkedInProfile(payload: {
 // Phase 07/08: Personalized Matched Opportunity Feed & Application Tracker
 // ---------------------------------------------------------------------------
 
-export const OPPORTUNITY_PROVIDERS = ['adzuna', 'jooble', 'greenhouse', 'lever', 'remotive'] as const;
+export const OPPORTUNITY_PROVIDERS = [
+  'adzuna',
+  'jooble',
+  'jsearch',
+  'remotive',
+  'greenhouse',
+  'lever',
+  'ashby',
+  'recruitee',
+  'smartrecruiters',
+  'rss_xml',
+  'json_feed',
+  'schema_org',
+  'company_crawl',
+  'gov_feed',
+  'gemini_grounding',
+  'tavily',
+  'exa',
+  'brave_search',
+] as const;
 export type OpportunityProvider = (typeof OPPORTUNITY_PROVIDERS)[number];
+
+export type OpportunitySearchMode = 'ai_matched' | 'manual';
+export type OpportunitySortBy = 'match_score' | 'latest' | 'salary_high';
+
+export type DiscoverySourceType =
+  | 'ai_search'
+  | 'company_crawl'
+  | 'ats_board'
+  | 'rss_xml_json'
+  | 'aggregator_api'
+  | 'government_feed'
+  | 'direct_employer';
 
 export const NORMALIZED_OPPORTUNITY_TYPES = [
   'full_time',
@@ -2046,6 +2077,7 @@ export interface MatchScoreBreakdown {
 export interface MatchedOpportunityItem {
   id: string;
   sourceType: 'internal' | 'external';
+  discoverySourceType: DiscoverySourceType | null;
   provider: 'internal' | OpportunityProvider;
   title: string;
   companyName: string;
@@ -2056,10 +2088,18 @@ export interface MatchedOpportunityItem {
   salaryMax: number | null;
   salaryCurrency: string;
   salaryLabel: string;
+  stipendLabel: string | null;
+  internshipDuration: string | null;
+  qualification: string | null;
+  experienceLevel: string | null;
+  eligibility: string | null;
   requiredSkills: string[];
   descriptionExcerpt: string;
   canonicalUrl: string | null;
+  sourceUrl: string | null;
+  applicationUrl: string | null;
   postedAt: string | null;
+  expiresAt: string | null;
   bookmarkId: string | null;
   bookmarkStage: BookmarkStage | null;
   match: MatchScoreBreakdown;
@@ -2090,6 +2130,9 @@ export interface OpportunityFeedQueryParams {
   workMode?: WorkMode;
   opportunityType?: NormalizedOpportunityType;
   q?: string;
+  location?: string;
+  searchMode?: OpportunitySearchMode;
+  sortBy?: OpportunitySortBy;
   minScore?: number;
   includeDismissed?: boolean;
   limit?: number;
@@ -2112,6 +2155,8 @@ export function fetchPersonalizedOpportunitiesFeed(
 ): Promise<{
   items: MatchedOpportunityItem[];
   totalCount: number;
+  searchMode?: OpportunitySearchMode;
+  sortBy?: OpportunitySortBy;
   providers: OpportunityProviderStatus[];
 }> {
   const qs = new URLSearchParams();
@@ -2120,6 +2165,9 @@ export function fetchPersonalizedOpportunitiesFeed(
   if (params.workMode) qs.set('workMode', params.workMode);
   if (params.opportunityType) qs.set('opportunityType', params.opportunityType);
   if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+  if (params.location && params.location.trim()) qs.set('location', params.location.trim());
+  if (params.searchMode) qs.set('searchMode', params.searchMode);
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
   if (typeof params.minScore === 'number' && params.minScore > 0) qs.set('minScore', String(params.minScore));
   if (params.includeDismissed) qs.set('includeDismissed', 'true');
   if (typeof params.limit === 'number' && params.limit > 0) qs.set('limit', String(params.limit));
@@ -2127,6 +2175,8 @@ export function fetchPersonalizedOpportunitiesFeed(
   return apiRequest<{
     items: MatchedOpportunityItem[];
     totalCount: number;
+    searchMode?: OpportunitySearchMode;
+    sortBy?: OpportunitySortBy;
     providers: OpportunityProviderStatus[];
   }>(query ? `/api/balatalent/opportunities/feed?${query}` : '/api/balatalent/opportunities/feed');
 }

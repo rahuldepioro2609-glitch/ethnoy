@@ -1015,3 +1015,305 @@ export function triggerAdminOpportunitySync(
     },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Hybrid Discovery Engine Admin Controls (Phase 5)
+// ---------------------------------------------------------------------------
+
+export const OPPORTUNITY_SOURCE_TYPES = [
+  'ai_search',
+  'company_crawl',
+  'ats_board',
+  'rss_xml_json',
+  'aggregator_api',
+  'government_feed',
+  'direct_employer',
+] as const;
+export type OpportunitySourceType = (typeof OPPORTUNITY_SOURCE_TYPES)[number];
+
+export const OPPORTUNITY_PROVIDER_KEYS = [
+  'adzuna',
+  'jooble',
+  'jsearch',
+  'remotive',
+  'greenhouse',
+  'lever',
+  'ashby',
+  'recruitee',
+  'smartrecruiters',
+  'rss_xml',
+  'json_feed',
+  'schema_org',
+  'company_crawl',
+  'gov_feed',
+  'gemini_grounding',
+  'tavily',
+  'exa',
+  'brave_search',
+  'direct_employer',
+] as const;
+export type OpportunityProviderKey = (typeof OPPORTUNITY_PROVIDER_KEYS)[number];
+
+export const SOURCE_PERMISSION_STATUSES = [
+  'pending_review',
+  'authorized',
+  'paused',
+  'revoked',
+] as const;
+export type SourcePermissionStatus = (typeof SOURCE_PERMISSION_STATUSES)[number];
+
+export const SOURCE_ROBOTS_POLICIES = [
+  'respect_strict',
+  'api_authorized',
+  'feed_public',
+] as const;
+export type SourceRobotsPolicy = (typeof SOURCE_ROBOTS_POLICIES)[number];
+
+export const SOURCE_HEALTH_STATUSES = [
+  'healthy',
+  'degraded',
+  'failing',
+  'unknown',
+] as const;
+export type SourceHealthStatus = (typeof SOURCE_HEALTH_STATUSES)[number];
+
+export const DISCOVERY_JOB_TYPES = [
+  'source_sync',
+  'crawl_url',
+  'ai_classify',
+  'expire_sweep',
+  'dedupe_sweep',
+  'ai_search_discovery',
+] as const;
+export type DiscoveryJobType = (typeof DISCOVERY_JOB_TYPES)[number];
+
+export type DiscoveryJobStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'dead_letter'
+  | 'cancelled';
+
+export interface OpportunitySourceRecord {
+  id: string;
+  name: string;
+  domain: string;
+  sourceType: OpportunitySourceType;
+  providerKey: OpportunityProviderKey;
+  permissionStatus: SourcePermissionStatus;
+  licensingConditions: string;
+  robotsPolicy: SourceRobotsPolicy;
+  allowPlaywright: boolean;
+  syncFrequencyMinutes: number;
+  rateLimitRpm: number;
+  lastSuccessfulFetchAt: string | null;
+  lastAttemptAt: string | null;
+  healthStatus: SourceHealthStatus;
+  consecutiveFailures: number;
+  lastErrorMessage: string | null;
+  configJson: Record<string, unknown>;
+  enabled: boolean;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateOpportunitySourcePayload {
+  name: string;
+  domain: string;
+  sourceType: OpportunitySourceType;
+  providerKey: OpportunityProviderKey;
+  permissionStatus?: SourcePermissionStatus;
+  licensingConditions?: string;
+  robotsPolicy?: SourceRobotsPolicy;
+  allowPlaywright?: boolean;
+  syncFrequencyMinutes?: number;
+  rateLimitRpm?: number;
+  configJson?: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export interface UpdateOpportunitySourcePayload {
+  name?: string;
+  domain?: string;
+  permissionStatus?: SourcePermissionStatus;
+  licensingConditions?: string;
+  robotsPolicy?: SourceRobotsPolicy;
+  allowPlaywright?: boolean;
+  syncFrequencyMinutes?: number;
+  rateLimitRpm?: number;
+  configJson?: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export interface DiscoveryJobRecord {
+  id: string;
+  jobType: DiscoveryJobType;
+  sourceId: string | null;
+  payloadJson: Record<string, unknown>;
+  status: DiscoveryJobStatus;
+  attempts: number;
+  maxAttempts: number;
+  nextRunAt: string;
+  lockedBy: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  durationMs: number | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface DiscoveryQueueStats {
+  queued: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  deadLetter: number;
+  activeOpportunities: number;
+  duplicateOpportunities: number;
+  expiredOpportunities: number;
+  unclassifiedOpportunities: number;
+}
+
+export interface AiUsageCostSummary {
+  windowDays: number;
+  totalRequests: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalEstimatedCostUsd: number;
+  byProvider: Array<{
+    provider: string;
+    operation: string;
+    requests: number;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+  }>;
+}
+
+export function fetchAdminDiscoveryOverview(
+  windowDays = 30,
+): Promise<{ stats: DiscoveryQueueStats; aiCosts: AiUsageCostSummary }> {
+  return apiRequest<{ stats: DiscoveryQueueStats; aiCosts: AiUsageCostSummary }>(
+    `/api/admin/balatalent/discovery/overview?windowDays=${encodeURIComponent(String(windowDays))}`,
+  );
+}
+
+export function fetchAdminDiscoverySources(filters?: {
+  sourceType?: OpportunitySourceType;
+  permissionStatus?: SourcePermissionStatus;
+  enabledOnly?: boolean;
+}): Promise<{ sources: OpportunitySourceRecord[] }> {
+  const params = new URLSearchParams();
+  if (filters?.sourceType) params.set('sourceType', filters.sourceType);
+  if (filters?.permissionStatus) params.set('permissionStatus', filters.permissionStatus);
+  if (filters?.enabledOnly) params.set('enabledOnly', 'true');
+  const qs = params.toString();
+  return apiRequest<{ sources: OpportunitySourceRecord[] }>(
+    `/api/admin/balatalent/discovery/sources${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export function createAdminDiscoverySource(
+  payload: CreateOpportunitySourcePayload,
+): Promise<{ source: OpportunitySourceRecord }> {
+  return apiRequest<{ source: OpportunitySourceRecord }>(
+    '/api/admin/balatalent/discovery/sources',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function updateAdminDiscoverySource(
+  sourceId: string,
+  payload: UpdateOpportunitySourcePayload,
+): Promise<{ source: OpportunitySourceRecord }> {
+  return apiRequest<{ source: OpportunitySourceRecord }>(
+    `/api/admin/balatalent/discovery/sources/${encodeURIComponent(sourceId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function archiveAdminDiscoverySource(
+  sourceId: string,
+): Promise<{ archived: boolean }> {
+  return apiRequest<{ archived: boolean }>(
+    `/api/admin/balatalent/discovery/sources/${encodeURIComponent(sourceId)}/archive`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export function fetchAdminDiscoveryJobs(
+  limit = 40,
+): Promise<{ jobs: DiscoveryJobRecord[] }> {
+  return apiRequest<{ jobs: DiscoveryJobRecord[] }>(
+    `/api/admin/balatalent/discovery/jobs?limit=${encodeURIComponent(String(limit))}`,
+  );
+}
+
+export function enqueueAdminDiscoveryJob(payload: {
+  jobType: DiscoveryJobType;
+  sourceId?: string | null;
+  payloadJson?: Record<string, unknown>;
+  maxAttempts?: number;
+}): Promise<{ job: DiscoveryJobRecord }> {
+  return apiRequest<{ job: DiscoveryJobRecord }>(
+    '/api/admin/balatalent/discovery/jobs',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function retryAdminDiscoveryJob(
+  jobId: string,
+): Promise<{ job: DiscoveryJobRecord }> {
+  return apiRequest<{ job: DiscoveryJobRecord }>(
+    `/api/admin/balatalent/discovery/jobs/${encodeURIComponent(jobId)}/retry`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export function enqueueAdminDueSourceSyncs(): Promise<{ enqueuedCount: number }> {
+  return apiRequest<{ enqueuedCount: number }>(
+    '/api/admin/balatalent/discovery/enqueue-due',
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export function runAdminDiscoveryDedupeSweep(): Promise<{
+  scanned: number;
+  duplicatesMarked: number;
+}> {
+  return apiRequest<{ scanned: number; duplicatesMarked: number }>(
+    '/api/admin/balatalent/discovery/maintenance/dedupe',
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export function runAdminDiscoveryExpireSweep(
+  staleDays = 45,
+): Promise<{ expiredCount: number }> {
+  return apiRequest<{ expiredCount: number }>(
+    '/api/admin/balatalent/discovery/maintenance/expire',
+    {
+      method: 'POST',
+      body: JSON.stringify({ staleDays }),
+    },
+  );
+}

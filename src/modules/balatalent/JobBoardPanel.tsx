@@ -53,6 +53,8 @@ import {
   type OpportunityBookmarkRecord,
   type OpportunityProvider,
   type OpportunityProviderStatus,
+  type OpportunitySearchMode,
+  type OpportunitySortBy,
   type WorkMode,
 } from './api';
 
@@ -92,9 +94,22 @@ const PROVIDER_LABELS: Record<'internal' | OpportunityProvider, string> = {
   internal: 'Internal Placement',
   adzuna: 'Adzuna',
   jooble: 'Jooble',
+  jsearch: 'JSearch',
+  remotive: 'Remotive',
   greenhouse: 'Greenhouse',
   lever: 'Lever',
-  remotive: 'Remotive',
+  ashby: 'Ashby',
+  recruitee: 'Recruitee',
+  smartrecruiters: 'SmartRecruiters',
+  rss_xml: 'RSS / XML Feed',
+  json_feed: 'JSON Feed',
+  schema_org: 'Schema.org',
+  company_crawl: 'Company Careers',
+  gov_feed: 'Government Feed',
+  gemini_grounding: 'Gemini Search',
+  tavily: 'Tavily Search',
+  exa: 'Exa Search',
+  brave_search: 'Brave Search',
 };
 
 const BOOKMARK_STAGE_LABELS: Record<BookmarkStage, string> = {
@@ -167,8 +182,11 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Phase 08: Personalized Matched Feed state
+  // Phase 08 & Search Engine: Personalized Matched Feed + Independent Manual Search state
+  const [feedSearchMode, setFeedSearchMode] = useState<OpportunitySearchMode>('ai_matched');
+  const [feedSortBy, setFeedSortBy] = useState<OpportunitySortBy>('match_score');
   const [feedSearch, setFeedSearch] = useState('');
+  const [feedLocation, setFeedLocation] = useState('');
   const [feedSourceFilter, setFeedSourceFilter] = useState<FeedSourceFilter>('all');
   const [feedProviderFilter, setFeedProviderFilter] = useState<OpportunityProvider | ''>('');
   const [feedTypeFilter, setFeedTypeFilter] = useState<NormalizedOpportunityType | ''>('');
@@ -211,12 +229,22 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
     setExpandedBreakdownIds((prev) => ({ ...prev, [itemKey]: !prev[itemKey] }));
   }, []);
 
+  const handleSearchModeChange = useCallback((nextMode: OpportunitySearchMode) => {
+    setFeedSearchMode(nextMode);
+    if (nextMode === 'manual') {
+      setFeedSortBy((prev) => (prev === 'match_score' ? 'latest' : prev));
+    } else {
+      setFeedSortBy('match_score');
+    }
+  }, []);
+
   const loadMatchedFeed = useCallback(async () => {
     if (!recruitmentActive) return;
     setLoadingFeed(true);
     setError(null);
     try {
       const effectiveQ = (feedSearch.trim() || searchQuery.trim()) || undefined;
+      const effectiveLocation = feedLocation.trim() || undefined;
       const [feedRes, bmRes] = await Promise.all([
         fetchPersonalizedOpportunitiesFeed({
           sourceType: feedSourceFilter,
@@ -224,7 +252,10 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
           ...(feedTypeFilter ? { opportunityType: feedTypeFilter } : {}),
           ...(feedWorkModeFilter ? { workMode: feedWorkModeFilter } : {}),
           ...(effectiveQ ? { q: effectiveQ } : {}),
-          minScore: feedMinScore,
+          ...(effectiveLocation ? { location: effectiveLocation } : {}),
+          searchMode: feedSearchMode,
+          sortBy: feedSortBy,
+          minScore: feedSearchMode === 'manual' ? 0 : feedMinScore,
           limit: 60,
         }),
         fetchCandidateBookmarks(),
@@ -242,10 +273,13 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
     recruitmentActive,
     feedSearch,
     searchQuery,
+    feedLocation,
     feedSourceFilter,
     feedProviderFilter,
     feedTypeFilter,
     feedWorkModeFilter,
+    feedSearchMode,
+    feedSortBy,
     feedMinScore,
   ]);
 
@@ -668,16 +702,48 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
             )}
           </section>
 
-          {/* Feed Filters */}
+          {/* Feed Filters & Search Mode Toggle */}
           <section
-            aria-label="Matched opportunity filters"
+            aria-label="Opportunity search and filters"
             className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-[#0A0A0A]"
           >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+              <div className="inline-flex rounded-xl border border-neutral-200 bg-neutral-100 p-1 dark:border-neutral-800 dark:bg-[#141414]">
+                <button
+                  type="button"
+                  onClick={() => handleSearchModeChange('ai_matched')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    feedSearchMode === 'ai_matched'
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  AI Matched Ranking
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSearchModeChange('manual')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    feedSearchMode === 'manual'
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white'
+                  }`}
+                >
+                  Manual Search (All Listings)
+                </button>
+              </div>
+              <span className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                {feedSearchMode === 'manual'
+                  ? 'Independent manual search — bypasses AI match threshold gating'
+                  : 'Ranked by 7-factor skill, role, location & freshness match'}
+              </span>
+            </div>
+
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <div className="sm:col-span-2">
                   <label htmlFor="bt-feed-search" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
-                    Search Matched Feed
+                    {feedSearchMode === 'manual' ? 'Manual Keyword Search' : 'Search Matched Feed'}
                   </label>
                   <div className="relative mt-1">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
@@ -686,10 +752,24 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                       type="search"
                       value={feedSearch}
                       onChange={(e) => setFeedSearch(e.target.value)}
-                      placeholder="Role, company, skill, city…"
+                      placeholder="Role, company, skill, qualification…"
                       className="w-full rounded-lg border border-neutral-200 bg-neutral-100 py-1.5 pl-8 pr-3 text-xs text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label htmlFor="bt-feed-location" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Location
+                  </label>
+                  <input
+                    id="bt-feed-location"
+                    type="text"
+                    value={feedLocation}
+                    onChange={(e) => setFeedLocation(e.target.value)}
+                    placeholder="City, state, or Remote"
+                    className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                  />
                 </div>
 
                 <div>
@@ -745,7 +825,9 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                     ))}
                   </select>
                 </div>
+              </div>
 
+              <div className="flex flex-wrap items-end gap-2">
                 <div>
                   <label htmlFor="bt-feed-mode" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
                     Work Mode
@@ -754,7 +836,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                     id="bt-feed-mode"
                     value={feedWorkModeFilter}
                     onChange={(e) => setFeedWorkModeFilter(e.target.value as WorkMode | '')}
-                    className="mt-1 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                    className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
                   >
                     <option value="">All Modes</option>
                     {WORK_MODES.map((wm) => (
@@ -764,25 +846,41 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-end gap-2">
                 <div>
-                  <label htmlFor="bt-feed-min-score" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
-                    Min Match
+                  <label htmlFor="bt-feed-sort" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                    Sort By
                   </label>
                   <select
-                    id="bt-feed-min-score"
-                    value={String(feedMinScore)}
-                    onChange={(e) => setFeedMinScore(Number(e.target.value))}
+                    id="bt-feed-sort"
+                    value={feedSortBy}
+                    onChange={(e) => setFeedSortBy(e.target.value as OpportunitySortBy)}
                     className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
                   >
-                    <option value="0">Any (0%+)</option>
-                    <option value="40">40%+</option>
-                    <option value="60">60%+</option>
-                    <option value="80">80%+</option>
+                    <option value="match_score">Best Match</option>
+                    <option value="latest">Latest Posted</option>
+                    <option value="salary_high">Highest Salary</option>
                   </select>
                 </div>
+
+                {feedSearchMode === 'ai_matched' && (
+                  <div>
+                    <label htmlFor="bt-feed-min-score" className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-400">
+                      Min Match
+                    </label>
+                    <select
+                      id="bt-feed-min-score"
+                      value={String(feedMinScore)}
+                      onChange={(e) => setFeedMinScore(Number(e.target.value))}
+                      className="mt-1 rounded-lg border border-neutral-200 bg-neutral-100 px-2.5 py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-[#141414] dark:text-white dark:focus:border-white"
+                    >
+                      <option value="0">Any (0%+)</option>
+                      <option value="40">40%+</option>
+                      <option value="60">60%+</option>
+                      <option value="80">80%+</option>
+                    </select>
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -800,17 +898,19 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
           {/* Ranked Matched Cards */}
           {loadingFeed && feedItems.length === 0 ? (
             <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center text-xs text-neutral-600 dark:border-neutral-800 dark:bg-[#0A0A0A] dark:text-neutral-400">
-              Scoring and ranking opportunities against your Career Intelligence profile…
+              {feedSearchMode === 'manual'
+                ? 'Searching active opportunities across all connected sources…'
+                : 'Scoring and ranking opportunities against your Career Intelligence profile…'}
             </div>
           ) : feedItems.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-8 text-center dark:border-neutral-700 dark:bg-[#0A0A0A]">
               <Sparkles className="mx-auto h-7 w-7 text-neutral-500" />
               <h3 className="mt-2 text-sm font-black text-black dark:text-white">
-                No Matched Opportunities Found
+                No Opportunities Found
               </h3>
               <p className="mx-auto mt-1 max-w-md text-xs text-neutral-600 dark:text-neutral-400">
-                Try lowering the minimum match score or clearing filters. External listings appear once your
-                administrator configures and syncs live providers (Adzuna, Jooble, Greenhouse, Lever, or Remotive).
+                Try switching to Manual Search, lowering the minimum match score, or clearing filters. External listings appear once your
+                administrator enables and syncs registered sources (ATS boards, RSS/JSON feeds, Schema.org career pages, government feeds, aggregators, or AI web search).
               </p>
             </div>
           ) : (
@@ -860,7 +960,7 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                       </div>
                     </div>
 
-                    {/* Metadata chips */}
+                    {/* Metadata chips (only non-null extracted fields; zero fabricated data) */}
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-neutral-600 dark:text-neutral-400">
                       <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-semibold text-black dark:bg-[#141414] dark:text-neutral-200">
                         {OPPORTUNITY_TYPE_LABELS[item.opportunityType]}
@@ -877,10 +977,41 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                       {item.salaryLabel && (
                         <span className="font-bold text-black dark:text-white">{item.salaryLabel}</span>
                       )}
+                      {item.stipendLabel && item.stipendLabel !== item.salaryLabel && (
+                        <span className="rounded-md border border-neutral-300 px-2 py-0.5 font-semibold text-black dark:border-neutral-700 dark:text-neutral-200">
+                          Stipend: {item.stipendLabel}
+                        </span>
+                      )}
+                      {item.internshipDuration && (
+                        <span className="rounded-md border border-neutral-200 px-2 py-0.5 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                          Duration: {item.internshipDuration}
+                        </span>
+                      )}
+                      {item.experienceLevel && (
+                        <span className="rounded-md border border-neutral-200 px-2 py-0.5 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                          Exp: {item.experienceLevel}
+                        </span>
+                      )}
+                      {item.qualification && (
+                        <span className="rounded-md border border-neutral-200 px-2 py-0.5 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                          Qual: {item.qualification}
+                        </span>
+                      )}
+                      {item.eligibility && (
+                        <span className="rounded-md border border-neutral-200 px-2 py-0.5 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300">
+                          Eligibility: {item.eligibility}
+                        </span>
+                      )}
                       {item.postedAt && (
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
                           Posted {formatDate(item.postedAt)}
+                        </span>
+                      )}
+                      {item.expiresAt && (
+                        <span className="inline-flex items-center gap-1 font-medium text-black dark:text-neutral-200">
+                          <Calendar className="h-3 w-3" />
+                          Deadline {formatDate(item.expiresAt)}
                         </span>
                       )}
                     </div>
@@ -1021,7 +1152,20 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.sourceType === 'external' &&
+                          item.sourceUrl &&
+                          item.sourceUrl !== (item.applicationUrl || item.canonicalUrl) && (
+                            <a
+                              href={item.sourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-bold text-black hover:border-black dark:border-neutral-700 dark:bg-[#141414] dark:text-white dark:hover:border-white"
+                            >
+                              Source Page
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
                         {item.sourceType === 'internal' ? (
                           <button
                             type="button"
@@ -1034,9 +1178,9 @@ export function JobBoardPanel({ capabilities, searchQuery = '', onOpenProfileSet
                             <Send className="h-3.5 w-3.5" />
                             View &amp; Apply Internally
                           </button>
-                        ) : item.canonicalUrl ? (
+                        ) : item.applicationUrl || item.canonicalUrl ? (
                           <a
-                            href={item.canonicalUrl}
+                            href={item.applicationUrl || item.canonicalUrl || undefined}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-1.5 text-xs font-bold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"

@@ -4,10 +4,13 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
+  Cpu,
+  Database,
   Globe,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Users,
@@ -30,8 +33,19 @@ import {
   type WorkMode,
 } from './api';
 import {
+  OPPORTUNITY_PROVIDER_KEYS,
+  OPPORTUNITY_SOURCE_TYPES,
   RECRUITER_VERIFICATION_STATUSES,
+  SOURCE_PERMISSION_STATUSES,
+  SOURCE_ROBOTS_POLICIES,
+  archiveAdminDiscoverySource,
+  createAdminDiscoverySource,
   createManagedJobPosting,
+  enqueueAdminDiscoveryJob,
+  enqueueAdminDueSourceSyncs,
+  fetchAdminDiscoveryJobs,
+  fetchAdminDiscoveryOverview,
+  fetchAdminDiscoverySources,
   fetchAdminOpportunitySyncRuns,
   fetchAdminRecruiterProfiles,
   fetchDiscoverableTalent,
@@ -39,17 +53,29 @@ import {
   fetchMyRecruiterProfile,
   fetchPostingApplications,
   formatAuthoringError,
+  retryAdminDiscoveryJob,
   reviewAdminRecruiterProfile,
   reviewPostingApplication,
+  runAdminDiscoveryDedupeSweep,
+  runAdminDiscoveryExpireSweep,
   saveMyRecruiterProfile,
   transitionManagedJobPostingStatus,
   triggerAdminOpportunitySync,
+  updateAdminDiscoverySource,
   updateManagedJobPosting,
+  type AiUsageCostSummary,
   type AuthoringMode,
   type DiscoverableTalentItem,
+  type DiscoveryJobRecord,
+  type DiscoveryQueueStats,
+  type OpportunityProviderKey,
+  type OpportunitySourceRecord,
+  type OpportunitySourceType,
   type OpportunitySyncRunRecord,
   type RecruiterProfileRecord,
   type RecruiterVerificationStatus,
+  type SourcePermissionStatus,
+  type SourceRobotsPolicy,
 } from './authoringApi';
 
 export interface JobPostingsAdminPanelProps {
@@ -57,7 +83,7 @@ export interface JobPostingsAdminPanelProps {
   onCountChange?: (count: number) => void;
 }
 
-type PanelView = 'postings' | 'recruiter' | 'sync';
+type PanelView = 'postings' | 'recruiter' | 'sync' | 'discovery';
 
 const POSTING_STATUS_BADGE: Record<JobPostingStatus, string> = {
   draft: 'bg-neutral-100 text-neutral-800 border-neutral-300',
@@ -163,6 +189,33 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
   const [syncQuery, setSyncQuery] = useState('');
   const [syncLocation, setSyncLocation] = useState('');
 
+  // Phase 5: Hybrid Discovery Engine Admin Dashboard (Registry, Queue, Costs & Maintenance)
+  const [discoveryStats, setDiscoveryStats] = useState<DiscoveryQueueStats | null>(null);
+  const [aiCostSummary, setAiCostSummary] = useState<AiUsageCostSummary | null>(null);
+  const [costWindowDays, setCostWindowDays] = useState<number>(30);
+  const [discoverySources, setDiscoverySources] = useState<OpportunitySourceRecord[]>([]);
+  const [discoveryJobs, setDiscoveryJobs] = useState<DiscoveryJobRecord[]>([]);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryActionBusy, setDiscoveryActionBusy] = useState(false);
+  const [sourceTypeFilter, setSourceTypeFilter] = useState<OpportunitySourceType | ''>('');
+  const [permissionFilter, setPermissionFilter] = useState<SourcePermissionStatus | ''>('');
+
+  // Create Opportunity Source form state
+  const [srcName, setSrcName] = useState('');
+  const [srcDomain, setSrcDomain] = useState('');
+  const [srcType, setSrcType] = useState<OpportunitySourceType>('ats_board');
+  const [srcProviderKey, setSrcProviderKey] = useState<OpportunityProviderKey>('greenhouse');
+  const [srcPermission, setSrcPermission] = useState<SourcePermissionStatus>('pending_review');
+  const [srcRobotsPolicy, setSrcRobotsPolicy] = useState<SourceRobotsPolicy>('respect_strict');
+  const [srcAllowPlaywright, setSrcAllowPlaywright] = useState(false);
+  const [srcSyncFreq, setSrcSyncFreq] = useState('360');
+  const [srcRateLimit, setSrcRateLimit] = useState('30');
+  const [srcLicensing, setSrcLicensing] = useState('');
+  const [srcFeedUrl, setSrcFeedUrl] = useState('');
+  const [srcBoardToken, setSrcBoardToken] = useState('');
+  const [srcQuery, setSrcQuery] = useState('');
+  const [srcEnabled, setSrcEnabled] = useState(false);
+
   const loadPostings = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -247,6 +300,30 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
     }
   }, [isAdmin]);
 
+  const loadDiscoveryDashboard = useCallback(async () => {
+    if (!isAdmin) return;
+    setDiscoveryLoading(true);
+    setError(null);
+    try {
+      const [overviewRes, sourcesRes, jobsRes] = await Promise.all([
+        fetchAdminDiscoveryOverview(costWindowDays),
+        fetchAdminDiscoverySources({
+          sourceType: sourceTypeFilter || undefined,
+          permissionStatus: permissionFilter || undefined,
+        }),
+        fetchAdminDiscoveryJobs(40),
+      ]);
+      setDiscoveryStats(overviewRes.stats);
+      setAiCostSummary(overviewRes.aiCosts);
+      setDiscoverySources(sourcesRes.sources);
+      setDiscoveryJobs(jobsRes.jobs);
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryLoading(false);
+    }
+  }, [isAdmin, costWindowDays, sourceTypeFilter, permissionFilter]);
+
   useEffect(() => {
     void loadPostings();
   }, [loadPostings]);
@@ -257,8 +334,10 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
       void loadTalent();
     } else if (activeView === 'sync' && isAdmin) {
       void loadSyncRuns();
+    } else if (activeView === 'discovery' && isAdmin) {
+      void loadDiscoveryDashboard();
     }
-  }, [activeView, isAdmin, loadRecruiterData, loadTalent, loadSyncRuns]);
+  }, [activeView, isAdmin, loadRecruiterData, loadTalent, loadSyncRuns, loadDiscoveryDashboard]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -470,6 +549,183 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
     }
   };
 
+  const handleCreateDiscoverySource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const configJson: Record<string, unknown> = {};
+      if (srcFeedUrl.trim()) {
+        if (srcType === 'company_crawl') {
+          configJson.careerUrl = srcFeedUrl.trim();
+        } else {
+          configJson.feedUrl = srcFeedUrl.trim();
+        }
+      }
+      if (srcBoardToken.trim()) configJson.boardToken = srcBoardToken.trim();
+      if (srcQuery.trim()) configJson.query = srcQuery.trim();
+      const parsedFreq = Number(srcSyncFreq);
+      const parsedRpm = Number(srcRateLimit);
+      const { source } = await createAdminDiscoverySource({
+        name: srcName.trim(),
+        domain: srcDomain.trim().toLowerCase(),
+        sourceType: srcType,
+        providerKey: srcProviderKey,
+        permissionStatus: srcPermission,
+        robotsPolicy: srcRobotsPolicy,
+        allowPlaywright: srcType === 'company_crawl' ? srcAllowPlaywright : false,
+        syncFrequencyMinutes: Number.isFinite(parsedFreq) ? Math.max(15, Math.min(10080, Math.floor(parsedFreq))) : 360,
+        rateLimitRpm: Number.isFinite(parsedRpm) ? Math.max(1, Math.min(600, Math.floor(parsedRpm))) : 30,
+        licensingConditions: srcLicensing.trim(),
+        configJson,
+        enabled: srcPermission === 'authorized' ? srcEnabled : false,
+      });
+      setSrcName('');
+      setSrcDomain('');
+      setSrcLicensing('');
+      setSrcFeedUrl('');
+      setSrcBoardToken('');
+      setSrcQuery('');
+      setSrcAllowPlaywright(false);
+      setSrcEnabled(false);
+      setNotice(`Registered opportunity source "${source.name}" (${source.domain}).`);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleUpdateSourceQuick = async (
+    sourceId: string,
+    patch: {
+      permissionStatus?: SourcePermissionStatus;
+      enabled?: boolean;
+      allowPlaywright?: boolean;
+    },
+    label: string,
+  ) => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateAdminDiscoverySource(sourceId, patch);
+      setNotice(label);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleArchiveSource = async (source: OpportunitySourceRecord) => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await archiveAdminDiscoverySource(source.id);
+      setNotice(`Archived opportunity source "${source.name}".`);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleEnqueueSourceSync = async (source: OpportunitySourceRecord) => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await enqueueAdminDiscoveryJob({ jobType: 'source_sync', sourceId: source.id });
+      setNotice(`Enqueued sync job for "${source.name}".`);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleEnqueueDueSyncs = async () => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { enqueuedCount } = await enqueueAdminDueSourceSyncs();
+      setNotice(`Enqueued ${enqueuedCount} due source sync job${enqueuedCount === 1 ? '' : 's'}.`);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleEnqueueAiClassify = async () => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await enqueueAdminDiscoveryJob({ jobType: 'ai_classify', payloadJson: { batchSize: 15 } });
+      setNotice('Enqueued AI job classification & skill extraction batch (up to 15 listings).');
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleRunDedupeSweep = async () => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await runAdminDiscoveryDedupeSweep();
+      setNotice(`Deduplication sweep scanned ${res.scanned} active listings and merged ${res.duplicatesMarked} duplicate${res.duplicatesMarked === 1 ? '' : 's'}.`);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleRunExpireSweep = async () => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await runAdminDiscoveryExpireSweep(45);
+      setNotice(`Expired listings sweep deactivated ${res.expiredCount} stale or past-deadline listing${res.expiredCount === 1 ? '' : 's'}.`);
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
+  const handleRetryDiscoveryJob = async (jobId: string) => {
+    setDiscoveryActionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await retryAdminDiscoveryJob(jobId);
+      setNotice('Discovery job re-queued for immediate retry.');
+      await loadDiscoveryDashboard();
+    } catch (err) {
+      setError(formatAuthoringError(err));
+    } finally {
+      setDiscoveryActionBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Monochrome Sub-View Switcher */}
@@ -513,6 +769,21 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
             >
               <Globe className="h-3.5 w-3.5" />
               External Opportunity Sync
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveView('discovery')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                activeView === 'discovery'
+                  ? 'bg-black text-white'
+                  : 'border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
+              }`}
+            >
+              <Database className="h-3.5 w-3.5" />
+              Discovery Engine &amp; Sources
             </button>
           )}
         </div>
@@ -1537,6 +1808,609 @@ export function JobPostingsAdminPanel({ mode, onCountChange }: JobPostingsAdminP
                           {run.durationMs !== null ? `${run.durationMs}ms` : '—'}
                         </td>
                         <td className="py-2.5 text-neutral-600">{run.errorMessage || 'OK'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* VIEW 4: SUPER ADMIN HYBRID DISCOVERY ENGINE & SOURCE REGISTRY      */}
+      {/* ================================================================== */}
+      {activeView === 'discovery' && isAdmin && (
+        <div className="space-y-6">
+          {/* KPI & Queue Health Strip */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-black text-black">
+                  <Database className="h-4 w-4 text-black" />
+                  Hybrid Opportunity Discovery Engine
+                </h2>
+                <p className="mt-1 text-xs text-neutral-600">
+                  Central Opportunity Source Registry, compliant crawling controls, retry queue, deduplication, expiry sweeps, and AI cost ledger.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadDiscoveryDashboard()}
+                disabled={discoveryLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${discoveryLoading ? 'animate-spin' : ''}`} />
+                Refresh Dashboard
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">Active Listings</p>
+                <p className="mt-1 text-2xl font-black text-black">{discoveryStats?.activeOpportunities ?? 0}</p>
+                <p className="mt-0.5 text-[11px] text-neutral-600">
+                  {discoveryStats?.unclassifiedOpportunities ?? 0} awaiting AI classification
+                </p>
+              </div>
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">Duplicates Merged</p>
+                <p className="mt-1 text-2xl font-black text-black">{discoveryStats?.duplicateOpportunities ?? 0}</p>
+                <p className="mt-0.5 text-[11px] text-neutral-600">Cross-source canonical links</p>
+              </div>
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">Expired / Inactive</p>
+                <p className="mt-1 text-2xl font-black text-black">{discoveryStats?.expiredOpportunities ?? 0}</p>
+                <p className="mt-0.5 text-[11px] text-neutral-600">Soft-deactivated (zero DELETE)</p>
+              </div>
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">Retry Queue</p>
+                <p className="mt-1 text-2xl font-black text-black">
+                  {(discoveryStats?.queued ?? 0) + (discoveryStats?.running ?? 0)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-neutral-600">
+                  Failed: {discoveryStats?.failed ?? 0} · Dead-Letter: {discoveryStats?.deadLetter ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-neutral-900 bg-black p-3 text-white">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-neutral-300">
+                  AI Cost ({aiCostSummary?.windowDays ?? costWindowDays}d)
+                </p>
+                <p className="mt-1 text-2xl font-black">
+                  ${(aiCostSummary?.totalEstimatedCostUsd ?? 0).toFixed(4)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-neutral-300">
+                  {aiCostSummary?.totalRequests ?? 0} req · {((aiCostSummary?.totalInputTokens ?? 0) + (aiCostSummary?.totalOutputTokens ?? 0)).toLocaleString()} tok
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Scheduler & Maintenance Controls */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-4">
+              <button
+                type="button"
+                disabled={discoveryActionBusy}
+                onClick={() => void handleEnqueueDueSyncs()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3.5 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Enqueue Due Source Syncs
+              </button>
+              <button
+                type="button"
+                disabled={discoveryActionBusy}
+                onClick={() => void handleEnqueueAiClassify()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-900 bg-white px-3.5 py-2 text-xs font-bold text-black hover:bg-neutral-100 disabled:opacity-50"
+              >
+                <Cpu className="h-3.5 w-3.5" />
+                Enqueue AI Classification Batch
+              </button>
+              <button
+                type="button"
+                disabled={discoveryActionBusy}
+                onClick={() => void handleRunDedupeSweep()}
+                className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+              >
+                Run Dedupe Sweep
+              </button>
+              <button
+                type="button"
+                disabled={discoveryActionBusy}
+                onClick={() => void handleRunExpireSweep()}
+                className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+              >
+                Run Expired Listings Sweep (45d)
+              </button>
+            </div>
+          </section>
+
+          {/* Register New Opportunity Source Form */}
+          <form
+            onSubmit={(e) => void handleCreateDiscoverySource(e)}
+            className="rounded-2xl border border-neutral-200 bg-white p-5"
+          >
+            <h2 className="flex items-center gap-2 text-base font-black text-black">
+              <Plus className="h-4 w-4 text-black" />
+              Register Opportunity Source
+            </h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              Add an authorized ATS board, RSS/XML/JSON feed, government apprenticeship portal, AI search provider, or compliant company career domain.
+            </p>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="block text-xs font-bold text-neutral-800">
+                Source Name
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={160}
+                  placeholder="Stripe Greenhouse Careers"
+                  value={srcName}
+                  onChange={(e) => setSrcName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Public Domain (no https://)
+                <input
+                  type="text"
+                  required
+                  maxLength={200}
+                  placeholder="boards-api.greenhouse.io"
+                  value={srcDomain}
+                  onChange={(e) => setSrcDomain(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Source Type
+                <select
+                  value={srcType}
+                  onChange={(e) => {
+                    const next = e.target.value as OpportunitySourceType;
+                    setSrcType(next);
+                    if (next !== 'company_crawl') setSrcAllowPlaywright(false);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {OPPORTUNITY_SOURCE_TYPES.map((st) => (
+                    <option key={st} value={st}>
+                      {formatLabel(st)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Provider Key
+                <select
+                  value={srcProviderKey}
+                  onChange={(e) => setSrcProviderKey(e.target.value as OpportunityProviderKey)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {OPPORTUNITY_PROVIDER_KEYS.map((pk) => (
+                    <option key={pk} value={pk}>
+                      {formatLabel(pk)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Permission Status
+                <select
+                  value={srcPermission}
+                  onChange={(e) => {
+                    const next = e.target.value as SourcePermissionStatus;
+                    setSrcPermission(next);
+                    if (next !== 'authorized') setSrcEnabled(false);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {SOURCE_PERMISSION_STATUSES.map((ps) => (
+                    <option key={ps} value={ps}>
+                      {formatLabel(ps)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Robots / Access Policy
+                <select
+                  value={srcRobotsPolicy}
+                  onChange={(e) => setSrcRobotsPolicy(e.target.value as SourceRobotsPolicy)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {SOURCE_ROBOTS_POLICIES.map((rp) => (
+                    <option key={rp} value={rp}>
+                      {formatLabel(rp)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Sync Frequency (minutes)
+                <input
+                  type="number"
+                  min={15}
+                  max={10080}
+                  value={srcSyncFreq}
+                  onChange={(e) => setSrcSyncFreq(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Rate Limit (RPM)
+                <input
+                  type="number"
+                  min={1}
+                  max={600}
+                  value={srcRateLimit}
+                  onChange={(e) => setSrcRateLimit(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800 sm:col-span-2">
+                Feed / Career HTTPS URL (optional)
+                <input
+                  type="url"
+                  placeholder="https://careers.example.com/jobs.xml"
+                  value={srcFeedUrl}
+                  onChange={(e) => setSrcFeedUrl(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                ATS Board Token / Slug (optional)
+                <input
+                  type="text"
+                  placeholder="stripe / vercel / linear"
+                  value={srcBoardToken}
+                  onChange={(e) => setSrcBoardToken(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800">
+                Default Query (optional)
+                <input
+                  type="text"
+                  placeholder="software engineering intern"
+                  value={srcQuery}
+                  onChange={(e) => setSrcQuery(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-bold text-neutral-800 sm:col-span-2 lg:col-span-4">
+                Licensing &amp; Attribution Conditions
+                <input
+                  type="text"
+                  maxLength={1000}
+                  placeholder="Public ATS job board API; retain original company application link and attribution."
+                  value={srcLicensing}
+                  onChange={(e) => setSrcLicensing(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-5 text-xs">
+              <label className="inline-flex items-center gap-2 font-bold text-neutral-800">
+                <input
+                  type="checkbox"
+                  checked={srcEnabled}
+                  disabled={srcPermission !== 'authorized'}
+                  onChange={(e) => setSrcEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-400 accent-black"
+                />
+                Enable scheduled syncing (requires Authorized status)
+              </label>
+
+              {srcType === 'company_crawl' && (
+                <label className="inline-flex items-center gap-2 font-bold text-neutral-800">
+                  <input
+                    type="checkbox"
+                    checked={srcAllowPlaywright}
+                    onChange={(e) => setSrcAllowPlaywright(e.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-400 accent-black"
+                  />
+                  Permit Playwright browser rendering (only if explicitly authorized)
+                </label>
+              )}
+            </div>
+
+            <div className="mt-4">
+              <button
+                type="submit"
+                disabled={discoveryActionBusy}
+                className="rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+              >
+                {discoveryActionBusy ? 'Saving Source…' : 'Register Source'}
+              </button>
+            </div>
+          </form>
+
+          {/* Central Opportunity Source Registry List */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-black text-black">
+                Central Opportunity Source Registry ({discoverySources.length})
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filter registry by source type"
+                  value={sourceTypeFilter}
+                  onChange={(e) => setSourceTypeFilter(e.target.value as OpportunitySourceType | '')}
+                  className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">All Source Types</option>
+                  {OPPORTUNITY_SOURCE_TYPES.map((st) => (
+                    <option key={st} value={st}>
+                      {formatLabel(st)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter registry by permission status"
+                  value={permissionFilter}
+                  onChange={(e) => setPermissionFilter(e.target.value as SourcePermissionStatus | '')}
+                  className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">All Permissions</option>
+                  {SOURCE_PERMISSION_STATUSES.map((ps) => (
+                    <option key={ps} value={ps}>
+                      {formatLabel(ps)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {discoverySources.length === 0 ? (
+              <p className="mt-4 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600">
+                No opportunity sources match the current filter.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {discoverySources.map((src) => (
+                  <article
+                    key={src.id}
+                    className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-black text-black">{src.name}</h3>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              src.permissionStatus === 'authorized'
+                                ? 'border-black bg-black text-white'
+                                : 'border-neutral-300 bg-white text-neutral-700'
+                            }`}
+                          >
+                            {formatLabel(src.permissionStatus)}
+                          </span>
+                          <span className="rounded-full border border-neutral-300 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-800">
+                            {src.enabled ? 'Enabled' : 'Disabled'}
+                          </span>
+                          <span className="rounded-full border border-neutral-300 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-neutral-700">
+                            Health: {src.healthStatus}
+                          </span>
+                          {src.allowPlaywright && (
+                            <span className="rounded-full border border-black bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-black">
+                              Playwright Allowed
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] text-neutral-600">
+                          <code>{src.domain}</code> · {formatLabel(src.sourceType)} · Provider:{' '}
+                          <strong>{src.providerKey}</strong> · Policy: {formatLabel(src.robotsPolicy)} · Every{' '}
+                          {src.syncFrequencyMinutes}m · {src.rateLimitRpm} RPM
+                        </p>
+                        {src.licensingConditions && (
+                          <p className="mt-1 text-[11px] text-neutral-700">
+                            <strong>Licensing:</strong> {src.licensingConditions}
+                          </p>
+                        )}
+                        <p className="mt-1 text-[11px] text-neutral-500">
+                          Last success: {src.lastSuccessfulFetchAt ? new Date(src.lastSuccessfulFetchAt).toLocaleString() : 'Never'}
+                          {src.consecutiveFailures > 0 ? ` · Failures: ${src.consecutiveFailures}` : ''}
+                          {src.lastErrorMessage ? ` · Error: ${src.lastErrorMessage}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {src.permissionStatus !== 'authorized' ? (
+                          <button
+                            type="button"
+                            disabled={discoveryActionBusy}
+                            onClick={() =>
+                              void handleUpdateSourceQuick(
+                                src.id,
+                                { permissionStatus: 'authorized', enabled: true },
+                                `Authorized and enabled "${src.name}".`,
+                              )
+                            }
+                            className="rounded-lg bg-black px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+                          >
+                            Authorize &amp; Enable
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={discoveryActionBusy}
+                            onClick={() =>
+                              void handleUpdateSourceQuick(
+                                src.id,
+                                { enabled: !src.enabled },
+                                `${src.enabled ? 'Paused' : 'Enabled'} "${src.name}".`,
+                              )
+                            }
+                            className="rounded-lg border border-neutral-400 bg-white px-2.5 py-1.5 text-[11px] font-bold text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
+                          >
+                            {src.enabled ? 'Disable' : 'Enable'}
+                          </button>
+                        )}
+
+                        {src.sourceType === 'company_crawl' && (
+                          <button
+                            type="button"
+                            disabled={discoveryActionBusy}
+                            onClick={() =>
+                              void handleUpdateSourceQuick(
+                                src.id,
+                                { allowPlaywright: !src.allowPlaywright },
+                                `${src.allowPlaywright ? 'Disabled' : 'Enabled'} Playwright for "${src.name}".`,
+                              )
+                            }
+                            className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-neutral-800 hover:bg-neutral-100 disabled:opacity-50"
+                          >
+                            {src.allowPlaywright ? 'Disable Playwright' : 'Allow Playwright'}
+                          </button>
+                        )}
+
+                        {src.permissionStatus === 'authorized' && src.enabled && (
+                          <button
+                            type="button"
+                            disabled={discoveryActionBusy}
+                            onClick={() => void handleEnqueueSourceSync(src)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-black bg-white px-2.5 py-1.5 text-[11px] font-bold text-black hover:bg-neutral-100 disabled:opacity-50"
+                          >
+                            <Play className="h-3 w-3" />
+                            Sync Now
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={discoveryActionBusy}
+                          onClick={() => void handleArchiveSource(src)}
+                          className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-neutral-600 hover:bg-neutral-100 disabled:opacity-50"
+                        >
+                          Archive
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Retry Queue & Discovery Jobs Table */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <h2 className="text-base font-black text-black">
+              Discovery Queue &amp; Failed Requests ({discoveryJobs.length})
+            </h2>
+            {discoveryJobs.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600">
+                No discovery jobs queued or executed yet.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 text-[11px] font-bold uppercase text-neutral-600">
+                      <th className="py-2 pr-3">Job Type</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Attempts</th>
+                      <th className="py-2 pr-3">Duration</th>
+                      <th className="py-2 pr-3">Last Error</th>
+                      <th className="py-2">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {discoveryJobs.map((job) => (
+                      <tr key={job.id}>
+                        <td className="py-2.5 pr-3 font-bold text-black">
+                          {formatLabel(job.jobType)}
+                          {job.sourceId && (
+                            <span className="ml-1.5 font-mono text-[10px] font-normal text-neutral-500">
+                              ({job.sourceId})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              job.status === 'succeeded'
+                                ? 'bg-black text-white'
+                                : 'border border-neutral-300 bg-neutral-100 text-neutral-800'
+                            }`}
+                          >
+                            {formatLabel(job.status)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {job.attempts}/{job.maxAttempts}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {job.durationMs !== null ? `${job.durationMs}ms` : '—'}
+                        </td>
+                        <td className="py-2.5 pr-3 text-neutral-600">{job.lastError || 'OK'}</td>
+                        <td className="py-2.5">
+                          {(job.status === 'failed' || job.status === 'dead_letter') ? (
+                            <button
+                              type="button"
+                              disabled={discoveryActionBusy}
+                              onClick={() => void handleRetryDiscoveryJob(job.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-black px-2.5 py-1 text-[11px] font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Retry
+                            </button>
+                          ) : (
+                            <span className="text-neutral-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* AI Processing Cost Ledger */}
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-black text-black">AI Processing Cost Ledger</h2>
+              <select
+                aria-label="AI cost ledger window"
+                value={costWindowDays}
+                onChange={(e) => setCostWindowDays(Number(e.target.value))}
+                className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value={7}>Last 7 Days</option>
+                <option value={30}>Last 30 Days</option>
+                <option value={90}>Last 90 Days</option>
+              </select>
+            </div>
+            {!aiCostSummary || aiCostSummary.byProvider.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-xs text-neutral-600">
+                No AI classification or web-search discovery usage recorded in the last {costWindowDays} days.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 text-[11px] font-bold uppercase text-neutral-600">
+                      <th className="py-2 pr-3">Provider</th>
+                      <th className="py-2 pr-3">Operation</th>
+                      <th className="py-2 pr-3">Requests</th>
+                      <th className="py-2 pr-3">Input Tokens</th>
+                      <th className="py-2 pr-3">Output Tokens</th>
+                      <th className="py-2">Est. Cost (USD)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {aiCostSummary.byProvider.map((row) => (
+                      <tr key={`${row.provider}-${row.operation}`}>
+                        <td className="py-2.5 pr-3 font-bold uppercase text-black">{row.provider}</td>
+                        <td className="py-2.5 pr-3 text-neutral-800">{formatLabel(row.operation)}</td>
+                        <td className="py-2.5 pr-3 font-mono">{row.requests.toLocaleString()}</td>
+                        <td className="py-2.5 pr-3 font-mono">{row.inputTokens.toLocaleString()}</td>
+                        <td className="py-2.5 pr-3 font-mono">{row.outputTokens.toLocaleString()}</td>
+                        <td className="py-2.5 font-mono font-bold text-black">${row.estimatedCostUsd.toFixed(6)}</td>
                       </tr>
                     ))}
                   </tbody>

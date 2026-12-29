@@ -333,6 +333,11 @@ export const AUDIT_CONTRACTS = Object.freeze({
   // BalaTalent.ai Career Intelligence Phase 09: recruiter verification & adult-only talent discovery (zero PII).
   'balatalent.recruiter_profile_saved': { category: 'account', resourceType: 'balatalent_recruiter_profile', retention: 'governance', metadata: { company_name: 'string', verification_status: 'string' }, required: ['company_name', 'verification_status'] },
   'balatalent.recruiter_profile_reviewed': { category: 'review', resourceType: 'balatalent_recruiter_profile', retention: 'governance', metadata: { verification_status: 'string', allowed_posting_quota: 'integer' }, required: ['verification_status'] },
+  // BalaTalent.ai Hybrid Job & Internship Search Engine (Source Registry & Discovery Queue — zero PII).
+  'balatalent.opportunity_source_created': { category: 'admin', resourceType: 'balatalent_opportunity_source', retention: 'governance', metadata: { source_type: 'string', provider_key: 'string', permission_status: 'string', domain: 'string' }, required: ['source_type', 'provider_key', 'permission_status'] },
+  'balatalent.opportunity_source_updated': { category: 'admin', resourceType: 'balatalent_opportunity_source', retention: 'governance', metadata: { provider_key: 'string', permission_status: 'string', enabled: 'boolean', changed_fields: 'string[]' }, required: ['changed_fields'] },
+  'balatalent.opportunity_source_archived': { category: 'admin', resourceType: 'balatalent_opportunity_source', retention: 'governance', metadata: { provider_key: 'string', domain: 'string' }, required: ['provider_key'] },
+  'balatalent.discovery_job_enqueued': { category: 'operations', resourceType: 'balatalent_discovery_job', retention: 'operational', metadata: { job_type: 'string', source_id: 'string' }, required: ['job_type'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

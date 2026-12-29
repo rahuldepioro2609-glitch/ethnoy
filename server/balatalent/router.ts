@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { auditActor } from '../audit.js';
 import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from '../auth.js';
 import {
@@ -179,6 +179,29 @@ import {
   syncExternalOpportunities,
   syncOpportunitiesSchema,
 } from './opportunitySyncService.js';
+import {
+  archiveOpportunitySource,
+  createOpportunitySource,
+  createOpportunitySourceSchema,
+  getAiUsageCostSummary,
+  listOpportunitySources,
+  OPPORTUNITY_SOURCE_TYPES,
+  SOURCE_PERMISSION_STATUSES,
+  updateOpportunitySource,
+  updateOpportunitySourceSchema,
+  type OpportunitySourceType,
+  type SourcePermissionStatus,
+} from './sourceRegistryService.js';
+import {
+  DISCOVERY_JOB_TYPES,
+  enqueueDiscoveryJob,
+  enqueueDueSourceSyncs,
+  getDiscoveryQueueStats,
+  listDiscoveryJobs,
+  retryDiscoveryJob,
+  runCrossSourceDedupeSweep,
+  runExpiredListingsSweep,
+} from './discoveryWorkerService.js';
 import {
   archiveOpportunityBookmark,
   BOOKMARK_STAGES,
@@ -3061,6 +3084,9 @@ export function createBalaTalentRouter(): express.Router {
         workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
         opportunityType: typeof request.query.opportunityType === 'string' && request.query.opportunityType ? request.query.opportunityType : undefined,
         q: typeof request.query.q === 'string' && request.query.q.trim() ? request.query.q.trim() : undefined,
+        location: typeof request.query.location === 'string' && request.query.location.trim() ? request.query.location.trim() : undefined,
+        searchMode: typeof request.query.searchMode === 'string' && request.query.searchMode ? request.query.searchMode : undefined,
+        sortBy: typeof request.query.sortBy === 'string' && request.query.sortBy ? request.query.sortBy : undefined,
         minScore: request.query.minScore !== undefined ? request.query.minScore : undefined,
         includeDismissed,
         limit: request.query.limit !== undefined ? request.query.limit : undefined,
@@ -3163,6 +3189,225 @@ export function createBalaTalentRouter(): express.Router {
       }
       const result = await syncExternalOpportunities(parsed.data, auditActor(request));
       response.status(201).json(result);
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Hybrid Discovery Engine Admin Controls (Phase 5 — api_admin safe, zero DELETE)
+  // ---------------------------------------------------------------------------
+  const enqueueDiscoveryJobSchema = z.object({
+    jobType: z.enum(DISCOVERY_JOB_TYPES),
+    sourceId: z.string().trim().min(1).max(120).nullable().optional(),
+    payloadJson: z.record(z.string(), z.unknown()).optional(),
+    maxAttempts: z.number().int().min(1).max(10).optional(),
+  }).strict();
+
+  const expireSweepBodySchema = z.object({
+    staleDays: z.coerce.number().int().min(7).max(180).optional(),
+  }).strict();
+
+  router.get(
+    '/admin/balatalent/discovery/overview',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const rawWindow = typeof request.query.windowDays === 'string' ? Number(request.query.windowDays) : 30;
+      const windowDays = Number.isFinite(rawWindow) ? rawWindow : 30;
+      const [stats, aiCosts] = await Promise.all([
+        getDiscoveryQueueStats(),
+        getAiUsageCostSummary(windowDays),
+      ]);
+      response.json({ stats, aiCosts });
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/discovery/sources',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const rawSourceType = typeof request.query.sourceType === 'string' && request.query.sourceType
+        ? request.query.sourceType
+        : undefined;
+      const rawPerm = typeof request.query.permissionStatus === 'string' && request.query.permissionStatus
+        ? request.query.permissionStatus
+        : undefined;
+      const enabledOnly = request.query.enabledOnly === 'true' || request.query.enabledOnly === '1';
+      if (rawSourceType && !(OPPORTUNITY_SOURCE_TYPES as readonly string[]).includes(rawSourceType)) {
+        response.status(400).json({ error: 'Invalid sourceType filter.' });
+        return;
+      }
+      if (rawPerm && !(SOURCE_PERMISSION_STATUSES as readonly string[]).includes(rawPerm)) {
+        response.status(400).json({ error: 'Invalid permissionStatus filter.' });
+        return;
+      }
+      const sources = await listOpportunitySources({
+        sourceType: rawSourceType as OpportunitySourceType | undefined,
+        permissionStatus: rawPerm as SourcePermissionStatus | undefined,
+        enabledOnly: enabledOnly || undefined,
+      });
+      response.json({ sources });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/sources',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = createOpportunitySourceSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const source = await createOpportunitySource(parsed.data, auditActor(request));
+        response.status(201).json({ source });
+      } catch (error) {
+        const err = error as { code?: string; message?: string };
+        if (err?.code === '23505') {
+          response.status(409).json({ error: 'A source with this provider and domain already exists.' });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/admin/balatalent/discovery/sources/:sourceId',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = updateOpportunitySourceSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const source = await updateOpportunitySource(
+          String(request.params.sourceId),
+          parsed.data,
+          auditActor(request),
+        );
+        if (!source) {
+          response.status(404).json({ error: 'Opportunity source not found.' });
+          return;
+        }
+        response.json({ source });
+      } catch (error) {
+        if (error instanceof Error && (error.message.includes('Cannot enable') || error.message.includes('Playwright') || error.message.includes('public HTTPS URL'))) {
+          response.status(400).json({ error: error.message });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/sources/:sourceId/archive',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const archived = await archiveOpportunitySource(
+        String(request.params.sourceId),
+        auditActor(request),
+      );
+      if (!archived) {
+        response.status(404).json({ error: 'Opportunity source not found.' });
+        return;
+      }
+      response.json({ archived: true });
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/discovery/jobs',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const rawLimit = typeof request.query.limit === 'string' ? Number(request.query.limit) : 40;
+      const limit = Number.isFinite(rawLimit) ? rawLimit : 40;
+      const jobs = await listDiscoveryJobs(limit);
+      response.json({ jobs });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/jobs',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    opportunitySyncLimiter,
+    asyncRoute(async (request, response) => {
+      const parsed = enqueueDiscoveryJobSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const job = await enqueueDiscoveryJob(parsed.data, auditActor(request));
+      response.status(201).json({ job });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/jobs/:jobId/retry',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const job = await retryDiscoveryJob(String(request.params.jobId));
+      if (!job) {
+        response.status(404).json({ error: 'Retryable discovery job not found.' });
+        return;
+      }
+      response.json({ job });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/enqueue-due',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    opportunitySyncLimiter,
+    asyncRoute(async (request, response) => {
+      const enqueuedCount = await enqueueDueSourceSyncs(auditActor(request));
+      response.status(201).json({ enqueuedCount });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/maintenance/dedupe',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const result = await runCrossSourceDedupeSweep();
+      response.json(result);
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/discovery/maintenance/expire',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = expireSweepBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const result = await runExpiredListingsSweep(parsed.data.staleDays);
+      response.json(result);
     }),
   );
 
