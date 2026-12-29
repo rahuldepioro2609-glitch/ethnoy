@@ -736,6 +736,9 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
       rows: [
         ['Organization', fields.organizationName],
         ['Type', fields.organizationType],
+        ...((fields.organizationTypeCode === 'ET-001' || fields.organizationTypeCode === 'ET-005')
+          ? [['Setup Package', fields.portalMode === 'website_only' ? 'Normal Website Only' : 'Website + ERP & LMS System'] as [string, string]]
+          : []),
         ['Organisation ID', fields.loginId],
         ['Registration No.', fields.registrationNumber],
         ['Authority', fields.registrationAuthority],

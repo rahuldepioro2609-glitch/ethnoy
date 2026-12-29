@@ -234,12 +234,21 @@ export function createWhiteLabelLmsRouter(pool: Pool, options: WhiteLabelRouterO
           [ctx.instituteId, ctx.studentUserId],
         ),
         pool.query(
-          `SELECT id, raw_score, max_score, percentage, qualifying_status, published_at
-             FROM institute_exam_results
-            WHERE institute_id = $1 AND published_at IS NOT NULL
-            ORDER BY published_at DESC
+          `SELECT r.id, r.raw_score, r.max_score, r.percentage, r.qualifying_status, r.published_at
+             FROM institute_exam_results r
+             LEFT JOIN institute_candidate_applications a
+               ON a.id = r.application_id AND a.institute_id = r.institute_id
+            WHERE r.institute_id = $1
+              AND r.published_at IS NOT NULL
+              AND $2 <> ''
+              AND (
+                upper(r.roll_number) = upper($2)
+                OR upper(COALESCE(a.application_number, '')) = upper($2)
+                OR lower(COALESCE(a.candidate_email, '')) = lower($2)
+              )
+            ORDER BY r.published_at DESC
             LIMIT 1`,
-          [ctx.instituteId],
+          [ctx.instituteId, ctx.studentCode.trim()],
         ),
         pool.query(
           `SELECT id, certificate_number, verify_token, course_or_achievement, issued_at, status

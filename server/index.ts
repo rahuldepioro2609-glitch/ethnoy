@@ -1600,7 +1600,7 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), requireCen
   const [profile, forms, profileChanges, entries, withdrawals, balance] = await Promise.all(
     centerWorkspaceQueries(user!.id).map(({ text, values }) => pool.query(text, values)),
   );
-  const [orgWebsiteRes, orgIdentRes, orgIdentityProfileRes, orgDomainRes] = await Promise.all([
+  const [orgWebsiteRes, orgIdentRes, orgIdentityProfileRes, orgDomainRes, orgPortalModeRes, orgLmsBrandRes] = await Promise.all([
     pool.query(
       `SELECT w.organization_type_code, w.site_template, w.slug, w.custom_domain, w.custom_domain_status, w.status,
               (SELECT m.id FROM institute_website_media m
@@ -1616,6 +1616,18 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), requireCen
     pool.query('SELECT organization_type_code, institute_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
     pool.query('SELECT institute_type FROM institute_identity_profiles WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
     pool.query('SELECT primary_domain, custom_domain FROM website_domains WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    pool.query(
+      `SELECT details->>'portalMode' AS portal_mode
+         FROM institute_registration_activity
+        WHERE institution_id = $1 AND action = 'registration_submitted'
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [user!.id],
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    pool.query(
+      `SELECT 1 AS has_branding FROM lms_institution_branding WHERE institute_id = $1 AND is_active = true LIMIT 1`,
+      [user!.id],
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
   const validOrgTypeCodes = new Set<string>(ORG_TYPE_CODES);
   const templateToOrgCode: Record<string, string> = {
@@ -1638,6 +1650,14 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), requireCen
     || (validOrgTypeCodes.has(rawProfileOrgCode) ? rawProfileOrgCode : '')
     || templateToOrgCode[rawSiteTemplate]
     || 'ET-001';
+  const rawPortalMode = String(orgPortalModeRes.rows[0]?.portal_mode || '').trim();
+  const hasActiveLmsBranding = Boolean(orgLmsBrandRes.rows[0]?.has_branding);
+  const portalMode: 'website_only' | 'website_erp_lms' =
+    rawPortalMode === 'website_only' || rawPortalMode === 'website_erp_lms'
+      ? rawPortalMode
+      : hasActiveLmsBranding
+        ? 'website_erp_lms'
+        : 'website_erp_lms';
   const instituteCode = orgIdentRes.rows[0]?.institute_code ? String(orgIdentRes.rows[0].institute_code) : null;
   const websiteRow = orgWebsiteRes.rows[0] as Record<string, unknown> | undefined;
   const domainRow = orgDomainRes.rows[0] as Record<string, unknown> | undefined;
@@ -1649,12 +1669,14 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), requireCen
   const officialWebsite = profile.rows[0]?.website ? String(profile.rows[0].website).trim() : null;
   const wallet = balance.rows[0];
   response.json({
+    portalMode,
     profile: profile.rows[0]
       ? { ...profile.rows[0], organization_type_code: organizationTypeCode, institute_code: instituteCode }
       : profile.rows[0],
     website: {
       slug,
       status: websiteRow?.status ? String(websiteRow.status) : null,
+      portalMode,
       customDomain,
       customDomainStatus,
       primaryDomain,

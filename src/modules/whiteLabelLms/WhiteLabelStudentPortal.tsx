@@ -150,9 +150,10 @@ export const WhiteLabelStudentPortal: React.FC<WhiteLabelStudentPortalProps> = (
     setLoading(true);
     setError(null);
     try {
+      const slugQs = instituteSlug ? `?slug=${encodeURIComponent(instituteSlug)}` : '';
       const [bootRes, dashRes] = await Promise.all([
-        fetch('/api/student/portal/bootstrap', { credentials: 'include' }),
-        fetch('/api/student/portal/dashboard', { credentials: 'include' }),
+        fetch(`/api/student/portal/bootstrap${slugQs}`, { credentials: 'include' }),
+        fetch(`/api/student/portal/dashboard${slugQs}`, { credentials: 'include' }),
       ]);
       if (bootRes.ok && dashRes.ok) {
         const boot = await bootRes.json();
@@ -241,7 +242,8 @@ export const WhiteLabelStudentPortal: React.FC<WhiteLabelStudentPortalProps> = (
     }
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/student/portal/search?q=${encodeURIComponent(q)}`, { credentials: 'include' });
+        const slugParam = instituteSlug ? `&slug=${encodeURIComponent(instituteSlug)}` : '';
+        const res = await fetch(`/api/student/portal/search?q=${encodeURIComponent(q)}${slugParam}`, { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
           setSearchResults(Array.isArray(data.results) ? data.results : []);
