@@ -1159,10 +1159,13 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
       throw new VerificationFlowError(400, 'INVALID_PASSWORD', 'Password must be between 8 and 128 characters.');
     }
     const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-    await pool.query(
-      `UPDATE users SET password_hash = $2 WHERE id = $1 AND role = 'candidate'`,
+    const updatedRes = await pool.query<{ updated: boolean }>(
+      `SELECT public.reset_candidate_password_hash($1, $2) AS updated`,
       [user.id, passwordHash],
     );
+    if (!updatedRes.rows[0]?.updated) {
+      throw new VerificationFlowError(403, 'ACCOUNT_NOT_ELIGIBLE', 'Could not update password for this account.');
+    }
     await store.recordEvent({ action: 'balatalent.password_set', userId: user.id, details: { method: 'email_otp' } });
     response.json({ status: 'password_set' });
   }));
