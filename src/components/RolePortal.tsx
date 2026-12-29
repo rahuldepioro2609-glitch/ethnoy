@@ -1640,6 +1640,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     return 'ET-001';
   })();
   const instituteOrgMeta = ORG_TYPE_BY_CODE[instituteOrgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
+  const rawCenterWebsite = (data.website && typeof data.website === 'object' ? data.website : {}) as Record<string, unknown>;
+  const institutePortalMode: 'website_only' | 'website_erp_lms' =
+    data.portalMode === 'website_only' || rawCenterWebsite.portalMode === 'website_only'
+      ? 'website_only'
+      : 'website_erp_lms';
+  const isWebsiteOnlyInstitute =
+    (instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005')
+    && institutePortalMode === 'website_only';
   const categoryPortalMeta: Record<Exclude<OrgTypeCode, 'ET-002'>, { label: string; icon: LucideIcon; description: string }> = {
     'ET-001': { label: 'School ERP', icon: Building2, description: 'Unified School ERP: manage admissions, classes, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-003': { label: 'Hospital Portal', icon: HeartPulse, description: 'Manage OPD appointments, doctors, wards & ICU beds, lab reports, billing, and emergency dispatch.' },
@@ -4210,7 +4218,45 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
               <div id="institute-category-portal" className="scroll-mt-28">
-                {instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005' ? (
+                {isWebsiteOnlyInstitute ? (
+                  <div className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm sm:p-8">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+                      <Globe className="h-3.5 w-3.5" />
+                      Website-Only Plan
+                    </div>
+                    <h3 className="mt-3 text-xl font-bold text-slate-900">
+                      {instituteOrgTypeCode === 'ET-005' ? 'Academy ERP & LMS' : 'School ERP & LMS'} is not enabled on your current package
+                    </h3>
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
+                      {instituteDisplayName} is currently registered under the <strong>Website Only</strong> setup package. Your public website, branding, and publish workflow are active. Upgrade to <strong>Website + ERP + LMS</strong> to unlock admissions, batches, attendance, fees, syllabus, PDF notes, and live E-Classes.
+                    </p>
+                    <div className="mt-5 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={() => jumpToInstituteSection('institute-website')}
+                        className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Globe className="h-4 w-4" />
+                        Open My Website
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => jumpToInstituteSection('institute-subscription')}
+                        className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        <CreditCard className="h-4 w-4" />
+                        Upgrade via Subscription
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => jumpToInstituteSection('institute-settings')}
+                        className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Contact Support
+                      </button>
+                    </div>
+                  </div>
+                ) : instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005' ? (
                   <SharedErpLmsPortal
                     orgTypeCode={instituteOrgTypeCode}
                     instituteName={instituteDisplayName}
@@ -4228,11 +4274,44 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-live-eclass' && (instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005') && (
               <div id="institute-live-eclass" className="scroll-mt-28">
-                <LiveEClassDashboardSection
-                  orgTypeCode={instituteOrgTypeCode}
-                  instituteName={instituteDisplayName}
-                  centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
-                />
+                {isWebsiteOnlyInstitute ? (
+                  <div className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm sm:p-8">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+                      <Video className="h-3.5 w-3.5" />
+                      Website-Only Plan
+                    </div>
+                    <h3 className="mt-3 text-xl font-bold text-slate-900">
+                      Live E-Class, LMS &amp; Tests are not enabled on your current package
+                    </h3>
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
+                      {instituteDisplayName} is currently on the <strong>Website Only</strong> package. Upgrade to <strong>Website + ERP + LMS</strong> to host live classes, store recorded lectures, and run online tests.
+                    </p>
+                    <div className="mt-5 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={() => jumpToInstituteSection('institute-website')}
+                        className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Globe className="h-4 w-4" />
+                        Open My Website
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => jumpToInstituteSection('institute-subscription')}
+                        className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        <CreditCard className="h-4 w-4" />
+                        Upgrade via Subscription
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <LiveEClassDashboardSection
+                    orgTypeCode={instituteOrgTypeCode}
+                    instituteName={instituteDisplayName}
+                    centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  />
+                )}
               </div>
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-doc-utility' && (
