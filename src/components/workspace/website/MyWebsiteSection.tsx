@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Calendar, CheckCircle2, Copy, ExternalLink, Eye, FileText, Globe, Image as ImageIcon, IndianRupee, Layout, Link2, Lock, Megaphone, Monitor, Palette, Plus, RefreshCw, RotateCcw, Search, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, ToggleRight, Trash2, Upload, XCircle } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
-  BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
+  BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteTemplateForOrgCode, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
 import {
   DEFAULT_PORTAL_CONTROLS, DEFAULT_WEBSITE_THEME, WEBSITE_THEME_PRESETS, defaultBuilderContent, evaluateFormLimitStatus, resolvePortalControls, resolveWebsiteTheme,
@@ -34,6 +34,7 @@ interface Payload {
   events: Array<{ id: string; action: string; side: string; username: string | null; message: string; at: string | null }>;
   facts: SiteData['institute']; uploads: { enabled: boolean; maxBytes: number; maxVideoBytes: number; maxVideos: number }; examinations: SiteExam[]; listings: SiteListing[];
   programApplicationCounts?: ProgramApplicationCounts;
+  organizationTypeCode?: OrgTypeCode;
 }
 interface BuilderState {
   instituteCode: string | null;
@@ -50,7 +51,7 @@ const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requ
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
 
-export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> = ({ onOpenPublishRequest }) => {
+export const MyWebsiteSection: React.FC<{ orgTypeCode?: OrgTypeCode; onOpenPublishRequest?: () => void }> = ({ orgTypeCode, onOpenPublishRequest }) => {
   const resource = useWorkspaceResource<Payload>('/api/center/website');
   const builderRes = useWorkspaceResource<BuilderState>('/api/center/website-builder');
   const [tab, setTab] = useState<Tab>('setup');
@@ -148,7 +149,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-sm ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
       {resource.state.status === 'loading' && <Skeleton rows={6} label="Loading website" />}
       {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={reloadAll} />}
-      {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
+      {data && tab === 'setup' && <SetupTab data={data} orgTypeCode={orgTypeCode ?? builder?.organizationTypeCode ?? data.organizationTypeCode ?? 'ET-001'} host={host} done={done} fail={fail} />}
       {data && tab === 'notices' && <NotificationsTab data={data} host={host} done={done} fail={fail} />}
       {data && tab === 'builder' && (
         <VisualBuilderEditor
@@ -173,13 +174,13 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
 
 type TabProps = { data: Payload; done: (text: string) => void; fail: (error: unknown) => void };
 
-const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fail }) => {
+const SetupTab: React.FC<TabProps & { host: string; orgTypeCode: OrgTypeCode }> = ({ data, host, orgTypeCode, done, fail }) => {
   const site = data.website;
   const [value, setValue] = useState(site.requestedUsername ?? site.username ?? '');
   const [check, setCheck] = useState<{ state: 'idle' | 'checking' | 'ok' | 'bad'; text: string }>({ state: 'idle', text: '' });
   const [busy, setBusy] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState<SiteTemplate>(site.siteTemplate ?? 'institute');
-  const [savingTemplate, setSavingTemplate] = useState(false);
+  const lockedTemplate = siteTemplateForOrgCode(orgTypeCode);
+  const lockedTemplateMeta = SITE_TEMPLATE_META[lockedTemplate];
   const [customDomain, setCustomDomain] = useState(site.customDomain ?? '');
   const [customDomainUtr, setCustomDomainUtr] = useState('');
   const [submittingDomain, setSubmittingDomain] = useState(false);
@@ -201,18 +202,6 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
   const act = async (work: () => Promise<unknown>, text: string) => { setBusy(true); try { await work(); done(text); } catch (e) { fail(e); } finally { setBusy(false); } };
   const canSave = check.state === 'ok' && normalised.ok && normalised.username !== site.username && normalised.username !== site.requestedUsername && site.status !== 'pending_approval' && site.status !== 'suspended';
 
-  const saveTemplate = async (tpl: SiteTemplate) => {
-    setSelectedTemplate(tpl);
-    setSavingTemplate(true);
-    try {
-      await apiRequest('/api/center/website/content', {
-        method: 'PUT',
-        body: JSON.stringify({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: site.showSections, siteTemplate: tpl, version: site.version }),
-      });
-      done(`Website design template switched to ${SITE_TEMPLATE_META[tpl].label}.`);
-    } catch (e) { fail(e); } finally { setSavingTemplate(false); }
-  };
-
   const requestCustomDomain = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmittingDomain(true);
@@ -228,21 +217,21 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
 
   return (
     <div className="space-y-4">
-      <Panel title="Organization Website Design Template" description="Dedicated website designs for School, NGO, Hospital, and Organisation so you do not need any separate website.">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {SITE_TEMPLATES.map((tpl) => {
-            const meta = SITE_TEMPLATE_META[tpl];
-            const active = selectedTemplate === tpl;
-            return (
-              <button key={tpl} type="button" disabled={savingTemplate} onClick={() => void saveTemplate(tpl)} className={`rounded-xl border-2 p-3 text-left transition ${active ? 'border-brand-600 bg-brand-50/70' : 'border-slate-200 bg-white hover:border-brand-300'}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-extrabold text-eltnoy-navy-800">{meta.label}</span>
-                  {active && <CheckCircle2 className="h-4 w-4 text-brand-700 shrink-0" />}
-                </div>
-                <p className="mt-1 text-xs text-slate-600">{meta.summary}</p>
-              </button>
-            );
-          })}
+      <Panel title="Organization Website Design Template" description="Assigned automatically based on your registered organization category.">
+        <div className="rounded-xl border-2 border-brand-600 bg-brand-50/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-extrabold text-eltnoy-navy-800">{lockedTemplateMeta.label}</span>
+              <span className="rounded-full bg-brand-100 px-2.5 py-0.5 text-[11px] font-bold text-brand-800">{lockedTemplateMeta.badge}</span>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+              <Lock className="h-3 w-3" /> Active · Locked to Registered Category
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-600">{lockedTemplateMeta.summary}</p>
+          <p className="mt-2 text-[11px] font-medium text-slate-500">
+            You can customize your website content, sections, theme colors, photos, and forms from this dashboard. Contact ELTNOY Super Admin if your registered organization category ever needs to be changed.
+          </p>
         </div>
       </Panel>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">

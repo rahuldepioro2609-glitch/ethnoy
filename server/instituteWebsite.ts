@@ -17,7 +17,7 @@ import { DocumentHttpError, cleanupUpload, finalizeStagedFile, getInstitutionDoc
 import { PROFILE_SQL, approvedValues, notify } from './instituteProfile.js';
 import {
   BRANDING_REMOVAL_FEE_PAISE, CATEGORY_SECTION, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, WEBSITE_STATUSES,
-  brandingRemovalRequestSchema, checkUsername, customDomainRequestSchema, noticeSchema, websiteContentSchema,
+  brandingRemovalRequestSchema, checkUsername, customDomainRequestSchema, noticeSchema, siteTemplateForOrgCode, websiteContentSchema,
   type SiteTemplate, type WebsiteStatus,
 } from '../src/utils/instituteWebsite.js';
 import {
@@ -115,13 +115,6 @@ export const WEBSITE_SQL = Object.freeze({
   usernameTaken: `SELECT 1 FROM institute_websites WHERE institute_id <> $1 AND (slug = $2 OR requested_slug = $2) LIMIT 1`,
   updateContent: `UPDATE institute_websites SET title = $3, tagline = $4, about = $5, social_links = $6, important_links = $7, show_sections = $8,
          site_template = COALESCE($9, site_template),
-         organization_type_code = CASE
-           WHEN $9 = 'ngo' THEN 'ET-002'
-           WHEN $9 = 'hospital' THEN 'ET-003'
-           WHEN $9 = 'school' THEN 'ET-001'
-           WHEN $9 = 'academy' THEN 'ET-005'
-           ELSE organization_type_code
-         END,
          version = version + 1, updated_at = now()
        WHERE institute_id = $1 AND version = $2 RETURNING ${WEBSITE_COLUMNS}`,
   requestCustomDomain: `UPDATE institute_websites SET custom_domain = $2, custom_domain_status = 'requested', custom_domain_utr = $3,
@@ -349,14 +342,20 @@ export function createInstituteWebsiteRouter(
   router.get('/center/website', ...CENTER, requireCenterPermission('website:read'), route(async (request, response) => {
     const id = userOf(request).id;
     const site = await inTransaction(database, (client) => own(client, id));
-    const [media, notices, events, profile, exams, listings, programApplicationCounts] = await Promise.all([
+    const [media, notices, events, profile, exams, listings, programApplicationCounts, idnRes] = await Promise.all([
       database.query(WEBSITE_SQL.media, [id]), database.query(WEBSITE_SQL.notices, [id]), database.query(WEBSITE_SQL.events, [id]),
       database.query(PROFILE_SQL.profile, [id]), database.query(WEBSITE_SQL.publicExams, [id]), database.query(WEBSITE_SQL.publicListings, [id]),
       loadProgramApplicationCounts(database, id),
+      database.query(`SELECT organization_type_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1`, [id]).catch(() => ({ rows: [] as Row[] })),
     ]);
+    const registeredOrgCode = idnRes.rows[0]?.organization_type_code ? String(idnRes.rows[0].organization_type_code) : null;
+    const view = websiteView(site);
+    if (view && registeredOrgCode) {
+      view.siteTemplate = siteTemplateForOrgCode(registeredOrgCode);
+    }
     const policy = getInstitutionDocumentPolicy();
     response.set('Cache-Control', 'no-store').json({
-      website: websiteView(site), media: media.rows.map(mediaView), notices: notices.rows.map(noticeView), events: events.rows.map(eventView),
+      website: view, organizationTypeCode: (registeredOrgCode ?? 'ET-001') as OrgTypeCode, media: media.rows.map(mediaView), notices: notices.rows.map(noticeView), events: events.rows.map(eventView),
       facts: profile.rows[0] ? publicFacts(profile.rows[0]) : null,
       uploads: { enabled: policy.uploadEnabled, maxBytes: IMAGE_MAX_BYTES, maxVideoBytes: VIDEO_MAX_BYTES, maxVideos: MAX_VIDEOS },
       examinations: exams.rows.map(publicExam), listings: listings.rows.map(publicListing),
@@ -432,16 +431,20 @@ export function createInstituteWebsiteRouter(
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
+      const idnRes = await client.query(`SELECT organization_type_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1`, [user.id]).catch(() => ({ rows: [] as Row[] }));
+      const registeredOrgCode = idnRes.rows[0]?.organization_type_code ? String(idnRes.rows[0].organization_type_code) : null;
+      // Category lock: client self-service cannot switch website template away from registered organization type.
+      const lockedTemplate = registeredOrgCode ? siteTemplateForOrgCode(registeredOrgCode) : String(current.site_template ?? 'institute');
       // Identity lock: Organization name / website title cannot be changed by client self-service.
       const lockedTitle = String(current.title ?? '');
       const social = Object.fromEntries(Object.entries(data.socialLinks).filter(([, v]) => v));
       const { rows } = await client.query(WEBSITE_SQL.updateContent, [
         user.id, data.version, lockedTitle, data.tagline, data.about, JSON.stringify(social),
-        JSON.stringify(data.importantLinks), JSON.stringify(data.showSections), data.siteTemplate ?? null,
+        JSON.stringify(data.importantLinks), JSON.stringify(data.showSections), lockedTemplate,
       ]);
       if (!rows[0]) throw new HttpError(409, 'The website was changed in another window. Reload and try again.', 'VERSION_CONFLICT');
       const changed: string[] = (['tagline', 'about'] as const).filter((k) => String(current[k] ?? '') !== data[k]);
-      if (data.siteTemplate && String(current.site_template ?? 'institute') !== data.siteTemplate) changed.push('site_template');
+      if (String(current.site_template ?? 'institute') !== lockedTemplate) changed.push('site_template');
       if (JSON.stringify(current.social_links ?? {}) !== JSON.stringify(social)) changed.push('social_links');
       if (JSON.stringify(current.important_links ?? []) !== JSON.stringify(data.importantLinks)) changed.push('important_links');
       if (JSON.stringify(current.show_sections ?? {}) !== JSON.stringify(data.showSections)) changed.push('show_sections');
@@ -965,7 +968,7 @@ export function createInstituteWebsiteRouter(
       loadProgramApplicationCounts(client, instituteId),
     ]);
     const site = siteRes.rows[0];
-    const orgCode = (String(site?.organization_type_code || idnRes.rows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
+    const orgCode = (String(idnRes.rows[0]?.organization_type_code || site?.organization_type_code || 'ET-001')) as OrgTypeCode;
     const templateFamily = (String(site?.template_family || 'premium_modern')) as TemplateFamily;
     const facts = profileRes.rows[0] ? publicFacts(profileRes.rows[0]) : null;
     const fallbackDraft = defaultBuilderContent(orgCode, String(site?.title || facts?.name || ''));
@@ -1053,17 +1056,19 @@ export function createInstituteWebsiteRouter(
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
-      const [{ rows: metaRows }, profileRes, mediaRes] = await Promise.all([
+      const [{ rows: metaRows }, idnRes, profileRes, mediaRes] = await Promise.all([
         client.query(`SELECT organization_type_code, publish_status FROM institute_websites WHERE institute_id = $1`, [user.id]),
+        client.query(`SELECT organization_type_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1`, [user.id]).catch(() => ({ rows: [] as Row[] })),
         client.query(PROFILE_SQL.profile, [user.id]),
         client.query(WEBSITE_SQL.media, [user.id]),
       ]);
-      const orgCode = (data.organizationTypeCode || String(metaRows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
+      // Category lock: client self-service cannot switch registered organization category.
+      const orgCode = String(idnRes.rows[0]?.organization_type_code || metaRows[0]?.organization_type_code || 'ET-001') as OrgTypeCode;
       const currentPublishStatus = String(metaRows[0]?.publish_status || 'draft');
       const factsName = profileRes.rows[0] ? publicFacts(profileRes.rows[0]).name : '';
       // Identity lock: Institute Name cannot be altered by client self-service edits.
       const lockedInstituteName = String(current.title || factsName || '').trim();
-      const sanitizedData = { ...data, instituteName: lockedInstituteName };
+      const sanitizedData = { ...data, organizationTypeCode: orgCode, instituteName: lockedInstituteName };
       const hasLogo = mediaRes.rows.some((m) => m.kind === 'logo');
       const hasBanner = mediaRes.rows.some((m) => m.kind === 'banner');
       const photoCount = mediaRes.rows.filter((m) => m.kind === 'gallery').length;

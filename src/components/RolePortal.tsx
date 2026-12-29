@@ -4202,7 +4202,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-website' && (
               <div id="institute-website" className="scroll-mt-28 space-y-4">
                 <CategorySectionBanner orgTypeCode={instituteOrgTypeCode} section="website" onNavigateSection={jumpToInstituteSection} />
-                <MyWebsiteSection onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} />
+                <MyWebsiteSection orgTypeCode={instituteOrgTypeCode} onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} />
               </div>
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-website-publish' && <div id="institute-website-publish" className="scroll-mt-28"><WebsitePublishRequestSection onOpenMyWebsite={() => jumpToInstituteSection('institute-website')} /></div>}

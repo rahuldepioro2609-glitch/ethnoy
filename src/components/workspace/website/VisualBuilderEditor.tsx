@@ -305,13 +305,14 @@ export const VisualBuilderEditor: React.FC<{
     }
   };
 
+  const currentOrgMeta = ORGANIZATION_TYPES.find((org) => org.code === orgCode) ?? ORGANIZATION_TYPES[0];
   const sections: Array<[SectionTab, string]> = [
-    ['template', '1. Org Type & Template'],
+    ['template', isSuperAdmin ? '1. Org Type & Template' : '1. Website Template & Theme'],
     ['navigation', '2. Header Tabs & Badges'],
     ['hero', '3. Hero Banner'],
     ['mission', '4. About, Mission & Impact'],
     ['forms', '5. Two Form-Link Tables'],
-    ['donation', '6. Donation & Volunteer'],
+    ...(orgCode === 'ET-002' || isSuperAdmin ? [['donation', '6. Donation & Volunteer'] as [SectionTab, string]] : []),
     ['projects', '7. Projects & Causes'],
     ['staff', '8. Team Members (Photo & Bio)'],
     ['testimonials', '9. Testimonials'],
@@ -344,18 +345,31 @@ export const VisualBuilderEditor: React.FC<{
         {/* Right Section Editor */}
         <div className="space-y-4">
           {section === 'template' && (
-            <Panel title="Organization Type, Theme Palette & Website Template" description="Select NGO (ET-002) for the ELTNOY-themed NGO Website, Hospital (ET-003) for Healthcare, or School/College/Academy for Education.">
+            <Panel
+              title={isSuperAdmin ? 'Organization Type, Theme Palette & Website Template' : 'Theme Palette & Website Layout'}
+              description={isSuperAdmin ? 'Select NGO (ET-002) for the ELTNOY-themed NGO Website, Hospital (ET-003) for Healthcare, or School/College/Academy for Education.' : 'Customize your website theme colors and layout style. Your organization category is locked to your registration.'}
+            >
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs font-bold text-slate-700">Organization Type
-                  <select className={inputCls} value={orgCode} onChange={(e) => setOrgCode(e.target.value as OrgTypeCode)}>
-                    {ORGANIZATION_TYPES.map((org) => (
-                      <option key={org.code} value={org.code}>{org.name} ({org.code}) — {org.idExample}</option>
-                    ))}
-                  </select>
-                </label>
+                {isSuperAdmin ? (
+                  <label className="block text-xs font-bold text-slate-700">Organization Type
+                    <select className={inputCls} value={orgCode} onChange={(e) => setOrgCode(e.target.value as OrgTypeCode)}>
+                      {ORGANIZATION_TYPES.map((org) => (
+                        <option key={org.code} value={org.code}>{org.name} ({org.code}) — {org.idExample}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
+                    <p className="inline-flex items-center gap-1 font-bold text-slate-800">
+                      <Lock className="h-3.5 w-3.5 text-amber-700" /> Registered Category (Locked)
+                    </p>
+                    <p className="mt-1 text-sm font-extrabold text-brand-900">{currentOrgMeta.name} ({currentOrgMeta.code})</p>
+                    <p className="mt-0.5 text-[11px] text-amber-900">Only ELTNOY Super Admin can change your registered organization category.</p>
+                  </div>
+                )}
                 <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-xs">
                   <p className="font-bold text-brand-900">
-                    Active Template: {orgCode === 'ET-002' ? 'NGO / Foundation (ELTNOY Theme)' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : 'Education / Organisation'}
+                    Active Website Type: {orgCode === 'ET-002' ? 'NGO / Foundation' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : orgCode === 'ET-001' ? 'School Website' : orgCode === 'ET-005' ? 'Kids Academy / Coaching' : 'Education / Organisation'}
                   </p>
                   <p className="mt-1 text-slate-600">Completion: <strong>{builder?.completion.percent ?? 0}%</strong>. Customize exact hex colors &amp; photos anytime in the <strong>Theme &amp; Photos</strong> tab.</p>
                 </div>

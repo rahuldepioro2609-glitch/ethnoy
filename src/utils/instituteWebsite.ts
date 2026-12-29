@@ -37,6 +37,14 @@ export function subdomainUrl(username: string, rootDomain = 'eltnoy.com'): strin
 
 export const SITE_TEMPLATES = ['institute', 'school', 'ngo', 'hospital', 'academy'] as const;
 export type SiteTemplate = typeof SITE_TEMPLATES[number];
+export function siteTemplateForOrgCode(code?: string | null): SiteTemplate {
+  const normalized = (code ?? '').trim().toUpperCase();
+  if (normalized === 'ET-001') return 'school';
+  if (normalized === 'ET-002') return 'ngo';
+  if (normalized === 'ET-003') return 'hospital';
+  if (normalized === 'ET-005') return 'academy';
+  return 'institute';
+}
 export const SITE_TEMPLATE_META: Readonly<Record<SiteTemplate, { label: string; badge: string; summary: string }>> = Object.freeze({
   school: {
     label: 'School Website',
