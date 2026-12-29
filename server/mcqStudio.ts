@@ -4142,22 +4142,61 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   const superAdminGuard = [requireAuth, requireRoles('official'), requireSuperAdmin];
 
   router.get('/admin/mcq-studio/overview', ...superAdminGuard, asyncRoute(async (_request, response) => {
-    const [statsRes, teachersRes, rechargesRes, storageRes, payoutsRes, studentPassRes] = await Promise.all([
+    const safeQuery = (sql: string) => database.query(sql).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+    const [
+      statsRes,
+      teachersRes,
+      rechargesRes,
+      storageRes,
+      payoutsRes,
+      studentPassRes,
+      channelsRes,
+      sessionsRes,
+      testSeriesRes,
+      foldersRes,
+      recordingsRes,
+      pdfMartRes,
+      pdfPurchasesRes,
+      lmsBatchesRes,
+      studentsRes,
+      recentAttemptsRes,
+      questionReportsRes,
+    ] = await Promise.all([
       database.query(`
         SELECT
           (SELECT count(*)::int FROM mcq_studio_teachers WHERE status = 'pending_approval') AS pending_teachers_count,
           (SELECT count(*)::int FROM mcq_studio_teachers WHERE status = 'approved') AS approved_teachers_count,
           (SELECT count(*)::int FROM mcq_studio_channels WHERE is_public = true) AS channels_count,
+          (SELECT count(*)::int FROM mcq_studio_channels) AS total_channels_count,
           (SELECT count(*)::int FROM mcq_studio_sessions) AS sessions_count,
+          (SELECT count(*)::int FROM mcq_studio_sessions WHERE status = 'live') AS live_sessions_count,
           (SELECT count(*)::int FROM mcq_studio_recordings WHERE status = 'active') AS recordings_count,
           (SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM mcq_studio_recordings WHERE status = 'active') AS total_storage_bytes,
-          (SELECT count(*)::int FROM mcq_studio_student_pass_orders WHERE status = 'pending_verification') AS pending_student_passes_count
+          (SELECT count(*)::int FROM mcq_studio_student_pass_orders WHERE status = 'pending_verification') AS pending_student_passes_count,
+          (SELECT count(*)::int FROM mcq_studio_students) AS students_count,
+          (SELECT count(*)::int FROM mcq_studio_students WHERE pass_expires_at > NOW()) AS active_pass_students_count,
+          (SELECT count(*)::int FROM mcq_studio_test_series) AS test_series_count,
+          (SELECT count(*)::int FROM mcq_studio_test_series WHERE is_published = true) AS published_test_series_count,
+          (SELECT count(*)::int FROM mcq_studio_question_folders) AS question_folders_count,
+          (SELECT count(*)::int FROM mcq_studio_bank_questions) AS bank_questions_count,
+          (SELECT count(*)::int FROM mcq_studio_pdf_mart WHERE is_active = true) AS pdf_mart_count,
+          (SELECT count(*)::int FROM mcq_studio_pdf_purchases WHERE status = 'verified') AS pdf_purchases_count,
+          (SELECT COALESCE(SUM(amount_paise), 0)::bigint FROM mcq_studio_pdf_purchases WHERE status = 'verified') AS pdf_revenue_paise,
+          (SELECT count(*)::int FROM mcq_studio_lms_batches) AS lms_batches_count,
+          (SELECT count(*)::int FROM mcq_studio_lms_enrollments WHERE status = 'approved') AS lms_enrollments_count,
+          (SELECT count(*)::int FROM mcq_studio_student_test_ledger) AS total_attempts_count,
+          (SELECT count(*)::int FROM mcq_studio_question_reports WHERE status = 'open') AS open_question_reports_count,
+          (SELECT COALESCE(SUM(amount_paise), 0)::bigint FROM mcq_studio_recharge_orders WHERE status = 'approved') AS approved_recharge_paise,
+          (SELECT COALESCE(SUM(amount_paise), 0)::bigint FROM mcq_studio_storage_orders WHERE status = 'approved') AS approved_storage_paise,
+          (SELECT COALESCE(SUM(amount_paise), 0)::bigint FROM mcq_studio_student_pass_orders WHERE status = 'approved') AS approved_pass_paise,
+          (SELECT COALESCE(SUM(amount_paise), 0)::bigint FROM mcq_studio_payout_requests WHERE status = 'paid') AS total_paid_out_paise
       `),
       database.query(`
         SELECT *
           FROM mcq_studio_teachers
          ORDER BY CASE WHEN status = 'pending_approval' THEN 0 WHEN status = 'approved' THEN 1 ELSE 2 END, created_at DESC
-         LIMIT 120
+         LIMIT 150
       `),
       database.query(`
         SELECT r.*,
@@ -4167,7 +4206,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           LEFT JOIN mcq_studio_teachers t ON t.id = r.teacher_id
           LEFT JOIN users u ON u.id = r.teacher_id
          ORDER BY CASE WHEN r.status = 'pending_verification' THEN 0 ELSE 1 END, r.created_at DESC
-         LIMIT 100
+         LIMIT 150
       `),
       database.query(`
         SELECT s.*,
@@ -4177,7 +4216,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           LEFT JOIN mcq_studio_teachers t ON t.id = s.teacher_id
           LEFT JOIN users u ON u.id = s.teacher_id
          ORDER BY CASE WHEN s.status = 'pending_verification' THEN 0 ELSE 1 END, s.created_at DESC
-         LIMIT 100
+         LIMIT 150
       `),
       database.query(`
         SELECT p.*,
@@ -4187,7 +4226,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           LEFT JOIN mcq_studio_teachers t ON t.id = p.teacher_id
           LEFT JOIN users u ON u.id = p.teacher_id
          ORDER BY CASE WHEN p.status IN ('pending', 'approved') THEN 0 ELSE 1 END, p.created_at DESC
-         LIMIT 100
+         LIMIT 150
       `),
       database.query(`
         SELECT o.*,
@@ -4196,7 +4235,126 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
           FROM mcq_studio_student_pass_orders o
           LEFT JOIN mcq_studio_students st ON st.id = o.student_id
          ORDER BY CASE WHEN o.status = 'pending_verification' THEN 0 ELSE 1 END, o.created_at DESC
-         LIMIT 100
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT c.user_id, c.handle, c.channel_name, c.tagline, c.is_public, c.youtube_channel_url, c.created_at,
+               COALESCE(t.full_name, u.display_name, u.login_id, c.user_id) AS teacher_name,
+               COALESCE(t.email, u.contact_email) AS teacher_email,
+               COALESCE(w.credits_seconds, COALESCE(w.credits_minutes, 0) * 60, 0)::bigint AS credits_seconds,
+               COALESCE(w.earnings_paise, 0)::bigint AS earnings_paise,
+               COALESCE(w.paid_out_paise, 0)::bigint AS paid_out_paise,
+               COALESCE(w.free_trials_remaining, 0)::int AS free_trials_remaining,
+               COALESCE(w.total_sessions_completed, 0)::int AS total_sessions_completed,
+               (SELECT count(*)::int FROM mcq_studio_channel_followers f WHERE f.channel_user_id = c.user_id AND f.status = 'following') AS followers_count,
+               (SELECT count(*)::int FROM mcq_studio_sessions s WHERE s.teacher_id = c.user_id) AS sessions_count,
+               (SELECT count(*)::int FROM mcq_studio_recordings r WHERE r.teacher_id = c.user_id AND r.status = 'active') AS recordings_count
+          FROM mcq_studio_channels c
+          LEFT JOIN mcq_studio_wallets w ON w.user_id = c.user_id
+          LEFT JOIN mcq_studio_teachers t ON t.id = c.user_id
+          LEFT JOIN users u ON u.id = c.user_id
+         ORDER BY c.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT s.id, s.teacher_id, s.teacher_name, s.title, s.subject, s.status, s.is_free_trial,
+               s.max_duration_minutes, s.youtube_video_id, s.started_at, s.ended_at, s.created_at,
+               (SELECT count(*)::int FROM mcq_studio_questions q WHERE q.session_id = s.id AND q.is_active = true) AS questions_count,
+               (SELECT count(*)::int FROM mcq_studio_notes n WHERE n.session_id = s.id) AS notes_count
+          FROM mcq_studio_sessions s
+         ORDER BY CASE WHEN s.status = 'live' THEN 0 ELSE 1 END, s.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT ts.id, ts.session_id, ts.teacher_id, ts.teacher_name, ts.title, ts.subject,
+               ts.question_count, ts.price_paise, ts.platform_commission_percent, ts.is_published, ts.created_at,
+               (SELECT count(*)::int FROM mcq_studio_student_test_ledger l WHERE l.test_series_id = ts.id) AS attempts_count
+          FROM mcq_studio_test_series ts
+         ORDER BY ts.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT f.id, f.teacher_id, f.name, f.subject, f.description, f.created_at,
+               COALESCE(t.full_name, u.display_name, u.login_id, f.teacher_id) AS teacher_name,
+               (SELECT count(*)::int FROM mcq_studio_bank_questions bq WHERE bq.folder_id = f.id) AS questions_count
+          FROM mcq_studio_question_folders f
+          LEFT JOIN mcq_studio_teachers t ON t.id = f.teacher_id
+          LEFT JOIN users u ON u.id = f.teacher_id
+         ORDER BY f.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT r.id, r.teacher_id, r.teacher_name, r.session_id, r.title, r.subject,
+               r.size_bytes, r.original_size_bytes, r.duration_seconds, r.compression_preset,
+               r.is_public, r.status, r.created_at
+          FROM mcq_studio_recordings r
+         ORDER BY r.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT p.id, p.teacher_id, p.title, p.subject, p.default_price_paise, p.platform_commission_percent,
+               p.is_active, p.created_at,
+               COALESCE(t.full_name, u.display_name, u.login_id, p.teacher_id) AS teacher_name,
+               (SELECT count(*)::int FROM mcq_studio_pdf_purchases pur WHERE pur.pdf_id = p.id AND pur.status = 'verified') AS sales_count,
+               (SELECT COALESCE(SUM(pur.amount_paise), 0)::bigint FROM mcq_studio_pdf_purchases pur WHERE pur.pdf_id = p.id AND pur.status = 'verified') AS sales_paise
+          FROM mcq_studio_pdf_mart p
+          LEFT JOIN mcq_studio_teachers t ON t.id = p.teacher_id
+          LEFT JOIN users u ON u.id = p.teacher_id
+         ORDER BY p.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT pur.id, pur.pdf_id, pur.teacher_id, pur.student_name, pur.student_email,
+               pur.amount_paise, pur.platform_fee_paise, pur.creator_share_paise,
+               pur.gateway, pur.utr_number, pur.status, pur.created_at,
+               COALESCE(p.title, pur.pdf_id) AS pdf_title,
+               COALESCE(t.full_name, pur.teacher_id) AS teacher_name
+          FROM mcq_studio_pdf_purchases pur
+          LEFT JOIN mcq_studio_pdf_mart p ON p.id = pur.pdf_id
+          LEFT JOIN mcq_studio_teachers t ON t.id = pur.teacher_id
+         ORDER BY pur.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT b.id, b.teacher_id, b.teacher_name, b.title, b.subject, b.exam_category,
+               b.price_paise, b.validity_days, b.max_students, b.status, b.created_at,
+               (SELECT count(*)::int FROM mcq_studio_lms_enrollments e WHERE e.batch_id = b.id AND e.status = 'approved') AS enrolled_count,
+               (SELECT count(*)::int FROM mcq_studio_lms_enrollments e WHERE e.batch_id = b.id AND e.status = 'pending') AS pending_enrollments_count
+          FROM mcq_studio_lms_batches b
+         ORDER BY b.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT st.id, st.full_name, st.email, st.free_tests_remaining, st.pass_expires_at, st.created_at,
+               (SELECT count(*)::int FROM mcq_studio_student_test_ledger l WHERE l.student_id = st.id) AS attempts_count,
+               (SELECT count(*)::int FROM mcq_studio_pdf_purchases pur WHERE pur.student_id = st.id AND pur.status = 'verified') AS pdf_purchases_count
+          FROM mcq_studio_students st
+         ORDER BY st.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT l.id, l.student_id, l.test_series_id, l.teacher_id, l.is_free_trial, l.academy_share_paise, l.created_at,
+               COALESCE(st.full_name, l.student_id) AS student_name,
+               st.email AS student_email,
+               COALESCE(ts.title, l.test_series_id) AS test_title,
+               ts.subject AS test_subject,
+               COALESCE(ts.teacher_name, l.teacher_id) AS teacher_name
+          FROM mcq_studio_student_test_ledger l
+          LEFT JOIN mcq_studio_students st ON st.id = l.student_id
+          LEFT JOIN mcq_studio_test_series ts ON ts.id = l.test_series_id
+         ORDER BY l.created_at DESC
+         LIMIT 150
+      `),
+      safeQuery(`
+        SELECT qr.id, qr.teacher_id, qr.test_id, qr.question_number, qr.reason, qr.details,
+               qr.reporter_name, qr.status, qr.resolved_at, qr.created_at,
+               COALESCE(ts.title, qr.test_id) AS test_title,
+               COALESCE(t.full_name, ts.teacher_name, qr.teacher_id) AS teacher_name
+          FROM mcq_studio_question_reports qr
+          LEFT JOIN mcq_studio_test_series ts ON ts.id = qr.test_id
+          LEFT JOIN mcq_studio_teachers t ON t.id = qr.teacher_id
+         ORDER BY CASE WHEN qr.status = 'open' THEN 0 ELSE 1 END, qr.created_at DESC
+         LIMIT 150
       `),
     ]);
 
@@ -4206,10 +4364,29 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         pendingTeachersCount: Number(st.pending_teachers_count ?? 0),
         approvedTeachersCount: Number(st.approved_teachers_count ?? 0),
         channelsCount: Number(st.channels_count ?? 0),
+        totalChannelsCount: Number(st.total_channels_count ?? 0),
         sessionsCount: Number(st.sessions_count ?? 0),
+        liveSessionsCount: Number(st.live_sessions_count ?? 0),
         recordingsCount: Number(st.recordings_count ?? 0),
         totalStorageBytes: Number(st.total_storage_bytes ?? 0),
         pendingStudentPassesCount: Number(st.pending_student_passes_count ?? 0),
+        studentsCount: Number(st.students_count ?? 0),
+        activePassStudentsCount: Number(st.active_pass_students_count ?? 0),
+        testSeriesCount: Number(st.test_series_count ?? 0),
+        publishedTestSeriesCount: Number(st.published_test_series_count ?? 0),
+        questionFoldersCount: Number(st.question_folders_count ?? 0),
+        bankQuestionsCount: Number(st.bank_questions_count ?? 0),
+        pdfMartCount: Number(st.pdf_mart_count ?? 0),
+        pdfPurchasesCount: Number(st.pdf_purchases_count ?? 0),
+        pdfRevenuePaise: Number(st.pdf_revenue_paise ?? 0),
+        lmsBatchesCount: Number(st.lms_batches_count ?? 0),
+        lmsEnrollmentsCount: Number(st.lms_enrollments_count ?? 0),
+        totalAttemptsCount: Number(st.total_attempts_count ?? 0),
+        openQuestionReportsCount: Number(st.open_question_reports_count ?? 0),
+        approvedRechargePaise: Number(st.approved_recharge_paise ?? 0),
+        approvedStoragePaise: Number(st.approved_storage_paise ?? 0),
+        approvedPassPaise: Number(st.approved_pass_paise ?? 0),
+        totalPaidOutPaise: Number(st.total_paid_out_paise ?? 0),
       },
       teachers: teachersRes.rows.map(mapTeacherRow),
       recharges: rechargesRes.rows.map((r) => ({
@@ -4240,6 +4417,156 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         ...mapStudentPassOrderRow(o),
         studentName: String(o.student_name ?? 'Student'),
         studentEmail: o.student_email ? String(o.student_email) : null,
+      })),
+      channels: channelsRes.rows.map((c) => ({
+        userId: String(c.user_id),
+        handle: String(c.handle ?? ''),
+        channelName: String(c.channel_name ?? ''),
+        tagline: String(c.tagline ?? ''),
+        isPublic: Boolean(c.is_public),
+        youtubeChannelUrl: c.youtube_channel_url ? String(c.youtube_channel_url) : null,
+        teacherName: String(c.teacher_name ?? c.user_id),
+        teacherEmail: c.teacher_email ? String(c.teacher_email) : null,
+        creditsSeconds: Number(c.credits_seconds ?? 0),
+        earningsPaise: Number(c.earnings_paise ?? 0),
+        paidOutPaise: Number(c.paid_out_paise ?? 0),
+        freeTrialsRemaining: Number(c.free_trials_remaining ?? 0),
+        totalSessionsCompleted: Number(c.total_sessions_completed ?? 0),
+        followersCount: Number(c.followers_count ?? 0),
+        sessionsCount: Number(c.sessions_count ?? 0),
+        recordingsCount: Number(c.recordings_count ?? 0),
+        createdAt: iso(c.created_at) ?? '',
+      })),
+      sessions: sessionsRes.rows.map((s) => ({
+        id: String(s.id),
+        teacherId: String(s.teacher_id),
+        teacherName: String(s.teacher_name ?? s.teacher_id),
+        title: String(s.title ?? ''),
+        subject: String(s.subject ?? ''),
+        status: String(s.status ?? 'draft'),
+        isFreeTrial: Boolean(s.is_free_trial),
+        maxDurationMinutes: Number(s.max_duration_minutes ?? 0),
+        youtubeVideoId: s.youtube_video_id ? String(s.youtube_video_id) : null,
+        questionsCount: Number(s.questions_count ?? 0),
+        notesCount: Number(s.notes_count ?? 0),
+        startedAt: iso(s.started_at),
+        endedAt: iso(s.ended_at),
+        createdAt: iso(s.created_at) ?? '',
+      })),
+      testSeries: testSeriesRes.rows.map((ts) => ({
+        id: String(ts.id),
+        sessionId: ts.session_id ? String(ts.session_id) : null,
+        teacherId: String(ts.teacher_id),
+        teacherName: String(ts.teacher_name ?? ts.teacher_id),
+        title: String(ts.title ?? ''),
+        subject: String(ts.subject ?? ''),
+        questionCount: Number(ts.question_count ?? 0),
+        pricePaise: Number(ts.price_paise ?? 0),
+        commissionPercent: Number(ts.platform_commission_percent ?? 10),
+        isPublished: Boolean(ts.is_published),
+        attemptsCount: Number(ts.attempts_count ?? 0),
+        createdAt: iso(ts.created_at) ?? '',
+      })),
+      questionFolders: foldersRes.rows.map((f) => ({
+        id: String(f.id),
+        teacherId: String(f.teacher_id),
+        teacherName: String(f.teacher_name ?? f.teacher_id),
+        name: String(f.name ?? ''),
+        subject: String(f.subject ?? ''),
+        description: String(f.description ?? ''),
+        questionsCount: Number(f.questions_count ?? 0),
+        createdAt: iso(f.created_at) ?? '',
+      })),
+      recordings: recordingsRes.rows.map((r) => ({
+        id: String(r.id),
+        teacherId: String(r.teacher_id),
+        teacherName: String(r.teacher_name ?? r.teacher_id),
+        sessionId: r.session_id ? String(r.session_id) : null,
+        title: String(r.title ?? ''),
+        subject: String(r.subject ?? ''),
+        sizeBytes: Number(r.size_bytes ?? 0),
+        originalSizeBytes: Number(r.original_size_bytes ?? 0),
+        durationSeconds: Number(r.duration_seconds ?? 0),
+        compressionPreset: String(r.compression_preset ?? ''),
+        isPublic: Boolean(r.is_public),
+        status: String(r.status ?? 'active'),
+        createdAt: iso(r.created_at) ?? '',
+      })),
+      pdfMart: pdfMartRes.rows.map((p) => ({
+        id: String(p.id),
+        teacherId: String(p.teacher_id),
+        teacherName: String(p.teacher_name ?? p.teacher_id),
+        title: String(p.title ?? ''),
+        subject: String(p.subject ?? ''),
+        defaultPricePaise: Number(p.default_price_paise ?? 0),
+        commissionPercent: Number(p.platform_commission_percent ?? 10),
+        isActive: Boolean(p.is_active),
+        salesCount: Number(p.sales_count ?? 0),
+        salesPaise: Number(p.sales_paise ?? 0),
+        createdAt: iso(p.created_at) ?? '',
+      })),
+      pdfPurchases: pdfPurchasesRes.rows.map((pur) => ({
+        id: String(pur.id),
+        pdfId: String(pur.pdf_id),
+        pdfTitle: String(pur.pdf_title ?? pur.pdf_id),
+        teacherName: String(pur.teacher_name ?? pur.teacher_id),
+        studentName: String(pur.student_name ?? 'Student'),
+        studentEmail: String(pur.student_email ?? ''),
+        amountPaise: Number(pur.amount_paise ?? 0),
+        platformFeePaise: Number(pur.platform_fee_paise ?? 0),
+        creatorSharePaise: Number(pur.creator_share_paise ?? 0),
+        gateway: String(pur.gateway ?? ''),
+        utrNumber: pur.utr_number ? String(pur.utr_number) : null,
+        status: String(pur.status ?? ''),
+        createdAt: iso(pur.created_at) ?? '',
+      })),
+      lmsBatches: lmsBatchesRes.rows.map((b) => ({
+        id: String(b.id),
+        teacherId: String(b.teacher_id),
+        teacherName: String(b.teacher_name ?? b.teacher_id),
+        title: String(b.title ?? ''),
+        subject: String(b.subject ?? ''),
+        examCategory: String(b.exam_category ?? ''),
+        pricePaise: Number(b.price_paise ?? 0),
+        validityDays: Number(b.validity_days ?? 0),
+        maxStudents: Number(b.max_students ?? 0),
+        status: String(b.status ?? 'active'),
+        enrolledCount: Number(b.enrolled_count ?? 0),
+        pendingEnrollmentsCount: Number(b.pending_enrollments_count ?? 0),
+        createdAt: iso(b.created_at) ?? '',
+      })),
+      students: studentsRes.rows.map((stRow) => ({
+        id: String(stRow.id),
+        fullName: String(stRow.full_name ?? ''),
+        email: String(stRow.email ?? ''),
+        freeTestsRemaining: Number(stRow.free_tests_remaining ?? 0),
+        passExpiresAt: iso(stRow.pass_expires_at),
+        attemptsCount: Number(stRow.attempts_count ?? 0),
+        pdfPurchasesCount: Number(stRow.pdf_purchases_count ?? 0),
+        createdAt: iso(stRow.created_at) ?? '',
+      })),
+      recentAttempts: recentAttemptsRes.rows.map((l) => ({
+        id: String(l.id),
+        studentName: String(l.student_name ?? l.student_id),
+        studentEmail: l.student_email ? String(l.student_email) : null,
+        testTitle: String(l.test_title ?? l.test_series_id),
+        testSubject: l.test_subject ? String(l.test_subject) : '',
+        teacherName: String(l.teacher_name ?? l.teacher_id),
+        isFreeTrial: Boolean(l.is_free_trial),
+        academySharePaise: Number(l.academy_share_paise ?? 0),
+        createdAt: iso(l.created_at) ?? '',
+      })),
+      questionReports: questionReportsRes.rows.map((qr) => ({
+        id: String(qr.id),
+        testTitle: String(qr.test_title ?? qr.test_id),
+        teacherName: String(qr.teacher_name ?? qr.teacher_id),
+        questionNumber: Number(qr.question_number ?? 0),
+        reason: String(qr.reason ?? ''),
+        details: String(qr.details ?? ''),
+        reporterName: String(qr.reporter_name ?? 'Student'),
+        status: String(qr.status ?? 'open'),
+        resolvedAt: iso(qr.resolved_at),
+        createdAt: iso(qr.created_at) ?? '',
       })),
     });
   }));

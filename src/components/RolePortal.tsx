@@ -125,6 +125,7 @@ const RegistrationReviewPanel = lazy(() => import('./admin/RegistrationReviewPan
 const SuperAdminInstituteHubPanel = lazy(() => import('./admin/SuperAdminInstituteHubPanel').then((m) => ({ default: m.SuperAdminInstituteHubPanel })));
 const SuperAdminEltnoyWalletPanel = lazy(() => import('./admin/SuperAdminEltnoyWalletPanel').then((m) => ({ default: m.SuperAdminEltnoyWalletPanel })));
 const SuperAdminMcqCastPanel = lazy(() => import('./admin/SuperAdminMcqCastPanel').then((m) => ({ default: m.SuperAdminMcqCastPanel })));
+const BalaTalentAuthoringConsole = lazy(() => import('../modules/balatalent/BalaTalentAuthoringConsole').then((m) => ({ default: m.BalaTalentAuthoringConsole })));
 const SuperAdminRevenueAdsPanel = lazy(() => import('./admin/SuperAdminRevenueAdsPanel').then((m) => ({ default: m.SuperAdminRevenueAdsPanel })));
 const SuperAdminLaunchApprovalPanel = lazy(() => import('./admin/SuperAdminLaunchApprovalPanel').then((m) => ({ default: m.SuperAdminLaunchApprovalPanel })));
 const MarketingEnquiryRegisterPanel = lazy(() => import('./admin/MarketingEnquiryRegisterPanel').then((m) => ({ default: m.MarketingEnquiryRegisterPanel })));
@@ -1040,7 +1041,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'demo-trials' | 'eltnoy-wallet' | 'mcqcast-ops' | 'revenue-ads' | 'launch-approvals' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'demo-trials' | 'eltnoy-wallet' | 'mcqcast-ops' | 'balatalent-admin' | 'revenue-ads' | 'launch-approvals' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -2112,7 +2113,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       { id: 'marketing-enquiries', label: 'Enquiry Register', icon: ClipboardList },
       { id: 'demo-trials', label: 'Demo Trials & CRM', icon: Video },
       { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
-      { id: 'mcqcast-ops', label: 'MCQCast Payments & Ops', icon: Video },
+      { id: 'mcqcast-ops', label: 'MCQCast Data & Ops', icon: Video },
+      { id: 'balatalent-admin', label: 'BalaTalent.ai Admin', icon: Bot },
       { id: 'revenue-ads', label: 'Revenue & 1:1 Ads', icon: Megaphone },
     { id: 'launch-approvals', label: 'Launch Approvals', icon: GraduationCap },
       { id: 'institutes', label: 'Organisation approvals', icon: Building2 },
@@ -3307,6 +3309,18 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && user.isSuperAdmin && tab === 'demo-trials' && <SuperAdminDemoCrmPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'eltnoy-wallet' && <SuperAdminEltnoyWalletPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'mcqcast-ops' && <SuperAdminMcqCastPanel />}
+        {user.role === 'official' && user.isSuperAdmin && tab === 'balatalent-admin' && (
+          <BalaTalentAuthoringConsole
+            mode="admin"
+            embedded
+            initialTab="jobs"
+            loggedInUser={user}
+            authLoading={false}
+            onHome={onHome}
+            onLogin={onHome}
+            onOpenDashboard={() => setTab('overview')}
+          />
+        )}
         {user.role === 'official' && user.isSuperAdmin && tab === 'revenue-ads' && <SuperAdminRevenueAdsPanel />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'launch-approvals' && <SuperAdminLaunchApprovalPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'profile-requests' && <ProfileRequestQueue />}
@@ -3869,7 +3883,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                       {[
                         { label: 'Organisations 360° Hub', tab: 'institute-hub', icon: Building2 },
                         { label: 'ELTNOY Wallet', tab: 'eltnoy-wallet', icon: Wallet },
-                        { label: 'MCQCast Payments & Ops', tab: 'mcqcast-ops', icon: Video },
+                        { label: 'MCQCast Data & Ops', tab: 'mcqcast-ops', icon: Video },
+                        { label: 'BalaTalent.ai Admin', tab: 'balatalent-admin', icon: Bot },
                         { label: 'Revenue & 1:1 Ads', tab: 'revenue-ads', icon: Megaphone },
                 { label: 'Launch Approvals', tab: 'launch-approvals', icon: GraduationCap },
                         { label: 'Review Organisation Approvals', tab: 'institutes', icon: ShieldCheck },
