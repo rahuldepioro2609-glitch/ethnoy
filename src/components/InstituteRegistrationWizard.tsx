@@ -643,6 +643,30 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
         }),
       });
 
+      const uploadWithTimeout = async (url: string, file: File, timeoutMs = 45_000): Promise<{ ok: boolean; error?: string }> => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: file,
+            signal: controller.signal,
+          });
+          if (res.ok) return { ok: true };
+          const body = await res.json().catch(() => null) as { error?: string } | null;
+          return { ok: false, error: body?.error || `HTTP ${res.status}` };
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return { ok: false, error: `timed out after ${Math.round(timeoutMs / 1000)}s` };
+          }
+          return { ok: false, error: err instanceof Error ? err.message : 'network error' };
+        } finally {
+          window.clearTimeout(timer);
+        }
+      };
+
       const docEntries = Object.entries(files);
       let uploadedDocsCount = 0;
       const failedUploads: string[] = [];
@@ -650,41 +674,23 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
         const [slotId, file] = docEntries[idx];
         const category = DOCUMENT_CATEGORY_MAP[slotId] ?? 'Other Supporting Document';
         setUploadProgress(`Uploading document ${idx + 1} of ${docEntries.length}: ${file.name}…`);
-        try {
-          const upRes = await fetch(
-            `/api/institution-document-submission/documents?category=${encodeURIComponent(category)}&filename=${encodeURIComponent(file.name)}`,
-            {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/octet-stream' },
-              body: file,
-            },
-          );
-          if (upRes.ok) uploadedDocsCount += 1;
-          else failedUploads.push(file.name);
-        } catch {
-          failedUploads.push(file.name);
-        }
+        const upResult = await uploadWithTimeout(
+          `/api/institution-document-submission/documents?category=${encodeURIComponent(category)}&filename=${encodeURIComponent(file.name)}`,
+          file,
+        );
+        if (upResult.ok) uploadedDocsCount += 1;
+        else failedUploads.push(`${file.name} (${upResult.error ?? 'upload failed'})`);
       }
 
       let receiptUploaded = false;
       if (receiptFile && subscriptionPayment) {
         setUploadProgress(`Uploading payment receipt: ${receiptFile.name}…`);
-        try {
-          const recRes = await fetch(
-            `/api/institution-document-submission/payment-receipt?filename=${encodeURIComponent(receiptFile.name)}`,
-            {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/octet-stream' },
-              body: receiptFile,
-            },
-          );
-          if (recRes.ok) receiptUploaded = true;
-          else failedUploads.push(`Payment Receipt (${receiptFile.name})`);
-        } catch {
-          failedUploads.push(`Payment Receipt (${receiptFile.name})`);
-        }
+        const recResult = await uploadWithTimeout(
+          `/api/institution-document-submission/payment-receipt?filename=${encodeURIComponent(receiptFile.name)}`,
+          receiptFile,
+        );
+        if (recResult.ok) receiptUploaded = true;
+        else failedUploads.push(`Payment Receipt (${receiptFile.name}: ${recResult.error ?? 'upload failed'})`);
       }
 
       window.localStorage.removeItem(DRAFT_KEY);
@@ -1518,14 +1524,14 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                                 </label>
                               </div>
                               <div className="rounded-xl border border-dashed border-purple-300 bg-purple-50/40 p-3">
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-bold text-slate-800">Upload Payment Receipt / Screenshot (JPG, PNG, PDF · max 5 MB)</p>
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-bold leading-snug text-slate-800">Upload Payment Receipt / Screenshot (JPG, PNG, PDF · max 5 MB)</p>
                                     <p className="mt-0.5 truncate text-[11px] text-slate-500">
                                       {receiptFile ? `${receiptFile.name} (${displayFileSize(receiptFile.size)})` : 'Attach UPI payment screenshot so Super Admin can verify faster.'}
                                     </p>
                                   </div>
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex shrink-0 items-center gap-2">
                                     <label className="shrink-0 cursor-pointer rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-[11px] font-bold text-brand-800 hover:bg-brand-50">
                                       {receiptFile ? 'Replace' : 'Choose Receipt'}
                                       <input
