@@ -233,7 +233,7 @@ export async function getOrCreateCandidateOnboarding(userId: string): Promise<Ca
   const inserted = await pool.query<OnboardingRow>(
     `INSERT INTO balatalent_candidate_onboarding (id, user_id, institution_id)
      VALUES ($1, $2, $3)
-     ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+     ON CONFLICT (user_id) DO UPDATE SET updated_at = balatalent_candidate_onboarding.updated_at
      RETURNING ${SELECT_COLUMNS}`,
     [id, userId, profile.institutionId],
   );

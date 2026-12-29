@@ -1274,6 +1274,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('GET', '/api/auth/google/balatalent/start', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/auth/balatalent/email/start', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/auth/balatalent/email/verify', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/auth/balatalent/email/password', 'auth', only('exam', allow('candidate'))),
+  entry('POST', '/api/auth/balatalent/email/login', 'auth', only('exam', allow('anonymous'))),
   entry('GET', '/api/auth/google/callback', 'auth', only('exam', allow('anonymous'))),
   exam('GET', '/api/auth/google/link'),
   // AUTH-1 follow-up: a signed-in Student reads or starts verification of their own email address.
