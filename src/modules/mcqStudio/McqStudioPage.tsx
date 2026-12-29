@@ -3317,8 +3317,16 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             )}
           </div>
 
-          {/* Right: Trial/Hours Pill + Recharge + Notifications + Profile Dropdown */}
+          {/* Right: BalaTalent.ai Launch + Trial/Hours Pill + Recharge + Notifications + Profile Dropdown */}
           <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/balatalent/app"
+              title="Open BalaTalent.ai Learner Workspace"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#C4B5FD] bg-[#F5F3FF] px-3 text-xs font-extrabold text-[#5B21B6] transition hover:bg-[#EDE9FE] whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#6D28D9]" />
+              <span>BalaTalent.ai</span>
+            </a>
             {isSignedIn ? (
               <>
                 {/* Trial Classes / Streaming Hours Green Pill (Real Wallet Data) */}
@@ -5758,6 +5766,11 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 passOrders={studentPassOrders}
                 onRefreshPassOrders={loadStudentPassOrders}
                 onNotify={notify}
+                onOpenWhiteLabelPortal={(slug) => {
+                  const target = slug ? `/portal/${encodeURIComponent(slug)}` : '/portal';
+                  if (onNavigate) onNavigate(target);
+                  else window.location.assign(target);
+                }}
               />
             )}
 

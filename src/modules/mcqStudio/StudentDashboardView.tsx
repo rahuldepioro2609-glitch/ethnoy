@@ -42,6 +42,7 @@ export interface StudentDashboardViewProps {
   passOrders: McqStudentPassOrder[];
   onRefreshPassOrders: () => Promise<void>;
   onNotify: (kind: 'ok' | 'err', msg: string) => void;
+  onOpenWhiteLabelPortal?: (academySlug?: string) => void;
 }
 
 function formatDuration(seconds: number): string {
@@ -74,6 +75,7 @@ export const StudentDashboardView: React.FC<StudentDashboardViewProps> = ({
   passOrders,
   onRefreshPassOrders,
   onNotify,
+  onOpenWhiteLabelPortal,
 }) => {
   const [selectedHandle, setSelectedHandle] = useState<string>(
     initialChannelHandle || studentAccount?.selectedChannelHandle || channels[0]?.handle || '',
@@ -677,6 +679,15 @@ export const StudentDashboardView: React.FC<StudentDashboardViewProps> = ({
                   </option>
                 ))}
               </select>
+            )}
+            {onOpenWhiteLabelPortal && (
+              <button
+                type="button"
+                onClick={() => onOpenWhiteLabelPortal(selectedAcademy?.handle)}
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-white px-3.5 py-2 text-[12px] font-bold text-[#14234A] shadow-sm hover:bg-slate-100 cursor-pointer"
+              >
+                <GraduationCap className="h-3.5 w-3.5" /> Open Academy Portal
+              </button>
             )}
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 px-3 py-1.5 text-[12px] font-bold text-emerald-100">
               <Sparkles className="h-3.5 w-3.5" />

@@ -215,7 +215,9 @@ export const AcademySiteTemplate: React.FC<{
 
   const upiId = data.paymentGateway?.upiId || '8816876007@jio';
   const upiPayee = data.paymentGateway?.upiPayeeName || academyName;
-  const studentLoginHref = `${candidatePortal}${candidatePortal.includes('?') ? '&' : '?'}site=${encodeURIComponent(data.site.username)}`;
+  const studentLoginHref = data.site.username
+    ? `/portal/${encodeURIComponent(data.site.username)}?template=academy`
+    : '/portal?template=academy';
 
   // Dynamic academy-adjustable admission fee (editable live in Staff Web Panel)
   const [admissionFeeRupees, setAdmissionFeeRupees] = useState<number>(2500);
@@ -895,7 +897,7 @@ export const AcademySiteTemplate: React.FC<{
                 { label: 'All Login Portals', sub: 'Parent · Staff · Student Selector', kind: 'login', login: 'hub' },
                 { label: 'Parent Login', sub: 'Attendance, Ranks, Fees & PTM', kind: 'login', login: 'parent' },
                 { label: 'Staff Login', sub: 'Academy Web Desk & Live Controls', kind: 'login', login: 'staff' },
-                { label: 'Student Login (ELTNOY)', sub: 'Redirects to ELTNOY Student Portal', kind: 'href', href: studentLoginHref },
+                { label: 'Student Login Portal', sub: 'Open Academy Student Dashboard', kind: 'href', href: studentLoginHref },
               ],
             },
           ];

@@ -273,7 +273,7 @@ def main() -> int:
     # 6. Accessibility (WCAG-oriented static checks) across all TSX views
     # ------------------------------------------------------------------
     tsx_files = sorted((ROOT / "src/modules/balatalent").glob("*.tsx"))
-    check("a11y", "discovered 19 BalaTalent TSX components", len(tsx_files) == 19, f"found {len(tsx_files)}")
+    check("a11y", "discovered 25 BalaTalent TSX components", len(tsx_files) == 25, f"found {len(tsx_files)}")
 
     for path in tsx_files:
         txt = path.read_text(encoding="utf-8")
@@ -294,9 +294,9 @@ def main() -> int:
     # Tab/Tabpanel ARIA ID pairing on Workspace and Authoring Console
     for fname in ["BalaTalentWorkspace.tsx", "BalaTalentAuthoringConsole.tsx"]:
         txt = read(f"src/modules/balatalent/{fname}")
-        tab_ids = re.findall(r'id="(bt-(?:author-)?tab-[a-z]+)"', txt)
-        panel_ids = re.findall(r'id="(bt-(?:author-)?panel-[a-z]+)"', txt)
-        aria_controls = re.findall(r'aria-controls="(bt-(?:author-)?panel-[a-z]+)"', txt)
+        tab_ids = re.findall(r'(?:\bid=|\btabId:\s*)"(bt-(?:author-)?tab-[a-z]+)"', txt)
+        panel_ids = re.findall(r'\bid="(bt-(?:author-)?panel-[a-z]+)"', txt)
+        aria_controls = re.findall(r'(?:\baria-controls=|\bpanelId:\s*)"(bt-(?:author-)?panel-[a-z]+)"', txt)
         aria_labelledby = re.findall(r'aria-labelledby="(bt-(?:author-)?tab-[a-z]+)"', txt)
         check(
             "a11y",
@@ -410,6 +410,381 @@ def main() -> int:
         "server/balatalent/placementDrives.test.ts",
     ]:
         check("hygiene", f"unit test file present: {test_rel}", (ROOT / test_rel).is_file())
+
+    # ------------------------------------------------------------------
+    # 8. Phase 5: DB-Backed Learner Tasks & AI Mentor Quick-Prompt Prefill
+    # ------------------------------------------------------------------
+    check("database", "migration wired in migrate.ts: balatalentLearnerTasksMigration.sql", "balatalentLearnerTasksMigration.sql" in migrate_ts)
+    task_grant = re.search(r"\('balatalent_learner_tasks',\s*'([^']*)'", grants_sql)
+    task_privs = task_grant.group(1) if task_grant else ""
+    check(
+        "database",
+        "least-privilege grant (zero DELETE): balatalent_learner_tasks",
+        bool(task_grant) and "SELECT" in task_privs and "DELETE" not in task_privs.upper(),
+        f"privs={task_privs!r}" if task_grant else "grant row missing",
+    )
+    for contract in [
+        "balatalent.learner_task_created",
+        "balatalent.learner_task_updated",
+        "balatalent.learner_task_archived",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+    for method, surface_path, router_path in [
+        ("GET", "/api/balatalent/me/tasks", "/balatalent/me/tasks"),
+        ("POST", "/api/balatalent/me/tasks", "/balatalent/me/tasks"),
+        ("PATCH", "/api/balatalent/me/tasks/:taskId", "/balatalent/me/tasks/:taskId"),
+        ("POST", "/api/balatalent/me/tasks/:taskId/archive", "/balatalent/me/tasks/:taskId/archive"),
+    ]:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+    check("hygiene", "unit test file present: server/balatalent/learnerTasks.test.ts", (ROOT / "server/balatalent/learnerTasks.test.ts").is_file())
+    check("contracts", "CareerMentorPanel supports initialPrompt prefill", "initialPrompt" in read("src/modules/balatalent/CareerMentorPanel.tsx"))
+
+    # ------------------------------------------------------------------
+    # 9. Career Intelligence Phase 03: Schema, Grants & Gemini Egress Fix
+    # ------------------------------------------------------------------
+    ci_migrations = [
+        "balatalentCareerIntelligenceMigration.sql",
+        "balatalentOpportunitiesMigration.sql",
+        "balatalentRecruiterMigration.sql",
+    ]
+    for mig in ci_migrations:
+        mig_txt = read(f"server/{mig}")
+        check("database", f"migration file exists: server/{mig}", bool(mig_txt))
+        idx = migrate_ts.find(mig)
+        check(
+            "database",
+            f"migrate.ts loads {mig} before databaseGrantsMigration.sql",
+            idx != -1 and grants_idx != -1 and idx < grants_idx,
+            f"mig_idx={idx}, grants_idx={grants_idx}",
+        )
+        has_seq = bool(re.search(r"\b(SERIAL|BIGSERIAL|CREATE\s+SEQUENCE)\b", mig_txt, re.I))
+        check("database", f"{mig} defines zero sequences", not has_seq)
+
+    ci_tables = [
+        "balatalent_candidate_onboarding",
+        "balatalent_resume_files",
+        "balatalent_candidate_skills",
+        "balatalent_career_role_recommendations",
+        "balatalent_external_opportunities",
+        "balatalent_opportunity_bookmarks",
+        "balatalent_provider_sync_runs",
+        "balatalent_recruiter_profiles",
+    ]
+    for tbl in ci_tables:
+        grant_match = re.search(rf"\('{re.escape(tbl)}',\s*'([^']*)'", grants_sql)
+        grant_privs = grant_match.group(1) if grant_match else ""
+        check(
+            "database",
+            f"least-privilege grant (zero DELETE): {tbl}",
+            bool(grant_match) and "SELECT" in grant_privs and "DELETE" not in grant_privs.upper(),
+            f"privs={grant_privs!r}" if grant_match else "grant row missing",
+        )
+
+    opps_sql = read("server/balatalentOpportunitiesMigration.sql")
+    check("youth_safety", "external opportunities enforce ADR-002 adult_only = true CHECK", "adult_only = true" in opps_sql)
+    check("youth_safety", "opportunity bookmarks enforce ADR-002 age_band_snapshot = 'adult_18_plus'", "age_band_snapshot = 'adult_18_plus'" in opps_sql)
+    check("adr004", "aiClient.ts routes through RESEND_EGRESS_ADDRESS", "RESEND_EGRESS_ADDRESS" in ai_client)
+
+    # Phase 04: Onboarding, Skills & AI Career Role Recommendations
+    for contract in [
+        "balatalent.onboarding_updated",
+        "balatalent.skill_profile_updated",
+        "balatalent.career_roles_generated",
+        "balatalent.career_role_decided",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+
+    phase_04_routes = [
+        ("GET", "/api/balatalent/me/onboarding", "/balatalent/me/onboarding"),
+        ("PUT", "/api/balatalent/me/onboarding", "/balatalent/me/onboarding"),
+        ("GET", "/api/balatalent/me/skills", "/balatalent/me/skills"),
+        ("PUT", "/api/balatalent/me/skills", "/balatalent/me/skills"),
+        ("POST", "/api/balatalent/me/skills/:skillRowId/archive", "/balatalent/me/skills/:skillRowId/archive"),
+        ("GET", "/api/balatalent/me/career-roles", "/balatalent/me/career-roles"),
+        ("POST", "/api/balatalent/me/career-roles/generate", "/balatalent/me/career-roles/generate"),
+        ("PATCH", "/api/balatalent/me/career-roles/:recommendationId", "/balatalent/me/career-roles/:recommendationId"),
+    ]
+    for method, surface_path, router_path in phase_04_routes:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+
+    skill_svc = read("server/balatalent/skillProfileService.ts")
+    check(
+        "adr004",
+        "skillProfileService prevents self-asserting assessment_verified",
+        "candidateWritableSourceSchema" in skill_svc and "'explicit', 'candidate_confirmed'" in skill_svc,
+    )
+
+    # Phase 05: Private Resume Vault, AI Resume Intelligence & LinkedIn Profile Import
+    for contract in [
+        "balatalent.resume_file_uploaded",
+        "balatalent.resume_file_archived",
+        "balatalent.resume_file_parsed",
+        "balatalent.linkedin_profile_imported",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+
+    phase_05_routes = [
+        ("GET", "/api/balatalent/me/resume-files", "/balatalent/me/resume-files"),
+        ("POST", "/api/balatalent/me/resume-files", "/balatalent/me/resume-files"),
+        ("GET", "/api/balatalent/me/resume-files/:fileId/content", "/balatalent/me/resume-files/:fileId/content"),
+        ("POST", "/api/balatalent/me/resume-files/:fileId/activate", "/balatalent/me/resume-files/:fileId/activate"),
+        ("POST", "/api/balatalent/me/resume-files/:fileId/archive", "/balatalent/me/resume-files/:fileId/archive"),
+        ("POST", "/api/balatalent/me/resume-files/:fileId/extract", "/balatalent/me/resume-files/:fileId/extract"),
+        ("GET", "/api/balatalent/me/linkedin-import/status", "/balatalent/me/linkedin-import/status"),
+        ("POST", "/api/balatalent/me/linkedin-import", "/balatalent/me/linkedin-import"),
+    ]
+    for method, surface_path, router_path in phase_05_routes:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+
+    vault_svc = read("server/balatalent/resumeVaultService.ts")
+    parser_svc = read("server/balatalent/resumeParserService.ts")
+    linkedin_svc = read("server/balatalent/linkedinImportService.ts")
+    check("adr004", "resumeVaultService enforces 5 MB limit and PDF/DOCX magic bytes", "RESUME_MAX_BYTES" in vault_svc and "word/document.xml" in vault_svc and "%PDF-" in vault_svc)
+    check("adr004", "resumeParserService enforces ai_processing consent and untrusted delimiters", "ai_processing_consent_required" in parser_svc and "UNTRUSTED_RESUME_TEXT" in parser_svc)
+    check("adr004", "linkedinImportService marks imported skills as ai_inferred and avoids expiring media URLs", "'ai_inferred'" in linkedin_svc and "LINKEDIN_RAPIDAPI_KEY" in linkedin_svc)
+    check("hygiene", "egress proxy allowlists RapidAPI hosts", "p\\.rapidapi\\.com" in read("deploy/nginx/resend-egress.conf"))
+
+    # Phase 06: Frontend 6-Step Career Onboarding Wizard, Resume Vault, Skill Review & LinkedIn Import UI
+    for fn in [
+        "fetchCandidateOnboarding",
+        "saveCandidateOnboarding",
+        "fetchCandidateSkills",
+        "saveCandidateSkills",
+        "archiveCandidateSkill",
+        "generateCareerRoleRecommendations",
+        "decideCareerRoleRecommendation",
+        "uploadResumeFile",
+        "extractResumeFileWithAi",
+        "importLinkedInProfile",
+    ]:
+        check("contracts", f"api.ts exports {fn}", f"function {fn}(" in api_ts)
+
+    onb_modal = read("src/modules/balatalent/CareerOnboardingModal.tsx")
+    check(
+        "contracts",
+        "CareerOnboardingModal implements 6-step wizard with LinkedIn import, private resume vault, consent gate, skills & AI roles",
+        all(
+            marker in onb_modal
+            for marker in [
+                "Step 1 of 6",
+                "Step 2 of 6",
+                "Step 3 of 6",
+                "Step 4 of 6",
+                "Step 5 of 6",
+                "Step 6 of 6",
+                "importLinkedInProfile",
+                "uploadResumeFile",
+                "ai_processing",
+                "extractResumeFileWithAi",
+                "generateCareerRoleRecommendations",
+                "decideCareerRoleRecommendation",
+            ]
+        ),
+    )
+    check(
+        "hygiene",
+        "CareerOnboardingModal maintains pure Black & White monochrome theme (zero brand-* color classes)",
+        not re.search(r"\b(bg|text|border|ring)-brand-", onb_modal),
+    )
+
+    workspace_tsx = read("src/modules/balatalent/BalaTalentWorkspace.tsx")
+    check(
+        "contracts",
+        "BalaTalentWorkspace loads onboarding status and renders Resume Career Onboarding banner",
+        "fetchCandidateOnboarding" in workspace_tsx and "Resume Career Onboarding" in workspace_tsx,
+    )
+
+    # Phase 07: External Opportunity Sync Engine & 7-Factor Hybrid Matching
+    for contract in [
+        "balatalent.opportunity_sync_run",
+        "balatalent.opportunity_bookmark_saved",
+        "balatalent.opportunity_bookmark_archived",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+
+    phase_07_routes = [
+        ("GET", "/api/balatalent/opportunities/feed", "/balatalent/opportunities/feed"),
+        ("GET", "/api/balatalent/opportunities/providers", "/balatalent/opportunities/providers"),
+        ("GET", "/api/balatalent/me/bookmarks", "/balatalent/me/bookmarks"),
+        ("POST", "/api/balatalent/me/bookmarks", "/balatalent/me/bookmarks"),
+        ("POST", "/api/balatalent/me/bookmarks/:bookmarkId/archive", "/balatalent/me/bookmarks/:bookmarkId/archive"),
+        ("GET", "/api/admin/balatalent/opportunities/sync-runs", "/admin/balatalent/opportunities/sync-runs"),
+        ("POST", "/api/admin/balatalent/opportunities/sync", "/admin/balatalent/opportunities/sync"),
+    ]
+    for method, surface_path, router_path in phase_07_routes:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+
+    opp_sync_svc = read("server/balatalent/opportunitySyncService.ts")
+    matching_svc = read("server/balatalent/matchingService.ts")
+    check(
+        "adr004",
+        "opportunitySyncService implements all 5 external providers and SHA-256 dedupe_hash",
+        all(p in opp_sync_svc for p in ["'adzuna'", "'jooble'", "'greenhouse'", "'lever'", "'remotive'", "computeDedupeHash", "isValidCanonicalHttpsUrl"]),
+    )
+    check(
+        "youth_safety",
+        "matchingService implements 7-factor hybrid scoring and ADR-002 adult_18_plus gate",
+        all(
+            marker in matching_svc
+            for marker in [
+                "computeHybridMatchScore",
+                "skillOverlapScore",
+                "roleAlignmentScore",
+                "opportunityTypeScore",
+                "workModeLocationScore",
+                "experienceFitScore",
+                "compensationScore",
+                "freshnessQualityScore",
+                "RECRUITMENT_AGE_GATE_BLOCKED",
+            ]
+        ),
+    )
+
+    # Phase 08: Personalized Matched Opportunity Feed UI, 7-Factor Breakdown & Bookmark Tracker
+    for fn in [
+        "fetchOpportunityProviders",
+        "fetchPersonalizedOpportunitiesFeed",
+        "fetchCandidateBookmarks",
+        "upsertOpportunityBookmark",
+        "archiveOpportunityBookmark",
+    ]:
+        check("contracts", f"api.ts exports {fn}", f"function {fn}(" in api_ts)
+
+    check(
+        "contracts",
+        "JobBoardPanel implements matched feed, 7-factor breakdown, and DB-backed bookmark tracker",
+        all(
+            marker in job_board_panel
+            for marker in [
+                "fetchPersonalizedOpportunitiesFeed",
+                "fetchCandidateBookmarks",
+                "upsertOpportunityBookmark",
+                "archiveOpportunityBookmark",
+                "7-Factor Hybrid Match Breakdown",
+                "skillOverlapScore",
+                "roleAlignmentScore",
+                "opportunityTypeScore",
+                "workModeLocationScore",
+                "experienceFitScore",
+                "compensationScore",
+                "freshnessQualityScore",
+            ]
+        ),
+    )
+    check(
+        "hygiene",
+        "JobBoardPanel maintains pure Black & White monochrome theme (zero brand-* color classes)",
+        not re.search(r"\b(bg|text|border|ring)-brand-", job_board_panel),
+    )
+
+    # Phase 09: Recruiter Portal, 18+ Opted-In Talent Discovery & Admin Opportunity Sync Controls
+    for contract in [
+        "balatalent.recruiter_profile_saved",
+        "balatalent.recruiter_profile_reviewed",
+    ]:
+        check("audit", f"audit contract registered: {contract}", f"'{contract}'" in audit_ts)
+
+    phase_09_routes = [
+        ("GET", "/api/center/balatalent/recruiter/profile", "/center/balatalent/recruiter/profile"),
+        ("PUT", "/api/center/balatalent/recruiter/profile", "/center/balatalent/recruiter/profile"),
+        ("GET", "/api/center/balatalent/recruiter/talent", "/center/balatalent/recruiter/talent"),
+        ("GET", "/api/admin/balatalent/recruiters", "/admin/balatalent/recruiters"),
+        ("POST", "/api/admin/balatalent/recruiters/:profileId/review", "/admin/balatalent/recruiters/:profileId/review"),
+        ("GET", "/api/admin/balatalent/recruiter/talent", "/admin/balatalent/recruiter/talent"),
+    ]
+    for method, surface_path, router_path in phase_09_routes:
+        in_surface = f"'{method}', '{surface_path}'" in surface_ts
+        in_router = f"'{router_path}'" in router_ts
+        check(
+            "routing",
+            f"route parity: {method} {surface_path}",
+            in_surface and in_router,
+            f"surface={in_surface}, router={in_router}",
+        )
+
+    recruiter_svc = read("server/balatalent/recruiterService.ts")
+    check(
+        "youth_safety",
+        "recruiterService enforces ADR-002 adult_18_plus, recruitment_enabled, and recruiter verification gate",
+        all(
+            marker in recruiter_svc
+            for marker in [
+                "age_band = 'adult_18_plus'",
+                "recruitment_enabled = true",
+                "RECRUITER_NOT_VERIFIED",
+                "discoverAdultOptedInTalent",
+            ]
+        ),
+    )
+    check(
+        "zero_pii",
+        "recruiterService excludes raw email, phone, and date_of_birth from talent discovery",
+        not re.search(r"\b(date_of_birth|phone_number|email_address)\b", recruiter_svc),
+    )
+
+    for fn in [
+        "fetchMyRecruiterProfile",
+        "saveMyRecruiterProfile",
+        "fetchAdminRecruiterProfiles",
+        "reviewAdminRecruiterProfile",
+        "fetchDiscoverableTalent",
+        "fetchAdminOpportunitySyncRuns",
+        "triggerAdminOpportunitySync",
+    ]:
+        check("contracts", f"authoringApi.ts exports {fn}", f"function {fn}(" in authoring_api_ts)
+
+    jobs_admin_panel = read("src/modules/balatalent/JobPostingsAdminPanel.tsx")
+    check(
+        "contracts",
+        "JobPostingsAdminPanel implements Recruiter Profile/Verification, 18+ Talent Discovery, and Admin Opportunity Sync",
+        all(
+            marker in jobs_admin_panel
+            for marker in [
+                "fetchMyRecruiterProfile",
+                "saveMyRecruiterProfile",
+                "fetchAdminRecruiterProfiles",
+                "reviewAdminRecruiterProfile",
+                "fetchDiscoverableTalent",
+                "fetchAdminOpportunitySyncRuns",
+                "triggerAdminOpportunitySync",
+                "18+ Opted-In Talent Discovery",
+                "External Opportunity Sync",
+            ]
+        ),
+    )
+    check(
+        "hygiene",
+        "JobPostingsAdminPanel maintains pure Black & White monochrome theme (zero brand-* color classes)",
+        not re.search(r"\b(bg|text|border|ring)-brand-", jobs_admin_panel),
+    )
 
     # Summary output
     passed = [c for c in CHECKS if c[2]]

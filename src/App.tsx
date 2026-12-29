@@ -94,6 +94,10 @@ function clearCandidateOriginSite(): void {
 const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 const INACTIVITY_WARNING_MS = 14 * 60 * 1000;
 
+function isBalaTalentOnlyUser(user: { id: string; accountRole: PortalRole } | null | undefined): boolean {
+  return Boolean(user && user.accountRole === 'candidate' && /^(BTE|BTG)-/.test(user.id));
+}
+
 function mapPublishedExam(exam: Record<string, unknown>, locale: string): ExamItem {
   const examDate = String(exam.examDate).slice(0, 10);
   const regStart = String(exam.regStart).slice(0, 10);
@@ -595,14 +599,18 @@ export default function App() {
 
   useEffect(() => {
     if (authLoading || platformStaffPage || !pathname.startsWith('/dashboard/')) return;
+    if (isBalaTalentOnlyUser(loggedInUser)) {
+      navigate('/balatalent/app', { replace: true });
+      return;
+    }
     if (!dashboardRole || !loggedInUser || loggedInUser.accountRole !== dashboardRole) {
-      navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : `/login/${dashboardRole ?? 'candidate'}`, { replace: true });
+      navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : `/login/${dashboardRole ?? 'candidate'}`, { replace: true });
     }
   }, [authLoading, dashboardRole, loggedInUser, pathname, platformStaffPage]);
 
   useEffect(() => {
     if (!authLoading && loggedInUser && !platformStaffPage && pathname.startsWith('/login')) {
-      navigate(`/dashboard/${loggedInUser.accountRole}`, { replace: true });
+      navigate(isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`, { replace: true });
     }
   }, [authLoading, loggedInUser, pathname, platformStaffPage]);
 
@@ -645,7 +653,9 @@ export default function App() {
       setPortalHint({ role: user.role, name: user.name });
     }
     setLoggedInUser({ ...user, accountRole: user.role, role: roleLabels[user.role] });
-    if (user.role === 'candidate' && pendingServiceAction) {
+    if (isBalaTalentOnlyUser({ id: user.id, accountRole: user.role })) {
+      navigate('/balatalent/app', { replace: true });
+    } else if (user.role === 'candidate' && pendingServiceAction) {
       navigate('/', { replace: true });
       pendingServiceAction();
       setPendingServiceAction(null);
@@ -723,7 +733,7 @@ export default function App() {
           product={productMatch[1] as 'ngo-erp' | 'school-erp' | 'lms' | 'live-meet' | 'online-exam'}
           onNavigate={navigate}
           onBookDemo={() => navigate('/visitor-enquiry')}
-          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+          onOpenLogin={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login')}
         />
       </Suspense>
     );
@@ -735,7 +745,7 @@ export default function App() {
         <PricingPage
           onNavigate={navigate}
           onBookDemo={() => navigate('/visitor-enquiry')}
-          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+          onOpenLogin={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login')}
         />
       </Suspense>
     );
@@ -782,8 +792,6 @@ export default function App() {
           loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
           authLoading={authLoading}
           onHome={() => navigate('/', { replace: true })}
-          onCandidateLogin={() => navigate('/login/candidate')}
-          onOpenDashboard={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
         />
       </Suspense>
     );
@@ -801,7 +809,7 @@ export default function App() {
           authLoading={authLoading}
           onHome={() => navigate('/', { replace: true })}
           onLogin={() => navigate('/login/center')}
-          onOpenDashboard={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/center')}
+          onOpenDashboard={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login/center')}
         />
       </Suspense>
     );
@@ -816,7 +824,7 @@ export default function App() {
           authLoading={authLoading}
           onHome={() => navigate('/', { replace: true })}
           onLogin={() => navigate('/login/official')}
-          onOpenDashboard={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/official')}
+          onOpenDashboard={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login/official')}
         />
       </Suspense>
     );
@@ -850,11 +858,25 @@ export default function App() {
 
   const portalMatch = pathname.match(/^\/portal(?:\/([a-z0-9-]+))?\/?$/i);
   if (portalMatch) {
+    const portalSlug = portalMatch[1] ? decodeURIComponent(portalMatch[1]).toLowerCase() : undefined;
+    const rawTemplate = new URLSearchParams(window.location.search).get('template')?.trim().toLowerCase();
+    const portalTemplateMode = rawTemplate === 'school' || rawTemplate === 'academy' ? rawTemplate : undefined;
     return (
       <Suspense fallback={RouteLoadingFallback}>
         <WhiteLabelStudentPortal
-          instituteSlug={portalMatch[1] ? decodeURIComponent(portalMatch[1]).toLowerCase() : undefined}
+          instituteSlug={portalSlug}
+          templateMode={portalTemplateMode}
           onLogout={() => void handleLogout(false)}
+          onOpenExternalModule={(moduleKey) => {
+            const channelQuery = portalSlug ? `&channel=${encodeURIComponent(portalSlug)}` : '';
+            if (moduleKey === 'live-mcq') {
+              navigate(`/mcq-studio?tab=live-classroom${channelQuery}`);
+            } else if (moduleKey === 'test-series') {
+              navigate(`/mcq-studio?tab=student-dashboard${channelQuery}`);
+            } else if (moduleKey === 'study-material' || moduleKey === 'digital-library') {
+              navigate(portalSlug ? `/mcq-studio/channel/${encodeURIComponent(portalSlug)}` : '/mcq-studio?tab=explore');
+            }
+          }}
         />
       </Suspense>
     );
@@ -1040,6 +1062,9 @@ export default function App() {
   if (pathname.startsWith('/dashboard/')) {
     if (awaitingSurfaceRedirect) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
     if (authLoading) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure session…</main>;
+    if (isBalaTalentOnlyUser(loggedInUser)) {
+      return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening BalaTalent.ai…</main>;
+    }
     if (!loggedInUser || !dashboardRole || loggedInUser.accountRole !== dashboardRole) {
       return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Redirecting to sign in…</main>;
     }
@@ -1100,7 +1125,7 @@ export default function App() {
         highContrast={highContrast}
         onToggleHighContrast={() => setHighContrast((prev) => !prev)}
         onOpenGrievance={handleOpenGrievance}
-        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        onOpenLogin={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login')}
         onNavigate={navigate}
         account={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole } : null}
         authLoading={authLoading}
@@ -1112,7 +1137,7 @@ export default function App() {
       <StickyNavbar
         onNavigate={navigate}
         onOpenSearch={() => setIsSearchOpen(true)}
-        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        onOpenLogin={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login')}
         account={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole } : null}
         authLoading={authLoading}
         onSignOut={() => void handleLogout()}
@@ -1171,7 +1196,7 @@ export default function App() {
           onOpenMockExam={handleOpenMockExam}
           onOpenCenterLocator={handleOpenCenterLocator}
           onOpenGrievance={handleOpenGrievance}
-          onCandidateEntry={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+          onCandidateEntry={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login/candidate')}
           onInstituteEntry={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
           onNavigate={navigate}
         />
@@ -1185,8 +1210,8 @@ export default function App() {
         onOpenMockExam={handleOpenMockExam}
         onOpenCenterLocator={handleOpenCenterLocator}
         onOpenResults={handleOpenResults}
-        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
-        onOpenCandidate={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+        onOpenLogin={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login')}
+        onOpenCandidate={() => navigate(loggedInUser ? (isBalaTalentOnlyUser(loggedInUser) ? '/balatalent/app' : `/dashboard/${loggedInUser.accountRole}`) : '/login/candidate')}
         onOpenExams={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
       />
 

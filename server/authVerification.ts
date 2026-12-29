@@ -5,6 +5,7 @@
 // challenge id. NO portal session exists until a code is verified server-side. Codes are sent only
 // through a configured provider and are never returned, logged or audited.
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import express, { type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -63,6 +64,7 @@ import {
 export const VERIFICATION_COOKIE = 'elt_verification';
 export const VERIFICATION_COOKIE_PATH = '/api/auth/verification';
 export const OAUTH_STATE_COOKIE = 'elt_oauth_state';
+export const OAUTH_TARGET_COOKIE = 'elt_oauth_target';
 export const OAUTH_COOKIE_PATH = '/api/auth/google';
 export const ACCOUNT_CHALLENGES_PER_HOUR = 5;
 
@@ -771,8 +773,12 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     const services = verificationServices();
     return services.google && channelAvailable(services, 'sms') ? services.google : null;
   };
-  async function beginGoogle(response: Response, intent: 'login' | 'link', userId: string | null) {
-    const google = googleReady();
+  const googleBalatalentReady = () => {
+    const services = verificationServices();
+    return services.google ?? null;
+  };
+  async function beginGoogle(response: Response, intent: 'login' | 'link', userId: string | null, target: 'exam' | 'balatalent' = 'exam') {
+    const google = target === 'balatalent' ? googleBalatalentReady() : googleReady();
     if (!google) {
       googleUnavailable(response);
       return;
@@ -783,28 +789,42 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     await store.createOAuthState({ stateHash: challengeId(state), nonce, codeVerifier: pkce.verifier, intent, userId, expiresAt: new Date(now().getTime() + 10 * 60 * 1000) });
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     response.append('Set-Cookie', `${OAUTH_STATE_COOKIE}=${state}; Path=${OAUTH_COOKIE_PATH}; Max-Age=600; HttpOnly; SameSite=Lax${secure}`);
+    if (target === 'balatalent') {
+      response.append('Set-Cookie', `${OAUTH_TARGET_COOKIE}=balatalent; Path=${OAUTH_COOKIE_PATH}; Max-Age=600; HttpOnly; SameSite=Lax${secure}`);
+    } else {
+      response.append('Set-Cookie', `${OAUTH_TARGET_COOKIE}=; Path=${OAUTH_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+    }
     response.set('Cache-Control', 'no-store');
-    response.redirect(302, buildAuthorizationUrl(google, { state, nonce, codeChallenge: pkce.challenge }));
+    response.redirect(302, buildAuthorizationUrl(google, { state, nonce, codeChallenge: pkce.challenge, includeProfile: target === 'balatalent' }));
   }
 
-  router.get('/auth/google/start', oauthLimiter, flowRoute(async (_request, response) => beginGoogle(response, 'login', null)));
+  router.get('/auth/google/start', oauthLimiter, flowRoute(async (_request, response) => beginGoogle(response, 'login', null, 'exam')));
+
+  // BalaTalent.ai direct Gmail Sign-In & Sign-Up (auto-creates/signs in candidate learner account;
+  // main Exam portal /auth/google/start flow remains strictly unchanged).
+  router.get('/auth/google/balatalent/start', oauthLimiter, flowRoute(async (_request, response) => beginGoogle(response, 'login', null, 'balatalent')));
 
   // Linking proves ownership of the Student account: it needs a VERIFIED Student session
   // (password + mobile OTP; enforced by requireAuth's AUTH-1 gate).
-  router.get('/auth/google/link', requireAuth, requireRoles('candidate'), flowRoute(async (request, response) => beginGoogle(response, 'link', (request as AuthenticatedRequest).user!.id)));
+  router.get('/auth/google/link', requireAuth, requireRoles('candidate'), flowRoute(async (request, response) => beginGoogle(response, 'link', (request as AuthenticatedRequest).user!.id, 'exam')));
 
   router.get('/auth/google/callback', oauthLimiter, flowRoute(async (request, response) => {
-    const google = googleReady();
+    const oauthTarget = readCookie(request, OAUTH_TARGET_COOKIE) === 'balatalent' ? 'balatalent' : 'exam';
+    const google = oauthTarget === 'balatalent' ? googleBalatalentReady() : googleReady();
     if (!google) {
       googleUnavailable(response);
       return;
     }
-    const fail = (reason: string) => response.redirect(302, `/login/candidate?google=${reason}`);
+    const fail = (reason: string) => response.redirect(
+      302,
+      oauthTarget === 'balatalent' ? `/balatalent/app?google=${reason}` : `/login/candidate?google=${reason}`,
+    );
     const queryState = typeof request.query.state === 'string' ? request.query.state : '';
     const code = typeof request.query.code === 'string' ? request.query.code : '';
     const cookieState = readCookie(request, OAUTH_STATE_COOKIE) ?? '';
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     response.append('Set-Cookie', `${OAUTH_STATE_COOKIE}=; Path=${OAUTH_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+    response.append('Set-Cookie', `${OAUTH_TARGET_COOKIE}=; Path=${OAUTH_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
     if (!queryState || !code || cookieState.length !== queryState.length || !timingSafeEqual(Buffer.from(cookieState), Buffer.from(queryState))) {
       fail('failed');
       return;
@@ -836,7 +856,93 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
       response.redirect(302, `/dashboard/candidate?google=${result}`);
       return;
     }
-    // Sign-in: only an ALREADY linked Student account; never link or create by email.
+
+    // BalaTalent.ai direct Gmail Sign-In / Sign-Up
+    if (oauthTarget === 'balatalent') {
+      const issuedAt = now();
+      const existingUserId = await store.findUserIdByGoogleSub(identity.sub);
+      let candidateUserId = existingUserId;
+
+      if (candidateUserId) {
+        const existingUser = await store.findPortalUser(candidateUserId);
+        if (!existingUser || existingUser.role !== 'candidate' || existingUser.accountStatus !== 'approved') {
+          await store.recordEvent({ action: 'google.balatalent_refused', userId: candidateUserId, details: { reason: 'account_not_eligible' } });
+          fail('failed');
+          return;
+        }
+      } else {
+        // Auto-create a BalaTalent Student account for this verified Gmail identity.
+        const newUserId = randomUUID();
+        const loginId = `BTG-${createHash('sha256').update(`balatalent-google:${identity.sub}`).digest('hex').slice(0, 20).toUpperCase()}`;
+        const randomPasswordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
+        const rawFallbackName = identity.email.split('@')[0]?.replace(/[._-]+/g, ' ').trim() || 'Learner';
+        const displayName = (identity.name || rawFallbackName).slice(0, 120);
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+             VALUES ($1, $2, $3, 'candidate', $4, $5, 'approved')`,
+            [newUserId, loginId, displayName, randomPasswordHash, identity.email],
+          );
+          await client.query(
+            `INSERT INTO google_identities (id, user_id, google_sub, email, linked_at)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [randomUUID(), newUserId, identity.sub, identity.email, issuedAt],
+          );
+          await client.query(
+            `INSERT INTO account_contacts (id, user_id, channel, destination, verified_at)
+             VALUES ($1, $2, 'email', $3, $4)
+             ON CONFLICT (user_id, channel) DO NOTHING`,
+            [randomUUID(), newUserId, identity.email, issuedAt],
+          );
+          await client.query(
+            `INSERT INTO balatalent_profiles (id, user_id)
+             VALUES ($1, $2)
+             ON CONFLICT (user_id) DO NOTHING`,
+            [randomUUID(), newUserId],
+          );
+          await client.query('COMMIT');
+          candidateUserId = newUserId;
+          await store.recordEvent({ action: 'google.balatalent_signup', userId: newUserId, details: { method: 'google_oauth' } });
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
+
+      const token = newSessionToken();
+      const tokenHash = hashSessionToken(token);
+      const expiresAt = new Date(issuedAt.getTime() + SESSION_TTL_MS);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+           VALUES ($1, $2, $3)`,
+          [tokenHash, candidateUserId, expiresAt],
+        );
+        await client.query(
+          `INSERT INTO auth_session_verifications (token_hash, method, verified_at)
+           VALUES ($1, 'google_oauth', $2)`,
+          [tokenHash, issuedAt],
+        );
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+      await store.recordEvent({ action: 'google.balatalent_signin', userId: candidateUserId, details: { method: 'google_oauth' } });
+      setSessionCookie(response, token);
+      response.redirect(302, '/balatalent/app?auth=google_success');
+      return;
+    }
+
+    // Main Exam portal sign-in: only an ALREADY linked Student account; never link or create by email.
     const userId = await store.findUserIdByGoogleSub(identity.sub);
     const user = userId ? await store.findPortalUser(userId) : null;
     if (!user || user.role !== 'candidate' || user.accountStatus !== 'approved') {
@@ -848,6 +954,278 @@ export function createAuthVerificationRouter(options: AuthVerificationRouterOpti
     const mobile = await store.findVerifiedContact(user.id, 'sms');
     await startVerification(response, { purpose: mobile ? 'student_login' : 'student_mobile_capture', userId: user.id, channel: 'sms', destination: mobile, now: now() });
     response.redirect(302, '/login/candidate?verification=pending');
+  }));
+
+  // --- BalaTalent.ai direct Gmail Email OTP Sign-In & Sign-Up ---
+  // Uses the existing Resend email adapter and email abuse-protection reservations.
+  // Main Exam portal OTP rules remain strictly unchanged.
+  const BT_EMAIL_OTP_COOKIE = 'elt_bt_email_otp';
+  const BT_EMAIL_OTP_COOKIE_PATH = '/api/auth/balatalent/email';
+  const BT_EMAIL_OTP_TTL_MS = 10 * 60 * 1000;
+
+  function signBtOtpCookie(otpKey: Buffer, payload: { email: string; nonce: string; codeHash: string; exp: number }): string {
+    const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = createHmac('sha256', otpKey).update(`bt-email-otp:${body}`).digest('base64url');
+    return `${body}.${sig}`;
+  }
+
+  function readBtOtpCookie(otpKey: Buffer, raw: string | undefined): { email: string; nonce: string; codeHash: string; exp: number } | null {
+    if (!raw) return null;
+    const dot = raw.indexOf('.');
+    if (dot <= 0) return null;
+    const body = raw.slice(0, dot);
+    const sig = raw.slice(dot + 1);
+    const expected = createHmac('sha256', otpKey).update(`bt-email-otp:${body}`).digest('base64url');
+    if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as { email?: unknown; nonce?: unknown; codeHash?: unknown; exp?: unknown };
+      if (typeof parsed.email !== 'string' || typeof parsed.nonce !== 'string' || typeof parsed.codeHash !== 'string' || typeof parsed.exp !== 'number') return null;
+      return { email: parsed.email, nonce: parsed.nonce, codeHash: parsed.codeHash, exp: parsed.exp };
+    } catch {
+      return null;
+    }
+  }
+
+  router.post('/auth/balatalent/email/start', verificationLimiter, flowRoute(async (request, response) => {
+    const services = verificationServices();
+    if (!channelAvailable(services, 'email')) throw providerUnavailable('email');
+    const parsed = z.object({ email: z.string().trim().max(254) }).strict().safeParse(request.body);
+    const destination = parsed.success ? normaliseEmail(parsed.data.email) : null;
+    if (!destination) throw new VerificationFlowError(400, 'INVALID_EMAIL', 'Enter a valid Gmail / email address.');
+    const gate = await emailProtectionGate('unverified', destination);
+    if (gate) throw gate;
+
+    const limits = abuseProtection().email;
+    if (!limits) throw emailProtectionNotConfigured();
+    const correlationId = randomUUID();
+    const reservation = await emailGuardStore.reserveEmailSend({
+      reservationId: correlationId,
+      destinationKey: emailDestinationKey(services.otpKey!, destination),
+      bucket: 'unverified',
+      purpose: 'student_login',
+      destinationWindowMs: limits.unverified.windowMs,
+      destinationMaxSends: limits.unverified.maxSends,
+      dailyMaxSends: limits.dailyMaxSends,
+      dailyMaxUnverifiedSends: limits.dailyMaxUnverifiedSends,
+    });
+    if (reservation === 'destination_limited') throw emailDestinationLimited();
+    if (reservation !== 'reserved') throw emailDailyLimitReached();
+
+    const code = generateOtp();
+    const nonce = randomUUID();
+    const codeHash = hashOtp(services.otpKey!, nonce, code);
+    const exp = now().getTime() + BT_EMAIL_OTP_TTL_MS;
+
+    const controller = new AbortController();
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<never>((_resolve, reject) => {
+        deadlineTimer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('provider delivery deadline exceeded'));
+        }, boundedDeliveryTimeout(deliveryDeadlineMs));
+      });
+      const delivery = services.email!.sendVerificationCode(
+        Object.freeze({ destination, code, purpose: 'student_login', correlationId, signal: controller.signal }),
+      );
+      void Promise.resolve(delivery).catch(() => undefined);
+      await Promise.race([delivery, deadline]);
+    } catch {
+      throw new VerificationFlowError(503, 'PROVIDER_DELIVERY_FAILED', 'Could not send OTP to this Gmail right now. Please try again.');
+    } finally {
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+    }
+
+    const cookieVal = signBtOtpCookie(services.otpKey!, { email: destination, nonce, codeHash, exp });
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    response.append('Set-Cookie', `${BT_EMAIL_OTP_COOKIE}=${cookieVal}; Path=${BT_EMAIL_OTP_COOKIE_PATH}; Max-Age=600; HttpOnly; SameSite=Strict${secure}`);
+    response.set('Cache-Control', 'no-store');
+    await store.recordEvent({ action: 'verification.code_sent', userId: null, details: { channel: 'email', purpose: 'balatalent_email_otp', correlationId } });
+    response.status(202).json({
+      status: 'otp_sent',
+      destination: maskEmail(destination),
+      expiresAt: new Date(exp).toISOString(),
+    });
+  }));
+
+  router.post('/auth/balatalent/email/verify', verificationLimiter, flowRoute(async (request, response) => {
+    const services = verificationServices();
+    if (!services.otpKey) throw providerUnavailable('email');
+    const parsed = z.object({ code: z.string().regex(/^[0-9]{6}$/) }).strict().safeParse(request.body);
+    if (!parsed.success) throw new VerificationFlowError(400, 'INVALID_CODE', 'Enter the 6-digit OTP sent to your Gmail.');
+
+    const payload = readBtOtpCookie(services.otpKey, readCookie(request, BT_EMAIL_OTP_COOKIE));
+    if (!payload) throw new VerificationFlowError(401, 'NO_VERIFICATION_IN_PROGRESS', 'OTP session expired. Request a new OTP.');
+    const issuedAt = now();
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    if (payload.exp <= issuedAt.getTime()) {
+      response.append('Set-Cookie', `${BT_EMAIL_OTP_COOKIE}=; Path=${BT_EMAIL_OTP_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Strict${secure}`);
+      throw new VerificationFlowError(410, 'CODE_EXPIRED', 'This OTP has expired. Request a new code.');
+    }
+    if (!otpMatches(services.otpKey, payload.nonce, parsed.data.code, payload.codeHash)) {
+      throw new VerificationFlowError(400, 'INVALID_CODE', 'The OTP code is incorrect. Please check and try again.');
+    }
+
+    response.append('Set-Cookie', `${BT_EMAIL_OTP_COOKIE}=; Path=${BT_EMAIL_OTP_COOKIE_PATH}; Max-Age=0; HttpOnly; SameSite=Strict${secure}`);
+
+    const email = payload.email;
+    let candidateUserId: string | null = null;
+    let isNewAccount = false;
+
+    const existing = await pool.query<{ id: string; role: string; account_status: string }>(
+      `SELECT u.id, u.role, u.account_status
+         FROM users u
+         LEFT JOIN account_contacts ac ON ac.user_id = u.id AND ac.channel = 'email' AND ac.verified_at IS NOT NULL
+        WHERE LOWER(u.contact_email) = $1 OR LOWER(ac.destination) = $1
+        ORDER BY (u.role = 'candidate') DESC, u.created_at ASC
+        LIMIT 1`,
+      [email],
+    );
+    if (existing.rows[0]) {
+      const row = existing.rows[0];
+      if (row.role !== 'candidate' || row.account_status !== 'approved') {
+        throw new VerificationFlowError(403, 'ACCOUNT_NOT_ELIGIBLE', 'This email is linked to a non-student or unapproved account.');
+      }
+      candidateUserId = row.id;
+    } else {
+      isNewAccount = true;
+      const newUserId = randomUUID();
+      const loginId = `BTE-${createHash('sha256').update(`balatalent-email:${email}`).digest('hex').slice(0, 20).toUpperCase()}`;
+      const randomPasswordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
+      const displayName = (email.split('@')[0]?.replace(/[._-]+/g, ' ').trim() || 'Learner').slice(0, 120);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+           VALUES ($1, $2, $3, 'candidate', $4, $5, 'approved')`,
+          [newUserId, loginId, displayName, randomPasswordHash, email],
+        );
+        await client.query(
+          `INSERT INTO account_contacts (id, user_id, channel, destination, verified_at)
+           VALUES ($1, $2, 'email', $3, $4)
+           ON CONFLICT (user_id, channel) DO NOTHING`,
+          [randomUUID(), newUserId, email, issuedAt],
+        );
+        await client.query(
+          `INSERT INTO balatalent_profiles (id, user_id)
+           VALUES ($1, $2)
+           ON CONFLICT (user_id) DO NOTHING`,
+          [randomUUID(), newUserId],
+        );
+        await client.query('COMMIT');
+        candidateUserId = newUserId;
+        await store.recordEvent({ action: 'balatalent.email_otp_signup', userId: newUserId, details: { method: 'email_otp' } });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+
+    const token = newSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(issuedAt.getTime() + SESSION_TTL_MS);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+         VALUES ($1, $2, $3)`,
+        [tokenHash, candidateUserId, expiresAt],
+      );
+      await client.query(
+        `INSERT INTO auth_session_verifications (token_hash, method, verified_at)
+         VALUES ($1, 'email_otp', $2)`,
+        [tokenHash, issuedAt],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    await store.recordEvent({ action: 'balatalent.email_otp_signin', userId: candidateUserId, details: { method: 'email_otp' } });
+    setSessionCookie(response, token);
+    response.json({ status: 'signed_in', isNewAccount });
+  }));
+
+  router.post('/auth/balatalent/email/password', requireAuth, requireRoles('candidate'), verificationLimiter, flowRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const parsed = z.object({ password: z.string().min(8).max(128) }).strict().safeParse(request.body);
+    if (!parsed.success) {
+      throw new VerificationFlowError(400, 'INVALID_PASSWORD', 'Password must be between 8 and 128 characters.');
+    }
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const updatedRes = await pool.query<{ updated: boolean }>(
+      `SELECT public.reset_candidate_password_hash($1, $2) AS updated`,
+      [user.id, passwordHash],
+    );
+    if (!updatedRes.rows[0]?.updated) {
+      throw new VerificationFlowError(403, 'ACCOUNT_NOT_ELIGIBLE', 'Could not update password for this account.');
+    }
+    await store.recordEvent({ action: 'balatalent.password_set', userId: user.id, details: { method: 'email_otp' } });
+    response.json({ status: 'password_set' });
+  }));
+
+  router.post('/auth/balatalent/email/login', verificationLimiter, flowRoute(async (request, response) => {
+    const parsed = z.object({
+      email: z.string().trim().max(254),
+      password: z.string().min(1).max(128),
+    }).strict().safeParse(request.body);
+    const email = parsed.success ? normaliseEmail(parsed.data.email) : null;
+    if (!parsed.success || !email) {
+      throw new VerificationFlowError(400, 'INVALID_CREDENTIALS', 'Enter a valid email address and password.');
+    }
+
+    const existing = await pool.query<{ id: string; role: string; account_status: string; password_hash: string }>(
+      `SELECT u.id, u.role, u.account_status, u.password_hash
+         FROM users u
+         LEFT JOIN account_contacts ac ON ac.user_id = u.id AND ac.channel = 'email' AND ac.verified_at IS NOT NULL
+        WHERE LOWER(u.contact_email) = $1 OR LOWER(ac.destination) = $1
+        ORDER BY (u.role = 'candidate') DESC, u.created_at ASC
+        LIMIT 1`,
+      [email],
+    );
+    const row = existing.rows[0];
+    if (!row || row.role !== 'candidate' || row.account_status !== 'approved') {
+      throw new VerificationFlowError(401, 'INVALID_CREDENTIALS', 'Invalid email or password. You can also sign in with Gmail OTP.');
+    }
+
+    const valid = await bcrypt.compare(parsed.data.password, row.password_hash);
+    if (!valid) {
+      throw new VerificationFlowError(401, 'INVALID_CREDENTIALS', 'Invalid email or password. You can also sign in with Gmail OTP.');
+    }
+
+    const issuedAt = now();
+    const token = newSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(issuedAt.getTime() + SESSION_TTL_MS);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+         VALUES ($1, $2, $3)`,
+        [tokenHash, row.id, expiresAt],
+      );
+      await client.query(
+        `INSERT INTO auth_session_verifications (token_hash, method, verified_at)
+         VALUES ($1, 'password', $2)`,
+        [tokenHash, issuedAt],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    await store.recordEvent({ action: 'balatalent.password_signin', userId: row.id, details: { method: 'password' } });
+    setSessionCookie(response, token);
+    response.json({ status: 'signed_in' });
   }));
 
   return router;

@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import type { z } from 'zod';
 import { auditActor } from '../audit.js';
 import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from '../auth.js';
@@ -126,6 +127,81 @@ import {
   updatePlacementDriveStatus,
 } from './placementDrivesService.js';
 import {
+  archiveLearnerTask,
+  createLearnerTask,
+  createLearnerTaskSchema,
+  LearnerTaskError,
+  listLearnerTasks,
+  updateLearnerTask,
+  updateLearnerTaskSchema,
+} from './learnerTasksService.js';
+import {
+  getOrCreateCandidateOnboarding,
+  OnboardingError,
+  saveCandidateOnboarding,
+  saveCandidateOnboardingSchema,
+} from './onboardingService.js';
+import {
+  archiveCandidateSkill,
+  listCandidateSkills,
+  SkillProfileError,
+  upsertCandidateSkills,
+  upsertCandidateSkillsSchema,
+} from './skillProfileService.js';
+import {
+  CareerRecommendationError,
+  decideCareerRoleRecommendation,
+  decideCareerRoleSchema,
+  generateCareerRoleRecommendations,
+  listCareerRoleRecommendations,
+} from './careerRecommendationService.js';
+import {
+  archiveResumeFile,
+  listResumeFiles,
+  ResumeVaultError,
+  setActiveResumeFile,
+  streamResumeFileContent,
+  uploadResumeFile,
+} from './resumeVaultService.js';
+import {
+  parseResumeFileWithAi,
+  ResumeParserError,
+} from './resumeParserService.js';
+import {
+  getLinkedInImportStatus,
+  importLinkedInProfile,
+  LinkedInImportError,
+  linkedInImportRequestSchema,
+} from './linkedinImportService.js';
+import {
+  getOpportunityProvidersStatus,
+  listRecentSyncRuns,
+  syncExternalOpportunities,
+  syncOpportunitiesSchema,
+} from './opportunitySyncService.js';
+import {
+  archiveOpportunityBookmark,
+  BOOKMARK_STAGES,
+  type BookmarkStage,
+  getPersonalizedOpportunitiesFeed,
+  listCandidateBookmarks,
+  MatchingError,
+  opportunityFeedQuerySchema,
+  upsertBookmarkSchema,
+  upsertOpportunityBookmark,
+} from './matchingService.js';
+import {
+  discoverAdultOptedInTalent,
+  getRecruiterProfileForUser,
+  listRecruiterProfilesForAdmin,
+  RecruiterServiceError,
+  reviewRecruiterProfile,
+  reviewRecruiterProfileSchema,
+  talentDiscoveryQuerySchema,
+  upsertRecruiterProfile,
+  upsertRecruiterProfileSchema,
+} from './recruiterService.js';
+import {
   getOrCreateBalaTalentProfile,
   listBalaTalentConsents,
   recordBalaTalentConsent,
@@ -181,6 +257,30 @@ function sendValidationError(response: Response, error: z.ZodError): void {
     details: error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
   });
 }
+
+const resumeUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 12,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many resume uploads. Please try again later.' },
+});
+
+const linkedInImportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many LinkedIn import requests. Please try again later.' },
+});
+
+const opportunitySyncLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many opportunity sync requests. Please try again later.' },
+});
 
 export function createBalaTalentRouter(): express.Router {
   const router = express.Router();
@@ -1143,9 +1243,20 @@ export function createBalaTalentRouter(): express.Router {
     requireRoles('candidate'),
     requireAdultJobsAccess('job_board_browse'),
     asyncRoute(async (request, response) => {
+      const rawIncludeExternal = typeof request.query.includeExternal === 'string'
+        ? request.query.includeExternal.trim().toLowerCase()
+        : undefined;
+      const includeExternal = rawIncludeExternal === 'false' || rawIncludeExternal === '0'
+        ? false
+        : rawIncludeExternal === 'true' || rawIncludeExternal === '1'
+          ? true
+          : undefined;
       const parsed = listJobPostingsQuerySchema.safeParse({
         jobType: typeof request.query.jobType === 'string' && request.query.jobType ? request.query.jobType : undefined,
         workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
+        q: typeof request.query.q === 'string' && request.query.q.trim() ? request.query.q.trim() : undefined,
+        location: typeof request.query.location === 'string' && request.query.location.trim() ? request.query.location.trim() : undefined,
+        includeExternal,
       });
       if (!parsed.success) {
         sendValidationError(response, parsed.error);
@@ -2387,6 +2498,24 @@ export function createBalaTalentRouter(): express.Router {
           String(request.params.slotId),
           auditActor(request),
         );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: slot.institutionId,
+          category: 'jobs',
+          title: 'Interview slot booked',
+          body: 'Your interview slot is confirmed. Check the Jobs & Placements tab for drive details.',
+          targetTab: 'jobs',
+        });
+        if (slot.institutionId) {
+          await tryCreateNotification({
+            userId: slot.institutionId,
+            institutionId: slot.institutionId,
+            category: 'jobs',
+            title: 'Placement interview slot booked',
+            body: 'An eligible 18+ learner booked an open interview slot in one of your published drives.',
+            targetTab: 'drives',
+          });
+        }
         response.json({ slot });
       } catch (error) {
         if (!handlePlacementDriveError(response, error)) throw error;
@@ -2405,6 +2534,24 @@ export function createBalaTalentRouter(): express.Router {
           String(request.params.slotId),
           auditActor(request),
         );
+        await tryCreateNotification({
+          userId: request.user!.id,
+          institutionId: slot.institutionId,
+          category: 'jobs',
+          title: 'Interview slot cancelled',
+          body: 'Your interview slot booking was cancelled and released back to open availability.',
+          targetTab: 'jobs',
+        });
+        if (slot.institutionId) {
+          await tryCreateNotification({
+            userId: slot.institutionId,
+            institutionId: slot.institutionId,
+            category: 'jobs',
+            title: 'Placement interview slot reopened',
+            body: 'A learner cancelled their booking; the interview slot is now open again.',
+            targetTab: 'drives',
+          });
+        }
         response.json({ slot });
       } catch (error) {
         if (!handlePlacementDriveError(response, error)) throw error;
@@ -2490,6 +2637,660 @@ export function createBalaTalentRouter(): express.Router {
         response.status(201).json({ slot });
       } catch (error) {
         if (!handlePlacementDriveError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Phase 5: Learner Tasks Checklist (Exam surface, zero DELETE, soft-archive)
+  // ---------------------------------------------------------------------------
+  const handleLearnerTaskError = (response: Response, error: unknown): boolean => {
+    if (error instanceof LearnerTaskError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/balatalent/me/tasks',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const tasks = await listLearnerTasks(request.user!.id);
+      response.json({ tasks });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/tasks',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = createLearnerTaskSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const task = await createLearnerTask(request.user!.id, parsed.data, auditActor(request));
+        response.status(201).json({ task });
+      } catch (error) {
+        if (!handleLearnerTaskError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/balatalent/me/tasks/:taskId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = updateLearnerTaskSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const task = await updateLearnerTask(
+          request.user!.id,
+          String(request.params.taskId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ task });
+      } catch (error) {
+        if (!handleLearnerTaskError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/tasks/:taskId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const task = await archiveLearnerTask(
+          request.user!.id,
+          String(request.params.taskId),
+          auditActor(request),
+        );
+        response.json({ task });
+      } catch (error) {
+        if (!handleLearnerTaskError(response, error)) throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Career Intelligence Phase 04: Multi-Step Onboarding, Skills & AI Career Roles
+  // ---------------------------------------------------------------------------
+  router.get(
+    '/balatalent/me/onboarding',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const onboarding = await getOrCreateCandidateOnboarding(request.user!.id);
+      response.json({ onboarding });
+    }),
+  );
+
+  router.put(
+    '/balatalent/me/onboarding',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = saveCandidateOnboardingSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const onboarding = await saveCandidateOnboarding(request.user!.id, parsed.data, auditActor(request));
+        response.json({ onboarding });
+      } catch (error) {
+        if (error instanceof OnboardingError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/skills',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const skills = await listCandidateSkills(request.user!.id);
+      response.json({ skills });
+    }),
+  );
+
+  router.put(
+    '/balatalent/me/skills',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = upsertCandidateSkillsSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const skills = await upsertCandidateSkills(request.user!.id, parsed.data.skills, auditActor(request));
+        response.json({ skills });
+      } catch (error) {
+        if (error instanceof SkillProfileError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/skills/:skillRowId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const skill = await archiveCandidateSkill(
+          request.user!.id,
+          String(request.params.skillRowId),
+          auditActor(request),
+        );
+        response.json({ skill });
+      } catch (error) {
+        if (error instanceof SkillProfileError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/career-roles',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const recommendations = await listCareerRoleRecommendations(request.user!.id);
+      response.json({ recommendations });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/career-roles/generate',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await generateCareerRoleRecommendations(request.user!.id, auditActor(request));
+        response.status(201).json(result);
+      } catch (error) {
+        if (error instanceof CareerRecommendationError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        if (error instanceof AiUnavailableError) {
+          response.status(error.status).json({
+            error: error.message,
+            code: error.code,
+            reason: error.reason,
+            retryable: error.retryable,
+          });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.patch(
+    '/balatalent/me/career-roles/:recommendationId',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const parsed = decideCareerRoleSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const recommendation = await decideCareerRoleRecommendation(
+          request.user!.id,
+          String(request.params.recommendationId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ recommendation });
+      } catch (error) {
+        if (error instanceof CareerRecommendationError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Career Intelligence Phase 05: Private Resume Vault, AI Extraction & LinkedIn Import
+  // ---------------------------------------------------------------------------
+  router.get(
+    '/balatalent/me/resume-files',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const files = await listResumeFiles(request.user!.id);
+      response.set('Cache-Control', 'no-store').json({ files });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/resume-files',
+    requireAuth,
+    requireRoles('candidate'),
+    resumeUploadLimiter,
+    asyncRoute(async (request, response) => {
+      try {
+        const file = await uploadResumeFile(request, request.user!.id, auditActor(request));
+        response.status(201).json({ file });
+      } catch (error) {
+        if (error instanceof ResumeVaultError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/resume-files/:fileId/content',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      const download = request.query.download === '1' || request.query.download === 'true';
+      try {
+        await streamResumeFileContent(response, request.user!.id, String(request.params.fileId), download);
+      } catch (error) {
+        if (error instanceof ResumeVaultError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/resume-files/:fileId/activate',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const file = await setActiveResumeFile(request.user!.id, String(request.params.fileId), auditActor(request));
+        response.json({ file });
+      } catch (error) {
+        if (error instanceof ResumeVaultError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/resume-files/:fileId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const file = await archiveResumeFile(request.user!.id, String(request.params.fileId), auditActor(request));
+        response.json({ file });
+      } catch (error) {
+        if (error instanceof ResumeVaultError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/resume-files/:fileId/extract',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (request, response) => {
+      try {
+        const result = await parseResumeFileWithAi(request.user!.id, String(request.params.fileId), auditActor(request));
+        response.json(result);
+      } catch (error) {
+        if (error instanceof ResumeVaultError || error instanceof ResumeParserError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        if (error instanceof AiUnavailableError) {
+          response.status(error.status).json({
+            error: error.message,
+            code: error.code,
+            reason: error.reason,
+            retryable: error.retryable,
+          });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/linkedin-import/status',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (_request, response) => {
+      response.json({ status: getLinkedInImportStatus() });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/linkedin-import',
+    requireAuth,
+    requireRoles('candidate'),
+    linkedInImportLimiter,
+    asyncRoute(async (request, response) => {
+      const parsed = linkedInImportRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await importLinkedInProfile(request.user!.id, parsed.data, auditActor(request));
+        response.json(result);
+      } catch (error) {
+        if (error instanceof LinkedInImportError) {
+          response.status(error.status).json({ error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Career Intelligence Phase 07: External Opportunity Sync & 7-Factor Hybrid Matching
+  // ---------------------------------------------------------------------------
+  const handleMatchingError = (response: Response, error: unknown): boolean => {
+    if (error instanceof MatchingError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/balatalent/opportunities/providers',
+    requireAuth,
+    requireRoles('candidate'),
+    asyncRoute(async (_request, response) => {
+      response.json({ providers: getOpportunityProvidersStatus() });
+    }),
+  );
+
+  router.get(
+    '/balatalent/opportunities/feed',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('opportunities_feed'),
+    asyncRoute(async (request, response) => {
+      const rawIncludeDismissed = typeof request.query.includeDismissed === 'string'
+        ? request.query.includeDismissed.trim().toLowerCase()
+        : undefined;
+      const includeDismissed = rawIncludeDismissed === 'true' || rawIncludeDismissed === '1';
+      const parsed = opportunityFeedQuerySchema.safeParse({
+        sourceType: typeof request.query.sourceType === 'string' && request.query.sourceType ? request.query.sourceType : undefined,
+        provider: typeof request.query.provider === 'string' && request.query.provider ? request.query.provider : undefined,
+        workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
+        opportunityType: typeof request.query.opportunityType === 'string' && request.query.opportunityType ? request.query.opportunityType : undefined,
+        q: typeof request.query.q === 'string' && request.query.q.trim() ? request.query.q.trim() : undefined,
+        minScore: request.query.minScore !== undefined ? request.query.minScore : undefined,
+        includeDismissed,
+        limit: request.query.limit !== undefined ? request.query.limit : undefined,
+      });
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await getPersonalizedOpportunitiesFeed(request.user!.id, parsed.data);
+        response.json(result);
+      } catch (error) {
+        if (!handleMatchingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/balatalent/me/bookmarks',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('opportunities_bookmarks_list'),
+    asyncRoute(async (request, response) => {
+      const rawStage = typeof request.query.stage === 'string' && request.query.stage ? request.query.stage : undefined;
+      if (rawStage && !(BOOKMARK_STAGES as readonly string[]).includes(rawStage)) {
+        response.status(400).json({ error: 'Invalid bookmark stage filter.' });
+        return;
+      }
+      const bookmarks = await listCandidateBookmarks(request.user!.id, rawStage as BookmarkStage | undefined);
+      response.json({ bookmarks });
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/bookmarks',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('opportunities_bookmarks_write'),
+    asyncRoute(async (request, response) => {
+      const parsed = upsertBookmarkSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const bookmark = await upsertOpportunityBookmark(request.user!.id, parsed.data, auditActor(request));
+        response.status(201).json({ bookmark });
+      } catch (error) {
+        if (!handleMatchingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.post(
+    '/balatalent/me/bookmarks/:bookmarkId/archive',
+    requireAuth,
+    requireRoles('candidate'),
+    requireAdultJobsAccess('opportunities_bookmarks_archive'),
+    asyncRoute(async (request, response) => {
+      try {
+        const bookmark = await archiveOpportunityBookmark(
+          request.user!.id,
+          String(request.params.bookmarkId),
+          auditActor(request),
+        );
+        response.json({ bookmark });
+      } catch (error) {
+        if (!handleMatchingError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/opportunities/sync-runs',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const rawLimit = typeof request.query.limit === 'string' ? Number(request.query.limit) : 25;
+      const limit = Number.isFinite(rawLimit) ? rawLimit : 25;
+      const [runs, providers] = await Promise.all([
+        listRecentSyncRuns(limit),
+        Promise.resolve(getOpportunityProvidersStatus()),
+      ]);
+      response.json({ runs, providers });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/opportunities/sync',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    opportunitySyncLimiter,
+    asyncRoute(async (request, response) => {
+      const parsed = syncOpportunitiesSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      const result = await syncExternalOpportunities(parsed.data, auditActor(request));
+      response.status(201).json(result);
+    }),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Career Intelligence Phase 09: Recruiter Portal & Adult-Only (18+) Talent Discovery
+  // ---------------------------------------------------------------------------
+  const handleRecruiterError = (response: Response, error: unknown): boolean => {
+    if (error instanceof RecruiterServiceError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return true;
+    }
+    return false;
+  };
+
+  router.get(
+    '/center/balatalent/recruiter/profile',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const profile = await getRecruiterProfileForUser(request.user!.id);
+      response.json({ profile });
+    }),
+  );
+
+  router.put(
+    '/center/balatalent/recruiter/profile',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = upsertRecruiterProfileSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const profile = await upsertRecruiterProfile(request.user!.id, parsed.data, auditActor(request));
+        response.json({ profile });
+      } catch (error) {
+        if (!handleRecruiterError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/center/balatalent/recruiter/talent',
+    requireAuth,
+    requireRoles('center'),
+    asyncRoute(async (request, response) => {
+      const parsed = talentDiscoveryQuerySchema.safeParse({
+        q: typeof request.query.q === 'string' && request.query.q.trim() ? request.query.q.trim() : undefined,
+        skill: typeof request.query.skill === 'string' && request.query.skill.trim() ? request.query.skill.trim() : undefined,
+        workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
+        experienceLevel: typeof request.query.experienceLevel === 'string' && request.query.experienceLevel ? request.query.experienceLevel : undefined,
+        limit: request.query.limit !== undefined ? request.query.limit : undefined,
+      });
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await discoverAdultOptedInTalent(
+          { mode: 'institution', institutionUserId: request.user!.id },
+          parsed.data,
+        );
+        response.json(result);
+      } catch (error) {
+        if (!handleRecruiterError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/recruiters',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (_request, response) => {
+      const profiles = await listRecruiterProfilesForAdmin();
+      response.json({ profiles });
+    }),
+  );
+
+  router.post(
+    '/admin/balatalent/recruiters/:profileId/review',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = reviewRecruiterProfileSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const profile = await reviewRecruiterProfile(
+          String(request.params.profileId),
+          parsed.data,
+          auditActor(request),
+        );
+        response.json({ profile });
+      } catch (error) {
+        if (!handleRecruiterError(response, error)) throw error;
+      }
+    }),
+  );
+
+  router.get(
+    '/admin/balatalent/recruiter/talent',
+    requireAuth,
+    requireRoles('official'),
+    requireSuperAdmin,
+    asyncRoute(async (request, response) => {
+      const parsed = talentDiscoveryQuerySchema.safeParse({
+        q: typeof request.query.q === 'string' && request.query.q.trim() ? request.query.q.trim() : undefined,
+        skill: typeof request.query.skill === 'string' && request.query.skill.trim() ? request.query.skill.trim() : undefined,
+        workMode: typeof request.query.workMode === 'string' && request.query.workMode ? request.query.workMode : undefined,
+        experienceLevel: typeof request.query.experienceLevel === 'string' && request.query.experienceLevel ? request.query.experienceLevel : undefined,
+        limit: request.query.limit !== undefined ? request.query.limit : undefined,
+      });
+      if (!parsed.success) {
+        sendValidationError(response, parsed.error);
+        return;
+      }
+      try {
+        const result = await discoverAdultOptedInTalent({ mode: 'platform' }, parsed.data);
+        response.json(result);
+      } catch (error) {
+        if (!handleRecruiterError(response, error)) throw error;
       }
     }),
   );

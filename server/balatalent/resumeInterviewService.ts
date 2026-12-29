@@ -347,7 +347,7 @@ export async function getOrCreateLearnerResume(userId: string): Promise<BalaTale
   const inserted = await pool.query<ResumeRow>(
     `INSERT INTO balatalent_resumes (id, user_id, institution_id, target_role, summary)
      VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+     ON CONFLICT (user_id) DO UPDATE SET updated_at = balatalent_resumes.updated_at
      RETURNING id, user_id, institution_id, full_name_display, target_role, location_label,
                summary, education_json, experience_json, links_json, created_at, updated_at`,
     [id, userId, profile.institutionId, profile.headline.slice(0, 120), profile.bio.slice(0, 1200)],

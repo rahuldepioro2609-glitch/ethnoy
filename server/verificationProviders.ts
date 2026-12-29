@@ -350,6 +350,7 @@ export function providerStatus(services: VerificationServices = current) {
     sms: { available: services.sms !== null && services.otpKey !== null, reason: services.sms && services.otpKey ? null : services.reasons.sms },
     email: { available: services.email !== null && services.otpKey !== null, reason: services.email && services.otpKey ? null : services.reasons.email },
     google: { available: services.google !== null && services.sms !== null && services.otpKey !== null, reason: services.google ? (services.sms ? null : 'Google sign-in also needs mobile verification, which is unavailable.') : services.reasons.google },
+    googleBalatalent: { available: services.google !== null, reason: services.google ? null : services.reasons.google },
     /** `off`: Student and Institute verification uses email only (AUTH_MOBILE_VERIFICATION). */
     mobileVerification: mobileVerificationMode(services),
   };

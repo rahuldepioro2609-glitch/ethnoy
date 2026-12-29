@@ -2205,6 +2205,7 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     city: z.string().trim().max(80).optional().or(z.literal('')),
     pinCode: z.string().trim().max(12).optional().or(z.literal('')),
     organizationTypeCode: z.enum(ORG_TYPE_CODES).default('ET-001'),
+    portalMode: z.enum(['website_only', 'website_erp_lms']).default('website_erp_lms'),
     websiteUsername: z.string().trim().max(40).optional().or(z.literal('')),
     templateFamily: z.enum(TEMPLATE_FAMILIES).default('premium_modern'),
     about: z.string().trim().max(1000).optional().or(z.literal('')),
@@ -2246,7 +2247,7 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     loginId, name, password, contactEmail, registrationNumber, registeredAddress, website,
     contactName, designation, registrationAuthority, registrationDate, establishmentYear,
     panNumber, gstNumber, alternateMobile, alternateEmail, state, district, city, pinCode,
-    organizationTypeCode, websiteUsername, templateFamily, about,
+    organizationTypeCode, portalMode, websiteUsername, templateFamily, about,
   } = parsed.data;
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
@@ -2326,6 +2327,41 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
        ON CONFLICT (institution_id) DO NOTHING`,
       [institutionId, (panNumber || '').toUpperCase(), (gstNumber || '').toUpperCase(), establishmentYear || '', city || '', alternateMobile || '', alternateEmail || ''],
     );
+    if (
+      (organizationTypeCode === 'ET-001' || organizationTypeCode === 'ET-005')
+      && portalMode === 'website_erp_lms'
+      && reservedWebsite?.username
+    ) {
+      const isSchoolOrg = organizationTypeCode === 'ET-001';
+      await client.query('SAVEPOINT seed_wl_lms_branding');
+      try {
+        await client.query(
+          `INSERT INTO lms_institution_branding (
+             institute_id, slug, institute_name, short_name, tagline,
+             primary_color, navy_color, secondary_color, accent_color, background_color,
+             support_email, support_phone, footer_text, is_active
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '#FACC15', '#F5F7FC', $9, $10, $11, true)
+           ON CONFLICT (institute_id) DO NOTHING`,
+          [
+            institutionId,
+            reservedWebsite.username.toLowerCase(),
+            name,
+            name.slice(0, 24),
+            isSchoolOrg ? 'Academic Portal · Classes & LMS' : 'Learn · Practice · Achieve',
+            isSchoolOrg ? '#8B1E3F' : '#155EEF',
+            isSchoolOrg ? '#0F1F44' : '#071B50',
+            isSchoolOrg ? '#1E3A6E' : '#0B3B8C',
+            contactEmail.toLowerCase(),
+            contactMobile,
+            `© ${new Date().getFullYear()} ${name}. All rights reserved.`,
+          ],
+        );
+        await client.query('RELEASE SAVEPOINT seed_wl_lms_branding');
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT seed_wl_lms_branding');
+      }
+    }
     await client.query(
       `INSERT INTO institute_registration_activity
        (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
@@ -2334,7 +2370,7 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
         randomUUID(),
         institutionId,
         `Registration submitted for ${name} (${generatedInstituteCode})`,
-        JSON.stringify({ organizationTypeCode, instituteCode: generatedInstituteCode, websiteUsername: reservedWebsite?.username ?? null }),
+        JSON.stringify({ organizationTypeCode, portalMode, instituteCode: generatedInstituteCode, websiteUsername: reservedWebsite?.username ?? null }),
         name,
       ],
     );
@@ -2430,8 +2466,16 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       : 'Institute request submitted. Verify your email; Super Admin will verify the registration details before approval.',
     instituteCode: generatedInstituteCode,
     organizationTypeCode,
+    portalMode,
     websiteUsername: reservedWebsite?.username ?? null,
     primaryDomain: reservedWebsite?.primaryDomain ?? null,
+    studentPortalUrl: (
+      (organizationTypeCode === 'ET-001' || organizationTypeCode === 'ET-005')
+      && portalMode === 'website_erp_lms'
+      && reservedWebsite?.username
+    )
+      ? `/portal/${reservedWebsite.username.toLowerCase()}?template=${organizationTypeCode === 'ET-001' ? 'school' : 'academy'}`
+      : null,
     verification,
   });
 }));
@@ -4491,42 +4535,107 @@ const resolvePortalSessionUser = async (req: Request): Promise<{ id: string; log
   }
 };
 
+const resolveMcqStudentSession = async (req: Request): Promise<{
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  selectedChannelHandle: string | null;
+} | null> => {
+  const rawToken = readCookieValue(req, 'mcq_student_session');
+  if (!rawToken || rawToken.length < 32 || rawToken.length > 128) return null;
+  try {
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const { rows } = await pool.query(
+      `SELECT st.id, st.full_name, st.email, st.phone, st.selected_channel_handle
+         FROM mcq_studio_student_sessions s
+         JOIN mcq_studio_students st ON st.id = s.student_id
+        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
+        LIMIT 1`,
+      [tokenHash],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      fullName: String(row.full_name || 'Student'),
+      email: String(row.email || ''),
+      phone: row.phone ? String(row.phone) : null,
+      selectedChannelHandle: row.selected_channel_handle ? String(row.selected_channel_handle).trim().toLowerCase() : null,
+    };
+  } catch {
+    return null;
+  }
+};
+
 app.use(createWhiteLabelLmsRouter(pool, {
   resolveStudentContext: async (req: Request): Promise<WhiteLabelAuthContext | null> => {
-    const user = await resolvePortalSessionUser(req);
-    if (!user || user.role !== 'candidate') return null;
-    let instituteId: string | null = null;
-    let studentCode = user.loginId;
-    let classLabel = '';
-    let batchLabel = '';
     const requestedSlug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
-    if (requestedSlug) {
-      const slugRes = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1', [requestedSlug]).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
-      if (slugRes.rows[0]?.institute_id) instituteId = String(slugRes.rows[0].institute_id);
+    const user = await resolvePortalSessionUser(req);
+    if (user && user.role === 'candidate') {
+      let instituteId: string | null = null;
+      let studentCode = user.loginId;
+      let classLabel = '';
+      const batchLabel = '';
+      if (requestedSlug) {
+        const slugRes = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1', [requestedSlug]).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+        if (slugRes.rows[0]?.institute_id) instituteId = String(slugRes.rows[0].institute_id);
+      }
+      if (!instituteId) {
+        const acctRes = await pool.query(
+          `SELECT institute_id, roll_or_emp_code, class_or_dept FROM school_app_accounts WHERE lower(login_id) = lower($1) AND role = 'student' LIMIT 1`,
+          [user.loginId],
+        ).catch(() => ({ rows: [] as Array<{ institute_id: string; roll_or_emp_code?: string; class_or_dept?: string }> }));
+        if (acctRes.rows[0]?.institute_id) {
+          instituteId = String(acctRes.rows[0].institute_id);
+          if (acctRes.rows[0].roll_or_emp_code) studentCode = String(acctRes.rows[0].roll_or_emp_code);
+          if (acctRes.rows[0].class_or_dept) classLabel = String(acctRes.rows[0].class_or_dept);
+        }
+      }
+      if (!instituteId) {
+        const firstBrand = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1').catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+        if (firstBrand.rows[0]?.institute_id) instituteId = String(firstBrand.rows[0].institute_id);
+      }
+      if (!instituteId) return null;
+      return {
+        instituteId,
+        studentUserId: user.id,
+        studentName: user.name,
+        studentCode,
+        classLabel,
+        batchLabel,
+        photoUrl: null,
+      };
     }
-    if (!instituteId) {
-      const acctRes = await pool.query(
-        `SELECT institute_id, roll_or_emp_code, class_or_dept FROM school_app_accounts WHERE lower(login_id) = lower($1) AND role = 'student' LIMIT 1`,
-        [user.loginId],
-      ).catch(() => ({ rows: [] as Array<{ institute_id: string; roll_or_emp_code?: string; class_or_dept?: string }> }));
-      if (acctRes.rows[0]?.institute_id) {
-        instituteId = String(acctRes.rows[0].institute_id);
-        if (acctRes.rows[0].roll_or_emp_code) studentCode = String(acctRes.rows[0].roll_or_emp_code);
-        if (acctRes.rows[0].class_or_dept) classLabel = String(acctRes.rows[0].class_or_dept);
+
+    const mcqStudent = await resolveMcqStudentSession(req);
+    if (!mcqStudent) return null;
+    let instituteId: string | null = null;
+    const slugCandidates = [requestedSlug, mcqStudent.selectedChannelHandle || ''].filter(Boolean);
+    for (const slugCandidate of slugCandidates) {
+      const slugRes = await pool.query(
+        'SELECT institute_id FROM lms_institution_branding WHERE slug = $1 AND is_active = true LIMIT 1',
+        [slugCandidate],
+      ).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+      if (slugRes.rows[0]?.institute_id) {
+        instituteId = String(slugRes.rows[0].institute_id);
+        break;
       }
     }
     if (!instituteId) {
-      const firstBrand = await pool.query('SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1').catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
+      const firstBrand = await pool.query(
+        'SELECT institute_id FROM lms_institution_branding WHERE is_active = true ORDER BY updated_at DESC LIMIT 1',
+      ).catch(() => ({ rows: [] as Array<{ institute_id: string }> }));
       if (firstBrand.rows[0]?.institute_id) instituteId = String(firstBrand.rows[0].institute_id);
     }
     if (!instituteId) return null;
     return {
       instituteId,
-      studentUserId: user.id,
-      studentName: user.name,
-      studentCode,
-      classLabel,
-      batchLabel,
+      studentUserId: mcqStudent.id,
+      studentName: mcqStudent.fullName,
+      studentCode: mcqStudent.email || mcqStudent.phone || mcqStudent.id,
+      classLabel: '',
+      batchLabel: '',
       photoUrl: null,
     };
   },
@@ -4764,6 +4873,27 @@ if (existsSync(builtClient)) {
     );
     if (isEltnoyNoindexPath) {
       response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    const isWhiteLabelPortalPath = /^\/portal(?:\/[a-z0-9-]+)?\/?$/i.test(request.path);
+    if (isWhiteLabelPortalPath) {
+      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      const portalBaseHtml = readIndexHtml();
+      if (portalBaseHtml) {
+        const sanitizedHtml = portalBaseHtml
+          .replace(/<script\b[^>]*quge5\.com[^>]*><\/script>\s*/gi, '')
+          .replace(/<meta\b[^>]*name=["']monetag["'][^>]*\/?>\s*/gi, '')
+          .replace(/<link\b[^>]*eltnoy-logo\.png[^>]*\/?>\s*/gi, '')
+          .replace(/<title>[^<]*<\/title>/i, '<title>Student Portal</title>')
+          .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, '<meta name="description" content="Student Learning Portal" />')
+          .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, '<meta property="og:title" content="Student Portal" />')
+          .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, '<meta property="og:description" content="Student Learning Portal" />');
+        response.setHeader('Content-Type', 'text/html; charset=utf-8');
+        response.send(sanitizedHtml);
+        return;
+      }
+      response.sendFile(builtIndexPath);
+      return;
     }
     const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
     const baseHtml = resolvedSlug ? readIndexHtml() : null;

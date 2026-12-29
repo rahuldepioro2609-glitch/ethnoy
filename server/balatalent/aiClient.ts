@@ -57,7 +57,13 @@ function resolveModel(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 function resolveRawEgressAddress(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.BALATALENT_EGRESS_PROXY || env.EGRESS_PROXY_ADDRESS || env.RESEND_EGRESS_PROXY || '').trim();
+  return (
+    env.BALATALENT_EGRESS_PROXY
+    || env.EGRESS_PROXY_ADDRESS
+    || env.RESEND_EGRESS_ADDRESS
+    || env.RESEND_EGRESS_PROXY
+    || ''
+  ).trim();
 }
 
 export function getMentorProviderStatus(env: NodeJS.ProcessEnv = process.env): BalaTalentMentorProviderStatus {
@@ -226,6 +232,153 @@ export async function generateMentorReply(
 
   return {
     text: text.slice(0, 8000),
+    provider: 'gemini',
+    model,
+    promptTokens: typeof parsed.usageMetadata?.promptTokenCount === 'number'
+      ? parsed.usageMetadata.promptTokenCount
+      : null,
+    outputTokens: typeof parsed.usageMetadata?.candidatesTokenCount === 'number'
+      ? parsed.usageMetadata.candidatesTokenCount
+      : null,
+  };
+}
+
+export interface StructuredJsonResult {
+  jsonText: string;
+  provider: 'gemini';
+  model: string;
+  promptTokens: number | null;
+  outputTokens: number | null;
+}
+
+/**
+ * Calls Gemini with JSON output mode (`application/json`) for structured extraction
+ * and career intelligence tasks. Enforces strict ADR-004 (503 when unconfigured or failing).
+ */
+export async function generateStructuredJson(
+  input: {
+    systemInstruction: string;
+    userPrompt: string;
+    maxOutputTokens?: number;
+    timeoutMs?: number;
+  },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<StructuredJsonResult> {
+  const apiKey = env.GEMINI_API_KEY?.trim() ?? '';
+  if (!apiKey) {
+    throw new AiUnavailableError(
+      'BalaTalent AI service is currently unavailable because GEMINI_API_KEY is not configured.',
+      'missing_api_key',
+      false,
+    );
+  }
+
+  const rawEgress = resolveRawEgressAddress(env);
+  const egress = rawEgress ? parseEgressAddress(rawEgress) : null;
+  if (rawEgress && !egress) {
+    throw new AiUnavailableError(
+      'BalaTalent AI egress proxy configuration is invalid.',
+      'egress_misconfigured',
+      false,
+    );
+  }
+
+  const model = resolveModel(env);
+  const url = new URL(`https://${GEMINI_HOST}/v1beta/models/${encodeURIComponent(model)}:generateContent`);
+
+  const payload = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: input.systemInstruction }],
+    },
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: input.userPrompt }],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: input.maxOutputTokens ?? 2048,
+      responseMimeType: 'application/json',
+    },
+  });
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-goog-api-key': apiKey,
+  };
+
+  const controller = new AbortController();
+  const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let statusCode = 0;
+  let responseBody = '';
+  try {
+    if (egress) {
+      const res = await postThroughEgressWithResponse(egress, url, headers, payload, controller.signal);
+      statusCode = res.status;
+      responseBody = res.body;
+    } else {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: payload,
+        signal: controller.signal,
+      });
+      statusCode = res.status;
+      responseBody = await res.text();
+    }
+  } catch (error) {
+    const isAbort = error instanceof Error && (error.name === 'AbortError' || error.message === 'aborted');
+    throw new AiUnavailableError(
+      isAbort
+        ? 'BalaTalent AI timed out waiting for the upstream AI service.'
+        : 'BalaTalent AI could not reach the upstream AI service.',
+      isAbort ? 'timeout' : 'upstream_error',
+      true,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (statusCode < 200 || statusCode >= 300) {
+    throw new AiUnavailableError(
+      `BalaTalent AI received an upstream error (HTTP ${statusCode}).`,
+      'upstream_error',
+      statusCode === 429 || statusCode >= 500,
+    );
+  }
+
+  let parsed: {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  };
+  try {
+    parsed = JSON.parse(responseBody) as typeof parsed;
+  } catch {
+    throw new AiUnavailableError(
+      'BalaTalent AI received a malformed upstream response.',
+      'upstream_error',
+      true,
+    );
+  }
+
+  const jsonText = (parsed.candidates?.[0]?.content?.parts ?? [])
+    .map((part) => (typeof part.text === 'string' ? part.text : ''))
+    .join('')
+    .trim();
+
+  if (!jsonText) {
+    throw new AiUnavailableError(
+      'BalaTalent AI received an empty JSON response from the upstream AI service.',
+      'empty_response',
+      true,
+    );
+  }
+
+  return {
+    jsonText,
     provider: 'gemini',
     model,
     promptTokens: typeof parsed.usageMetadata?.promptTokenCount === 'number'
