@@ -4,7 +4,7 @@ import { type AuditActor, recordAuditEvent, runAuditedTransaction } from '../aud
 import { pool } from '../db.js';
 import { listCareerRoleRecommendations, type CareerRoleRecommendation } from './careerRecommendationService.js';
 import { getOrCreateCandidateOnboarding, type CandidateOnboardingRecord } from './onboardingService.js';
-import { getOpportunityProvidersStatus, type NormalizedOpportunityType, type NormalizedWorkMode, type OpportunityProvider } from './opportunitySyncService.js';
+import { getOpportunityProvidersStatus, syncExternalOpportunities, type NormalizedOpportunityType, type NormalizedWorkMode, type OpportunityProvider } from './opportunitySyncService.js';
 import { getOrCreateBalaTalentProfile } from './profileService.js';
 import { listCandidateSkills, type CandidateSkillRecord } from './skillProfileService.js';
 
@@ -378,6 +378,58 @@ function toIso(value: Date | string | null): string | null {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
+const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+const AUTO_SYNC_STALE_MS = 6 * 60 * 60 * 1000;
+let inFlightAutoSync: Promise<void> | null = null;
+let lastAutoSyncAttemptMs = 0;
+
+function triggerExternalAutoSync(providers: OpportunityProvider[]): Promise<void> {
+  if (inFlightAutoSync) return inFlightAutoSync;
+  lastAutoSyncAttemptMs = Date.now();
+  inFlightAutoSync = syncExternalOpportunities(
+    { providers, query: '', location: '' },
+    { type: 'system' },
+  )
+    .then(() => undefined)
+    .catch(() => undefined)
+    .finally(() => {
+      inFlightAutoSync = null;
+    });
+  return inFlightAutoSync;
+}
+
+async function ensureExternalOpportunitiesFresh(): Promise<void> {
+  const configuredProviders = getOpportunityProvidersStatus()
+    .filter((entry) => entry.configured)
+    .map((entry) => entry.provider);
+  if (configuredProviders.length === 0) return;
+
+  if (inFlightAutoSync) {
+    await inFlightAutoSync;
+    return;
+  }
+  if (Date.now() - lastAutoSyncAttemptMs < AUTO_SYNC_COOLDOWN_MS) return;
+
+  const { rows } = await pool.query<{
+    active_count: number;
+    latest_synced_at: Date | string | null;
+  }>(
+    `SELECT COUNT(*)::int AS active_count, MAX(last_synced_at) AS latest_synced_at
+       FROM balatalent_external_opportunities
+      WHERE is_active = true AND adult_only = true AND removed_at IS NULL`,
+  );
+  const activeCount = Number(rows[0]?.active_count ?? 0);
+  const latestIso = toIso(rows[0]?.latest_synced_at ?? null);
+
+  if (activeCount === 0) {
+    await triggerExternalAutoSync(configuredProviders);
+    return;
+  }
+  if (!latestIso || Date.now() - new Date(latestIso).getTime() > AUTO_SYNC_STALE_MS) {
+    void triggerExternalAutoSync(configuredProviders);
+  }
+}
+
 export async function getPersonalizedOpportunitiesFeed(
   userId: string,
   query: OpportunityFeedQuery,
@@ -475,6 +527,7 @@ export async function getPersonalizedOpportunitiesFeed(
   }
 
   if (query.sourceType === 'all' || query.sourceType === 'external') {
+    await ensureExternalOpportunitiesFresh();
     const params: unknown[] = [];
     const conditions: string[] = ['is_active = true', 'adult_only = true', 'removed_at IS NULL'];
     if (query.provider) {
