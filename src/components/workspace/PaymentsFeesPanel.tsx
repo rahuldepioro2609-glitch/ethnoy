@@ -63,18 +63,30 @@ export const PaymentsFeesPanel: React.FC = () => {
     if (value !== 'custom') setRange(presetRange(value));
   };
 
+  const isRazorpayActive = Boolean(
+    payCfg?.verificationStatus === 'approved'
+    && payCfg?.paymentConfigAvailable
+    && payCfg?.paymentConfig?.paymentProvider === 'razorpay'
+    && payCfg?.paymentConfig?.razorpay?.enabled
+    && payCfg?.paymentConfig?.razorpay?.keyId,
+  );
+
   return (
     <section className="space-y-4" aria-label="Payments & Fees">
-      {/* Verification-Dependent Super Admin UPI Payment Configuration Banner */}
-      <div className="rounded-2xl border border-purple-200 bg-white p-4 shadow-sm sm:p-5">
+      {/* Verification-Dependent Payment Configuration Banner (Razorpay Direct or Super Admin UPI) */}
+      <div className={`rounded-2xl border bg-white p-4 shadow-sm sm:p-5 ${isRazorpayActive ? 'border-blue-200' : 'border-purple-200'}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-extrabold text-eltnoy-navy-800 flex items-center gap-1.5">
-              <IndianRupee className="h-4 w-4 text-purple-700" />
-              Official ELTNOY Super Admin Payment Configuration
+              <IndianRupee className={`h-4 w-4 ${isRazorpayActive ? 'text-blue-700' : 'text-purple-700'}`} />
+              {isRazorpayActive
+                ? 'Razorpay Payment Gateway Configuration'
+                : 'Official ELTNOY Super Admin Payment Configuration'}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Managed centrally by ELTNOY Super Admin. Organisations configure examination fees only and cannot edit UPI details.
+              {isRazorpayActive
+                ? 'Direct Razorpay Checkout is active for your organisation. Donations, membership fees, and online payments settle directly through your configured Razorpay key.'
+                : 'Managed centrally by ELTNOY Super Admin. Organisations configure examination fees only and cannot edit UPI details.'}
             </p>
           </div>
           {payCfg && (
@@ -86,7 +98,11 @@ export const PaymentsFeesPanel: React.FC = () => {
                   : 'border-amber-200 bg-amber-50 text-amber-800'
             }`}>
               {payCfg.verificationStatus === 'approved' && payCfg.paymentConfigAvailable
-                ? <><CheckCircle2 className="h-3.5 w-3.5" /> Verified &amp; Active</>
+                ? (
+                  isRazorpayActive
+                    ? <><CheckCircle2 className="h-3.5 w-3.5" /> Razorpay {payCfg.paymentConfig?.razorpay?.mode === 'live' ? 'Live' : 'Test'} Active</>
+                    : <><CheckCircle2 className="h-3.5 w-3.5" /> Verified &amp; Active</>
+                )
                 : payCfg.verificationStatus === 'rejected'
                   ? <><ShieldAlert className="h-3.5 w-3.5" /> Verification Rejected</>
                   : <><Lock className="h-3.5 w-3.5" /> Verification Pending</>}
@@ -100,50 +116,106 @@ export const PaymentsFeesPanel: React.FC = () => {
           ) : !payCfg ? (
             <p className="text-xs text-slate-500">Could not load payment configuration status.</p>
           ) : payCfg.verificationStatus === 'approved' && payCfg.paymentConfigAvailable && payCfg.paymentConfig ? (
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_160px] items-center rounded-xl border border-purple-100 bg-purple-50/40 p-4">
-              <div className="space-y-2 text-xs">
-                <div>
-                  <span className="text-[11px] text-slate-500 block">Account / Merchant Display Name</span>
-                  <span className="text-sm font-extrabold text-eltnoy-navy-800">{payCfg.paymentConfig.upiPayeeName}</span>
-                </div>
-                <div>
-                  <span className="text-[11px] text-slate-500 block">Authorized Super Admin UPI ID (Read-Only)</span>
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <span className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">
-                      {payCfg.paymentConfig.upiId}
+            isRazorpayActive && payCfg.paymentConfig.razorpay?.keyId ? (
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_200px] items-center rounded-xl border border-blue-100 bg-blue-50/40 p-4">
+                <div className="space-y-2.5 text-xs">
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Account / Merchant Display Name</span>
+                    <span className="text-sm font-extrabold text-eltnoy-navy-800">
+                      {payCfg.paymentConfig.razorpay.merchantName || payCfg.paymentConfig.upiPayeeName}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(payCfg.paymentConfig!.upiId);
-                        setCopiedUpi(true);
-                        window.setTimeout(() => setCopiedUpi(false), 1800);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-purple-700 hover:bg-purple-50"
-                    >
-                      <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied UPI ID' : 'Copy UPI ID'}
-                    </button>
                   </div>
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Configured Razorpay Key ID (Read-Only)</span>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">
+                        {payCfg.paymentConfig.razorpay.keyId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(payCfg.paymentConfig!.razorpay!.keyId!);
+                          setCopiedUpi(true);
+                          window.setTimeout(() => setCopiedUpi(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
+                      >
+                        <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied Key ID' : 'Copy Key ID'}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Payment Methods Enabled</span>
+                    <p className="mt-0.5 font-semibold text-slate-700">
+                      UPI · Debit/Credit Cards · NetBanking · Wallets (Razorpay Checkout)
+                    </p>
+                  </div>
+                  {payCfg.paymentConfig.paymentInstructions && (
+                    <div className="pt-0.5">
+                      <span className="text-[11px] text-slate-500 block">Settlement &amp; Gateway Info</span>
+                      <p className="mt-0.5 whitespace-pre-line text-slate-700">{payCfg.paymentConfig.paymentInstructions}</p>
+                    </div>
+                  )}
                 </div>
-                {payCfg.paymentConfig.paymentInstructions && (
-                  <div className="pt-1">
-                    <span className="text-[11px] text-slate-500 block">Payment Instructions</span>
-                    <p className="mt-0.5 whitespace-pre-line text-slate-700">{payCfg.paymentConfig.paymentInstructions}</p>
+                <div className="flex flex-col items-center justify-center rounded-xl border border-blue-200 bg-white p-4 text-center shadow-xs">
+                  <span className="inline-flex items-center justify-center h-11 w-11 rounded-full bg-blue-50 text-blue-700 font-black text-lg">
+                    ₹
+                  </span>
+                  <p className="mt-2 text-sm font-extrabold text-[#0B2545]">Razorpay Direct</p>
+                  <p className="mt-0.5 text-[11px] font-bold text-emerald-700">
+                    {payCfg.paymentConfig.razorpay.mode === 'live' ? 'Live Production Mode' : 'Test Mode'}
+                  </p>
+                  <p className="mt-1.5 text-[10px] text-slate-500 leading-snug">
+                    Previous Super Admin UPI replaced by active Razorpay key.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_160px] items-center rounded-xl border border-purple-100 bg-purple-50/40 p-4">
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Account / Merchant Display Name</span>
+                    <span className="text-sm font-extrabold text-eltnoy-navy-800">{payCfg.paymentConfig.upiPayeeName}</span>
                   </div>
-                )}
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Authorized Super Admin UPI ID (Read-Only)</span>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">
+                        {payCfg.paymentConfig.upiId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(payCfg.paymentConfig!.upiId);
+                          setCopiedUpi(true);
+                          window.setTimeout(() => setCopiedUpi(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-purple-700 hover:bg-purple-50"
+                      >
+                        <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied UPI ID' : 'Copy UPI ID'}
+                      </button>
+                    </div>
+                  </div>
+                  {payCfg.paymentConfig.paymentInstructions && (
+                    <div className="pt-1">
+                      <span className="text-[11px] text-slate-500 block">Payment Instructions</span>
+                      <p className="mt-0.5 whitespace-pre-line text-slate-700">{payCfg.paymentConfig.paymentInstructions}</p>
+                    </div>
+                  )}
+                </div>
+                <div className="flex justify-center">
+                  {payCfg.paymentConfig.qrImageUrl ? (
+                    <img src={payCfg.paymentConfig.qrImageUrl} alt="Super Admin Official UPI QR Code" className="h-36 w-36 rounded-xl border border-purple-200 bg-white p-2 object-contain" />
+                  ) : (
+                    <div
+                      className="h-36 w-36 rounded-xl border border-purple-200 bg-white p-2 [&>svg]:h-full [&>svg]:w-full"
+                      aria-label="Super Admin Official UPI QR Code"
+                      dangerouslySetInnerHTML={{ __html: generateQrSvgMarkup(payCfg.paymentConfig.upiUri, 3) }}
+                    />
+                  )}
+                </div>
               </div>
-              <div className="flex justify-center">
-                {payCfg.paymentConfig.qrImageUrl ? (
-                  <img src={payCfg.paymentConfig.qrImageUrl} alt="Super Admin Official UPI QR Code" className="h-36 w-36 rounded-xl border border-purple-200 bg-white p-2 object-contain" />
-                ) : (
-                  <div
-                    className="h-36 w-36 rounded-xl border border-purple-200 bg-white p-2 [&>svg]:h-full [&>svg]:w-full"
-                    aria-label="Super Admin Official UPI QR Code"
-                    dangerouslySetInnerHTML={{ __html: generateQrSvgMarkup(payCfg.paymentConfig.upiUri, 3) }}
-                  />
-                )}
-              </div>
-            </div>
+            )
           ) : payCfg.verificationStatus === 'rejected' ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
               <p className="font-bold">Super Admin payment details are hidden because your organisation verification was rejected.</p>

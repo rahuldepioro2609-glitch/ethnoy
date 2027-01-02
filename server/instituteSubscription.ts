@@ -1928,6 +1928,8 @@ export function createInstituteSubscriptionRouter(
     const [instRes, settingsRes] = await Promise.all([
       database.query(
         `SELECT u.account_status,
+                u.name AS institute_name,
+                w.slug AS site_slug,
                 iv.institutional_status,
                 iv.suspended_at,
                 rr.review_status,
@@ -1937,6 +1939,7 @@ export function createInstituteSubscriptionRouter(
                 s.status AS subscription_status,
                 s.expires_at AS subscription_expires_at
            FROM users u
+           LEFT JOIN institute_websites w ON w.institute_id = u.id
            LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
            LEFT JOIN institute_registration_reviews rr ON rr.institution_id = u.id
            LEFT JOIN institute_subscriptions s ON s.institute_id = u.id
@@ -1982,6 +1985,45 @@ export function createInstituteSubscriptionRouter(
       return;
     }
 
+    const razorpayKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const razorpayKeySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const siteSlug = String(row.site_slug ?? '').trim().toLowerCase();
+    const rawAllowedSlugs = (process.env.RAZORPAY_ALLOWED_SLUGS || 'growindiango,growindia').trim();
+    const allowedSlugs = rawAllowedSlugs
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean);
+    const isRazorpayEnabled = Boolean(razorpayKeyId && razorpayKeySecret) && allowedSlugs.includes(siteSlug);
+
+    if (isRazorpayEnabled) {
+      const merchantName = String(row.institute_name || '').trim() || 'Growindia Education and Social Welfare Foundation';
+      const mode: 'live' | 'test' = razorpayKeyId.startsWith('rzp_live_') ? 'live' : 'test';
+      response.set('Cache-Control', 'no-store').json({
+        verificationStatus: 'approved',
+        paymentConfigAvailable: true,
+        paymentConfig: {
+          paymentProvider: 'razorpay',
+          razorpay: {
+            enabled: true,
+            keyId: razorpayKeyId,
+            mode,
+            merchantName,
+          },
+          upiId: '',
+          upiPayeeName: merchantName,
+          paymentInstructions: 'Online payments (Donations, Membership Fees, Volunteer & Application Fees) are processed directly via your configured Razorpay Checkout account.',
+          isActive: true,
+          qrImageUrl: null,
+          upiUri: '',
+          updatedAt: null,
+        },
+        rejectionReason: null,
+        canResubmit: false,
+        message: 'Direct Razorpay payment gateway is active for this organisation.',
+      });
+      return;
+    }
+
     const settings = mapSettings(settingsRes.rows[0]);
     if (settings.isActive === false) {
       response.set('Cache-Control', 'no-store').json({
@@ -2005,6 +2047,13 @@ export function createInstituteSubscriptionRouter(
       verificationStatus: 'approved',
       paymentConfigAvailable: true,
       paymentConfig: {
+        paymentProvider: 'super_admin_upi',
+        razorpay: {
+          enabled: false,
+          keyId: null,
+          mode: null,
+          merchantName: null,
+        },
         upiId: settings.upiId,
         upiPayeeName: settings.upiPayeeName,
         paymentInstructions: settings.paymentInstructions ?? '',

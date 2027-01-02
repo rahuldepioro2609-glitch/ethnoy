@@ -14,6 +14,13 @@ export interface InstitutePaymentConfigResponse {
   verificationStatus: 'approved' | 'pending' | 'rejected' | 'changes_requested';
   paymentConfigAvailable: boolean;
   paymentConfig: {
+    paymentProvider?: 'razorpay' | 'super_admin_upi';
+    razorpay?: {
+      enabled: boolean;
+      keyId: string | null;
+      mode: 'live' | 'test' | null;
+      merchantName: string | null;
+    };
     upiId: string;
     upiPayeeName: string;
     paymentInstructions: string;
@@ -184,56 +191,97 @@ export const StepSetup: React.FC<{
             ) : !payCfg ? (
               <p className="text-xs text-slate-500">Could not load payment configuration status.</p>
             ) : payCfg.verificationStatus === 'approved' && payCfg.paymentConfigAvailable && payCfg.paymentConfig ? (
-              <div className="space-y-3">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Verified · Super Admin UPI Active
-                </div>
-                <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-3 space-y-2 text-xs">
-                  <div>
-                    <span className="text-[11px] text-slate-500 block">Merchant / Account Name</span>
-                    <span className="font-extrabold text-eltnoy-navy-800">{payCfg.paymentConfig.upiPayeeName}</span>
+              payCfg.paymentConfig.paymentProvider === 'razorpay' && payCfg.paymentConfig.razorpay?.enabled && payCfg.paymentConfig.razorpay.keyId ? (
+                <div className="space-y-3">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Razorpay {payCfg.paymentConfig.razorpay.mode === 'live' ? 'Live' : 'Test'} Active
                   </div>
-                  <div>
-                    <span className="text-[11px] text-slate-500 block">Official Super Admin UPI ID (Read-Only)</span>
-                    <div className="mt-1 flex items-center gap-2">
-                      <span className="rounded-lg bg-white border border-purple-200 px-2.5 py-1 font-mono text-xs font-bold text-eltnoy-navy-800">
-                        {payCfg.paymentConfig.upiId}
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3 space-y-2 text-xs">
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">Merchant / Account Name</span>
+                      <span className="font-extrabold text-eltnoy-navy-800">
+                        {payCfg.paymentConfig.razorpay.merchantName || payCfg.paymentConfig.upiPayeeName}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(payCfg.paymentConfig!.upiId);
-                          setCopiedUpi(true);
-                          window.setTimeout(() => setCopiedUpi(false), 1800);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white px-2 py-1 text-[11px] font-bold text-purple-700 hover:bg-purple-50"
-                      >
-                        <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied' : 'Copy'}
-                      </button>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">Razorpay Key ID (Active)</span>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="rounded-lg bg-white border border-blue-200 px-2.5 py-1 font-mono text-xs font-bold text-eltnoy-navy-800 break-all">
+                          {payCfg.paymentConfig.razorpay.keyId}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(payCfg.paymentConfig!.razorpay!.keyId!);
+                            setCopiedUpi(true);
+                            window.setTimeout(() => setCopiedUpi(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50 shrink-0"
+                        >
+                          <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex justify-center">
-                  {payCfg.paymentConfig.qrImageUrl ? (
-                    <img src={payCfg.paymentConfig.qrImageUrl} alt="Super Admin Official UPI QR Code" className="w-40 h-40 rounded-xl border border-purple-200 bg-white p-2 object-contain" />
-                  ) : (
-                    <div
-                      className="w-40 h-40 rounded-xl border border-purple-200 bg-white p-2 [&>svg]:w-full [&>svg]:h-full"
-                      aria-label="Super Admin Official UPI QR Code"
-                      dangerouslySetInnerHTML={{ __html: generateQrSvgMarkup(payCfg.paymentConfig.upiUri, 3) }}
-                    />
+                  {payCfg.paymentConfig.paymentInstructions && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                      <p className="font-bold text-slate-800 mb-1">Gateway Info</p>
+                      <p className="whitespace-pre-line">{payCfg.paymentConfig.paymentInstructions}</p>
+                    </div>
                   )}
                 </div>
-                {payCfg.paymentConfig.paymentInstructions && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                    <p className="font-bold text-slate-800 mb-1">Payment Instructions</p>
-                    <p className="whitespace-pre-line">{payCfg.paymentConfig.paymentInstructions}</p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Verified · Super Admin UPI Active
                   </div>
-                )}
-                <p className="text-[11px] text-slate-500">
-                  Managed exclusively by ELTNOY Super Admin. Organisations can configure examination fee amounts only.
-                </p>
-              </div>
+                  <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-3 space-y-2 text-xs">
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">Merchant / Account Name</span>
+                      <span className="font-extrabold text-eltnoy-navy-800">{payCfg.paymentConfig.upiPayeeName}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">Official Super Admin UPI ID (Read-Only)</span>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="rounded-lg bg-white border border-purple-200 px-2.5 py-1 font-mono text-xs font-bold text-eltnoy-navy-800">
+                          {payCfg.paymentConfig.upiId}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(payCfg.paymentConfig!.upiId);
+                            setCopiedUpi(true);
+                            window.setTimeout(() => setCopiedUpi(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white px-2 py-1 text-[11px] font-bold text-purple-700 hover:bg-purple-50"
+                        >
+                          <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex justify-center">
+                    {payCfg.paymentConfig.qrImageUrl ? (
+                      <img src={payCfg.paymentConfig.qrImageUrl} alt="Super Admin Official UPI QR Code" className="w-40 h-40 rounded-xl border border-purple-200 bg-white p-2 object-contain" />
+                    ) : (
+                      <div
+                        className="w-40 h-40 rounded-xl border border-purple-200 bg-white p-2 [&>svg]:w-full [&>svg]:h-full"
+                        aria-label="Super Admin Official UPI QR Code"
+                        dangerouslySetInnerHTML={{ __html: generateQrSvgMarkup(payCfg.paymentConfig.upiUri, 3) }}
+                      />
+                    )}
+                  </div>
+                  {payCfg.paymentConfig.paymentInstructions && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                      <p className="font-bold text-slate-800 mb-1">Payment Instructions</p>
+                      <p className="whitespace-pre-line">{payCfg.paymentConfig.paymentInstructions}</p>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    Managed exclusively by ELTNOY Super Admin. Organisations can configure examination fee amounts only.
+                  </p>
+                </div>
+              )
             ) : payCfg.verificationStatus === 'rejected' ? (
               <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-2">
                 <div className="flex items-center gap-1.5 font-extrabold">
