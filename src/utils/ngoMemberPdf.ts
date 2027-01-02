@@ -10,6 +10,11 @@ import {
   type NgoMemberRecord,
 } from './ngoMembership';
 import type { NgoOrgPrintMeta } from '../components/site/NgoMemberDocuments';
+import {
+  getMsmeSvgMarkup,
+  getNitiAayogSvgMarkup,
+  getNitiDarpanSvgMarkup,
+} from '../components/site/NgoOfficialEmblems';
 
 /**
  * Pure-browser zero-dependency PDF 1.4 builder that wraps a high-DPI JPEG
@@ -116,6 +121,25 @@ function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
     img.onerror = () => resolve(null);
     img.src = src;
   });
+}
+
+function svgToDataUrl(svgMarkup: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+}
+
+function drawContainedImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+): void {
+  if (!img.width || !img.height) return;
+  const scale = Math.min(boxW / img.width, boxH / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, boxX + (boxW - w) / 2, boxY + (boxH - h) / 2, w, h);
 }
 
 function createGradientFromCss(
@@ -496,9 +520,12 @@ export async function downloadMemberIdCardPdf(
     .map((w) => w[0]?.toUpperCase() || '')
     .join('') || 'M';
 
-  const [logoImg, photoImg] = await Promise.all([
+  const [logoImg, photoImg, nitiImg, msmeImg, darpanImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
+    loadImageSafe(svgToDataUrl(getNitiAayogSvgMarkup())),
+    loadImageSafe(svgToDataUrl(getMsmeSvgMarkup())),
+    loadImageSafe(svgToDataUrl(getNitiDarpanSvgMarkup())),
   ]);
 
   // Page canvas background
@@ -531,9 +558,9 @@ export async function downloadMemberIdCardPdf(
     ctx.clip();
     // Top theme gradient bar + inner border accent (matches preview)
     ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, x, cardY, x + cardW, cardY, theme.pillBg);
-    ctx.fillRect(x, cardY, cardW, 24);
+    ctx.fillRect(x, cardY, cardW, 22);
     ctx.fillStyle = theme.innerBorder || '#D4AF37';
-    ctx.fillRect(x, cardY + 24, cardW, 6);
+    ctx.fillRect(x, cardY + 22, cardW, 6);
     ctx.restore();
 
     // Outer card border
@@ -548,65 +575,91 @@ export async function downloadMemberIdCardPdf(
 
   // White Org Header (Logo + Org Name in theme.outerBorder)
   if (logoImg) {
-    ctx.drawImage(logoImg, leftX + 42, cardY + 48, 72, 72);
+    drawContainedImage(ctx, logoImg, leftX + 42, cardY + 38, 66, 66);
   }
   ctx.textAlign = 'left';
   ctx.fillStyle = theme.outerBorder || '#0B2545';
-  ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  drawWrappedText(ctx, orgName.toUpperCase(), leftX + 128, cardY + 74, cardW - 166, 26, 'left');
+  ctx.font = '900 21px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  drawWrappedText(ctx, orgName.toUpperCase(), leftX + 120, cardY + 62, cardW - 156, 24, 'left');
   ctx.fillStyle = '#0B2545';
   ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`Reg. No.: ${regNo}`, leftX + 128, cardY + 114);
+  ctx.fillText(`Reg. No.: ${regNo}`, leftX + 120, cardY + 100);
 
   // Sub-pill: A Registered Non-Profit Organization
   ctx.fillStyle = theme.pillBg || '#0B2545';
-  drawRoundedRect(ctx, leftX + (cardW - 310) / 2, cardY + 136, 310, 28, 14);
+  drawRoundedRect(ctx, leftX + (cardW - 300) / 2, cardY + 112, 300, 24, 12);
   ctx.fill();
   ctx.textAlign = 'center';
   ctx.fillStyle = theme.pillText || '#FFFFFF';
-  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('A Registered Non-Profit Organization', leftX + cardW / 2, cardY + 155);
+  ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('A Registered Non-Profit Organization', leftX + cardW / 2, cardY + 128);
+
+  // 3 Official Accreditation Emblems Strip (NITI Aayog | MSME | NITI DARPAN)
+  const stripX = leftX + 34;
+  const stripY = cardY + 144;
+  const stripW = cardW - 68;
+  const stripH = 68;
+  ctx.fillStyle = '#FFFFFF';
+  drawRoundedRect(ctx, stripX, stripY, stripW, stripH, 14);
+  ctx.fill();
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const colW = stripW / 3;
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(stripX + colW, stripY + 8);
+  ctx.lineTo(stripX + colW, stripY + stripH - 8);
+  ctx.moveTo(stripX + colW * 2, stripY + 8);
+  ctx.lineTo(stripX + colW * 2, stripY + stripH - 8);
+  ctx.stroke();
+
+  if (nitiImg) drawContainedImage(ctx, nitiImg, stripX + 8, stripY + 5, colW - 16, stripH - 10);
+  if (msmeImg) drawContainedImage(ctx, msmeImg, stripX + colW + 8, stripY + 5, colW - 16, stripH - 10);
+  if (darpanImg) drawContainedImage(ctx, darpanImg, stripX + colW * 2 + 8, stripY + 5, colW - 16, stripH - 10);
 
   // MEMBER ID CARD Gradient Pill
-  const frontPillW = 310;
+  const frontPillW = 300;
   const frontPillX = leftX + (cardW - frontPillW) / 2;
-  ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, frontPillX, cardY + 180, frontPillX + frontPillW, cardY + 180, theme.pillBg);
-  drawRoundedRect(ctx, frontPillX, cardY + 180, frontPillW, 44, 22);
+  ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, frontPillX, cardY + 224, frontPillX + frontPillW, cardY + 224, theme.pillBg);
+  drawRoundedRect(ctx, frontPillX, cardY + 224, frontPillW, 40, 20);
   ctx.fill();
   ctx.strokeStyle = theme.innerBorder || '#D4AF37';
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.fillStyle = theme.pillText || '#FFFFFF';
-  ctx.font = '900 19px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('MEMBER ID CARD', leftX + cardW / 2, cardY + 209);
+  ctx.font = '900 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('MEMBER ID CARD', leftX + cardW / 2, cardY + 250);
 
   // Photo (Left) + Crisp Front QR (Right) Side-by-Side (matches preview)
-  const photoW = 180;
-  const photoH = 216;
-  const photoX = leftX + 92;
-  const photoY = cardY + 244;
+  const photoW = 166;
+  const photoH = 198;
+  const photoX = leftX + 100;
+  const photoY = cardY + 278;
   if (photoImg) {
-    drawCoverImage(ctx, photoImg, photoX, photoY, photoW, photoH, 18);
+    drawCoverImage(ctx, photoImg, photoX, photoY, photoW, photoH, 16);
   } else {
     ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, photoX, photoY, photoX + photoW, photoY + photoH, theme.pillBg);
-    drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 18);
+    drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 16);
     ctx.fill();
     ctx.textAlign = 'center';
     ctx.fillStyle = theme.pillText || '#FFFFFF';
-    ctx.font = '900 46px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(initials, photoX + photoW / 2, photoY + 115);
-    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(categoryConfig.shortLabel.toUpperCase(), photoX + photoW / 2, photoY + 146);
+    ctx.font = '900 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(initials, photoX + photoW / 2, photoY + 106);
+    ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(categoryConfig.shortLabel.toUpperCase(), photoX + photoW / 2, photoY + 136);
   }
   ctx.strokeStyle = theme.photoBorder || theme.outerBorder || '#0B2545';
   ctx.lineWidth = 5;
-  drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 18);
+  drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 16);
   ctx.stroke();
 
   // Front QR Box
-  const fQrBoxSize = 186;
-  const fQrX = leftX + cardW - 92 - fQrBoxSize;
-  const fQrY = cardY + 244;
+  const fQrBoxSize = 166;
+  const fQrX = leftX + cardW - 100 - fQrBoxSize;
+  const fQrY = cardY + 278;
   ctx.fillStyle = '#FFFFFF';
   drawRoundedRect(ctx, fQrX, fQrY, fQrBoxSize, fQrBoxSize, 16);
   ctx.fill();
@@ -617,14 +670,14 @@ export async function downloadMemberIdCardPdf(
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#475569';
-  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Member ID', fQrX + fQrBoxSize / 2, fQrY + fQrBoxSize + 20);
+  ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Member ID', fQrX + fQrBoxSize / 2, fQrY + fQrBoxSize + 18);
   ctx.fillStyle = theme.pillBg || '#0B2545';
-  drawRoundedRect(ctx, fQrX + 8, fQrY + fQrBoxSize + 28, fQrBoxSize - 16, 28, 14);
+  drawRoundedRect(ctx, fQrX + 6, fQrY + fQrBoxSize + 25, fQrBoxSize - 12, 26, 13);
   ctx.fill();
   ctx.fillStyle = theme.pillText || '#FFFFFF';
-  ctx.font = '800 13px monospace';
-  ctx.fillText(member.membershipCode, fQrX + fQrBoxSize / 2, fQrY + fQrBoxSize + 47);
+  ctx.font = '800 12px monospace';
+  ctx.fillText(member.membershipCode, fQrX + fQrBoxSize / 2, fQrY + fQrBoxSize + 43);
 
   // Member Name & Category Pill
   ctx.textAlign = 'center';

@@ -83,7 +83,11 @@ function buildStandalonePrintHtml(title: string, bodyHtml: string, landscape: bo
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { margin: 0; padding: 16px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; display: flex; justify-content: center; }
     .print-wrap { width: 100%; max-width: ${landscape ? '1060px' : '820px'}; }
-    @media print { body { background: #fff; padding: 0; } }
+    @media print {
+      body { background: #fff; padding: 0; }
+      body::after { display: none !important; content: none !important; }
+      .print-wrap, .print-wrap * { visibility: visible !important; }
+    }
   </style>
 </head>
 <body>
