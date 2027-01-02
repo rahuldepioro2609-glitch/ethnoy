@@ -113,12 +113,12 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
   const theme = categoryConfig.cardTheme;
 
   const verifyUrl = useMemo(
-    () => buildMemberVerifyUrl(org.siteSlug, member.membershipCode),
-    [org.siteSlug, member.membershipCode],
+    () => buildMemberVerifyUrl(org.siteSlug || member.siteSlug || '', member.membershipCode),
+    [org.siteSlug, member.siteSlug, member.membershipCode],
   );
 
-  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 2), [verifyUrl]);
-  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 2), [verifyUrl]);
+  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 4), [verifyUrl]);
+  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 4), [verifyUrl]);
 
   const certificateId = useMemo(() => formatCertificateId(member.membershipCode), [member.membershipCode]);
   const issueDateText = formatMembershipDate(member.issuedAt);

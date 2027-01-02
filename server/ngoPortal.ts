@@ -5968,15 +5968,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const rawEmail = String(fullMember.email || '').trim();
     const atIdx = rawEmail.indexOf('@');
     const maskedEmail = atIdx > 1 ? `${rawEmail[0]}${'*'.repeat(Math.min(5, atIdx - 1))}${rawEmail.slice(atIdx)}` : '';
-    // Public verification masks sensitive PII (phone, email, street address, DOB, UTR) while preserving ID card & certificate display.
+    // Public verification masks sensitive PII (phone, email, DOB, UTR) while preserving address, ID card & certificate display.
     response.set('Cache-Control', 'no-store').json({
       verified: String(rows[0].status) === 'approved',
       member: {
         ...fullMember,
         mobile: maskedMobile,
         email: maskedEmail,
-        address: '',
-        pinCode: '',
         dateOfBirth: '',
         utrNumber: null,
       },

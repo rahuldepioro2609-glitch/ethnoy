@@ -399,7 +399,7 @@ export function generateQrMatrix(text: string): QrMatrix {
 /**
  * Generates a crisp, self-contained SVG data URI / markup string for a real scannable QR code.
  */
-export function generateQrSvgMarkup(text: string, quietZone = 3): string {
+export function generateQrSvgMarkup(text: string, quietZone = 4): string {
   const { size, modules } = generateQrMatrix(text);
   const full = size + quietZone * 2;
   const paths: string[] = [];
@@ -410,5 +410,5 @@ export function generateQrSvgMarkup(text: string, quietZone = 3): string {
       }
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges" role="img" aria-label="UPI payment QR code"><rect width="${full}" height="${full}" fill="#ffffff"/><path d="${paths.join('')}" fill="#0f0724"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${full}" height="${full}" fill="#ffffff"/><path d="${paths.join('')}" fill="#000000"/></svg>`;
 }

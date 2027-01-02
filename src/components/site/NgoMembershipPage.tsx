@@ -10,6 +10,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  MapPin,
   QrCode,
   RefreshCw,
   Save,
@@ -1880,6 +1881,14 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
           {verifiedMember && (() => {
             const vCat = getMembershipCategory(verifiedMember.category);
             const vTheme = vCat.cardTheme;
+            const verifiedAddress = [
+              verifiedMember.address,
+              verifiedMember.city,
+              verifiedMember.state,
+              verifiedMember.pinCode,
+            ]
+              .filter(Boolean)
+              .join(', ');
             return (
               <div className="space-y-6">
                 <div
@@ -1889,8 +1898,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     backgroundColor: vTheme.softBg,
                   }}
                 >
-                  <div className="flex items-center gap-3">
-                    <ShieldCheck className="w-9 h-9 shrink-0" style={{ color: vTheme.outerBorder }} />
+                  <div className="flex items-start gap-3">
+                    <ShieldCheck className="w-9 h-9 shrink-0 mt-0.5" style={{ color: vTheme.outerBorder }} />
                     <div>
                       <p className="text-sm sm:text-base font-black text-[#0B2545]">
                         {verifiedMember.isExpired
@@ -1910,6 +1919,14 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         Date of Issue: <strong>{formatMembershipDate(verifiedMember.issuedAt)}</strong> &nbsp;|&nbsp; Valid Upto:{' '}
                         <strong>{verifiedMember.isLifetime ? 'Lifetime' : formatMembershipDate(verifiedMember.expiresAt)}</strong>
                       </p>
+                      {verifiedAddress && (
+                        <p className="text-xs text-slate-700 mt-1 flex items-start gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: vTheme.outerBorder }} />
+                          <span>
+                            <strong className="text-[#0B2545]">Address:</strong> {verifiedAddress}
+                          </span>
+                        </p>
+                      )}
                     </div>
                   </div>
                   <span

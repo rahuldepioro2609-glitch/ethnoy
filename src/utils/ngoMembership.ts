@@ -318,21 +318,33 @@ export function buildMemberVerifyUrl(
   originOverride?: string,
 ): string {
   const code = encodeURIComponent(membershipCode.trim());
+  const cleanSlug = encodeURIComponent((siteSlug || '').trim());
   if (typeof window !== 'undefined' && !originOverride) {
     const origin = window.location.origin;
+    const hostname = (window.location.hostname || '').toLowerCase();
     const pathname = window.location.pathname || '/';
     if (pathname.startsWith('/i/')) {
       const slugPath = pathname.split('/').slice(0, 3).join('/');
       return `${origin}${slugPath}?page=verify-member&id=${code}`;
     }
+    const isSharedPlatformHost =
+      hostname === 'eltnoy.com'
+      || hostname === 'www.eltnoy.com'
+      || hostname === 'localhost'
+      || hostname === '127.0.0.1'
+      || /^\d+\.\d+\.\d+\.\d+$/.test(hostname);
+    if (isSharedPlatformHost && cleanSlug) {
+      return `${origin}/i/${cleanSlug}?page=verify-member&id=${code}`;
+    }
     return `${origin}/?page=verify-member&id=${code}`;
   }
   const baseOrigin = (originOverride || 'https://eltnoy.com').replace(/\/+$/, '');
-  const cleanSlug = encodeURIComponent((siteSlug || '').trim());
   if (/growindiango\.org$/i.test(baseOrigin)) {
     return `${baseOrigin}/?page=verify-member&id=${code}`;
   }
-  return `${baseOrigin}/i/${cleanSlug}?page=verify-member&id=${code}`;
+  return cleanSlug
+    ? `${baseOrigin}/i/${cleanSlug}?page=verify-member&id=${code}`
+    : `${baseOrigin}/?page=verify-member&id=${code}`;
 }
 
 export interface NgoMemberRecord {

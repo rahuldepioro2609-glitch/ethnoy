@@ -170,7 +170,7 @@ function drawQrCode(
   x: number,
   y: number,
   boxSize: number,
-  quietZone = 2,
+  quietZone = 4,
 ): void {
   try {
     const { size, modules } = generateQrMatrix(text);
@@ -179,13 +179,16 @@ function drawQrCode(
     ctx.save();
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(x, y, boxSize, boxSize);
-    ctx.fillStyle = '#0F0724';
+    ctx.fillStyle = '#000000';
     for (let r = 0; r < size; r += 1) {
+      const y0 = Math.floor(y + (r + quietZone) * cell);
+      const y1 = Math.floor(y + (r + quietZone + 1) * cell);
+      const h = Math.max(1, y1 - y0);
       for (let c = 0; c < size; c += 1) {
         if (modules[r * size + c]) {
-          const rx = x + (c + quietZone) * cell;
-          const ry = y + (r + quietZone) * cell;
-          ctx.fillRect(rx, ry, Math.ceil(cell), Math.ceil(cell));
+          const x0 = Math.floor(x + (c + quietZone) * cell);
+          const x1 = Math.floor(x + (c + quietZone + 1) * cell);
+          ctx.fillRect(x0, y0, Math.max(1, x1 - x0), h);
         }
       }
     }
@@ -300,7 +303,7 @@ export async function downloadMemberCertificatePdf(
 
   const categoryConfig = getMembershipCategory(member.category);
   const theme = categoryConfig.cardTheme;
-  const verifyUrl = buildMemberVerifyUrl(org.siteSlug, member.membershipCode);
+  const verifyUrl = buildMemberVerifyUrl(org.siteSlug || member.siteSlug || '', member.membershipCode);
   const certId = formatCertificateId(member.membershipCode);
   const issueDate = formatMembershipDate(member.issuedAt);
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
@@ -451,7 +454,7 @@ export async function downloadMemberCertificatePdf(
   ctx.lineWidth = 3;
   drawRoundedRect(ctx, 114, 850, 208, 208, 14);
   ctx.stroke();
-  drawQrCode(ctx, verifyUrl, 120, 856, 196, 2);
+  drawQrCode(ctx, verifyUrl, 120, 856, 196, 4);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#475569';
   ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -506,7 +509,7 @@ export async function downloadMemberIdCardPdf(
 
   const categoryConfig = getMembershipCategory(member.category);
   const theme = categoryConfig.cardTheme;
-  const verifyUrl = buildMemberVerifyUrl(org.siteSlug, member.membershipCode);
+  const verifyUrl = buildMemberVerifyUrl(org.siteSlug || member.siteSlug || '', member.membershipCode);
   const issueDate = formatMembershipDate(member.issuedAt);
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const dobText = member.dateOfBirth ? formatMembershipDate(member.dateOfBirth) : '—';
@@ -676,7 +679,7 @@ export async function downloadMemberIdCardPdf(
   ctx.strokeStyle = theme.outerBorder || '#0B2545';
   ctx.lineWidth = 3;
   ctx.stroke();
-  drawQrCode(ctx, verifyUrl, fQrX + 8, fQrY + 8, fQrBoxSize - 16, 2);
+  drawQrCode(ctx, verifyUrl, fQrX + 8, fQrY + 8, fQrBoxSize - 16, 4);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#475569';
@@ -892,7 +895,7 @@ export async function downloadMemberIdCardPdf(
   ctx.strokeStyle = theme.outerBorder || '#0B2545';
   ctx.lineWidth = 3;
   ctx.stroke();
-  drawQrCode(ctx, verifyUrl, bQrX + 8, bQrY + 8, bQrBoxSize - 16, 2);
+  drawQrCode(ctx, verifyUrl, bQrX + 8, bQrY + 8, bQrBoxSize - 16, 4);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#0B2545';
@@ -937,7 +940,7 @@ export async function downloadMembershipFormPdf(
 
   const categoryConfig = getMembershipCategory(member.category);
   const theme = categoryConfig.cardTheme;
-  const verifyUrl = buildMemberVerifyUrl(org.siteSlug, member.membershipCode);
+  const verifyUrl = buildMemberVerifyUrl(org.siteSlug || member.siteSlug || '', member.membershipCode);
   const certId = formatCertificateId(member.membershipCode);
   const issueDate = formatMembershipDate(member.issuedAt);
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
@@ -1103,7 +1106,7 @@ export async function downloadMembershipFormPdf(
   ctx.lineWidth = 3;
   drawRoundedRect(ctx, 68, footerY - 20, 202, 202, 12);
   ctx.stroke();
-  drawQrCode(ctx, verifyUrl, 74, footerY - 14, 190, 2);
+  drawQrCode(ctx, verifyUrl, 74, footerY - 14, 190, 4);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#475569';
   ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
