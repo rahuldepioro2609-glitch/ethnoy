@@ -1,4 +1,4 @@
-import { generateQrSvgMarkup } from './qrCode';
+import { generateQrMatrix } from './qrCode';
 import {
   buildMemberVerifyUrl,
   formatCertificateId,
@@ -118,8 +118,55 @@ function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function svgMarkupToDataUrl(svgMarkup: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+function createGradientFromCss(
+  ctx: CanvasRenderingContext2D,
+  cssGradient: string,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  fallback: string,
+): CanvasGradient | string {
+  const hexMatches = (cssGradient || '').match(/#[0-9a-fA-F]{6}/g);
+  if (!hexMatches || hexMatches.length === 0) return fallback;
+  if (hexMatches.length === 1) return hexMatches[0];
+  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+  hexMatches.forEach((hex, idx) => {
+    grad.addColorStop(idx / (hexMatches.length - 1), hex);
+  });
+  return grad;
+}
+
+/** Draws a razor-sharp, properly sized QR code directly onto the canvas. */
+function drawQrCode(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  boxSize: number,
+  quietZone = 2,
+): void {
+  try {
+    const { size, modules } = generateQrMatrix(text);
+    const full = size + quietZone * 2;
+    const cell = boxSize / full;
+    ctx.save();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x, y, boxSize, boxSize);
+    ctx.fillStyle = '#0F0724';
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        if (modules[r * size + c]) {
+          const rx = x + (c + quietZone) * cell;
+          const ry = y + (r + quietZone) * cell;
+          ctx.fillRect(rx, ry, Math.ceil(cell), Math.ceil(cell));
+        }
+      }
+    }
+    ctx.restore();
+  } catch {
+    // Ignore QR encoding failures on unexpected payloads
+  }
 }
 
 function drawRoundedRect(
@@ -225,10 +272,9 @@ export async function downloadMemberCertificatePdf(
   const managerDesignation = org.managerDesignation || member.managerDesignation || 'Authorized Signatory';
   const tagline = org.tagline || member.tagline || 'Education  |  Empowerment  |  Social Welfare';
 
-  const [logoImg, photoImg, qrImg] = await Promise.all([
+  const [logoImg, photoImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
-    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 240))),
   ]);
 
   // Background
@@ -359,13 +405,15 @@ export async function downloadMemberCertificatePdf(
   });
 
   // Footer: QR Code (left), Verification Seal (center), Signature (right)
-  if (qrImg) {
-    ctx.drawImage(qrImg, 120, 856, 196, 196);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#475569';
-    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Scan to Verify Authenticity', 120, 1072);
-  }
+  ctx.strokeStyle = theme.outerBorder || '#0B2545';
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, 114, 850, 208, 208, 14);
+  ctx.stroke();
+  drawQrCode(ctx, verifyUrl, 120, 856, 196, 2);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#475569';
+  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Scan to Verify Authenticity', 120, 1078);
 
   // Center seal circle
   ctx.save();
@@ -414,7 +462,7 @@ export async function downloadMemberCertificatePdf(
   triggerBlobDownload(pdfBlob, `Membership-Certificate-${member.membershipCode}.pdf`);
 }
 
-/** 2. Official Member ID Card (Front + Back) — A4 Landscape PDF */
+/** 2. Official Member ID Card (Front + Back) — A4 Landscape PDF (Matches Live Preview Theme & Crisp Large QR) */
 export async function downloadMemberIdCardPdf(
   member: NgoMemberRecord,
   org: NgoOrgPrintMeta,
@@ -437,12 +485,20 @@ export async function downloadMemberIdCardPdf(
   const regNo = org.registrationNumber || member.registrationNumber || 'Registered NGO';
   const phone = org.contactPhone || member.contactPhone || '';
   const email = org.contactEmail || member.contactEmail || '';
+  const website = org.website || member.orgWebsite || '';
   const address = org.address || member.orgAddress || NGO_CERTIFICATE_ADDRESS;
+  const managerName = org.managerName || member.managerName || orgName;
+  const managerDesignation = org.managerDesignation || member.managerDesignation || 'Manager';
+  const initials = member.applicantName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('') || 'M';
 
-  const [logoImg, photoImg, qrImg] = await Promise.all([
+  const [logoImg, photoImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
-    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 280))),
   ]);
 
   // Page canvas background
@@ -450,185 +506,337 @@ export async function downloadMemberIdCardPdf(
   ctx.fillRect(0, 0, W, H);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#0B2545';
+  ctx.fillStyle = theme.outerBorder || '#0B2545';
   ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`${orgName} — OFFICIAL MEMBER ID CARD`, W / 2, 74);
+  ctx.fillText(`${orgName} — OFFICIAL MEMBER ID CARD`, W / 2, 70);
   ctx.fillStyle = '#64748B';
   ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`Membership No.: ${member.membershipCode}  •  ${member.categoryLabel}  •  Print / Cut along outer border`, W / 2, 108);
+  ctx.fillText(
+    `Membership No.: ${member.membershipCode}  •  ${member.categoryLabel} (${theme.colorLabel} Theme)  •  Print / Cut along outer border`,
+    W / 2,
+    104,
+  );
 
   const cardW = 640;
-  const cardH = 910;
+  const cardH = 920;
   const leftX = 110;
   const rightX = W - 110 - cardW;
-  const cardY = 150;
+  const cardY = 142;
+
+  const drawCardShell = (x: number) => {
+    ctx.save();
+    drawRoundedRect(ctx, x, cardY, cardW, cardH, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.clip();
+    // Top theme gradient bar + inner border accent (matches preview)
+    ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, x, cardY, x + cardW, cardY, theme.pillBg);
+    ctx.fillRect(x, cardY, cardW, 24);
+    ctx.fillStyle = theme.innerBorder || '#D4AF37';
+    ctx.fillRect(x, cardY + 24, cardW, 6);
+    ctx.restore();
+
+    // Outer card border
+    ctx.strokeStyle = theme.outerBorder || '#0B2545';
+    ctx.lineWidth = 8;
+    drawRoundedRect(ctx, x, cardY, cardW, cardH, 28);
+    ctx.stroke();
+  };
 
   // ==================== FRONT CARD ====================
-  ctx.fillStyle = '#FFFFFF';
-  drawRoundedRect(ctx, leftX, cardY, cardW, cardH, 28);
-  ctx.fill();
-  ctx.strokeStyle = theme.outerBorder || '#0B2545';
-  ctx.lineWidth = 10;
-  ctx.stroke();
+  drawCardShell(leftX);
 
-  // Front Header Band
-  ctx.save();
-  drawRoundedRect(ctx, leftX + 5, cardY + 5, cardW - 10, 175, 22);
-  ctx.clip();
-  ctx.fillStyle = theme.pillBg || '#0B2545';
-  ctx.fillRect(leftX, cardY, cardW, 180);
-  ctx.restore();
-
+  // White Org Header (Logo + Org Name in theme.outerBorder)
   if (logoImg) {
-    ctx.drawImage(logoImg, leftX + 28, cardY + 30, 88, 88);
+    ctx.drawImage(logoImg, leftX + 42, cardY + 48, 72, 72);
   }
   ctx.textAlign = 'left';
-  ctx.fillStyle = theme.pillText || '#FFFFFF';
-  ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  drawWrappedText(ctx, orgName.toUpperCase(), leftX + 132, cardY + 62, cardW - 160, 28, 'left');
-  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`Reg: ${regNo}`, leftX + 132, cardY + 138);
+  ctx.fillStyle = theme.outerBorder || '#0B2545';
+  ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  drawWrappedText(ctx, orgName.toUpperCase(), leftX + 128, cardY + 74, cardW - 166, 26, 'left');
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(`Reg. No.: ${regNo}`, leftX + 128, cardY + 114);
 
-  // Category Ribbon
-  ctx.fillStyle = theme.softBg || '#F1F5F9';
-  drawRoundedRect(ctx, leftX + 36, cardY + 198, cardW - 72, 42, 21);
+  // Sub-pill: A Registered Non-Profit Organization
+  ctx.fillStyle = theme.pillBg || '#0B2545';
+  drawRoundedRect(ctx, leftX + (cardW - 310) / 2, cardY + 136, 310, 28, 14);
   ctx.fill();
   ctx.textAlign = 'center';
-  ctx.fillStyle = theme.accentText || '#0B2545';
-  ctx.font = '900 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`${member.categoryLabel.toUpperCase()} IDENTITY CARD`, leftX + cardW / 2, cardY + 225);
+  ctx.fillStyle = theme.pillText || '#FFFFFF';
+  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('A Registered Non-Profit Organization', leftX + cardW / 2, cardY + 155);
 
-  // Member Passport Photo
-  const photoW = 190;
-  const photoH = 230;
-  const photoX = leftX + (cardW - photoW) / 2;
-  const photoY = cardY + 262;
+  // MEMBER ID CARD Gradient Pill
+  const frontPillW = 310;
+  const frontPillX = leftX + (cardW - frontPillW) / 2;
+  ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, frontPillX, cardY + 180, frontPillX + frontPillW, cardY + 180, theme.pillBg);
+  drawRoundedRect(ctx, frontPillX, cardY + 180, frontPillW, 44, 22);
+  ctx.fill();
+  ctx.strokeStyle = theme.innerBorder || '#D4AF37';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = theme.pillText || '#FFFFFF';
+  ctx.font = '900 19px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('MEMBER ID CARD', leftX + cardW / 2, cardY + 209);
+
+  // Photo (Left) + Crisp Front QR (Right) Side-by-Side (matches preview)
+  const photoW = 180;
+  const photoH = 216;
+  const photoX = leftX + 92;
+  const photoY = cardY + 244;
   if (photoImg) {
-    drawCoverImage(ctx, photoImg, photoX, photoY, photoW, photoH, 16);
+    drawCoverImage(ctx, photoImg, photoX, photoY, photoW, photoH, 18);
   } else {
-    ctx.fillStyle = '#E2E8F0';
-    drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 16);
+    ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, photoX, photoY, photoX + photoW, photoY + photoH, theme.pillBg);
+    drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 18);
     ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = theme.pillText || '#FFFFFF';
+    ctx.font = '900 46px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(initials, photoX + photoW / 2, photoY + 115);
+    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(categoryConfig.shortLabel.toUpperCase(), photoX + photoW / 2, photoY + 146);
   }
   ctx.strokeStyle = theme.photoBorder || theme.outerBorder || '#0B2545';
   ctx.lineWidth = 5;
-  drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 16);
+  drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 18);
   ctx.stroke();
 
-  // Member Name & Code
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#0B2545';
-  ctx.font = '900 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(member.applicantName, leftX + cardW / 2, photoY + photoH + 46);
-
-  ctx.fillStyle = theme.accentText || '#7C3AED';
-  ctx.font = '800 19px monospace';
-  ctx.fillText(`ID: ${member.membershipCode}`, leftX + cardW / 2, photoY + photoH + 78);
-
-  // Front Details Table
-  const frontRows: [string, string][] = [
-    ['Father / Guardian', member.fatherName || '—'],
-    ['Date of Birth', dobText],
-    ['Blood Group', member.bloodGroup || '—'],
-    ['Mobile', member.mobile || '—'],
-    ['Valid Upto', validUpto],
-  ];
-  let rowY = photoY + photoH + 124;
-  for (const [k, v] of frontRows) {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#64748B';
-    ctx.font = '700 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(k, leftX + 46, rowY);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#0F172A';
-    ctx.font = '800 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(v, leftX + cardW - 46, rowY);
-
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(leftX + 46, rowY + 12);
-    ctx.lineTo(leftX + cardW - 46, rowY + 12);
-    ctx.stroke();
-    rowY += 42;
-  }
-
-  // ==================== BACK CARD ====================
+  // Front QR Box
+  const fQrBoxSize = 186;
+  const fQrX = leftX + cardW - 92 - fQrBoxSize;
+  const fQrY = cardY + 244;
   ctx.fillStyle = '#FFFFFF';
-  drawRoundedRect(ctx, rightX, cardY, cardW, cardH, 28);
+  drawRoundedRect(ctx, fQrX, fQrY, fQrBoxSize, fQrBoxSize, 16);
   ctx.fill();
   ctx.strokeStyle = theme.outerBorder || '#0B2545';
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  drawQrCode(ctx, verifyUrl, fQrX + 8, fQrY + 8, fQrBoxSize - 16, 2);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#475569';
+  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Member ID', fQrX + fQrBoxSize / 2, fQrY + fQrBoxSize + 20);
+  ctx.fillStyle = theme.pillBg || '#0B2545';
+  drawRoundedRect(ctx, fQrX + 8, fQrY + fQrBoxSize + 28, fQrBoxSize - 16, 28, 14);
+  ctx.fill();
+  ctx.fillStyle = theme.pillText || '#FFFFFF';
+  ctx.font = '800 13px monospace';
+  ctx.fillText(member.membershipCode, fQrX + fQrBoxSize / 2, fQrY + fQrBoxSize + 47);
+
+  // Member Name & Category Pill
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '900 30px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(member.applicantName, leftX + cardW / 2, cardY + 542);
+
+  const catPillW = Math.min(340, Math.max(210, member.categoryLabel.length * 14 + 60));
+  ctx.fillStyle = theme.pillBg || '#0B2545';
+  drawRoundedRect(ctx, leftX + (cardW - catPillW) / 2, cardY + 556, catPillW, 34, 17);
+  ctx.fill();
+  ctx.strokeStyle = theme.innerBorder || '#D4AF37';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = theme.pillText || '#FFFFFF';
+  ctx.font = '800 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(member.categoryLabel, leftX + cardW / 2, cardY + 578);
+
+  // Front Details Table + Signatory
+  const frontRows: [string, string, string?][] = [
+    ['Membership No.', member.membershipCode, '#0B2545'],
+    ['Date of Issue', issueDate, '#0B2545'],
+    ['Valid Upto', validUpto, theme.accentText || '#0B2545'],
+    ['Date of Birth', dobText, '#0B2545'],
+    ['Member Type', member.categoryLabel, '#0B2545'],
+    ...(member.bloodGroup ? [['Blood Group', member.bloodGroup, '#BE123C'] as [string, string, string]] : []),
+  ];
+  let rowY = cardY + 628;
+  for (const [k, v, valColor] of frontRows) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#475569';
+    ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(k, leftX + 42, rowY);
+
+    ctx.fillStyle = valColor || '#0B2545';
+    ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`: ${v}`, leftX + 186, rowY);
+    rowY += 36;
+  }
+
+  // Authorized Signatory (bottom-right of front card)
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#1E3A8A';
+  ctx.font = 'italic 26px Georgia, serif';
+  ctx.fillText(managerName.split(' ')[0] || managerName, leftX + cardW - 118, cardY + cardH - 102);
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(leftX + cardW - 196, cardY + cardH - 90);
+  ctx.lineTo(leftX + cardW - 40, cardY + cardH - 90);
+  ctx.stroke();
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '800 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(managerName, leftX + cardW - 118, cardY + cardH - 72);
+  ctx.fillStyle = '#64748B';
+  ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(managerDesignation, leftX + cardW - 118, cardY + cardH - 54);
+
+  // Front Bottom Accent Bar
+  ctx.save();
+  drawRoundedRect(ctx, leftX, cardY, cardW, cardH, 28);
+  ctx.clip();
+  ctx.fillStyle = theme.innerBorder || '#D4AF37';
+  ctx.fillRect(leftX, cardY + cardH - 28, cardW, 6);
+  ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, leftX, cardY + cardH - 22, leftX + cardW, cardY + cardH - 22, theme.pillBg);
+  ctx.fillRect(leftX, cardY + cardH - 22, cardW, 22);
+  ctx.restore();
+  ctx.strokeStyle = theme.outerBorder || '#0B2545';
+  ctx.lineWidth = 8;
+  drawRoundedRect(ctx, leftX, cardY, cardW, cardH, 28);
   ctx.stroke();
 
-  // Back Header
-  ctx.fillStyle = theme.softBg || '#F8FAFC';
-  drawRoundedRect(ctx, rightX + 18, cardY + 22, cardW - 36, 74, 16);
-  ctx.fill();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#0B2545';
-  ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('VERIFICATION & CARD GUIDELINES', rightX + cardW / 2, cardY + 66);
+  // ==================== BACK CARD ====================
+  drawCardShell(rightX);
 
-  // Back QR Code
-  if (qrImg) {
-    ctx.drawImage(qrImg, rightX + (cardW - 268) / 2, cardY + 112, 268, 268);
+  // Back White Header
+  if (logoImg) {
+    ctx.drawImage(logoImg, rightX + 42, cardY + 48, 66, 66);
   }
-  ctx.fillStyle = '#475569';
-  ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Scan QR to verify live membership status', rightX + cardW / 2, cardY + 404);
-
-  // Member Contact & Address
   ctx.textAlign = 'left';
+  ctx.fillStyle = theme.outerBorder || '#0B2545';
+  ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  drawWrappedText(ctx, orgName.toUpperCase(), rightX + 122, cardY + 72, cardW - 156, 26, 'left');
   ctx.fillStyle = '#0B2545';
-  ctx.font = '800 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Member Details:', rightX + 44, cardY + 450);
-  ctx.fillStyle = '#334155';
-  ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(`Email: ${member.email || '—'}`, rightX + 44, cardY + 478);
-  ctx.fillText(`Issue Date: ${issueDate}`, rightX + 44, cardY + 506);
-  const memberAddr = [member.address, member.city, member.state, member.pinCode].filter(Boolean).join(', ');
-  if (memberAddr) {
-    drawWrappedText(ctx, `Address: ${memberAddr}`, rightX + 44, cardY + 534, cardW - 88, 24, 'left');
-  }
+  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(`Reg. No.: ${regNo}`, rightX + 122, cardY + 110);
 
-  // Guidelines
-  ctx.fillStyle = '#0B2545';
-  ctx.font = '800 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Important Terms:', rightX + 44, cardY + 615);
-  ctx.fillStyle = '#475569';
-  ctx.font = '500 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  const terms = [
-    '1. This card is the official property of the issuing NGO.',
-    '2. Valid only with an active membership status online.',
-    '3. Non-transferable. Please carry during NGO programs.',
-    '4. If found, please return to the registered office below.',
-  ];
-  terms.forEach((t, i) => {
-    ctx.fillText(t, rightX + 44, cardY + 648 + i * 30);
-  });
-
-  // Back Org Footer Box
-  ctx.fillStyle = theme.pillBg || '#0B2545';
-  drawRoundedRect(ctx, rightX + 28, cardY + cardH - 138, cardW - 56, 112, 16);
+  // Member Guidelines Pill
+  const backPillW = 300;
+  const backPillX = rightX + (cardW - backPillW) / 2;
+  ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, backPillX, cardY + 138, backPillX + backPillW, cardY + 138, theme.pillBg);
+  drawRoundedRect(ctx, backPillX, cardY + 138, backPillW, 42, 21);
   ctx.fill();
+  ctx.strokeStyle = theme.innerBorder || '#D4AF37';
+  ctx.lineWidth = 3;
+  ctx.stroke();
   ctx.textAlign = 'center';
   ctx.fillStyle = theme.pillText || '#FFFFFF';
-  ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(orgName, rightX + cardW / 2, cardY + cardH - 102);
-  ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  drawWrappedText(
-    ctx,
-    [address, phone ? `Phone: ${phone}` : '', email ? `Email: ${email}` : ''].filter(Boolean).join('  •  '),
-    rightX + cardW / 2,
-    cardY + cardH - 74,
-    cardW - 92,
-    20,
-    'center',
-  );
+  ctx.font = '800 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Member Guidelines', rightX + cardW / 2, cardY + 165);
 
-  const jpeg = canvas.toDataURL('image/jpeg', 0.92);
+  // Soft Theme Guidelines Card
+  const guideX = rightX + 34;
+  const guideY = cardY + 200;
+  const guideW = cardW - 68;
+  const guideH = 266;
+  ctx.fillStyle = theme.softBg || '#F8FAFC';
+  drawRoundedRect(ctx, guideX, guideY, guideW, guideH, 20);
+  ctx.fill();
+  ctx.strokeStyle = theme.innerBorder || '#CBD5E1';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const guidelines = [
+    `This card identifies you as a registered ${member.categoryLabel} of ${orgName}.`,
+    'The card is non-transferable and must be used only by the registered member.',
+    'Please inform the foundation in case of loss or changes in your details.',
+    'As a member, you are encouraged to participate in foundation programs and social initiatives.',
+  ];
+  let gy = guideY + 34;
+  for (const line of guidelines) {
+    ctx.fillStyle = theme.outerBorder || '#0B2545';
+    ctx.beginPath();
+    ctx.arc(guideX + 26, gy - 5, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText('✓', guideX + 26, gy - 1);
+
+    ctx.fillStyle = '#1E293B';
+    ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    gy = drawWrappedText(ctx, line, guideX + 46, gy, guideW - 68, 22, 'left') + 12;
+  }
+
+  // Contact Info + Large Crisp Back QR Box
+  const contactX = rightX + 34;
+  const contactY = cardY + 488;
+  const contactW = cardW - 68;
+  const contactH = 310;
+  ctx.fillStyle = '#F8FAFC';
+  drawRoundedRect(ctx, contactX, contactY, contactW, contactH, 20);
+  ctx.fill();
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Left Contact Column
+  const infoMaxW = 300;
+  let cy = contactY + 40;
+  ctx.textAlign = 'left';
+  const contactLines: [string, string][] = [
+    ['Email', email || '—'],
+    ['Website', website || '—'],
+    ['Phone', phone || '—'],
+    ['Address', address],
+  ];
+  for (const [label, val] of contactLines) {
+    if (!val || val === '—') continue;
+    ctx.fillStyle = theme.outerBorder || '#0B2545';
+    ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(label.toUpperCase(), contactX + 22, cy);
+    ctx.fillStyle = '#334155';
+    ctx.font = '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    cy = drawWrappedText(ctx, val, contactX + 22, cy + 20, infoMaxW, 20, 'left') + 12;
+  }
+
+  // Divider inside contact box
+  const qrColX = contactX + contactW - 236;
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(qrColX - 10, contactY + 20);
+  ctx.lineTo(qrColX - 10, contactY + contactH - 20);
+  ctx.stroke();
+
+  // Large Crisp Back QR Code (208x208 px, quietZone = 2)
+  const bQrBoxSize = 208;
+  const bQrX = qrColX + 8;
+  const bQrY = contactY + 24;
+  ctx.fillStyle = '#FFFFFF';
+  drawRoundedRect(ctx, bQrX, bQrY, bQrBoxSize, bQrBoxSize, 16);
+  ctx.fill();
+  ctx.strokeStyle = theme.outerBorder || '#0B2545';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  drawQrCode(ctx, verifyUrl, bQrX + 8, bQrY + 8, bQrBoxSize - 16, 2);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '800 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Scan & Verify', bQrX + bQrBoxSize / 2, bQrY + bQrBoxSize + 24);
+  ctx.fillText('Membership', bQrX + bQrBoxSize / 2, bQrY + bQrBoxSize + 44);
+
+  // Back Bottom Theme Gradient Slogan Footer
+  ctx.save();
+  drawRoundedRect(ctx, rightX, cardY, cardW, cardH, 28);
+  ctx.clip();
+  ctx.fillStyle = createGradientFromCss(ctx, theme.headerGradient, rightX, cardY + cardH - 72, rightX + cardW, cardY + cardH - 72, theme.pillBg);
+  ctx.fillRect(rightX, cardY + cardH - 72, cardW, 72);
+  ctx.restore();
+  ctx.strokeStyle = theme.outerBorder || '#0B2545';
+  ctx.lineWidth = 8;
+  drawRoundedRect(ctx, rightX, cardY, cardW, cardH, 28);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.pillText || '#FFFFFF';
+  ctx.font = 'italic 700 17px Georgia, serif';
+  ctx.fillText('Together for an Educated, Empowered and Inclusive India', rightX + cardW / 2, cardY + cardH - 30);
+
+  const jpeg = canvas.toDataURL('image/jpeg', 0.94);
   const pdfBlob = buildSinglePageJpegPdf(jpeg, W, H, 841.89, 595.28);
   triggerBlobDownload(pdfBlob, `Member-ID-Card-${member.membershipCode}.pdf`);
 }
@@ -658,10 +866,9 @@ export async function downloadMembershipFormPdf(
   const address = org.address || member.orgAddress || NGO_CERTIFICATE_ADDRESS;
   const managerName = org.managerName || member.managerName || orgName;
 
-  const [logoImg, photoImg, qrImg] = await Promise.all([
+  const [logoImg, photoImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
-    loadImageSafe(svgMarkupToDataUrl(generateQrSvgMarkup(verifyUrl, 220))),
   ]);
 
   ctx.fillStyle = '#FFFFFF';
@@ -811,13 +1018,15 @@ export async function downloadMembershipFormPdf(
 
   // Footer with QR + Declaration + Signatory
   const footerY = H - 270;
-  if (qrImg) {
-    ctx.drawImage(qrImg, 74, footerY - 14, 190, 190);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#475569';
-    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText('Scan to Verify Online', 74, footerY + 198);
-  }
+  ctx.strokeStyle = theme.outerBorder || '#0B2545';
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, 68, footerY - 20, 202, 202, 12);
+  ctx.stroke();
+  drawQrCode(ctx, verifyUrl, 74, footerY - 14, 190, 2);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#475569';
+  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Scan to Verify Online', 74, footerY + 202);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#334155';

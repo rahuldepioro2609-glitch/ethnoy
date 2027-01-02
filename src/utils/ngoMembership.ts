@@ -217,6 +217,15 @@ export function getMembershipCategory(id: string | null | undefined): NgoMembers
   const normalized = String(id || '').trim().toLowerCase();
   const direct = NGO_MEMBERSHIP_CATEGORIES.find((cat) => cat.id === normalized);
   if (direct) return direct;
+  const byLabel = NGO_MEMBERSHIP_CATEGORIES.find(
+    (cat) =>
+      cat.label.toLowerCase() === normalized
+      || cat.shortLabel.toLowerCase() === normalized
+      || normalized.startsWith(`${cat.id} `)
+      || normalized.startsWith(`${cat.id}_`)
+      || normalized.startsWith(`${cat.id}-`),
+  );
+  if (byLabel) return byLabel;
   // Backward compatibility for legacy records
   if (normalized === 'student') return NGO_MEMBERSHIP_CATEGORIES[0];
   if (normalized === 'professional') return NGO_MEMBERSHIP_CATEGORIES[2];

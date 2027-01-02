@@ -64,6 +64,8 @@ function escapeHtml(text: string): string {
 }
 
 function buildStandalonePrintHtml(title: string, bodyHtml: string, landscape: boolean): string {
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const baseTag = origin ? `<base href="${escapeHtml(origin)}/" />` : '';
   const parentStyles = typeof document !== 'undefined'
     ? Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
         .map((node) => node.outerHTML)
@@ -73,6 +75,7 @@ function buildStandalonePrintHtml(title: string, bodyHtml: string, landscape: bo
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  ${baseTag}
   <title>${escapeHtml(title)}</title>
   ${parentStyles}
   <style>
@@ -110,8 +113,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
     [org.siteSlug, member.membershipCode],
   );
 
-  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 180), [verifyUrl]);
-  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 150), [verifyUrl]);
+  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 2), [verifyUrl]);
+  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 2), [verifyUrl]);
 
   const certificateId = useMemo(() => formatCertificateId(member.membershipCode), [member.membershipCode]);
   const issueDateText = formatMembershipDate(member.issuedAt);

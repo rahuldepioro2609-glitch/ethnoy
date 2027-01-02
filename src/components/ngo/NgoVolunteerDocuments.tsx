@@ -88,6 +88,8 @@ function addOneYear(iso: string | null | undefined): string {
 }
 
 function buildPrintHtml(title: string, bodyHtml: string, landscape: boolean): string {
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const baseTag = origin ? `<base href="${escapeHtml(origin)}/" />` : '';
   const parentStyles = typeof document !== 'undefined'
     ? Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
         .map((node) => node.outerHTML)
@@ -97,6 +99,7 @@ function buildPrintHtml(title: string, bodyHtml: string, landscape: boolean): st
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  ${baseTag}
   <title>${escapeHtml(title)}</title>
   ${parentStyles}
   <style>
@@ -137,8 +140,8 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
     return `${origin}${slugPart || '/'}?page=volunteer&vid=${encodeURIComponent(volunteer.volunteerCode)}`;
   }, [org.siteSlug, volunteer.volunteerCode]);
 
-  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 110), [verifyUrl]);
-  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 86), [verifyUrl]);
+  const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 2), [verifyUrl]);
+  const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 2), [verifyUrl]);
 
   const initials = volunteer.fullName
     .split(/\s+/)
@@ -312,7 +315,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 
                 <div className="flex flex-col items-center">
                   <div
-                    className="w-[86px] h-[86px] p-1 rounded-lg bg-white border border-[#087A35] [&>svg]:w-full [&>svg]:h-full"
+                    className="w-[112px] h-[112px] p-1.5 rounded-xl bg-white border-2 border-[#087A35] [&>svg]:w-full [&>svg]:h-full"
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
                   <p className="text-[10px] font-bold text-slate-600 mt-1">Volunteer ID</p>
@@ -470,12 +473,12 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                       </p>
                     )}
                   </div>
-                  <div className="flex flex-col items-center shrink-0 pl-2 border-l border-slate-200">
+                  <div className="flex flex-col items-center shrink-0 pl-3 border-l border-slate-200">
                     <div
-                      className="w-[70px] h-[70px] [&>svg]:w-full [&>svg]:h-full"
+                      className="w-[104px] h-[104px] p-1.5 rounded-xl bg-white border-2 border-[#087A35] [&>svg]:w-full [&>svg]:h-full"
                       dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                     />
-                    <p className="text-[9px] font-extrabold text-[#0B2545] text-center leading-tight mt-1">
+                    <p className="text-[10px] font-extrabold text-[#0B2545] text-center leading-tight mt-1">
                       Scan &amp; Verify<br />Volunteer
                     </p>
                   </div>
