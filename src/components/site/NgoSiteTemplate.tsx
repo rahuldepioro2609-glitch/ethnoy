@@ -21,6 +21,7 @@ import {
   tNgo,
   type NgoLang,
 } from '../../utils/ngoI18n';
+import { isGrowIndiaSlug as checkGrowIndiaSlug } from '../../utils/razorpayCheckout';
 import type {
   NgoPageId,
   NgoPaymentGatewayConfig,
@@ -128,7 +129,7 @@ const DEFAULT_STORIES: HomepageStory[] = [
     title: 'Empowering Young Women Through Digital Skills',
     summary: 'Over 400 rural youth completed vocational and computer literacy training under our Skill Development drive.',
     studentName: 'Meera Devi',
-    imageUrl: '/assets/eltnoy-hero-campus.jpg',
+    imageUrl: '/assets/gallery-classroom.jpg',
   },
 ];
 
@@ -396,9 +397,11 @@ export const NgoSiteTemplate: React.FC<{
 
 
 
+  const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
+  const isGrowIndiaSlug = checkGrowIndiaSlug(siteSlug);
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
   const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '', upiPayeeName: data.site.title || data.institute?.name || 'Organization' });
-  const [razorpayConfig, setRazorpayConfig] = useState<NgoRazorpayConfig>({ enabled: false, keyId: null });
+  const [razorpayConfig, setRazorpayConfig] = useState<NgoRazorpayConfig>(() => (isGrowIndiaSlug ? { enabled: true, keyId: null } : { enabled: false, keyId: null }));
   const [feedTeam, setFeedTeam] = useState<HomepageTeamMember[]>([]);
   const [feedStories, setFeedStories] = useState<HomepageStory[]>([]);
   const [feedUpdates, setFeedUpdates] = useState<HomepageUpdate[]>([]);
@@ -446,9 +449,8 @@ export const NgoSiteTemplate: React.FC<{
     '--ngo-accent': cms?.theme?.accentColor || '#FF8A00',
   } as React.CSSProperties;
 
-  const brandingRemoved = Boolean(data.site.brandingRemoved);
+  const brandingRemoved = Boolean(data.site.brandingRemoved) || isGrowIndiaSlug;
   const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology';
-  const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
   // Keep all NGO registrations and portal links inside the same tab instead of popping out new tabs
   const applyTargetProps: Record<string, string> = {};
 
@@ -461,7 +463,7 @@ export const NgoSiteTemplate: React.FC<{
       .then((payload: { verifiedCounts?: NgoVerifiedStats; paymentGateway?: NgoPaymentGatewayConfig } | null) => {
         if (!active || !payload) return;
         if (payload.verifiedCounts) setVerifiedStats(payload.verifiedCounts);
-        if (payload.paymentGateway?.upiId) setPaymentGateway(payload.paymentGateway);
+        if (!isGrowIndiaSlug && payload.paymentGateway?.upiId) setPaymentGateway(payload.paymentGateway);
       })
       .catch(() => undefined);
 
@@ -514,7 +516,11 @@ export const NgoSiteTemplate: React.FC<{
           })));
         }
         if (payload.razorpay) {
-          setRazorpayConfig(payload.razorpay);
+          setRazorpayConfig(
+            isGrowIndiaSlug
+              ? { enabled: true, keyId: payload.razorpay.keyId ?? null }
+              : payload.razorpay,
+          );
         }
       })
       .catch(() => undefined);
@@ -536,7 +542,6 @@ export const NgoSiteTemplate: React.FC<{
   const aboutText = cms?.about?.trim() || data.site.about || '';
   const missionText = cms?.mission?.trim() || aboutText || 'Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development across India.';
   const visionText = cms?.vision?.trim() || 'Building an Educated, Skilled and Compassionate India where every deserving student and family thrives with dignity.';
-  const isGrowIndiaSlug = /^grow-?india/i.test(siteSlug || '');
   const normalizeGrowIndiaPhone = (raw?: string | null) => {
     const trimmed = (raw || '').trim();
     if (isGrowIndiaSlug && /6265388460/.test(trimmed)) return '+91-9424487905';
@@ -1401,11 +1406,12 @@ export const NgoSiteTemplate: React.FC<{
               <p className="mt-1 whitespace-nowrap text-[9px] font-bold text-slate-700">NITI DARPAN</p>
             </div>
 
-            {/* ELTNOY */}
-            <div className="flex flex-col items-center px-3 text-center">
-              <img src="/assets/eltnoy-logo.png" alt="ELTNOY logo" className="h-7 w-auto max-w-[64px] object-contain" />
-              <p className="mt-1 whitespace-nowrap text-[9px] font-extrabold text-[#102B55]">ELTNOY</p>
-            </div>
+            {!brandingRemoved && (
+              <div className="flex flex-col items-center px-3 text-center">
+                <img src="/assets/eltnoy-logo.png" alt="ELTNOY logo" className="h-7 w-auto max-w-[64px] object-contain" />
+                <p className="mt-1 whitespace-nowrap text-[9px] font-extrabold text-[#102B55]">ELTNOY</p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2076,6 +2082,7 @@ export const NgoSiteTemplate: React.FC<{
             staffMembers={displayTeam.map((m) => ({ id: m.id, name: m.fullName, role: m.designation, imageId: '', photoUrl: m.photoUrl, bio: m.bio }))}
             impactMetrics={impactMetrics}
             verifiedStats={verifiedStats}
+            brandingRemoved={brandingRemoved}
             paymentGateway={paymentGateway}
             razorpayConfig={razorpayConfig}
             initialDonateAmount={initialDonateAmount}

@@ -37,7 +37,7 @@ import {
   NGO_SCHOLARSHIP_FORM_FEE_PAISE,
 } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
-import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
+import { isGrowIndiaSlug, openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import type { NgoPaymentGatewayConfig } from './NgoSubPages';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { GrowIndiaScholarshipAdvertisementCard } from './GrowIndiaScholarshipAdvertisementCard';
@@ -273,7 +273,9 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
-  const razorpayEnabled = Boolean(razorpayConfig?.enabled && siteSlug);
+  const isGrowIndia = isGrowIndiaSlug(siteSlug);
+  const hideEltnoyBranding = Boolean(brandingRemoved || isGrowIndia);
+  const razorpayEnabled = Boolean((razorpayConfig?.enabled || isGrowIndia) && siteSlug);
   useEffect(() => {
     if (razorpayEnabled) {
       setAppForm((prev) =>
@@ -666,7 +668,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
             Scholarship Examination Portal
           </span>
 
-          {!brandingRemoved && (
+          {!hideEltnoyBranding && (
             <div className="hidden items-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-3 py-1.5 sm:flex">
               <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-6 w-auto object-contain" />
               <div className="leading-none">
@@ -936,7 +938,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                 ['01', 'New Registration (OTR)', 'Create your OTR account with name, DOB, email, mobile & password.'],
                 ['02', 'Email OTP Verification', 'Enter the 6-digit OTP sent to your email to get your OTR Registration Number.'],
                 ['03', '7-Step Application Form', 'Fill personal, parent, address, school details, select Class 3–10 scheme & upload documents.'],
-                ['04', 'Pay ₹400 & Confirm', 'Pay ₹400 via ELTNOY UPI QR Gateway, enter UTR, and download your receipt.'],
+                ['04', 'Pay ₹400 & Confirm', razorpayEnabled || isGrowIndia ? 'Pay ₹400 via Grow India Razorpay Checkout (UPI / Card / NetBanking) and download your receipt.' : 'Pay ₹400 via UPI QR Gateway, enter UTR, and download your receipt.'],
               ].map(([num, title, desc]) => (
                 <div key={num} className="rounded-xl border border-purple-100 bg-purple-50/40 p-4">
                   <span className="inline-block rounded-full bg-[#5B21B6] px-2.5 py-0.5 text-[10px] font-black text-white">STEP {num}</span>
@@ -1958,11 +1960,10 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
 
                         <div className="space-y-2">
                           <p className="text-xs font-black text-[#0B2545]">Payment Method</p>
-                          <div className={`grid gap-2 ${razorpayEnabled ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+                          <div className={`grid gap-2 ${razorpayEnabled ? 'sm:grid-cols-1' : 'sm:grid-cols-3'}`}>
                             {(razorpayEnabled
                               ? [
-                                  { id: 'Razorpay' as const, label: 'Grow India Razorpay (UPI / Card / NetBanking)' },
-                                  { id: 'UPI' as const, label: 'Direct UPI QR & UTR' },
+                                  { id: 'Razorpay' as const, label: `${organizationName} Razorpay (UPI / Card / NetBanking)` },
                                 ]
                               : [
                                   { id: 'UPI' as const, label: 'UPI (GPay / PhonePe / Paytm)' },

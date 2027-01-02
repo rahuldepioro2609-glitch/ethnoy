@@ -72,7 +72,7 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
             <p className="text-xs font-medium text-slate-500">
               {isPaidExam
                 ? razorpayEnabled
-                  ? `Complete your scholarship fee securely via ${organizationName} Razorpay Checkout (UPI, Cards, NetBanking) or Direct UPI QR.`
+                  ? `Complete your scholarship fee securely via ${organizationName} Razorpay Checkout (UPI, Cards, NetBanking).`
                   : `Review your application fee summary and complete verified ${organizationName} UPI payment to submit.`
                 : 'Review your application summary and submit — no application fee is required for this exam.'}
             </p>
@@ -180,11 +180,10 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
             </div>
           ) : (
             <>
-              <div className={`grid gap-2.5 ${razorpayEnabled ? 'grid-cols-2' : 'grid-cols-3'}`}>
+              <div className={`grid gap-2.5 ${razorpayEnabled ? 'grid-cols-1' : 'grid-cols-3'}`}>
                 {(razorpayEnabled
                   ? [
-                      { id: 'razorpay' as const, label: 'Grow India Razorpay (UPI / Card / NetBanking)', icon: CreditCard },
-                      { id: 'upi' as const, label: 'Direct UPI QR & UTR', icon: QrCode },
+                      { id: 'razorpay' as const, label: `${organizationName} Razorpay (UPI / Card / NetBanking)`, icon: CreditCard },
                     ]
                   : [
                       { id: 'upi' as const, label: 'UPI / GPay / PhonePe', icon: QrCode },

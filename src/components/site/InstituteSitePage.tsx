@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { checkUsername, siteUrl } from '../../utils/instituteWebsite';
 import { customSiteSlugForHostname, urlForSurface, type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
+import { isGrowIndiaSlug } from '../../utils/razorpayCheckout';
 import { InstituteSite, type SiteData } from './InstituteSite';
 import { PublicLaunchPortalOverlay } from './PublicLaunchPortalOverlay';
 
@@ -75,12 +76,13 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
         if (!response.ok) throw new Error(response.status === 429 ? 'Too many requests. Try again in a minute.' : 'The website could not be loaded.');
         const data = (await response.json()) as SiteData;
         const onCustomDomain = Boolean(customSiteSlugForHostname(window.location.hostname));
-        document.title = onCustomDomain
+        const isGrowIndia = isGrowIndiaSlug(data.site.username);
+        document.title = onCustomDomain || data.site.brandingRemoved || isGrowIndia
           ? (data.site.title || data.institute?.name || 'Website')
           : `${data.site.title || data.institute?.name || 'Organisation'} | ELTNOY`;
         const faviconHref = data.media.logo
           ? `/api/public/sites/${encodeURIComponent(data.site.username)}/media/${encodeURIComponent(data.media.logo)}`
-          : (data.site.username === 'growindiango' ? '/assets/grow-india-logo.svg' : '/assets/eltnoy-logo.png');
+          : (isGrowIndia ? '/assets/grow-india-logo.svg' : '/assets/eltnoy-logo.png');
         setPageFavicon(faviconHref);
         setState({ kind: 'found', data });
       })

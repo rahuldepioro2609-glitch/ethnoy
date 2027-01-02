@@ -77,7 +77,12 @@ export interface VerifiedNgoRazorpayResult {
 
 const REGISTERED_RAZORPAY_DOMAINS: Record<string, string> = {
   growindiango: 'growindiango.org',
+  growindia: 'growindiango.org',
 };
+
+export function isGrowIndiaSlug(siteSlug?: string | null): boolean {
+  return /^grow-?india/i.test((siteSlug || '').trim());
+}
 
 export function getRegisteredRazorpayHost(siteSlug: string): string | null {
   const slug = siteSlug.trim().toLowerCase();

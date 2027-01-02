@@ -94,7 +94,7 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, in-page Member/Volun
     }),
   );
   assert.match(html, /GROWINDIA/);
-  assert.match(html, /ELTNOY Technology/);
+  assert.doesNotMatch(html, /ELTNOY/i);
   assert.doesNotMatch(html, /bg-\[#1D4ED8\]/);
   assert.match(html, /Donate Now/);
   assert.match(html, /Login/);
@@ -198,7 +198,8 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     if (page === 'donate') {
       assert.match(html, /Donation Form/);
       assert.match(html, /80G Receipt Available/);
-      assert.match(html, /Proceed to Donate/);
+      assert.match(html, /Donate via Razorpay/);
+      assert.doesNotMatch(html, /ELTNOY/i);
     }
     if (page === 'crowdfunding') {
       assert.match(html, /Support Real Change, Together!/);

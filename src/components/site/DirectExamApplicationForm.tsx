@@ -20,6 +20,7 @@ import {
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import {
   getRegisteredRazorpayHost,
+  isGrowIndiaSlug,
   openNgoRazorpayCheckout,
   type NgoRazorpayConfig,
 } from '../../utils/razorpayCheckout';
@@ -65,7 +66,7 @@ interface DirectExamApplicationFormProps {
   brandingRemoved?: boolean;
   paymentGateway?: { upiId: string; upiPayeeName: string };
   razorpayConfig?: NgoRazorpayConfig;
-  studentLoginHref: string;
+  studentLoginHref?: string;
   onSwitchToOtr?: (prefill: OtrPrefillData) => void;
   onClose: () => void;
 }
@@ -130,7 +131,8 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const razorpayEnabled = Boolean(razorpayConfig?.enabled && siteSlug);
+  const isGrowIndia = isGrowIndiaSlug(siteSlug);
+  const razorpayEnabled = Boolean((razorpayConfig?.enabled || isGrowIndia) && siteSlug);
 
   // Open Grow India scholarship form on Grow India's registered domain so Grow India Razorpay Checkout works
   useEffect(() => {
@@ -193,8 +195,8 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
     [baseFeePaise],
   );
   const isPaidExam = feeBreakdown.totalPayablePaise > 0;
-  const upiId = (target.upiId || paymentGateway?.upiId || '8816876007@jio').trim();
-  const upiPayeeName = (target.upiPayeeName || paymentGateway?.upiPayeeName || organizationName || 'Grow India').trim();
+  const upiId = isGrowIndia ? '' : (target.upiId || paymentGateway?.upiId || '').trim();
+  const upiPayeeName = (target.upiPayeeName || paymentGateway?.upiPayeeName || organizationName || 'Organization').trim();
 
   const upiUri = useMemo(() => {
     if (!isPaidExam) return '';
@@ -539,12 +541,14 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
                         <UserPlus className="h-4 w-4" /> OTR Registration
                       </button>
                     )}
-                    <a
-                      href={studentLoginHref}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#15945B] transition hover:bg-[#15945B]/10"
-                    >
-                      <LogIn className="h-4 w-4" /> Student Portal Login
-                    </a>
+                    {studentLoginHref && (
+                      <a
+                        href={studentLoginHref}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#15945B] transition hover:bg-[#15945B]/10"
+                      >
+                        <LogIn className="h-4 w-4" /> Student Portal Login
+                      </a>
+                    )}
                   </div>
                 </div>
               )}
@@ -901,7 +905,7 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
             <div className="mt-4 space-y-3 text-xs text-slate-600">
               <p>Need assistance with your online examination application, document upload, or fee verification?</p>
               <div className="rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] p-3.5 space-y-1.5">
-                <p><strong>Support Email:</strong> support@eltnoy.com</p>
+                <p><strong>Support Email:</strong> {brandingRemoved || isGrowIndia ? 'growindia.ngo@gmail.com' : 'support@eltnoy.com'}</p>
                 <p><strong>Support Hours:</strong> Mon – Sat, 9:30 AM to 6:30 PM IST</p>
                 <p><strong>Reference Draft ID:</strong> <span className="font-mono font-bold text-[#351078]">{draftId}</span></p>
               </div>

@@ -60,7 +60,7 @@ import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { dateText } from '../../utils/settingsView';
 import { evaluateFormLimitStatus, resolvePortalControls, type FormLimitEvaluation } from '../../utils/websiteBuilder';
-import { ensureRegisteredRazorpayDomain, loadRazorpayCheckoutScript, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
+import { ensureRegisteredRazorpayDomain, isGrowIndiaSlug, loadRazorpayCheckoutScript, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { useNgoLang, tNgo } from '../../utils/ngoI18n';
@@ -171,6 +171,7 @@ export interface NgoSubPageProps {
   staffMembers: Array<{ id: string; name: string; role?: string; imageId?: string; photoUrl?: string; bio?: string }>;
   impactMetrics: Array<{ value: string; label: string }>;
   verifiedStats: NgoVerifiedStats | null;
+  brandingRemoved?: boolean;
   paymentGateway?: NgoPaymentGatewayConfig;
   razorpayConfig?: NgoRazorpayConfig;
   initialDonateAmount?: string;
@@ -325,6 +326,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   staffMembers,
   impactMetrics,
   verifiedStats,
+  brandingRemoved = false,
   paymentGateway,
   razorpayConfig,
   initialDonateAmount = '',
@@ -391,8 +393,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     verified?: boolean;
   } | null>(null);
 
-  const activeUpiId = paymentGateway?.upiId || '';
-  const activeUpiPayee = paymentGateway?.upiPayeeName || 'ELTNOY';
+  const hideEltnoyBranding = Boolean(brandingRemoved || data.site.brandingRemoved || isGrowIndiaSlug(siteSlug || data.site.username));
+  const activeUpiId = hideEltnoyBranding && isGrowIndiaSlug(siteSlug || data.site.username) ? '' : (paymentGateway?.upiId || '');
+  const activeUpiPayee = paymentGateway?.upiPayeeName || name || 'Organization';
   const parsedAmountInr = Number(donateForm.amountInr);
   const donationAmountPaise = donateForm.amountInr.trim() !== '' && Number.isFinite(parsedAmountInr) && parsedAmountInr >= 10 && parsedAmountInr <= 500000
     ? Math.round(parsedAmountInr * 100)
@@ -775,16 +778,20 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         cardCls: 'border-indigo-300 bg-indigo-50/80 hover:border-indigo-500',
         badgeBg: 'bg-indigo-700 text-white',
       },
-      {
-        id: 'eltnoy',
-        code: 'ELTNOY',
-        subtitle: 'Partnered Initiative',
-        badge: 'ELTNOY',
-        logoSrc: '/assets/grow-india-logo.svg',
-        image: null,
-        cardCls: 'border-violet-300 bg-violet-50/80',
-        badgeBg: 'bg-violet-700 text-white',
-      },
+      ...(hideEltnoyBranding
+        ? []
+        : [
+            {
+              id: 'eltnoy',
+              code: 'ELTNOY',
+              subtitle: 'Partnered Initiative',
+              badge: 'ELTNOY',
+              logoSrc: '/assets/grow-india-logo.svg',
+              image: null,
+              cardCls: 'border-violet-300 bg-violet-50/80',
+              badgeBg: 'bg-violet-700 text-white',
+            },
+          ]),
     ];
     const activeHoveredCert = orgCertificates.find((c) => c.id === hoveredCertId && c.image) ?? null;
     const activeZoomCert = orgCertificates.find((c) => c.id === zoomCertId && c.image) ?? null;
@@ -4994,7 +5001,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             contactEmail={contactEmail}
             contactPhone={contactPhone}
             siteSlug={siteSlug}
-            brandingRemoved={Boolean(data.site.brandingRemoved)}
+            brandingRemoved={hideEltnoyBranding}
             paymentGateway={paymentGateway}
             razorpayConfig={razorpayConfig}
             customFeeInr={portalControls.fees.scholarshipFeeInr ?? undefined}
@@ -5468,6 +5475,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     return (
       <NgoVolunteerPortal
         embedded
+        brandingRemoved={hideEltnoyBranding}
         initialMode={page === 'volunteer-portal' ? 'login' : 'register'}
         siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
@@ -6479,7 +6487,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           icon={<ShieldCheck className="h-7 w-7" />}
           title="Privacy"
           highlight="Policy"
-          subtitle={`How ${name} and ELTNOY Technology protect applicant, student, member, and volunteer data.`}
+          subtitle={hideEltnoyBranding ? `How ${name} protects applicant, student, member, and volunteer data.` : `How ${name} and ELTNOY Technology protect applicant, student, member, and volunteer data.`}
         />
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-7 text-slate-700 shadow-xs">
           <h2 className="text-lg font-black text-[#240B52]">1. Data Collection &amp; Purpose</h2>

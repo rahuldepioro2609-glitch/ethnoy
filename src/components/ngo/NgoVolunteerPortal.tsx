@@ -45,7 +45,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
-import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
+import { isGrowIndiaSlug, openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, isValidUtr } from '../../utils/subscription';
 import { NgoVolunteerDocuments } from './NgoVolunteerDocuments';
 
@@ -174,6 +174,7 @@ const VOLUNTEER_WORK_AREAS: Array<{
 export const NgoVolunteerPortal: React.FC<{
   onBack: () => void;
   embedded?: boolean;
+  brandingRemoved?: boolean;
   initialMode?: 'login' | 'register';
   siteSlug?: string;
   orgName?: string;
@@ -185,6 +186,7 @@ export const NgoVolunteerPortal: React.FC<{
 }> = ({
   onBack,
   embedded = false,
+  brandingRemoved = false,
   initialMode: propInitialMode,
   siteSlug,
   orgName,
@@ -254,13 +256,21 @@ export const NgoVolunteerPortal: React.FC<{
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Inline Payment state (Razorpay when enabled for site, else ELTNOY UPI QR)
-  const [resolvedRazorpayConfig, setResolvedRazorpayConfig] = useState<NgoRazorpayConfig | undefined>(razorpayConfig);
+  const isGrowIndia = isGrowIndiaSlug(initialSite);
+  const hideEltnoyBranding = Boolean(brandingRemoved || isGrowIndia);
+  // Inline Payment state (Razorpay when enabled for site, else UPI QR)
+  const [resolvedRazorpayConfig, setResolvedRazorpayConfig] = useState<NgoRazorpayConfig | undefined>(() => (
+    isGrowIndia ? { enabled: true, keyId: razorpayConfig?.keyId ?? null } : razorpayConfig
+  ));
   useEffect(() => {
-    if (razorpayConfig) setResolvedRazorpayConfig(razorpayConfig);
-  }, [razorpayConfig]);
-  const [upiId, setUpiId] = useState(propUpiId || '8816876007@jio');
-  const [upiPayeeName, setUpiPayeeName] = useState(propUpiPayeeName || 'ELTNOY');
+    if (razorpayConfig) {
+      setResolvedRazorpayConfig(
+        isGrowIndia ? { enabled: true, keyId: razorpayConfig.keyId ?? null } : razorpayConfig,
+      );
+    }
+  }, [razorpayConfig, isGrowIndia]);
+  const [upiId, setUpiId] = useState(isGrowIndia ? '' : (propUpiId || ''));
+  const [upiPayeeName, setUpiPayeeName] = useState(propUpiPayeeName || orgName || 'Organization');
   const [submittedVolunteer, setSubmittedVolunteer] = useState<PendingVolunteerPayment | null>(null);
   const [utrInput, setUtrInput] = useState('');
   const [razorpayBusy, setRazorpayBusy] = useState(false);
@@ -329,25 +339,29 @@ export const NgoVolunteerPortal: React.FC<{
   // Load live payment settings (Razorpay + UPI fallback) for this NGO site
   useEffect(() => {
     let active = true;
-    fetch(`/api/ngo/${encodeURIComponent(initialSite)}/statistics`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { paymentGateway?: { upiId?: string; upiPayeeName?: string } } | null) => {
-        if (!active || !data?.paymentGateway) return;
-        if (data.paymentGateway.upiId) setUpiId(data.paymentGateway.upiId);
-        if (data.paymentGateway.upiPayeeName) setUpiPayeeName(data.paymentGateway.upiPayeeName);
-      })
-      .catch(() => { /* fallback defaults already set */ });
+    if (!isGrowIndia) {
+      fetch(`/api/ngo/${encodeURIComponent(initialSite)}/statistics`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { paymentGateway?: { upiId?: string; upiPayeeName?: string } } | null) => {
+          if (!active || !data?.paymentGateway) return;
+          if (data.paymentGateway.upiId) setUpiId(data.paymentGateway.upiId);
+          if (data.paymentGateway.upiPayeeName) setUpiPayeeName(data.paymentGateway.upiPayeeName);
+        })
+        .catch(() => { /* fallback defaults already set */ });
+    }
     if (!razorpayConfig) {
       fetch(`/api/ngo/${encodeURIComponent(initialSite)}/homepage-feed`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { razorpay?: NgoRazorpayConfig } | null) => {
           if (!active || !data?.razorpay) return;
-          setResolvedRazorpayConfig(data.razorpay);
+          setResolvedRazorpayConfig(
+            isGrowIndia ? { enabled: true, keyId: data.razorpay.keyId ?? null } : data.razorpay,
+          );
         })
-        .catch(() => { /* fallback to UPI if unavailable */ });
+        .catch(() => { /* fallback already set */ });
     }
     return () => { active = false; };
-  }, [initialSite, razorpayConfig]);
+  }, [initialSite, razorpayConfig, isGrowIndia]);
 
   const paymentUpiUri = useMemo(() => {
     return buildUpiUri({
@@ -1571,7 +1585,9 @@ export const NgoVolunteerPortal: React.FC<{
                     )}
                   </div>
                   <p className="text-xs text-slate-500">
-                    Your profile, logged hours, and certificates are centrally synced with your NGO Admin and ELTNOY Super Admin.
+                    {hideEltnoyBranding
+                      ? 'Your profile, logged hours, and certificates are centrally synced with your NGO Admin.'
+                      : 'Your profile, logged hours, and certificates are centrally synced with your NGO Admin and ELTNOY Super Admin.'}
                   </p>
                 </div>
 
@@ -1951,7 +1967,11 @@ export const NgoVolunteerPortal: React.FC<{
             </span>
             <div>
               <p className="text-sm font-black tracking-wide">Volunteer Portal</p>
-              <p className="text-[11px] text-purple-200">Dedicated NGO Volunteer Workspace · Powered by ELTNOY Technology</p>
+              <p className="text-[11px] text-purple-200">
+                {hideEltnoyBranding
+                  ? 'Dedicated NGO Volunteer Workspace'
+                  : 'Dedicated NGO Volunteer Workspace · Powered by ELTNOY Technology'}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">

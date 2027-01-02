@@ -1177,11 +1177,11 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
         </section>
       )}
 
-      {/* Link to Full ELTNOY Document Utility Suite */}
+      {/* Link to Full Document Utility Suite */}
       <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-black text-[#102B55]">Need Word ↔ PDF, Merge PDF or Bulk Document Conversion?</p>
-          <p className="text-[11px] text-slate-600">Open the full ELTNOY Document Utility Suite for advanced office conversions.</p>
+          <p className="text-[11px] text-slate-600">Open the full Document Utility Suite for advanced office conversions.</p>
         </div>
         <a
           href="/utility"

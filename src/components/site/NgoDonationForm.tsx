@@ -36,7 +36,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
-import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
+import { isGrowIndiaSlug, openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { validateUploadFile } from '../../utils/ngoUploadValidation';
 import { useNgoLang } from '../../utils/ngoI18n';
@@ -304,7 +304,8 @@ export const NgoDonationForm: React.FC<{
   }, [siteSlug]);
 
   const activeUpiId = upiId || '';
-  const activePayee = upiPayeeName || 'ELTNOY';
+  const useRazorpay = Boolean(razorpayConfig?.enabled || isGrowIndiaSlug(siteSlug));
+  const activePayee = upiPayeeName || orgName || 'Organization';
   const parsedAmount = Number(form.amountInr);
   const amountPaise = Number.isFinite(parsedAmount) && parsedAmount >= 1 && parsedAmount <= 500000
     ? Math.round(parsedAmount * 100)
@@ -472,7 +473,7 @@ export const NgoDonationForm: React.FC<{
       setError('Online Razorpay donations are enabled on the live published organization website.');
       return;
     }
-    if (!razorpayConfig?.enabled) {
+    if (!useRazorpay) {
       setError('Razorpay online checkout is not enabled for this organization. Please use UPI QR below.');
       return;
     }
@@ -543,7 +544,7 @@ export const NgoDonationForm: React.FC<{
     setError(null);
     setNotice(null);
 
-    if (razorpayConfig?.enabled) {
+    if (useRazorpay) {
       await handleRazorpayCheckout();
       return;
     }
@@ -563,7 +564,7 @@ export const NgoDonationForm: React.FC<{
 
     const cleanedUtr = form.utrNumber.trim();
     if (!isValidUtr(cleanedUtr)) {
-      setError('Please pay via the ELTNOY UPI QR below and enter your valid 6–40 character UPI UTR / Transaction ID.');
+      setError('Please pay via the UPI QR below and enter your valid 6–40 character UPI UTR / Transaction ID.');
       return;
     }
     if (!form.confirmInfo) {
@@ -1204,7 +1205,7 @@ export const NgoDonationForm: React.FC<{
                 <span>Payment &amp; Receipt Details</span>
               </div>
 
-              {razorpayConfig?.enabled ? (
+              {useRazorpay ? (
                 <>
                   <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-2xl border-2 border-[#087A35] bg-gradient-to-r from-emerald-50 via-white to-sky-50 p-4 shadow-xs sm:flex-row sm:items-center">
                     <div className="space-y-1">
@@ -1435,9 +1436,9 @@ export const NgoDonationForm: React.FC<{
                   <span>Important Note</span>
                 </div>
                 <ul className="mt-3.5 space-y-2 text-xs font-semibold text-slate-700">
-                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />{razorpayConfig?.enabled ? '80G receipt is generated and verified automatically via Razorpay upon payment.' : '80G receipt is generated instantly with QR verification and confirmed upon UTR audit.'}</li>
+                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />{useRazorpay ? '80G receipt is generated and verified automatically via Razorpay upon payment.' : '80G receipt is generated instantly with QR verification and confirmed upon UTR audit.'}</li>
                   <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />Please ensure PAN, Name and Email/Mobile are entered correctly.</li>
-                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />{razorpayConfig?.enabled ? 'You can re-verify and print your 80G PDF anytime using your Receipt Code or Payment ID above.' : 'You can re-verify and print your 80G PDF anytime using your Receipt Code or UTR above.'}</li>
+                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />{useRazorpay ? 'You can re-verify and print your 80G PDF anytime using your Receipt Code or Payment ID above.' : 'You can re-verify and print your 80G PDF anytime using your Receipt Code or UTR above.'}</li>
                   <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />Fields marked <span className="text-rose-600">*</span> are mandatory.</li>
                 </ul>
               </section>
@@ -1446,7 +1447,7 @@ export const NgoDonationForm: React.FC<{
             {/* Bottom Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
               <div className="flex flex-wrap items-center gap-3">
-                {razorpayConfig?.enabled ? (
+                {useRazorpay ? (
                   <button
                     type="submit"
                     disabled={razorpayBusy || amountPaise < 100}

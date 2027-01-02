@@ -1587,7 +1587,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       },
       emailStatus: emailResult.status,
       whatsappReceiptUrl,
-      message: 'Thank you! Your donation has been submitted for verification and will be credited to the organization wallet once verified by ELTNOY Super Admin.',
+      message: 'Thank you! Your donation has been submitted for verification and will be credited to the organization wallet once verified by the organization.',
     });
   }));
 
@@ -2891,6 +2891,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     ]);
     const byType = Object.fromEntries(appsRes.rows.map((r) => [String(r.program_type), Number(r.total)]));
     const upiRow = paymentRes.rows[0];
+    const razorpayExclusive = isRazorpayAllowedForSlug(institute.slug);
     response.set('Cache-Control', 'no-store').json({
       verifiedCounts: {
         approvedScholarships: byType.scholarship ?? 0,
@@ -2901,10 +2902,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         publishedNotices: Number(noticesRes.rows[0]?.total ?? 0),
       },
       approvedImpactMetrics: Array.isArray(contentRes.rows[0]?.impact_metrics) ? contentRes.rows[0].impact_metrics : [],
-      paymentGateway: {
-        upiId: String(upiRow?.upi_id || ''),
-        upiPayeeName: String(upiRow?.upi_payee_name || institute.instituteName || 'Organization'),
-      },
+      paymentGateway: razorpayExclusive
+        ? {
+            upiId: '',
+            upiPayeeName: String(institute.instituteName || 'Organization'),
+          }
+        : {
+            upiId: String(upiRow?.upi_id || ''),
+            upiPayeeName: String(upiRow?.upi_payee_name || institute.instituteName || 'Organization'),
+          },
     });
   }));
 
