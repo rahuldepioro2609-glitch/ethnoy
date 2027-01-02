@@ -499,9 +499,10 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                         {managerName.split(' ')[0]}
                       </p>
                     )}
-                    <div className="mx-auto mt-1 w-44 border-t border-slate-400 pt-1">
+                    <div className="mx-auto mt-1 w-48 border-t border-slate-400 pt-1">
                       <p className="text-sm font-extrabold text-[#0B2545]">{managerName}</p>
                       <p className="text-xs font-semibold text-slate-600">{managerDesignation}</p>
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0B2545] mt-0.5">Authorised Signatory</p>
                     </div>
                   </div>
                 </div>
@@ -741,7 +742,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   )}
                   <div className="w-full border-t border-slate-400 mt-0.5 pt-0.5">
                     <p className="text-[10px] font-extrabold text-[#0B2545] leading-tight">{managerName}</p>
-                    <p className="text-[9px] font-semibold text-slate-600">{managerDesignation}</p>
+                    <p className="text-[9px] font-semibold text-slate-600 leading-tight">{managerDesignation}</p>
+                    <p className="text-[8.5px] font-extrabold uppercase tracking-wide text-[#0B2545] leading-tight mt-0.5">Authorised Signatory</p>
                   </div>
                 </div>
               </div>

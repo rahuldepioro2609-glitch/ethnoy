@@ -478,10 +478,13 @@ export async function downloadMemberCertificatePdf(
   ctx.stroke();
   ctx.fillStyle = '#0B2545';
   ctx.font = '800 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(managerName, W - 275, 1018);
+  ctx.fillText(managerName, W - 275, 1014);
   ctx.fillStyle = '#64748B';
   ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(managerDesignation, W - 275, 1044);
+  ctx.fillText(managerDesignation, W - 275, 1036);
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('AUTHORISED SIGNATORY', W - 275, 1058);
 
   // Legal Address Strip
   ctx.textAlign = 'center';
@@ -727,29 +730,32 @@ export async function downloadMemberIdCardPdf(
   // Official Grow India Round Seal + Dharmendra Dhakad Digital Signature (bottom-right of front card)
   const sigCenterX = leftX + cardW - 116;
   if (sealImg) {
-    drawContainedImage(ctx, sealImg, sigCenterX - 58, cardY + cardH - 252, 116, 116);
+    drawContainedImage(ctx, sealImg, sigCenterX - 56, cardY + cardH - 262, 112, 112);
   }
   if (sigImg) {
-    drawContainedImage(ctx, sigImg, sigCenterX - 88, cardY + cardH - 150, 176, 56);
+    drawContainedImage(ctx, sigImg, sigCenterX - 88, cardY + cardH - 160, 176, 54);
   } else {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1E3A8A';
     ctx.font = 'italic 24px Georgia, serif';
-    ctx.fillText(managerName.split(' ')[0] || managerName, sigCenterX, cardY + cardH - 104);
+    ctx.fillText(managerName.split(' ')[0] || managerName, sigCenterX, cardY + cardH - 114);
   }
   ctx.strokeStyle = '#94A3B8';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(sigCenterX - 84, cardY + cardH - 92);
-  ctx.lineTo(sigCenterX + 84, cardY + cardH - 92);
+  ctx.moveTo(sigCenterX - 84, cardY + cardH - 102);
+  ctx.lineTo(sigCenterX + 84, cardY + cardH - 102);
   ctx.stroke();
   ctx.textAlign = 'center';
   ctx.fillStyle = '#0B2545';
   ctx.font = '800 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(managerName, sigCenterX, cardY + cardH - 72);
+  ctx.fillText(managerName, sigCenterX, cardY + cardH - 83);
   ctx.fillStyle = '#64748B';
   ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(managerDesignation, sigCenterX, cardY + cardH - 54);
+  ctx.fillText(managerDesignation, sigCenterX, cardY + cardH - 66);
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('AUTHORISED SIGNATORY', sigCenterX, cardY + cardH - 49);
 
   // Front Bottom Accent Bar
   ctx.save();
