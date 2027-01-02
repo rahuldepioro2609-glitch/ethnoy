@@ -553,3 +553,187 @@ export function getNitiDarpanSvgMarkup(): string {
     <text x="115" y="207" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0C2352" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Vision  •  Policy  •  Progress</text>
   </svg>`;
 }
+
+/**
+ * Calligraphic royal-blue digital signature of Dharmendra Dhakad (Director, Grow India).
+ * Pure vector paths ensure identical rendering in live preview, Print PDF, and Canvas PDF.
+ */
+export function DharmendraSignatureSvg({ className = 'w-32 h-10' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 280 92"
+      className={className}
+      role="img"
+      aria-label="Digital Signature of Dharmendra Dhakad"
+    >
+      <g fill="none" stroke="#1E3A8A" strokeLinecap="round" strokeLinejoin="round">
+        {/* Stylized 'D' initial flourish */}
+        <path
+          d="M 24 62 C 26 42, 32 22, 38 14 C 35 28, 30 48, 28 60 M 22 24 C 34 11, 58 10, 64 25 C 69 39, 52 57, 29 61"
+          strokeWidth="3.2"
+        />
+        {/* Flowing 'harmendra' cursive strokes */}
+        <path
+          d="M 58 53 C 64 38, 70 20, 72 18 C 69 34, 66 47, 67 52 C 71 45, 76 41, 79 45 C 80 48, 82 52, 87 49 C 91 46, 95 41, 98 44 C 100 47, 97 52, 102 51 C 106 50, 110 42, 114 42 C 117 42, 116 49, 121 49 C 125 49, 129 41, 133 42 C 136 43, 136 49, 141 48 C 145 47, 149 41, 152 43 C 155 45, 155 50, 161 48 C 168 46, 174 34, 179 25 C 176 37, 172 48, 175 51 C 179 53, 184 44, 188 45 C 191 46, 192 50, 197 49"
+          strokeWidth="2.4"
+        />
+        {/* Connected 'Dhakad' trailing flourish */}
+        <path
+          d="M 205 54 C 209 39, 214 23, 219 18 C 216 32, 212 45, 212 52 M 206 27 C 216 18, 232 20, 233 32 C 234 42, 222 51, 211 52 C 221 51, 231 44, 238 45 C 242 46, 243 50, 249 48 C 254 46, 259 38, 265 40"
+          strokeWidth="2.35"
+        />
+        {/* Confident signature underline sweep */}
+        <path
+          d="M 18 72 C 86 64, 176 62, 262 67"
+          strokeWidth="2.2"
+          opacity="0.92"
+        />
+        <path
+          d="M 64 78 C 118 74, 174 73, 226 76"
+          strokeWidth="1.35"
+          opacity="0.7"
+        />
+      </g>
+    </svg>
+  );
+}
+
+/** Pure SVG markup for Dharmendra Dhakad's digital signature (for Canvas / PDF rendering). */
+export function getDharmendraSignatureSvgMarkup(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="92" viewBox="0 0 280 92">
+    <g fill="none" stroke="#1E3A8A" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 24 62 C 26 42, 32 22, 38 14 C 35 28, 30 48, 28 60 M 22 24 C 34 11, 58 10, 64 25 C 69 39, 52 57, 29 61" stroke-width="3.2"/>
+      <path d="M 58 53 C 64 38, 70 20, 72 18 C 69 34, 66 47, 67 52 C 71 45, 76 41, 79 45 C 80 48, 82 52, 87 49 C 91 46, 95 41, 98 44 C 100 47, 97 52, 102 51 C 106 50, 110 42, 114 42 C 117 42, 116 49, 121 49 C 125 49, 129 41, 133 42 C 136 43, 136 49, 141 48 C 145 47, 149 41, 152 43 C 155 45, 155 50, 161 48 C 168 46, 174 34, 179 25 C 176 37, 172 48, 175 51 C 179 53, 184 44, 188 45 C 191 46, 192 50, 197 49" stroke-width="2.4"/>
+      <path d="M 205 54 C 209 39, 214 23, 219 18 C 216 32, 212 45, 212 52 M 206 27 C 216 18, 232 20, 233 32 C 234 42, 222 51, 211 52 C 221 51, 231 44, 238 45 C 242 46, 243 50, 249 48 C 254 46, 259 38, 265 40" stroke-width="2.35"/>
+      <path d="M 18 72 C 86 64, 176 62, 262 67" stroke-width="2.2" opacity="0.92"/>
+      <path d="M 64 78 C 118 74, 174 73, 226 76" stroke-width="1.35" opacity="0.7"/>
+    </g>
+  </svg>`;
+}
+
+function escapeXmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Official Circular Rubber-Stamp Seal in the name of GROW INDIA (or custom NGO name).
+ */
+export function GrowIndiaSealSvg({
+  orgName = 'GROW INDIA',
+  color = '#1E3A8A',
+  className = 'w-16 h-16',
+  uid = 'grow-india-seal',
+}: {
+  orgName?: string;
+  color?: string;
+  className?: string;
+  uid?: string;
+}) {
+  const cleanTitle = (orgName || 'GROW INDIA').trim().toUpperCase().slice(0, 24);
+  const topLabel = cleanTitle.includes('GROW INDIA') ? '★  GROW INDIA  ★' : cleanTitle;
+  const centerMain = cleanTitle.includes('GROW INDIA') ? 'GROW INDIA' : cleanTitle.slice(0, 14);
+  const topId = `${uid}-top`;
+  const botId = `${uid}-bot`;
+
+  return (
+    <svg
+      viewBox="0 0 160 160"
+      className={className}
+      role="img"
+      aria-label={`${cleanTitle} Official Seal`}
+    >
+      <defs>
+        <path id={topId} d="M 22,80 A 58,58 0 1,1 138,80" />
+        <path id={botId} d="M 138,80 A 58,58 0 1,1 22,80" />
+      </defs>
+      <g opacity="0.9">
+        <circle cx="80" cy="80" r="74" fill="#FFFFFF" fillOpacity="0.82" stroke={color} strokeWidth="3.4" />
+        <circle cx="80" cy="80" r="68" fill="none" stroke={color} strokeWidth="1.2" />
+        <circle cx="80" cy="80" r="46" fill="none" stroke={color} strokeWidth="1.3" strokeDasharray="3.5 2.5" />
+        <circle cx="80" cy="80" r="41" fill="none" stroke={color} strokeWidth="1.5" />
+        <text
+          fill={color}
+          fontSize="12.5"
+          fontWeight="900"
+          letterSpacing="1.6"
+          fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+        >
+          <textPath href={`#${topId}`} startOffset="50%" textAnchor="middle">
+            {topLabel}
+          </textPath>
+        </text>
+        <text
+          fill={color}
+          fontSize="9.5"
+          fontWeight="800"
+          letterSpacing="1.2"
+          fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+        >
+          <textPath href={`#${botId}`} startOffset="50%" textAnchor="middle">
+            OFFICIAL SEAL • REGD. NGO
+          </textPath>
+        </text>
+        <line x1="49" y1="67" x2="111" y2="67" stroke={color} strokeWidth="1.2" />
+        <text
+          x="80"
+          y="82"
+          textAnchor="middle"
+          fontSize="12"
+          fontWeight="900"
+          letterSpacing="0.8"
+          fill={color}
+          fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+        >
+          {centerMain}
+        </text>
+        <text
+          x="80"
+          y="96"
+          textAnchor="middle"
+          fontSize="8.5"
+          fontWeight="800"
+          letterSpacing="1.2"
+          fill={color}
+          fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+        >
+          VERIFIED
+        </text>
+        <line x1="49" y1="101" x2="111" y2="101" stroke={color} strokeWidth="1.2" />
+      </g>
+    </svg>
+  );
+}
+
+/** Pure SVG markup for the Official Grow India Round Seal (for Canvas / PDF rendering). */
+export function getGrowIndiaSealSvgMarkup(orgName = 'GROW INDIA', color = '#1E3A8A'): string {
+  const cleanTitle = (orgName || 'GROW INDIA').trim().toUpperCase().slice(0, 24);
+  const topLabel = escapeXmlText(cleanTitle.includes('GROW INDIA') ? '★  GROW INDIA  ★' : cleanTitle);
+  const centerMain = escapeXmlText(cleanTitle.includes('GROW INDIA') ? 'GROW INDIA' : cleanTitle.slice(0, 14));
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="160" height="160" viewBox="0 0 160 160">
+    <defs>
+      <path id="gi-seal-top" d="M 22,80 A 58,58 0 1,1 138,80"/>
+      <path id="gi-seal-bot" d="M 138,80 A 58,58 0 1,1 22,80"/>
+    </defs>
+    <g opacity="0.9">
+      <circle cx="80" cy="80" r="74" fill="#FFFFFF" fill-opacity="0.82" stroke="${color}" stroke-width="3.4"/>
+      <circle cx="80" cy="80" r="68" fill="none" stroke="${color}" stroke-width="1.2"/>
+      <circle cx="80" cy="80" r="46" fill="none" stroke="${color}" stroke-width="1.3" stroke-dasharray="3.5 2.5"/>
+      <circle cx="80" cy="80" r="41" fill="none" stroke="${color}" stroke-width="1.5"/>
+      <text fill="${color}" font-size="12.5" font-weight="900" letter-spacing="1.6" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+        <textPath href="#gi-seal-top" xlink:href="#gi-seal-top" startOffset="50%" text-anchor="middle">${topLabel}</textPath>
+      </text>
+      <text fill="${color}" font-size="9.5" font-weight="800" letter-spacing="1.2" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+        <textPath href="#gi-seal-bot" xlink:href="#gi-seal-bot" startOffset="50%" text-anchor="middle">OFFICIAL SEAL • REGD. NGO</textPath>
+      </text>
+      <line x1="49" y1="67" x2="111" y2="67" stroke="${color}" stroke-width="1.2"/>
+      <text x="80" y="82" text-anchor="middle" font-size="12" font-weight="900" letter-spacing="0.8" fill="${color}" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">${centerMain}</text>
+      <text x="80" y="96" text-anchor="middle" font-size="8.5" font-weight="800" letter-spacing="1.2" fill="${color}" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">VERIFIED</text>
+      <line x1="49" y1="101" x2="111" y2="101" stroke="${color}" stroke-width="1.2"/>
+    </g>
+  </svg>`;
+}

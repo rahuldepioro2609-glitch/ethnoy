@@ -11,6 +11,8 @@ import {
 } from './ngoMembership';
 import type { NgoOrgPrintMeta } from '../components/site/NgoMemberDocuments';
 import {
+  getDharmendraSignatureSvgMarkup,
+  getGrowIndiaSealSvgMarkup,
   getMsmeSvgMarkup,
   getNitiAayogSvgMarkup,
   getNitiDarpanSvgMarkup,
@@ -249,14 +251,26 @@ function drawWrappedText(
   maxWidth: number,
   lineHeight: number,
   align: CanvasTextAlign = 'left',
+  maxLines?: number,
 ): number {
   ctx.textAlign = align;
   const words = (text || '').split(/\s+/).filter(Boolean);
   let line = '';
   let curY = y;
-  for (const word of words) {
+  let lineCount = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
     const test = line ? `${line} ${word}` : word;
     if (ctx.measureText(test).width > maxWidth && line) {
+      lineCount += 1;
+      if (maxLines && lineCount >= maxLines) {
+        let trimmed = line;
+        while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
+          trimmed = trimmed.slice(0, -1).trimEnd();
+        }
+        ctx.fillText(`${trimmed}…`, x, curY);
+        return curY + lineHeight;
+      }
       ctx.fillText(line, x, curY);
       line = word;
       curY += lineHeight;
@@ -291,14 +305,18 @@ export async function downloadMemberCertificatePdf(
   const issueDate = formatMembershipDate(member.issuedAt);
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const orgName = org.orgName || member.organizationName || 'Organization';
+  const isGrowIndia = /grow\s*india/i.test(orgName) || /growindia/i.test(org.siteSlug || member.siteSlug || '');
   const regNo = org.registrationNumber || member.registrationNumber || 'Registered NGO';
-  const managerName = org.managerName || member.managerName || orgName;
-  const managerDesignation = org.managerDesignation || member.managerDesignation || 'Authorized Signatory';
+  const managerName = isGrowIndia ? 'Dharmendra Dhakad' : (org.managerName || member.managerName || orgName);
+  const managerDesignation = isGrowIndia ? 'Director' : (org.managerDesignation || member.managerDesignation || 'Authorized Signatory');
+  const useDharmendraSig = isGrowIndia || /dharmendra\s+dhakad/i.test(managerName);
   const tagline = org.tagline || member.tagline || 'Education  |  Empowerment  |  Social Welfare';
 
-  const [logoImg, photoImg] = await Promise.all([
+  const [logoImg, photoImg, sigImg, sealImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
+    useDharmendraSig ? loadImageSafe(svgToDataUrl(getDharmendraSignatureSvgMarkup())) : Promise.resolve(null),
+    loadImageSafe(svgToDataUrl(getGrowIndiaSealSvgMarkup(isGrowIndia ? 'GROW INDIA' : orgName))),
   ]);
 
   // Background
@@ -439,28 +457,15 @@ export async function downloadMemberCertificatePdf(
   ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillText('Scan to Verify Authenticity', 120, 1078);
 
-  // Center seal circle
-  ctx.save();
-  ctx.strokeStyle = theme.outerBorder || '#0B2545';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(W / 2, 956, 68, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([6, 4]);
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(W / 2, 956, 56, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = theme.accentText || '#0B2545';
-  ctx.font = '900 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('VERIFIED', W / 2, 950);
-  ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('OFFICIAL SEAL', W / 2, 972);
-  ctx.restore();
+  // Center Official Grow India Seal
+  if (sealImg) {
+    drawContainedImage(ctx, sealImg, W / 2 - 74, 882, 148, 148);
+  }
 
-  // Authorized Signatory
+  // Authorized Signatory + Digital Signature
+  if (sigImg) {
+    drawContainedImage(ctx, sigImg, W - 385, 916, 220, 72);
+  }
   ctx.textAlign = 'center';
   ctx.strokeStyle = '#0B2545';
   ctx.lineWidth = 2;
@@ -506,13 +511,16 @@ export async function downloadMemberIdCardPdf(
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const dobText = member.dateOfBirth ? formatMembershipDate(member.dateOfBirth) : '—';
   const orgName = org.orgName || member.organizationName || 'Organization';
+  const isGrowIndia = /grow\s*india/i.test(orgName) || /growindia/i.test(org.siteSlug || member.siteSlug || '');
   const regNo = org.registrationNumber || member.registrationNumber || 'Registered NGO';
   const phone = org.contactPhone || member.contactPhone || '';
   const email = org.contactEmail || member.contactEmail || '';
   const website = org.website || member.orgWebsite || '';
   const address = org.address || member.orgAddress || NGO_CERTIFICATE_ADDRESS;
-  const managerName = org.managerName || member.managerName || orgName;
-  const managerDesignation = org.managerDesignation || member.managerDesignation || 'Manager';
+  const memberAddress = [member.address, member.city, member.state, member.pinCode].filter(Boolean).join(', ') || '—';
+  const managerName = isGrowIndia ? 'Dharmendra Dhakad' : (org.managerName || member.managerName || orgName);
+  const managerDesignation = isGrowIndia ? 'Director' : (org.managerDesignation || member.managerDesignation || 'Manager');
+  const useDharmendraSig = isGrowIndia || /dharmendra\s+dhakad/i.test(managerName);
   const initials = member.applicantName
     .split(/\s+/)
     .filter(Boolean)
@@ -520,12 +528,14 @@ export async function downloadMemberIdCardPdf(
     .map((w) => w[0]?.toUpperCase() || '')
     .join('') || 'M';
 
-  const [logoImg, photoImg, nitiImg, msmeImg, darpanImg] = await Promise.all([
+  const [logoImg, photoImg, nitiImg, msmeImg, darpanImg, sigImg, sealImg] = await Promise.all([
     loadImageSafe(org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg'),
     loadImageSafe(member.photoDataUrl || ''),
     loadImageSafe(svgToDataUrl(getNitiAayogSvgMarkup())),
     loadImageSafe(svgToDataUrl(getMsmeSvgMarkup())),
     loadImageSafe(svgToDataUrl(getNitiDarpanSvgMarkup())),
+    useDharmendraSig ? loadImageSafe(svgToDataUrl(getDharmendraSignatureSvgMarkup())) : Promise.resolve(null),
+    loadImageSafe(svgToDataUrl(getGrowIndiaSealSvgMarkup(isGrowIndia ? 'GROW INDIA' : orgName))),
   ]);
 
   // Page canvas background
@@ -696,7 +706,7 @@ export async function downloadMemberIdCardPdf(
   ctx.font = '800 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillText(member.categoryLabel, leftX + cardW / 2, cardY + 578);
 
-  // Front Details Table + Signatory
+  // Front Details Table (including Member Address)
   const frontRows: [string, string, string?][] = [
     ['Membership No.', member.membershipCode, '#0B2545'],
     ['Date of Issue', issueDate, '#0B2545'],
@@ -705,36 +715,54 @@ export async function downloadMemberIdCardPdf(
     ['Member Type', member.categoryLabel, '#0B2545'],
     ...(member.bloodGroup ? [['Blood Group', member.bloodGroup, '#BE123C'] as [string, string, string]] : []),
   ];
-  let rowY = cardY + 628;
+  let rowY = cardY + 622;
   for (const [k, v, valColor] of frontRows) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#475569';
-    ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(k, leftX + 42, rowY);
+    ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(k, leftX + 34, rowY);
 
     ctx.fillStyle = valColor || '#0B2545';
-    ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`: ${v}`, leftX + 186, rowY);
-    rowY += 36;
+    ctx.font = '800 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(`: ${v}`, leftX + 162, rowY);
+    rowY += 29;
   }
 
-  // Authorized Signatory (bottom-right of front card)
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#1E3A8A';
-  ctx.font = 'italic 26px Georgia, serif';
-  ctx.fillText(managerName.split(' ')[0] || managerName, leftX + cardW - 118, cardY + cardH - 102);
+  // Member Residential Address (wrapped up to 3 lines cleanly)
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#475569';
+  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Address', leftX + 34, rowY);
+  ctx.fillStyle = '#0B2545';
+  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  drawWrappedText(ctx, `: ${memberAddress}`, leftX + 162, rowY, 240, 19, 'left', 3);
+
+  // Official Grow India Round Seal + Dharmendra Dhakad Digital Signature (bottom-right of front card)
+  const sigCenterX = leftX + cardW - 116;
+  if (sealImg) {
+    drawContainedImage(ctx, sealImg, sigCenterX - 58, cardY + cardH - 252, 116, 116);
+  }
+  if (sigImg) {
+    drawContainedImage(ctx, sigImg, sigCenterX - 88, cardY + cardH - 150, 176, 56);
+  } else {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1E3A8A';
+    ctx.font = 'italic 24px Georgia, serif';
+    ctx.fillText(managerName.split(' ')[0] || managerName, sigCenterX, cardY + cardH - 104);
+  }
   ctx.strokeStyle = '#94A3B8';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(leftX + cardW - 196, cardY + cardH - 90);
-  ctx.lineTo(leftX + cardW - 40, cardY + cardH - 90);
+  ctx.moveTo(sigCenterX - 84, cardY + cardH - 92);
+  ctx.lineTo(sigCenterX + 84, cardY + cardH - 92);
   ctx.stroke();
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#0B2545';
   ctx.font = '800 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(managerName, leftX + cardW - 118, cardY + cardH - 72);
+  ctx.fillText(managerName, sigCenterX, cardY + cardH - 72);
   ctx.fillStyle = '#64748B';
   ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText(managerDesignation, leftX + cardW - 118, cardY + cardH - 54);
+  ctx.fillText(managerDesignation, sigCenterX, cardY + cardH - 54);
 
   // Front Bottom Accent Bar
   ctx.save();

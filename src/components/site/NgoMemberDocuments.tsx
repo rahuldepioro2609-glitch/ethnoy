@@ -16,7 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
-import { NgoOfficialEmblems } from './NgoOfficialEmblems';
+import { DharmendraSignatureSvg, GrowIndiaSealSvg, NgoOfficialEmblems } from './NgoOfficialEmblems';
 import {
   buildMemberVerifyUrl,
   formatCertificateId,
@@ -131,8 +131,11 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
   const phone = org.contactPhone || member.contactPhone || '';
   const address = org.address || member.orgAddress || '';
   const website = org.website || member.orgWebsite || '';
-  const managerName = org.managerName || member.managerName || orgName;
-  const managerDesignation = org.managerDesignation || member.managerDesignation || 'Manager';
+  const isGrowIndia = /grow\s*india/i.test(orgName) || /growindia/i.test(org.siteSlug || member.siteSlug || '');
+  const managerName = isGrowIndia ? 'Dharmendra Dhakad' : (org.managerName || member.managerName || orgName);
+  const managerDesignation = isGrowIndia ? 'Director' : (org.managerDesignation || member.managerDesignation || 'Manager');
+  const useDharmendraSig = isGrowIndia || /dharmendra\s+dhakad/i.test(managerName);
+  const memberAddress = [member.address, member.city, member.state, member.pinCode].filter(Boolean).join(', ');
   const orgTagline = org.tagline || member.tagline || 'Education  |  Empowerment  |  Social Welfare';
   const sealUid = `seal-${member.membershipCode.replace(/[^A-Za-z0-9]/g, '')}`;
 
@@ -489,9 +492,13 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                   {/* Right Authorized Signature (Institute Creator) */}
                   <div className="col-span-4 text-center">
-                    <p className="font-serif italic text-2xl text-[#1E3A8A] leading-none select-none">
-                      {managerName.split(' ')[0]}
-                    </p>
+                    {useDharmendraSig ? (
+                      <DharmendraSignatureSvg className="w-40 h-12 mx-auto -mb-1" />
+                    ) : (
+                      <p className="font-serif italic text-2xl text-[#1E3A8A] leading-none select-none">
+                        {managerName.split(' ')[0]}
+                      </p>
+                    )}
                     <div className="mx-auto mt-1 w-44 border-t border-slate-400 pt-1">
                       <p className="text-sm font-extrabold text-[#0B2545]">{managerName}</p>
                       <p className="text-xs font-semibold text-slate-600">{managerDesignation}</p>
@@ -678,43 +685,56 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </span>
               </div>
 
-              {/* Member Details & Signature */}
-              <div className="px-5 pt-3 pb-4 grid grid-cols-12 items-end gap-2 text-[11px] flex-1">
-                <div className="col-span-8 space-y-1">
+              {/* Member Details, Address, Official Seal & Digital Signature */}
+              <div className="px-4 pt-3 pb-4 grid grid-cols-12 items-end gap-2 text-[11px] flex-1">
+                <div className="col-span-7 space-y-1">
                   <div className="flex">
-                    <span className="w-24 font-bold text-slate-600">Membership No.</span>
+                    <span className="w-24 shrink-0 font-bold text-slate-600">Membership No.</span>
                     <span className="font-extrabold font-mono text-[#0B2545]">: {member.membershipCode}</span>
                   </div>
                   <div className="flex">
-                    <span className="w-24 font-bold text-slate-600">Date of Issue</span>
+                    <span className="w-24 shrink-0 font-bold text-slate-600">Date of Issue</span>
                     <span className="font-extrabold text-[#0B2545]">: {issueDateText}</span>
                   </div>
                   <div className="flex">
-                    <span className="w-24 font-bold text-slate-600">Valid Upto</span>
+                    <span className="w-24 shrink-0 font-bold text-slate-600">Valid Upto</span>
                     <span className="font-extrabold" style={{ color: theme.accentText }}>: {validUptoText}</span>
                   </div>
                   <div className="flex">
-                    <span className="w-24 font-bold text-slate-600">Date of Birth</span>
+                    <span className="w-24 shrink-0 font-bold text-slate-600">Date of Birth</span>
                     <span className="font-extrabold text-[#0B2545]">: {dobText}</span>
                   </div>
                   <div className="flex">
-                    <span className="w-24 font-bold text-slate-600">Member Type</span>
+                    <span className="w-24 shrink-0 font-bold text-slate-600">Member Type</span>
                     <span className="font-extrabold text-[#0B2545]">: {member.categoryLabel}</span>
                   </div>
                   {member.bloodGroup && (
                     <div className="flex">
-                      <span className="w-24 font-bold text-slate-600">Blood Group</span>
+                      <span className="w-24 shrink-0 font-bold text-slate-600">Blood Group</span>
                       <span className="font-extrabold text-rose-700">: {member.bloodGroup}</span>
                     </div>
                   )}
+                  <div className="flex items-start">
+                    <span className="w-24 shrink-0 font-bold text-slate-600">Address</span>
+                    <span className="font-bold text-[#0B2545] leading-snug break-words">: {memberAddress || '—'}</span>
+                  </div>
                 </div>
-                <div className="col-span-4 text-center">
-                  <p className="font-serif italic text-lg text-[#1E3A8A] leading-none">
-                    {managerName.split(' ')[0]}
-                  </p>
-                  <div className="border-t border-slate-400 mt-1 pt-0.5">
+                <div className="col-span-5 flex flex-col items-center justify-end text-center">
+                  <GrowIndiaSealSvg
+                    orgName={isGrowIndia ? 'GROW INDIA' : orgName}
+                    uid={`${sealUid}-card`}
+                    className="w-16 h-16 shrink-0"
+                  />
+                  {useDharmendraSig ? (
+                    <DharmendraSignatureSvg className="w-28 h-9 -mt-2 relative z-10" />
+                  ) : (
+                    <p className="font-serif italic text-lg text-[#1E3A8A] leading-none -mt-1 relative z-10">
+                      {managerName.split(' ')[0]}
+                    </p>
+                  )}
+                  <div className="w-full border-t border-slate-400 mt-0.5 pt-0.5">
                     <p className="text-[10px] font-extrabold text-[#0B2545] leading-tight">{managerName}</p>
-                    <p className="text-[9px] text-slate-600">{managerDesignation}</p>
+                    <p className="text-[9px] font-semibold text-slate-600">{managerDesignation}</p>
                   </div>
                 </div>
               </div>
