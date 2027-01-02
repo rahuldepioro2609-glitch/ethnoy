@@ -291,16 +291,47 @@ export const NGO_CERTIFICATE_CIN = 'U85500MP2026NPL082938';
 export const NGO_CERTIFICATE_ADDRESS =
   'Chhorpura Konda, Kailaras, District Morena, Madhya Pradesh - 476228';
 
-export function formatCertificateId(code: string | null | undefined): string {
+export function formatCertificateId(
+  code: string | null | undefined,
+  issuedAt?: string | Date | null,
+): string {
   const raw = String(code || '').trim().toUpperCase();
-  if (!raw) return 'SWF/CRT/GIESWF-001';
-  if (/^SWF\/CRT\/GIESWF-\d+$/.test(raw)) return raw;
+  const resolveYear = (): string | null => {
+    if (!issuedAt) return null;
+    const d = issuedAt instanceof Date ? issuedAt : new Date(issuedAt);
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      const y = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(d);
+      if (/^20\d{2}$/.test(y)) return y;
+    } catch {
+      // Fallback to UTC year
+    }
+    return String(d.getUTCFullYear());
+  };
+
+  if (!raw) {
+    const yr = resolveYear();
+    return yr ? `SWF/CRT/GIESWF-${yr}-01` : 'SWF/CRT/GIESWF-001';
+  }
+  if (/^SWF\/CRT\/GIESWF-(?:20\d{2}-)?\d+$/.test(raw)) return raw;
+
+  const yearSeqMatch = raw.match(/(?:^|[-/])(20\d{2})[-/](\d+)$/);
+  if (yearSeqMatch) {
+    const year = yearSeqMatch[1];
+    const seq = Number.parseInt(yearSeqMatch[2], 10);
+    if (Number.isFinite(seq) && seq > 0) {
+      return `SWF/CRT/GIESWF-${year}-${String(seq).padStart(2, '0')}`;
+    }
+  }
 
   const trailingDigits = raw.match(/(\d+)$/);
   if (trailingDigits) {
     const seq = Number.parseInt(trailingDigits[1], 10);
     if (Number.isFinite(seq) && seq > 0) {
-      return `SWF/CRT/GIESWF-${String(seq).padStart(3, '0')}`;
+      const yr = resolveYear();
+      return yr
+        ? `SWF/CRT/GIESWF-${yr}-${String(seq).padStart(2, '0')}`
+        : `SWF/CRT/GIESWF-${String(seq).padStart(3, '0')}`;
     }
   }
 
@@ -309,7 +340,10 @@ export function formatCertificateId(code: string | null | undefined): string {
     hash = (hash * 31 + raw.charCodeAt(i)) % 999;
   }
   const fallbackSeq = (hash % 999) + 1;
-  return `SWF/CRT/GIESWF-${String(fallbackSeq).padStart(3, '0')}`;
+  const yr = resolveYear();
+  return yr
+    ? `SWF/CRT/GIESWF-${yr}-${String(fallbackSeq).padStart(2, '0')}`
+    : `SWF/CRT/GIESWF-${String(fallbackSeq).padStart(3, '0')}`;
 }
 
 export function buildMemberVerifyUrl(

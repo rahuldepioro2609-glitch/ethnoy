@@ -5607,7 +5607,26 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
   };
 
+  const getMembershipIssueYear = (issuedAtInput: Date | string = new Date()): number => {
+    const parsed = issuedAtInput instanceof Date ? issuedAtInput : new Date(issuedAtInput);
+    const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    try {
+      const yearStr = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+      }).format(safeDate);
+      const y = Number.parseInt(yearStr, 10);
+      if (Number.isFinite(y) && y >= 2000 && y <= 2100) return y;
+    } catch {
+      // Fallback to UTC year
+    }
+    return safeDate.getUTCFullYear();
+  };
+
   const buildOrgPrefix = (orgName: string, instituteId: string): string => {
+    if (/grow\s*india/i.test(orgName)) {
+      return 'GIESWF';
+    }
     const letters = orgName
       .split(/[^A-Za-z]+/)
       .filter(Boolean)
@@ -5620,22 +5639,46 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     return `${letters}${orgTag}`;
   };
 
-  const generateMembershipCode = async (instituteId: string, orgName: string, offset = 0): Promise<string> => {
+  const generateMembershipCode = async (
+    instituteId: string,
+    orgName: string,
+    issuedAtInput: Date | string = new Date(),
+    offset = 0,
+  ): Promise<string> => {
     const prefix = buildOrgPrefix(orgName, instituteId);
-    const countRes = await database.query(
-      'SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1',
-      [instituteId],
+    const year = getMembershipIssueYear(issuedAtInput);
+    const yearStr = String(year);
+    const yearRowsRes = await database.query(
+      `SELECT membership_code
+       FROM ngo_memberships
+       WHERE institute_id = $1
+         AND (
+           EXTRACT(YEAR FROM COALESCE(issued_at, created_at) AT TIME ZONE 'Asia/Kolkata')::int = $2
+           OR membership_code ILIKE $3
+         )`,
+      [instituteId, year, `%-${yearStr}-%`],
     );
-    const seq = Number(countRes.rows[0]?.total ?? 0) + 1 + offset;
+    const yearSeqPattern = new RegExp(`-${yearStr}-(\\d+)$`, 'i');
+    let maxSeq = 0;
+    for (const row of yearRowsRes.rows as Array<{ membership_code?: string }>) {
+      const match = String(row.membership_code || '').trim().match(yearSeqPattern);
+      if (match) {
+        const parsedSeq = Number.parseInt(match[1], 10);
+        if (Number.isFinite(parsedSeq) && parsedSeq > maxSeq) {
+          maxSeq = parsedSeq;
+        }
+      }
+    }
+    const seq = Math.max(maxSeq, yearRowsRes.rows.length) + 1 + offset;
     for (let attempt = 0; attempt < 25; attempt++) {
-      const candidate = `${prefix}-M${String(seq + attempt).padStart(6, '0')}`;
+      const candidate = `${prefix}-${yearStr}-${String(seq + attempt).padStart(2, '0')}`;
       const exists = await database.query(
         'SELECT 1 FROM ngo_memberships WHERE lower(membership_code) = lower($1) LIMIT 1',
         [candidate],
       );
       if (!exists.rows[0]) return candidate;
     }
-    return `${prefix}-M${String(randomInt(100000, 999999))}`;
+    return `${prefix}-${yearStr}-${String(randomInt(1000, 9999))}`;
   };
 
   const formatMembershipRow = (
@@ -5708,10 +5751,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   const insertMembershipWithUniqueCode = async (
     instituteId: string,
     orgName: string,
+    issuedAtInput: Date | string,
     execInsert: (membershipCode: string) => Promise<Record<string, unknown>>,
   ): Promise<Record<string, unknown>> => {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const code = await generateMembershipCode(instituteId, orgName, attempt * 7);
+      const code = await generateMembershipCode(instituteId, orgName, issuedAtInput, attempt);
       try {
         return await execInsert(code);
       } catch (err: unknown) {
@@ -5756,7 +5800,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const orgMeta = await resolveInstituteOrgMeta(instituteId);
     const validity = computeMembershipValidity(d.category, new Date());
     const id = randomUUID();
-    const insertedRow = await insertMembershipWithUniqueCode(instituteId, orgMeta.name, async (membershipCode) => {
+    const insertedRow = await insertMembershipWithUniqueCode(instituteId, orgMeta.name, validity.issuedAtIso, async (membershipCode) => {
       const { rows } = await database.query(
         `INSERT INTO ngo_memberships (
            id, membership_code, institute_id, category, applicant_name, mobile, email,
@@ -5846,7 +5890,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName || 'Organization');
     const id = randomUUID();
-    const insertedRow = await insertMembershipWithUniqueCode(institute.instituteId, orgMeta.name, async (membershipCode) => {
+    const insertedRow = await insertMembershipWithUniqueCode(institute.instituteId, orgMeta.name, validity.issuedAtIso, async (membershipCode) => {
       const { rows } = await database.query(
         `INSERT INTO ngo_memberships (
            id, membership_code, institute_id, category, applicant_name, mobile, email,

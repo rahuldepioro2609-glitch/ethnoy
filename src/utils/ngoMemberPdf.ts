@@ -304,7 +304,7 @@ export async function downloadMemberCertificatePdf(
   const categoryConfig = getMembershipCategory(member.category);
   const theme = categoryConfig.cardTheme;
   const verifyUrl = buildMemberVerifyUrl(org.siteSlug || member.siteSlug || '', member.membershipCode);
-  const certId = formatCertificateId(member.membershipCode);
+  const certId = formatCertificateId(member.membershipCode, member.issuedAt);
   const issueDate = formatMembershipDate(member.issuedAt);
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const orgName = org.orgName || member.organizationName || 'Organization';
@@ -931,7 +931,7 @@ export async function downloadMembershipFormPdf(
   const categoryConfig = getMembershipCategory(member.category);
   const theme = categoryConfig.cardTheme;
   const verifyUrl = buildMemberVerifyUrl(org.siteSlug || member.siteSlug || '', member.membershipCode);
-  const certId = formatCertificateId(member.membershipCode);
+  const certId = formatCertificateId(member.membershipCode, member.issuedAt);
   const issueDate = formatMembershipDate(member.issuedAt);
   const validUpto = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const dobText = member.dateOfBirth ? formatMembershipDate(member.dateOfBirth) : '—';

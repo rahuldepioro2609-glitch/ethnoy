@@ -120,7 +120,10 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
   const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 4), [verifyUrl]);
   const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 4), [verifyUrl]);
 
-  const certificateId = useMemo(() => formatCertificateId(member.membershipCode), [member.membershipCode]);
+  const certificateId = useMemo(
+    () => formatCertificateId(member.membershipCode, member.issuedAt),
+    [member.membershipCode, member.issuedAt],
+  );
   const issueDateText = formatMembershipDate(member.issuedAt);
   const validUptoText = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const dobText = member.dateOfBirth ? formatMembershipDate(member.dateOfBirth) : '—';
